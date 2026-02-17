@@ -17,9 +17,9 @@ services:
       - app
 
   app:
-    image: nextcloud:fpm
+    image: nextcloud:32-fpm-alpine
     container_name: app
-    restart: always
+    restart: unless-stopped
     networks:
       - external
       - internal
@@ -27,9 +27,9 @@ services:
       - nextcloud:/var/www/html
     environment:
       POSTGRES_HOST: db
-      POSTGRES_DB: nextcloud
-      POSTGRES_USER: nextcloud
-      POSTGRES_PASSWORD: nextcloud
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_HOST: cache
     depends_on:
       - db
@@ -44,9 +44,9 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
     environment:
-      POSTGRES_DB: nextcloud
-      POSTGRES_USER: nextcloud
-      POSTGRES_PASSWORD: nextcloud
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
   cache:
     image: redis:7-alpine

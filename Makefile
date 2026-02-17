@@ -1,11 +1,14 @@
 up:
-	docker compose -f .infra/docker-compose.yml up -d
+	docker compose --env-file .env -f .infra/docker-compose.yml up -d
 	sleep 3
 	xdg-open "http://localhost:8080"
-	sleep 3
+	sleep 1
 
 down:
-	docker compose -f .infra/docker-compose.yml down
+	docker compose --env-file .env -f .infra/docker-compose.yml down
 
 purge:
-	docker compose -f .infra/docker-compose.yml down -v
+	docker compose --env-file .env -f .infra/docker-compose.yml down -v
+
+config:
+	docker compose --env-file .env -f .infra/docker-compose.yml config
