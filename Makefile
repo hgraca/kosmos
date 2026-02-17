@@ -31,7 +31,8 @@ up:
 	sudo chown -R 999:999 $(STORAGE_PATH)/redis
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
-	xdg-open "http://localhost"
+	xdg-open "http://traefik.kosmos.local"
+	xdg-open "http://kosmos.local"
 	sleep 1
 
 down:

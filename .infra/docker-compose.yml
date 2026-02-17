@@ -28,17 +28,48 @@ x-app-common: &app-common
 
 services:
 
+  traefik:
+    image: traefik:v3
+    container_name: traefik
+    restart: unless-stopped
+    networks:
+      - external
+    command:
+#      - "--log.level=DEBUG"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=external"
+      - "--providers.file.directory=/etc/traefik"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"  # HTTP
+      - "--api=true"
+      - "--api.dashboard=true"
+    ports:
+      - "127.0.0.1:80:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik.entrypoints=web"
+      - "traefik.http.routers.traefik.rule=Host(`traefik.kosmos.local`)"
+      - "traefik.http.routers.traefik.service=api@internal"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   web:
     image: nginx:stable-alpine
     container_name: web
     restart: unless-stopped
     networks:
       - external
-    ports:
-      - "127.0.0.1:80:80"
+      - internal
     volumes:
       - nextcloud_html:/var/www/html:ro
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=external"
+      - "traefik.http.routers.web.entrypoints=web"
+      - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
+      - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost/health"]  # hit health endpoint
       interval: 1s
@@ -46,13 +77,16 @@ services:
       retries: 10
       start_period: 1s
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
   app:
     <<: *app-common
-    networks:
-      - external
-      - internal
+    healthcheck:
+      test: [ "CMD-SHELL", "nc -z localhost 9000" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   scheduler:
     <<: *app-common
