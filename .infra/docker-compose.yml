@@ -1,25 +1,36 @@
 name: kosmos
 
 services:
-  app:
-    image: nextcloud:apache
-    container_name: nextcloud-app
-    restart: always
+
+  web:
+    image: nginx:stable-alpine
+    container_name: web
+    restart: unless-stopped
     ports:
-      - 8080:80
+      - "127.0.0.1:8080:80"
+    volumes:
+      - nextcloud:/var/www/html:ro
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  app:
+    image: nextcloud:fpm
+    container_name: app
+    restart: always
     volumes:
       - nextcloud:/var/www/html
     environment:
-      MYSQL_PASSWORD: nextcloud
-      MYSQL_DATABASE: nextcloud
-      MYSQL_USER: nextcloud
-      MYSQL_HOST: db
+      POSTGRES_HOST: db
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: nextcloud
     depends_on:
       - db
 
   db:
     image: postgres:15
-    container_name: nextcloud-postgres
+    container_name: db
     restart: unless-stopped
     volumes:
       - db:/var/lib/postgresql/data
