@@ -6,6 +6,8 @@ services:
     image: nginx:stable-alpine
     container_name: web
     restart: unless-stopped
+    networks:
+      - external
     ports:
       - "127.0.0.1:8080:80"
     volumes:
@@ -18,6 +20,9 @@ services:
     image: nextcloud:fpm
     container_name: app
     restart: always
+    networks:
+      - external
+      - internal
     volumes:
       - nextcloud:/var/www/html
     environment:
@@ -34,6 +39,8 @@ services:
     image: postgres:15
     container_name: db
     restart: unless-stopped
+    networks:
+      - internal
     volumes:
       - db:/var/lib/postgresql/data
     environment:
@@ -45,7 +52,16 @@ services:
     image: redis:7-alpine
     container_name: cache
     restart: unless-stopped
+    networks:
+      - internal
 
 volumes:
   db:
   nextcloud:
+
+networks:
+  external:
+    driver: bridge
+  internal:
+    driver: bridge
+    internal: true
