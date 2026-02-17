@@ -1,5 +1,31 @@
 name: kosmos
 
+x-app-common: &app-common
+  image: nextcloud:32-fpm-alpine
+  container_name: app
+  restart: unless-stopped
+  networks:
+    - internal
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_DB: ${POSTGRES_DB}
+    POSTGRES_USER: ${POSTGRES_USER}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    REDIS_HOST: cache
+    REDIS_HOST_PASSWORD: ${REDIS_PASSWORD}
+    PHP_MEMORY_LIMIT: 1024M
+    PHP_UPLOAD_LIMIT: 10G
+  volumes:
+    - nextcloud_html:/var/www/html
+    - nextcloud_apps:/var/www/html/custom_apps
+    - nextcloud_config:/var/www/html/config
+    - nextcloud_data:/var/www/html/data
+  depends_on:
+    db:
+      condition: service_healthy
+    cache:
+      condition: service_healthy
+
 services:
 
   web:
@@ -23,31 +49,15 @@ services:
       - app
 
   app:
-    image: nextcloud:32-fpm-alpine
-    container_name: app
-    restart: unless-stopped
+    <<: *app-common
     networks:
       - external
       - internal
-    volumes:
-      - nextcloud_html:/var/www/html
-      - nextcloud_apps:/var/www/html/custom_apps
-      - nextcloud_config:/var/www/html/config
-      - nextcloud_data:/var/www/html/data
-    environment:
-      POSTGRES_HOST: db
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      REDIS_HOST: cache
-      REDIS_HOST_PASSWORD: ${REDIS_PASSWORD}
-      PHP_MEMORY_LIMIT: 1024M
-      PHP_UPLOAD_LIMIT: 10G
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
+
+  scheduler:
+    <<: *app-common
+    container_name: scheduler
+    entrypoint: /cron.sh
 
   db:
     image: postgres:15
