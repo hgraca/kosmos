@@ -1,2 +1,2 @@
 # kosmos
-Self hosted cloud backed by nextcloud
+Self-hosted cloud backed by nextcloud
