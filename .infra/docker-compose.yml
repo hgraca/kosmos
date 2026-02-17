@@ -37,6 +37,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_HOST: cache
+      REDIS_HOST_PASSWORD: ${REDIS_PASSWORD}
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +68,11 @@ services:
     restart: unless-stopped
     networks:
       - internal
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --appendonly yes
+      --appendfsync everysec
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
