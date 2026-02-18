@@ -42,17 +42,24 @@ services:
       - "--providers.file.directory=/etc/traefik"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"  # HTTP
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"  # HTTPS
       - "--api=true"
       - "--api.dashboard=true"
     ports:
       - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.traefik.entrypoints=web"
+      - "traefik.http.routers.traefik.entrypoints=websecure"
       - "traefik.http.routers.traefik.rule=Host(`traefik.kosmos.local`)"
       - "traefik.http.routers.traefik.service=api@internal"
+      - "traefik.http.routers.traefik.tls=true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/certs:/certs:ro
+      - ./traefik/tls.yml:/etc/traefik/tls.yml:ro
 
   web:
     image: nginx:stable-alpine
@@ -67,8 +74,9 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=external"
-      - "traefik.http.routers.web.entrypoints=web"
+      - "traefik.http.routers.web.entrypoints=websecure"
       - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
+      - "traefik.http.routers.web.tls=true"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost/health"]  # hit health endpoint

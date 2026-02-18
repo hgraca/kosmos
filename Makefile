@@ -30,12 +30,7 @@ up:
 	mkdir -p $(STORAGE_PATH)/redis
 	sudo chown -R 999:999 $(STORAGE_PATH)/redis
 
-	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
-		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
-	    $(MAKE) generate-local-certificates; \
-	else \
-		echo "Certificates already exist at: ${CERTIFICATES_LOCATION}"; \
-	fi
+	$(MAKE) generate-local-certificates
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 	xdg-open "http://traefik.kosmos.local"
@@ -54,10 +49,14 @@ config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
 
 generate-local-certificates:  ## Generate local certificates
-	rm -rf ${CERTIFICATES_LOCATION}
-	mkdir -p ${CERTIFICATES_LOCATION}
-	mkcert \
-        -cert-file ${CERTIFICATES_LOCATION}/wildcard.local.pem \
-        -key-file ${CERTIFICATES_LOCATION}/wildcard.local.key.pem \
-        "kosmos.local" "*.kosmos.local"
-	echo "Certificates created at: ${CERTIFICATES_LOCATION}"
+	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
+		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
+		mkdir -p ${CERTIFICATES_LOCATION}; \
+		mkcert \
+			-cert-file ${CERTIFICATES_LOCATION}/wildcard.local.pem \
+			-key-file ${CERTIFICATES_LOCATION}/wildcard.local.key.pem \
+			"kosmos.local" "*.kosmos.local"; \
+		echo "Certificates created at: ${CERTIFICATES_LOCATION}"; \
+	else \
+		echo "Certificates already exist at: ${CERTIFICATES_LOCATION}"; \
+	fi
