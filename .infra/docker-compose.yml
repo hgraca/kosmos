@@ -70,6 +70,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik/certs:/certs:ro
       - ./traefik/tls.yml:/etc/traefik/tls.yml:ro
+      - ./traefik/headers.yml:/etc/traefik/headers.yml:ro
 
   web:
     image: fholzer/nginx-brotli:v1.28.0
@@ -87,6 +88,7 @@ services:
       - "traefik.http.routers.web.entrypoints=websecure"
       - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
       - "traefik.http.routers.web.tls=true"
+      - "traefik.http.routers.web.middlewares=secure-headers@file"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/health"]  # hit health endpoint
