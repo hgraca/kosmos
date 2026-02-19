@@ -23,7 +23,7 @@ up:
 	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
-	sleep 1
+	sleep 3
 
 down:
 	docker compose --env-file .env -f .infra/docker-compose.yml down
