@@ -71,6 +71,7 @@ services:
       - ./traefik/certs:/certs:ro
       - ./traefik/tls.yml:/etc/traefik/tls.yml:ro
       - ./traefik/headers.yml:/etc/traefik/headers.yml:ro
+      - ./traefik/blocklist.yml:/etc/traefik/blocklist.yml:ro
 
   web:
     image: fholzer/nginx-brotli:v1.28.0
@@ -88,7 +89,7 @@ services:
       - "traefik.http.routers.web.entrypoints=websecure"
       - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
       - "traefik.http.routers.web.tls=true"
-      - "traefik.http.routers.web.middlewares=secure-headers@file"
+      - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/health"]  # hit health endpoint
@@ -184,6 +185,7 @@ services:
       - "traefik.http.routers.minio.entrypoints=websecure"
       - "traefik.http.routers.minio.rule=Host(`minio.kosmos.local`)"
       - "traefik.http.routers.minio.tls=true"
+      - "traefik.http.routers.minio.middlewares=ip-reputation-filter@file"
       - "traefik.http.services.minio.loadbalancer.server.port=9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
@@ -192,6 +194,25 @@ services:
       retries: 5
     volumes:
       - minio:/data
+
+  ip-reputation-filter:
+    image: python:3.12-alpine
+    container_name: ip-reputation-filter
+    restart: unless-stopped
+    networks:
+      - external
+    environment:
+      BLOCKLIST_URLS: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset,https://feodotracker.abuse.ch/downloads/ipblocklist.txt"
+      BLOCKLIST_REFRESH_SECONDS: "3600"
+      BLOCKLIST_PORT: "8080"
+    volumes:
+      - ./blocklist/blocklist.py:/app/blocklist.py:ro
+    command: ["python", "/app/blocklist.py"]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   nextcloud_html:

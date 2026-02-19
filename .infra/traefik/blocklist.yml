@@ -1,0 +1,6 @@
+http:
+  middlewares:
+    ip-reputation-filter:
+      forwardAuth:
+        address: http://ip-reputation-filter:8080/
+        trustForwardHeader: true
