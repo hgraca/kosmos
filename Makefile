@@ -15,6 +15,35 @@ ifneq (,$(wildcard .env))
 endif
 
 up:
+	$(MAKE) init-hosts
+	$(MAKE) init-folders
+	$(MAKE) init-local-certificates
+
+	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+	xdg-open "http://kosmos.local"
+	xdg-open "http://traefik.kosmos.local"
+	xdg-open "http://minio.kosmos.local"
+	sleep 1
+
+down:
+	docker compose --env-file .env -f .infra/docker-compose.yml down
+
+purge:
+	docker compose --env-file .env -f .infra/docker-compose.yml down -v
+	sudo rm -rf ./storage/*
+	rm -rf ${CERTIFICATES_LOCATION}
+
+config:
+	docker compose --env-file .env -f .infra/docker-compose.yml config
+
+init-hosts: ## Set up project services in hosts file
+	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
+	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | sudo tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
+	echo -e "Done! \n"
+
+init-folders:
 	mkdir -p $(STORAGE_PATH)/nextcloud/html
 	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/html
 	mkdir -p $(STORAGE_PATH)/nextcloud/config
@@ -30,25 +59,10 @@ up:
 	mkdir -p $(STORAGE_PATH)/redis
 	sudo chown -R 999:999 $(STORAGE_PATH)/redis
 
-	$(MAKE) generate-local-certificates
+	mkdir -p $(STORAGE_PATH)/minio
+	sudo chown -R 999:999 $(STORAGE_PATH)/minio
 
-	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
-	xdg-open "http://traefik.kosmos.local"
-	xdg-open "http://kosmos.local"
-	sleep 1
-
-down:
-	docker compose --env-file .env -f .infra/docker-compose.yml down
-
-purge:
-	docker compose --env-file .env -f .infra/docker-compose.yml down -v
-	sudo rm -rf ./storage/*
-	rm -rf ${CERTIFICATES_LOCATION}
-
-config:
-	docker compose --env-file .env -f .infra/docker-compose.yml config
-
-generate-local-certificates:  ## Generate local certificates
+init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
 		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
 		mkdir -p ${CERTIFICATES_LOCATION}; \
