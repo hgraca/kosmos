@@ -54,7 +54,9 @@ services:
       - "--entrypoints.web.address=:80"  # HTTP
       - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128"
       - "--entrypoints.websecure.address=:443"  # HTTPS
+      - "--entrypoints.websecure.forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128"
       - "--api=true"
       - "--api.dashboard=true"
     ports:
