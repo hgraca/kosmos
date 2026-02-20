@@ -18,6 +18,7 @@ up:
 	$(MAKE) init-hosts
 	$(MAKE) init-folders
 	$(MAKE) init-local-certificates
+	$(MAKE) init-crowdsec-bouncer
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 	xdg-open "http://kosmos.local"
@@ -32,6 +33,7 @@ purge:
 	docker compose --env-file .env -f .infra/docker-compose.yml down -v
 	sudo rm -rf ./storage/*
 	rm -rf ${CERTIFICATES_LOCATION}
+	bash .infra/scripts/clear-crowdsec-bouncer-key.sh
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -62,6 +64,11 @@ init-folders:
 	mkdir -p $(STORAGE_PATH)/minio
 	sudo chown -R 999:999 $(STORAGE_PATH)/minio
 
+	mkdir -p $(STORAGE_PATH)/crowdsec/data
+	sudo chown -R 999:999 $(STORAGE_PATH)/crowdsec/data
+	mkdir -p $(STORAGE_PATH)/crowdsec/config
+	sudo chown -R 999:999 $(STORAGE_PATH)/crowdsec/config
+
 init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
 		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
@@ -74,3 +81,6 @@ init-local-certificates:  ## Generate local certificates
 	else \
 		echo "Certificates already exist at: ${CERTIFICATES_LOCATION}"; \
 	fi
+
+init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
+	bash .infra/scripts/generate-crowdsec-bouncer-key.sh

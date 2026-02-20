@@ -57,6 +57,8 @@ services:
       - "--entrypoints.web.forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128"
       - "--entrypoints.websecure.address=:443"  # HTTPS
       - "--entrypoints.websecure.forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128"
+      - "--accesslog=true"
+      - "--accesslog.filepath=/var/log/traefik/access.log"
       - "--api=true"
       - "--api.dashboard=true"
     ports:
@@ -74,6 +76,8 @@ services:
       - ./traefik/tls.yml:/etc/traefik/tls.yml:ro
       - ./traefik/headers.yml:/etc/traefik/headers.yml:ro
       - ./traefik/blocklist.yml:/etc/traefik/blocklist.yml:ro
+      - ./traefik/crowdsec.yml:/etc/traefik/crowdsec.yml:ro
+      - traefik_logs:/var/log/traefik
 
   web:
     image: fholzer/nginx-brotli:v1.28.0
@@ -91,7 +95,7 @@ services:
       - "traefik.http.routers.web.entrypoints=websecure"
       - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
       - "traefik.http.routers.web.tls=true"
-      - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file"
+      - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@file"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/health"]  # hit health endpoint
@@ -187,7 +191,7 @@ services:
       - "traefik.http.routers.minio.entrypoints=websecure"
       - "traefik.http.routers.minio.rule=Host(`minio.kosmos.local`)"
       - "traefik.http.routers.minio.tls=true"
-      - "traefik.http.routers.minio.middlewares=ip-reputation-filter@file"
+      - "traefik.http.routers.minio.middlewares=ip-reputation-filter@file,crowdsec-bouncer@file"
       - "traefik.http.services.minio.loadbalancer.server.port=9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
@@ -215,6 +219,31 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    container_name: crowdsec
+    restart: unless-stopped
+    networks:
+      - external
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik_logs:/var/log/traefik:ro
+      - crowdsec_data:/var/lib/crowdsec/data
+      - crowdsec_config:/etc/crowdsec
+      - ./crowdsec/acquis.yml:/etc/crowdsec/acquis.yaml:ro
+
+  crowdsec-traefik-bouncer:
+    image: fbonalair/traefik-crowdsec-bouncer:latest
+    container_name: crowdsec-traefik-bouncer
+    restart: unless-stopped
+    networks:
+      - external
+    environment:
+      CROWDSEC_BOUNCER_API_KEY: ${CROWDSEC_BOUNCER_API_KEY}
+      CROWDSEC_AGENT_HOST: crowdsec:8080
 
 volumes:
   nextcloud_html:
@@ -259,6 +288,19 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/minio
+  traefik_logs:
+  crowdsec_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/crowdsec/data
+  crowdsec_config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/crowdsec/config
 
 networks:
   external:
