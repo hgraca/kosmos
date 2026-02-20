@@ -58,7 +58,6 @@ services:
       - "--entrypoints.websecure.address=:443"  # HTTPS
       - "--entrypoints.websecure.forwardedHeaders.trustedIPs=127.0.0.1/32,::1/128"
       - "--accesslog=true"
-      - "--accesslog.filepath=/var/log/traefik/access.log"
       - "--api=true"
       - "--api.dashboard=true"
     ports:
@@ -77,7 +76,6 @@ services:
       - ./traefik/headers.yml:/etc/traefik/headers.yml:ro
       - ./traefik/blocklist.yml:/etc/traefik/blocklist.yml:ro
       - ./traefik/crowdsec.yml:/etc/traefik/crowdsec.yml:ro
-      - traefik_logs:/var/log/traefik
 
   web:
     image: fholzer/nginx-brotli:v1.28.0
@@ -231,7 +229,7 @@ services:
       COLLECTIONS: "crowdsecurity/traefik"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - traefik_logs:/var/log/traefik:ro
+      - logs:/logs:ro
       - crowdsec_data:/var/lib/crowdsec/data
       - crowdsec_config:/etc/crowdsec
       - ./crowdsec/acquis.yml:/etc/crowdsec/acquis.yaml:ro
@@ -245,6 +243,16 @@ services:
     environment:
       CROWDSEC_BOUNCER_API_KEY: ${CROWDSEC_BOUNCER_API_KEY}
       CROWDSEC_AGENT_HOST: crowdsec:8080
+
+  vector:
+    image: timberio/vector:0.38.0-alpine
+    container_name: vector
+    restart: unless-stopped
+    command: ["-c", "/etc/vector/vector.toml"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - logs:/logs
+      - ./vector/vector.toml:/etc/vector/vector.toml:ro
 
 volumes:
   nextcloud_html:
@@ -289,7 +297,6 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/minio
-  traefik_logs:
   crowdsec_data:
     driver: local
     driver_opts:
@@ -302,6 +309,12 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/crowdsec/config
+  logs:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/logs
 
 networks:
   external:

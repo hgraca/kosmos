@@ -1,0 +1,9 @@
+[sources.docker_logs]
+type = "docker_logs"
+exclude_containers = ["vector"]
+
+[sinks.container_files]
+type = "file"
+inputs = ["docker_logs"]
+path = "/logs/{{ container_name }}.log"
+encoding.codec = "text"

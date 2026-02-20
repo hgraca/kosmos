@@ -22,9 +22,31 @@ if [[ -n "${CROWDSEC_BOUNCER_API_KEY:-}" ]]; then
   exit 0
 fi
 
-docker compose -f "${COMPOSE_FILE}" up -d crowdsec >/dev/null
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d crowdsec >/dev/null
 
-KEY="$(docker compose -f "${COMPOSE_FILE}" exec -T crowdsec cscli bouncers add traefik-bouncer -o raw)"
+KEY=""
+ATTEMPTS=30
+SLEEP_SECONDS=2
+for ((i=1; i<=ATTEMPTS; i++)); do
+  set +e
+  OUTPUT="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T crowdsec cscli bouncers add traefik-bouncer -o raw)"
+  STATUS=$?
+  set -e
+  if [[ ${STATUS} -eq 0 && -n "${OUTPUT}" ]]; then
+    KEY="$(printf '%s\n' "${OUTPUT}" | tail -n 1 | tr -d '\r')"
+    break
+  fi
+  if echo "${OUTPUT}" | grep -q "already exists"; then
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T crowdsec cscli bouncers delete traefik-bouncer >/dev/null 2>&1 || true
+    continue
+  fi
+  if echo "${OUTPUT}" | grep -qi "failed to connect to database\\|create.*table.*already exists\\|connection refused"; then
+    sleep "${SLEEP_SECONDS}"
+    continue
+  fi
+  sleep "${SLEEP_SECONDS}"
+done
+
 if [[ -z "${KEY}" ]]; then
   echo "Failed to generate CrowdSec bouncer key." >&2
   exit 1

@@ -69,6 +69,8 @@ init-folders:
 	mkdir -p $(STORAGE_PATH)/crowdsec/config
 	sudo chown -R 999:999 $(STORAGE_PATH)/crowdsec/config
 
+	mkdir -p $(STORAGE_PATH)/logs
+
 init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
 		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
