@@ -249,10 +249,24 @@ services:
     container_name: vector
     restart: unless-stopped
     command: ["-c", "/etc/vector/vector.toml"]
+    labels:
+      - "ofelia.job-exec.vector-log-prune.schedule=@daily"
+      - "ofelia.job-exec.vector-log-prune.command=/bin/sh -c 'find /logs -type f -name \"*.log\" -mtime +7 -delete'"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - logs:/logs
       - ./vector/vector.toml:/etc/vector/vector.toml:ro
+
+  ofelia:
+    image: mcuadros/ofelia:0.3.20
+    container_name: ofelia
+    restart: unless-stopped
+    command: ["daemon", "--docker"]
+    labels:
+      - "ofelia.job-local.keepalive.schedule=@hourly"
+      - "ofelia.job-local.keepalive.command=/bin/true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
 volumes:
   nextcloud_html:
