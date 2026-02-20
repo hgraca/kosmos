@@ -2,8 +2,13 @@
 type = "docker_logs"
 exclude_containers = ["vector"]
 
+[transforms.add_log_date]
+type = "remap"
+inputs = ["docker_logs"]
+source = ".file_date, err = format_timestamp(now(), \"%Y-%m-%d\")\nif err != null { .file_date = \"unknown\" }"
+
 [sinks.container_files]
 type = "file"
-inputs = ["docker_logs"]
-path = "/logs/{{ container_name }}.log"
+inputs = ["add_log_date"]
+path = "/logs/{{ container_name }}.{{ file_date }}.log"
 encoding.codec = "text"
