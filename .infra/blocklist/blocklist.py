@@ -10,6 +10,8 @@ DEFAULT_URLS = [
     "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset",
     "https://feodotracker.abuse.ch/downloads/ipblocklist.txt",
 ]
+DEFAULT_COUNTRY_CODES = ["ru", "by", "ir", "hu", "sk", "cn"]
+COUNTRY_URL_TEMPLATE = "https://www.ipdeny.com/ipblocks/data/aggregated/{code}-aggregated.zone"
 
 
 def _parse_line(line):
@@ -44,15 +46,33 @@ def fetch_blocklist(urls):
     return networks
 
 
+def fetch_country_blocklist(country_codes):
+    networks = []
+    for code in country_codes:
+        url = COUNTRY_URL_TEMPLATE.format(code=code.lower())
+        try:
+            with urllib.request.urlopen(url, timeout=10) as resp:
+                data = resp.read().decode("utf-8", errors="replace")
+        except Exception:
+            continue
+        for raw in data.splitlines():
+            net = _parse_line(raw)
+            if net is not None:
+                networks.append(net)
+    return networks
+
+
 class BlocklistState:
-    def __init__(self, urls, refresh_seconds):
+    def __init__(self, urls, refresh_seconds, country_codes):
         self.urls = urls
         self.refresh_seconds = refresh_seconds
+        self.country_codes = country_codes
         self.networks = []
         self.lock = threading.Lock()
 
     def refresh(self):
         networks = fetch_blocklist(self.urls)
+        networks.extend(fetch_country_blocklist(self.country_codes))
         with self.lock:
             self.networks = networks
 
@@ -111,10 +131,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def main():
     urls_env = os.getenv("BLOCKLIST_URLS", "")
     urls = [u.strip() for u in urls_env.split(",") if u.strip()] or DEFAULT_URLS
+    countries_env = os.getenv("GEOIP_BLOCK_COUNTRIES", "")
+    country_codes = [c.strip().lower() for c in countries_env.split(",") if c.strip()] or DEFAULT_COUNTRY_CODES
     refresh_seconds = int(os.getenv("BLOCKLIST_REFRESH_SECONDS", "3600"))
     port = int(os.getenv("BLOCKLIST_PORT", "8080"))
 
-    state = BlocklistState(urls, refresh_seconds)
+    state = BlocklistState(urls, refresh_seconds, country_codes)
     state.refresh()
     state.start_refresher()
     Handler.state = state
