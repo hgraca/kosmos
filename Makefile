@@ -134,5 +134,11 @@ config:
 	@echo "Compose validation passed."
 
 .test-policy:
-	@echo "Running policy validation..."
-	@PYTHONWARNINGS=ignore ./tests/policy-validator.py
+	@echo "Running policy validation (OPA)..."
+	@docker run --rm \
+		-v "$(PWD):/repo:ro" \
+		openpolicyagent/opa:0.64.1 \
+		eval --format pretty --fail-defined \
+		-d /repo/tests/policy.rego \
+		-i /repo/.infra/docker-compose.yml \
+		'data.kosmos.deny[_]'
