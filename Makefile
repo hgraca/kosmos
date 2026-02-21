@@ -29,7 +29,7 @@ purge:
 	docker volume ls -q --filter label=com.docker.compose.project=kosmos | xargs -r docker volume rm -f
 	docker run --rm -v ${STORAGE_PATH}:/storage alpine:3.20.3 sh -c 'rm -rf /storage/*'
 	rm -rf ${CERTIFICATES_LOCATION}
-	bash .infra/scripts/clear-crowdsec-bouncer-key.sh
+	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
 test: purge .test-compose .test-policy .test-secrets .up
 
@@ -92,7 +92,7 @@ config:
 	fi
 
 .init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
-	bash .infra/scripts/generate-crowdsec-bouncer-key.sh
+	bash .infra/crowdsec/generate-crowdsec-bouncer-key.sh
 
 .init-db-forgejo:  ## Create DBs/users for forgejo if missing
 	bash .infra/forgejo/init-forgejo-db.sh
