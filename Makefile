@@ -45,6 +45,7 @@ config:
 	$(MAKE) .init-folders
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
+	$(MAKE) .init-db-forgejo
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 
@@ -60,6 +61,9 @@ config:
 	mkdir -p $(STORAGE_PATH)/nextcloud/config
 	mkdir -p $(STORAGE_PATH)/nextcloud/apps
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
+
+	mkdir -p $(STORAGE_PATH)/forgejo/data
+	mkdir -p $(STORAGE_PATH)/forgejo/config
 
 	mkdir -p $(STORAGE_PATH)/postgres
 
@@ -87,6 +91,9 @@ config:
 
 .init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
 	bash .infra/scripts/generate-crowdsec-bouncer-key.sh
+
+.init-db-forgejo:
+	bash .infra/forgejo/init-forgejo-db.sh
 
 .test-compose:
 	@echo "Validating .infra/docker-compose.yml..."

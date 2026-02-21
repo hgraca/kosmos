@@ -8,6 +8,15 @@ To test the project while developing, run `make test`
 ## Manual steps
 - Update Nextcloud `config.php` with the settings below.
 - Authentik (SSO): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then create an OIDC Provider + Application for each service (e.g. Sentry, Git).
+- Forgejo 
+  - storage: ensure `${STORAGE_PATH}/forgejo/data` and `${STORAGE_PATH}/forgejo/config` exist and are owned by UID/GID 1000.
+  - Authentik OIDC: in Authentik, create an OIDC Provider + Application for Forgejo.
+  - Authentik OIDC: set redirect URI to `https://forgejo.kosmos.local/user/oauth2/authentik/callback`.
+  - Authentik OIDC: copy the Client ID, Client Secret, and the OpenID Connect discovery URL from Authentik.
+  - Authentik OIDC: in Forgejo (admin user) go to Site Administration -> Authentication Sources -> Add Authentication Source.
+  - Authentik OIDC: set Authentication type `OAuth2`, Authentication name `authentik`, OAuth2 provider `OpenID Connect`.
+  - Authentik OIDC: set Client ID / Client Secret, OpenID Connect Auto Discovery URL, and Scopes `openid profile email`.
+  - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/scripts/init-forgejo-db.sh`.
 - Nextcloud SSO (Social Login):
     - Install the "Social login" app in Nextcloud.
     - In Authentik, create an OIDC Provider + Application for Nextcloud.
@@ -20,6 +29,7 @@ To test the project while developing, run `make test`
         - Scopes: `openid profile email`
 - If you skip `make up`, run `bash .infra/scripts/init-nextcloud-db.sh` and `bash .infra/scripts/init-authentik-db.sh` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
+- Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit.
 
 ### Nextcloud config:
 ```php
