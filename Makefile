@@ -45,9 +45,7 @@ config:
 	$(MAKE) .init-folders
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
-	$(MAKE) .init-db-nextcloud
-	$(MAKE) .init-db-authentik
-	$(MAKE) .init-db-forgejo
+	$(MAKE) .init-db
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 
@@ -93,6 +91,11 @@ config:
 
 .init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
 	bash .infra/crowdsec/generate-crowdsec-bouncer-key.sh
+
+.init-db:
+	$(MAKE) .init-db-nextcloud
+	$(MAKE) .init-db-authentik
+	$(MAKE) .init-db-forgejo
 
 .init-db-forgejo:  ## Create DBs/users for forgejo if missing
 	bash .infra/forgejo/init-forgejo-db.sh
