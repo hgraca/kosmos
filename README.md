@@ -19,6 +19,7 @@ To test the project while developing, run `make test`
         - Discovery URL / Issuer: the issuer URL from Authentik for the Nextcloud application
         - Scopes: `openid profile email`
 - If you skip `make up`, run `bash .infra/scripts/init-nextcloud-db.sh` and `bash .infra/scripts/init-authentik-db.sh` to provision DB users and databases.
+- Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 
 ### Nextcloud config:
 ```php
