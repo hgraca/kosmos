@@ -1,28 +1,98 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -z "${POSTGRES_USER:-}" ] || [ -z "${POSTGRES_PASSWORD:-}" ]; then
-  echo "POSTGRES_USER and POSTGRES_PASSWORD must be set."
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
+ENV_FILE="${ROOT_DIR}/.env"
+
+if [[ ! -f "${ENV_FILE}" ]]; then
+  echo "Missing .env at ${ENV_FILE}" >&2
   exit 1
 fi
 
-if [ -z "${FORGEJO_DB:-}" ] || [ -z "${FORGEJO_DB_USER:-}" ] || [ -z "${FORGEJO_DB_PASSWORD:-}" ]; then
-  echo "FORGEJO_DB, FORGEJO_DB_USER, and FORGEJO_DB_PASSWORD must be set."
+# shellcheck disable=SC1090
+set -a
+source "${ENV_FILE}"
+set +a
+
+if [[ -z "${POSTGRES_USER:-}" || -z "${POSTGRES_DB:-}" ]]; then
+  echo "POSTGRES_USER/POSTGRES_DB must be set in .env" >&2
+  exit 1
+fi
+if [[ -z "${FORGEJO_DB:-}" || -z "${FORGEJO_DB_USER:-}" || -z "${FORGEJO_DB_PASSWORD:-}" ]]; then
+  echo "FORGEJO_DB/FORGEJO_DB_USER/FORGEJO_DB_PASSWORD must be set in .env" >&2
   exit 1
 fi
 
-echo "Ensuring Forgejo database and user exist..."
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d db >/dev/null
 
-docker exec \
-  -e PGPASSWORD="${POSTGRES_PASSWORD}" \
-  db \
-  psql -U "${POSTGRES_USER}" -d postgres -v ON_ERROR_STOP=1 \
-  -c "DO \$\$ BEGIN
-        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${FORGEJO_DB_USER}') THEN
-          CREATE ROLE ${FORGEJO_DB_USER} LOGIN PASSWORD '${FORGEJO_DB_PASSWORD}';
-        END IF;
-      END \$\$;" \
-  -c "SELECT 'CREATE DATABASE ${FORGEJO_DB}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${FORGEJO_DB}')\\gexec" \
-  -c "GRANT ALL PRIVILEGES ON DATABASE ${FORGEJO_DB} TO ${FORGEJO_DB_USER};"
+ATTEMPTS=30
+SLEEP_SECONDS=2
+for ((i=1; i<=ATTEMPTS; i++)); do
+  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
+    break
+  fi
+  sleep "${SLEEP_SECONDS}"
+  if [[ $i -eq ${ATTEMPTS} ]]; then
+    echo "Postgres not ready after ${ATTEMPTS} attempts" >&2
+    exit 1
+  fi
+done
 
-echo "Forgejo database bootstrap complete."
+PSQL_ATTEMPTS=20
+PSQL_SLEEP_SECONDS=2
+for ((i=1; i<=PSQL_ATTEMPTS; i++)); do
+  set +e
+  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+    psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<SQL_EOF
+DO \$\$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '${FORGEJO_DB_USER}') THEN
+    CREATE ROLE "${FORGEJO_DB_USER}" LOGIN PASSWORD '${FORGEJO_DB_PASSWORD}';
+  END IF;
+END\$\$;
+SQL_EOF
+  STATUS=$?
+  if [[ ${STATUS} -ne 0 ]]; then
+    set -e
+    sleep "${PSQL_SLEEP_SECONDS}"
+    continue
+  fi
+
+  DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+    psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT 1 FROM pg_database WHERE datname='${FORGEJO_DB}'")"
+  STATUS=$?
+  if [[ ${STATUS} -ne 0 ]]; then
+    set -e
+    sleep "${PSQL_SLEEP_SECONDS}"
+    continue
+  fi
+
+  if [[ "${DB_EXISTS}" != "1" ]]; then
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+      createdb -U "${POSTGRES_USER}" -O "${FORGEJO_DB_USER}" "${FORGEJO_DB}"
+    STATUS=$?
+    if [[ ${STATUS} -ne 0 ]]; then
+      set -e
+      sleep "${PSQL_SLEEP_SECONDS}"
+      continue
+    fi
+  fi
+
+  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+    psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
+    -c "ALTER DATABASE \"${FORGEJO_DB}\" OWNER TO \"${FORGEJO_DB_USER}\";" \
+    -c "GRANT ALL PRIVILEGES ON DATABASE \"${FORGEJO_DB}\" TO \"${FORGEJO_DB_USER}\";"
+  STATUS=$?
+  set -e
+  if [[ ${STATUS} -eq 0 ]]; then
+    echo "Forgejo DB/user ensured."
+    break
+  fi
+
+  if [[ $i -eq ${PSQL_ATTEMPTS} ]]; then
+    echo "Failed to apply Forgejo DB init SQL after ${PSQL_ATTEMPTS} attempts" >&2
+    exit 1
+  fi
+  sleep "${PSQL_SLEEP_SECONDS}"
+done

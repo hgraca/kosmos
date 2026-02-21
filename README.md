@@ -16,7 +16,7 @@ To test the project while developing, run `make test`
   - Authentik OIDC: in Forgejo (admin user) go to Site Administration -> Authentication Sources -> Add Authentication Source.
   - Authentik OIDC: set Authentication type `OAuth2`, Authentication name `authentik`, OAuth2 provider `OpenID Connect`.
   - Authentik OIDC: set Client ID / Client Secret, OpenID Connect Auto Discovery URL, and Scopes `openid profile email`.
-  - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/scripts/init-forgejo-db.sh`.
+  - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/forgejo/init-forgejo-db.sh`.
 - Nextcloud SSO (Social Login):
     - Install the "Social login" app in Nextcloud.
     - In Authentik, create an OIDC Provider + Application for Nextcloud.
@@ -29,7 +29,10 @@ To test the project while developing, run `make test`
         - Scopes: `openid profile email`
 - If you skip `make up`, run `bash .infra/scripts/init-nextcloud-db.sh` and `bash .infra/scripts/init-authentik-db.sh` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
-- Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit.
+- Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
+- Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit with SMTP auth.
+- Nextcloud email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
+- Authentik email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 
 ### Nextcloud config:
 ```php

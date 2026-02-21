@@ -447,6 +447,8 @@ services:
       FORGEJO__mailer__PROTOCOL: smtp
       FORGEJO__mailer__SMTP_ADDR: mailpit
       FORGEJO__mailer__SMTP_PORT: "1025"
+      FORGEJO__mailer__USER: ${MAILPIT_SMTP_USER}
+      FORGEJO__mailer__PASSWD: ${MAILPIT_SMTP_PASSWORD}
       FORGEJO__security__SECRET_KEY: ${FORGEJO_SECRET_KEY}
       FORGEJO__security__INSTALL_LOCK: "true"
     volumes:
@@ -487,6 +489,10 @@ services:
     restart: unless-stopped
     networks:
       - app_net
+    environment:
+      MP_UI_AUTH: "${MAILPIT_UI_USER}:${MAILPIT_UI_PASSWORD}"
+      MP_SMTP_AUTH: "${MAILPIT_SMTP_USER}:${MAILPIT_SMTP_PASSWORD}"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
@@ -496,7 +502,7 @@ services:
       - "traefik.http.routers.mailpit.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8025/ || exit 1"]
+      test: ["CMD-SHELL", "wget --spider -q http://${MAILPIT_UI_USER}:${MAILPIT_UI_PASSWORD}@127.0.0.1:8025/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
