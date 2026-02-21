@@ -31,7 +31,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/scripts/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .up
+test: purge .test-compose .test-policy .test-secrets .up
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -142,3 +142,10 @@ config:
 		-d /repo/tests/policy.rego \
 		-i /repo/.infra/docker-compose.yml \
 		'data.kosmos.deny[_]'
+
+.test-secrets:
+	@echo "Running secret scan (gitleaks)..."
+	@docker run --rm \
+		-v "$(PWD):/repo:ro" \
+		zricethezav/gitleaks:v8.30.0 \
+		detect --source=/repo --no-git --redact --exit-code 1
