@@ -5,7 +5,22 @@ Self-hosted cloud backed by nextcloud
 
 To test the project while developing, run `make test`
 
-### TODO Custom config:
+## Manual steps
+- Update Nextcloud `config.php` with the settings below.
+- Authentik (SSO): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then create an OIDC Provider + Application for each service (e.g. Sentry, Git).
+- Nextcloud SSO (Social Login):
+    - Install the "Social login" app in Nextcloud.
+    - In Authentik, create an OIDC Provider + Application for Nextcloud.
+    - Set the Authentik redirect URI to `https://kosmos.local/apps/sociallogin/custom_oidc/auth`.
+    - In Nextcloud Admin -> Social login, add a Custom OpenID Connect provider:
+        - Identifier: `authentik`
+        - Name: `Kosmos SSO`
+        - Client ID / Client Secret: from Authentik
+        - Discovery URL / Issuer: the issuer URL from Authentik for the Nextcloud application
+        - Scopes: `openid profile email`
+- If you skip `make up`, run `bash .infra/scripts/init-nextcloud-db.sh` and `bash .infra/scripts/init-authentik-db.sh` to provision DB users and databases.
+
+### Nextcloud config:
 ```php
 // /var/www/html/config/config.php
 

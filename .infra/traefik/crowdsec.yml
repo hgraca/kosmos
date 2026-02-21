@@ -1,6 +1,3 @@
 http:
   middlewares:
-    crowdsec-bouncer:
-      forwardAuth:
-        address: http://crowdsec-traefik-bouncer:8080/api/v1/forwardAuth
-        trustForwardHeader: true
+    crowdsec-bouncer: {}

@@ -22,11 +22,12 @@ up:
 	sleep 3
 
 down:
-	docker compose --env-file .env -f .infra/docker-compose.yml down
+	docker compose --env-file .env -f .infra/docker-compose.yml down --remove-orphans
 
 purge:
-	docker compose --env-file .env -f .infra/docker-compose.yml down -v
-	sudo rm -rf ./storage/*
+	docker compose --env-file .env -f .infra/docker-compose.yml down -v --remove-orphans
+	docker volume ls -q --filter label=com.docker.compose.project=kosmos | xargs -r docker volume rm -f
+	docker run --rm -v ${STORAGE_PATH}:/storage alpine:3.20.3 sh -c 'rm -rf /storage/*'
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/scripts/clear-crowdsec-bouncer-key.sh
 
@@ -40,10 +41,10 @@ config:
 #
 
 .up:
-	$(MAKE) init-hosts
-	$(MAKE) init-folders
-	$(MAKE) init-local-certificates
-	$(MAKE) init-crowdsec-bouncer
+	$(MAKE) .init-hosts
+	$(MAKE) .init-folders
+	$(MAKE) .init-local-certificates
+	$(MAKE) .init-crowdsec-bouncer
 
 	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 
@@ -56,31 +57,22 @@ config:
 
 .init-folders:
 	mkdir -p $(STORAGE_PATH)/nextcloud/html
-	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/html
 	mkdir -p $(STORAGE_PATH)/nextcloud/config
-	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/config
 	mkdir -p $(STORAGE_PATH)/nextcloud/apps
-	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/apps
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
-	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/data
 
 	mkdir -p $(STORAGE_PATH)/postgres
-	sudo chown -R 999:999 $(STORAGE_PATH)/postgres
 
 	mkdir -p $(STORAGE_PATH)/redis
-	sudo chown -R 999:999 $(STORAGE_PATH)/redis
 
 	mkdir -p $(STORAGE_PATH)/minio
-	sudo chown -R 999:999 $(STORAGE_PATH)/minio
 
 	mkdir -p $(STORAGE_PATH)/crowdsec/data
-	sudo chown -R 999:999 $(STORAGE_PATH)/crowdsec/data
 	mkdir -p $(STORAGE_PATH)/crowdsec/config
-	sudo chown -R 999:999 $(STORAGE_PATH)/crowdsec/config
 
 	mkdir -p $(STORAGE_PATH)/logs
 
-init-local-certificates:  ## Generate local certificates
+.init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
 		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
 		mkdir -p ${CERTIFICATES_LOCATION}; \
@@ -97,43 +89,44 @@ init-local-certificates:  ## Generate local certificates
 	bash .infra/scripts/generate-crowdsec-bouncer-key.sh
 
 .test-compose:
-	@echo "Validating docker-compose.yml..."
+	@echo "Validating .infra/docker-compose.yml..."
 
 	@echo "Checking for forbidden 'latest' tags..."
-	@if grep -E 'image:.*:latest' docker-compose.yml; then \
+	@if grep -E 'image:.*:latest' .infra/docker-compose.yml; then \
 		echo "ERROR: 'latest' image tags are forbidden."; \
 		exit 1; \
 	fi
 
 	@echo "Checking for exposed database/cache ports..."
-	@if grep -A5 'postgres' docker-compose.yml | grep 'ports:'; then \
+	@if grep -A5 'postgres' .infra/docker-compose.yml | grep 'ports:'; then \
 		echo "ERROR: PostgreSQL must not expose ports."; \
 		exit 1; \
 	fi
 
-	@if grep -A5 'redis' docker-compose.yml | grep 'ports:'; then \
+	@if grep -A5 'redis' .infra/docker-compose.yml | grep 'ports:'; then \
 		echo "ERROR: Redis must not expose ports."; \
 		exit 1; \
 	fi
 
 	@echo "Checking that only reverse proxy exposes ports..."
-	@if grep -E 'ports:' docker-compose.yml | grep -v 'traefik'; then \
-		echo "ERROR: Only reverse proxy may expose ports."; \
-		exit 1; \
-	fi
+	@awk '\
+		/^services:/ { in_services=1; next } \
+		in_services && /^[[:space:]]{2}[A-Za-z0-9_-]+:$$/ { svc=$$1; sub(":", "", svc) } \
+		in_services && /^[[:space:]]{4}ports:/ { if (svc != "traefik") { print "ERROR: Only reverse proxy may expose ports."; exit 1 } } \
+	' .infra/docker-compose.yml
 
 	@echo "Checking zero-trust network segmentation..."
-	@if ! grep -q 'proxy_net' docker-compose.yml; then \
+	@if ! grep -q 'proxy_net' .infra/docker-compose.yml; then \
 		echo "ERROR: proxy_net missing."; \
 		exit 1; \
 	fi
 
-	@if ! grep -q 'app_net' docker-compose.yml; then \
+	@if ! grep -q 'app_net' .infra/docker-compose.yml; then \
 		echo "ERROR: app_net missing."; \
 		exit 1; \
 	fi
 
-	@if ! grep -q 'data_net' docker-compose.yml; then \
+	@if ! grep -q 'data_net' .infra/docker-compose.yml; then \
 		echo "ERROR: data_net missing."; \
 		exit 1; \
 	fi
@@ -142,4 +135,4 @@ init-local-certificates:  ## Generate local certificates
 
 .test-policy:
 	@echo "Running policy validation..."
-	@./tests/policy-validator.py
+	@PYTHONWARNINGS=ignore ./tests/policy-validator.py
