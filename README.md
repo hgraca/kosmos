@@ -1,6 +1,10 @@
 # Kosmos
 Self-hosted cloud backed by nextcloud
 
+## Contributing
+
+To test the project while developing, run `make test`
+
 ### TODO Custom config:
 ```php
 // /var/www/html/config/config.php

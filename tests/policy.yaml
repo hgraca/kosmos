@@ -1,0 +1,110 @@
+version: 1
+policy_name: infrastructure_governance
+mode: enforce
+
+environment:
+  single_compose_file: true
+  forbid_profiles: true
+  production_only: true
+
+images:
+  forbid_tags:
+    - latest
+  require_fixed_tags: true
+
+services:
+  require_restart_policy: true
+  require_healthcheck: true
+  require_resource_limits: true
+  forbid_privileged: true
+  forbid_host_network: true
+  forbid_cap_add_all: true
+  require_non_root_user: true
+  enforce_read_only_root_fs: recommended
+
+  ingress:
+    only_service_with_published_ports: traefik
+    forbid_published_ports_for:
+      - postgres
+      - redis
+
+  required_services:
+    - traefik
+    - nextcloud
+    - postgres
+    - redis
+    - authentik
+
+network:
+  required_networks:
+    - proxy_net
+    - app_net
+    - data_net
+
+  segmentation_rules:
+    traefik:
+      must_connect:
+        - proxy_net
+        - app_net
+      must_not_connect:
+        - data_net
+
+    postgres:
+      must_connect:
+        - data_net
+      must_not_connect:
+        - proxy_net
+
+    redis:
+      must_connect:
+        - data_net
+      must_not_connect:
+        - proxy_net
+
+    nextcloud:
+      must_connect:
+        - app_net
+        - data_net
+
+    authentik:
+      must_connect:
+        - app_net
+
+  forbid_service_connected_to_all_networks: true
+  forbid_implicit_default_bridge: true
+
+volumes:
+  require_named_volumes: true
+  forbid_anonymous_volumes: true
+
+security:
+  require_tls: true
+  require_secrets_externalized: true
+  forbid_hardcoded_credentials: true
+  forbid_empty_passwords: true
+
+health:
+  required_health_conditions:
+    - containers_running
+    - healthchecks_passing
+    - no_restart_loops
+    - reverse_proxy_responsive
+    - database_reachable
+    - cache_reachable
+    - identity_provider_reachable
+    - no_critical_log_errors
+
+foss:
+  require_open_source: true
+  require_documented_api: true
+  forbid_saas_dependency: true
+
+determinism:
+  require_explicit_networks: true
+  require_explicit_volumes: true
+  require_explicit_restart_policy: true
+  compose_idempotent: true
+
+validation:
+  max_fix_iterations: 100
+  mandatory_make_test: true

@@ -15,12 +15,7 @@ ifneq (,$(wildcard .env))
 endif
 
 up:
-	$(MAKE) init-hosts
-	$(MAKE) init-folders
-	$(MAKE) init-local-certificates
-	$(MAKE) init-crowdsec-bouncer
-
-	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+	$(MAKE) .up
 	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
@@ -35,17 +30,31 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/scripts/clear-crowdsec-bouncer-key.sh
 
+test: purge .test-compose .test-policy .up
+
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
 
-init-hosts: ## Set up project services in hosts file
+########################################################################################################################
+# Hidden
+#
+
+.up:
+	$(MAKE) init-hosts
+	$(MAKE) init-folders
+	$(MAKE) init-local-certificates
+	$(MAKE) init-crowdsec-bouncer
+
+	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+
+.init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | sudo tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 
-init-folders:
+.init-folders:
 	mkdir -p $(STORAGE_PATH)/nextcloud/html
 	sudo chown -R 33:33 $(STORAGE_PATH)/nextcloud/html
 	mkdir -p $(STORAGE_PATH)/nextcloud/config
@@ -84,5 +93,53 @@ init-local-certificates:  ## Generate local certificates
 		echo "Certificates already exist at: ${CERTIFICATES_LOCATION}"; \
 	fi
 
-init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
+.init-crowdsec-bouncer:  ## Generate CrowdSec bouncer API key if missing
 	bash .infra/scripts/generate-crowdsec-bouncer-key.sh
+
+.test-compose:
+	@echo "Validating docker-compose.yml..."
+
+	@echo "Checking for forbidden 'latest' tags..."
+	@if grep -E 'image:.*:latest' docker-compose.yml; then \
+		echo "ERROR: 'latest' image tags are forbidden."; \
+		exit 1; \
+	fi
+
+	@echo "Checking for exposed database/cache ports..."
+	@if grep -A5 'postgres' docker-compose.yml | grep 'ports:'; then \
+		echo "ERROR: PostgreSQL must not expose ports."; \
+		exit 1; \
+	fi
+
+	@if grep -A5 'redis' docker-compose.yml | grep 'ports:'; then \
+		echo "ERROR: Redis must not expose ports."; \
+		exit 1; \
+	fi
+
+	@echo "Checking that only reverse proxy exposes ports..."
+	@if grep -E 'ports:' docker-compose.yml | grep -v 'traefik'; then \
+		echo "ERROR: Only reverse proxy may expose ports."; \
+		exit 1; \
+	fi
+
+	@echo "Checking zero-trust network segmentation..."
+	@if ! grep -q 'proxy_net' docker-compose.yml; then \
+		echo "ERROR: proxy_net missing."; \
+		exit 1; \
+	fi
+
+	@if ! grep -q 'app_net' docker-compose.yml; then \
+		echo "ERROR: app_net missing."; \
+		exit 1; \
+	fi
+
+	@if ! grep -q 'data_net' docker-compose.yml; then \
+		echo "ERROR: data_net missing."; \
+		exit 1; \
+	fi
+
+	@echo "Compose validation passed."
+
+.test-policy:
+	@echo "Running policy validation..."
+	@./tests/policy-validator.py
