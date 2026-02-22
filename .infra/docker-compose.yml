@@ -63,8 +63,10 @@ services:
     container_name: traefik
     restart: unless-stopped
     networks:
-      - proxy_net
-      - app_net
+      proxy_net: {}
+      app_net:
+        aliases:
+          - authentik.kosmos.local
     command:
 #      - "--log.level=DEBUG"
       - "--providers.docker=true"
@@ -383,12 +385,32 @@ services:
       AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
+      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
+      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
+      KOSMOS_SSO_PASSWORD: ${KOSMOS_SSO_PASSWORD}
+      AUTHENTIK_FORGEJO_CLIENT_ID: ${AUTHENTIK_FORGEJO_CLIENT_ID}
+      AUTHENTIK_FORGEJO_CLIENT_SECRET: ${AUTHENTIK_FORGEJO_CLIENT_SECRET}
+      AUTHENTIK_NEXTCLOUD_CLIENT_ID: ${AUTHENTIK_NEXTCLOUD_CLIENT_ID}
+      AUTHENTIK_NEXTCLOUD_CLIENT_SECRET: ${AUTHENTIK_NEXTCLOUD_CLIENT_SECRET}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.authentik.entrypoints=websecure"
+      - "traefik.http.routers.authentik.rule=Host(`authentik.kosmos.local`)"
+      - "traefik.http.routers.authentik.tls=true"
+      - "traefik.http.routers.authentik.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.services.authentik.loadbalancer.server.port=9000"
     depends_on:
       db:
         condition: service_healthy
       cache:
         condition: service_healthy
     command: ["server"]
+    volumes:
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/authentik/kosmos-sso-blueprint.yaml
+        target: /blueprints/custom/kosmos-sso-blueprint.yaml
+        read_only: true
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:9000/\")' >/dev/null 2>&1"]
       interval: 30s

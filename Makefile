@@ -18,6 +18,7 @@ up:
 	$(MAKE) .up
 	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
+	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
 	xdg-open "http://forgejo.kosmos.local"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
@@ -26,6 +27,7 @@ up:
 		xdg-open "https://mailpit.kosmos.local"; \
 	fi
 	sleep 3
+	$(MAKE) show-sso-user
 
 down:
 	docker compose --env-file .env -f .infra/docker-compose.yml down --remove-orphans
@@ -37,10 +39,24 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
+
+show-sso-user:
+	@set -euo pipefail; \
+		if [ -z "$${KOSMOS_SSO_USER:-}" ]; then \
+			echo "KOSMOS_SSO_USER is not set in .env"; \
+			exit 1; \
+		fi; \
+		echo "Default SSO user: $${KOSMOS_SSO_USER}"; \
+		if [ -n "$${KOSMOS_SSO_EMAIL:-}" ]; then \
+			echo "Default SSO email: $${KOSMOS_SSO_EMAIL}"; \
+		fi; \
+		if [ -n "$${KOSMOS_SSO_PASSWORD:-}" ]; then \
+			echo "Default SSO email: $${KOSMOS_SSO_PASSWORD}"; \
+		fi
 
 ########################################################################################################################
 # Hidden
@@ -57,11 +73,13 @@ config:
 	$(MAKE) .init-db
 
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+	$(MAKE) .init-sso
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    authentik.kosmos.local' /etc/hosts || echo '127.0.0.1    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.1    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.1    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
@@ -126,6 +144,20 @@ config:
 
 .init-db-authentik:  ## Create DBs/users for Authentik if missing
 	bash .infra/authentik/init-authentik-db.sh
+
+.init-sso:
+	$(MAKE) .init-sso-authentik
+	$(MAKE) .init-sso-forgejo
+	$(MAKE) .init-sso-nextcloud
+
+.init-sso-authentik:
+	bash .infra/authentik/bootstrap-sso.sh
+
+.init-sso-forgejo:
+	bash .infra/forgejo/init-forgejo-oidc.sh
+
+.init-sso-nextcloud:
+	bash .infra/nextcloud/init-nextcloud-sso.sh
 
 .test-compose:
 	@echo "Validating .infra/docker-compose.yml..."
@@ -264,3 +296,33 @@ config:
 			exit 1; \
 		fi; \
 		echo "OK: Nextcloud installed and admin authentication succeeded."
+
+.test-sso:
+	@echo "Checking Authentik-backed SSO bootstrap..."
+	@set -euo pipefail; \
+		if [ -z "$${KOSMOS_SSO_USER:-}" ]; then \
+			echo "ERROR: KOSMOS_SSO_USER must be set."; \
+			exit 1; \
+		fi; \
+		for discovery_url in \
+			"https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
+			"https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration"; do \
+			code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$discovery_url"); \
+			if [ "$$code" -ne 200 ]; then \
+				echo "ERROR: $$discovery_url failed with HTTP $$code"; \
+				exit 1; \
+			fi; \
+		done; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T forgejo forgejo admin auth list --config /var/lib/gitea/custom/conf/app.ini | awk -F'\t' 'NR>1 && $$2=="authentik"{found=1} END{exit found?0:1}'; then \
+			echo "ERROR: Forgejo is missing the Authentik OIDC source."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:app:get sociallogin custom_providers | grep -q '"name":"authentik"'; then \
+			echo "ERROR: Nextcloud Social Login is missing the Authentik OIDC provider."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then \
+			echo "ERROR: Authentik default SSO user is missing."; \
+			exit 1; \
+		fi; \
+		echo "OK: Authentik SSO bootstrap is configured for Forgejo and Nextcloud."

@@ -7,27 +7,15 @@ To test the project while developing, run `make test`
 
 ## Manual steps
 - Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).
+- SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo, then Kosmos configures both apps to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
-- Authentik (SSO): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then create an OIDC Provider + Application for each service (e.g. Sentry, Git).
+- Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
 - Forgejo 
   - storage: ensure `${STORAGE_PATH}/forgejo/data` and `${STORAGE_PATH}/forgejo/config` exist and are owned by UID/GID 1000.
-  - Authentik OIDC: in Authentik, create an OIDC Provider + Application for Forgejo.
-  - Authentik OIDC: set redirect URI to `https://forgejo.kosmos.local/user/oauth2/authentik/callback`.
-  - Authentik OIDC: copy the Client ID, Client Secret, and the OpenID Connect discovery URL from Authentik.
-  - Authentik OIDC: in Forgejo (admin user) go to Site Administration -> Authentication Sources -> Add Authentication Source.
-  - Authentik OIDC: set Authentication type `OAuth2`, Authentication name `authentik`, OAuth2 provider `OpenID Connect`.
-  - Authentik OIDC: set Client ID / Client Secret, OpenID Connect Auto Discovery URL, and Scopes `openid profile email`.
+  - Authentik OIDC source is configured automatically as `authentik`.
   - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/forgejo/init-forgejo-db.sh`.
 - Nextcloud SSO (Social Login):
-    - Install the "Social login" app in Nextcloud.
-    - In Authentik, create an OIDC Provider + Application for Nextcloud.
-    - Set the Authentik redirect URI to `https://kosmos.local/apps/sociallogin/custom_oidc/auth`.
-    - In Nextcloud Admin -> Social login, add a Custom OpenID Connect provider:
-        - Identifier: `authentik`
-        - Name: `Kosmos SSO`
-        - Client ID / Client Secret: from Authentik
-        - Discovery URL / Issuer: the issuer URL from Authentik for the Nextcloud application
-        - Scopes: `openid profile email`
+    - Social Login app + Authentik custom OIDC provider are configured automatically.
 - If you skip `make up`, run `make .init-db` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
