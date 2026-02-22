@@ -17,11 +17,6 @@ if grep -q '^CROWDSEC_BOUNCER_API_KEY=' "${ENV_FILE}"; then
   fi
 fi
 
-if [[ -n "${CROWDSEC_BOUNCER_API_KEY:-}" ]]; then
-  echo "CROWDSEC_BOUNCER_API_KEY already set in environment, nothing to do."
-  exit 0
-fi
-
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d crowdsec >/dev/null
 
 KEY=""

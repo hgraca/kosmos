@@ -19,6 +19,12 @@ up:
 	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
+	xdg-open "http://forgejo.kosmos.local"
+	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
+		xdg-open "https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local"; \
+	else \
+		xdg-open "https://mailpit.kosmos.local"; \
+	fi
 	sleep 3
 
 down:
@@ -31,7 +37,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up
+test: purge .test-compose .test-policy .test-secrets .up .test-urls
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -47,13 +53,15 @@ config:
 	$(MAKE) .init-crowdsec-bouncer
 	$(MAKE) .init-db
 
-	docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
-	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | sudo tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | sudo tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.1    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.1    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 
 .init-folders:
@@ -167,3 +175,30 @@ config:
 		-v "$(PWD):/repo:ro" \
 		zricethezav/gitleaks:v8.30.0 \
 		detect --source=/repo --no-git --redact --exit-code 1
+
+.test-urls:
+	@echo "Checking exposed URLs..."
+	@set -euo pipefail; \
+		mapfile -t hosts < <(grep -oE 'Host\(`[^`]+`\)' .infra/docker-compose.yml | sed -E 's/Host\(`([^`]+)`\)/\1/' | sort -u); \
+		if [ $${#hosts[@]} -eq 0 ]; then \
+			echo "ERROR: No exposed Host() rules found in compose labels."; \
+			exit 1; \
+		fi; \
+		for host in "$${hosts[@]}"; do \
+			url="https://$$host"; \
+			if [ "$$host" = "mailpit.kosmos.local" ]; then \
+				if [ -z "$${MAILPIT_UI_USER:-}" ] || [ -z "$${MAILPIT_UI_PASSWORD:-}" ]; then \
+					echo "ERROR: MAILPIT_UI_USER/MAILPIT_UI_PASSWORD are required to test $$url"; \
+					exit 1; \
+				fi; \
+				auth_header=$$(printf '%s' "$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}" | base64 -w 0); \
+				code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" "$$url"); \
+			else \
+				code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$url"); \
+			fi; \
+			if [ "$$code" -ne 200 ]; then \
+				echo "ERROR: $$url failed with HTTP $$code"; \
+				exit 1; \
+			fi; \
+			echo "OK: $$url -> HTTP $$code"; \
+		done

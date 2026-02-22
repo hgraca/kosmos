@@ -6,3 +6,4 @@
 - when you learn something new, or you are given a new rule to follow, add it to the LEARNED.md file
 - when new functionality is added that requires manual setup steps, document it in the README.md
 - when possible, reuse existing docker compose services, for example if a postgres db is needed by a service, it should use the existing db service
+- when we run `make up`, at the end, it must open all kosmos hostnames
