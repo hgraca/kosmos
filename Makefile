@@ -295,11 +295,18 @@ show-sso-user:
 			echo "ERROR: Nextcloud memcache.locking is not configured to Redis."; \
 			exit 1; \
 		fi; \
+		dashboard_code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/apps/dashboard/"); \
+		if [ "$$dashboard_code" -eq 403 ]; then \
+			echo "ERROR: Nextcloud route /apps/dashboard/ returned 403 (post-SSO redirect target is broken)."; \
+			exit 1; \
+		fi; \
 		echo "OK: Nextcloud installed and admin authentication succeeded."
 
 .test-sso:
 	@echo "Checking Authentik-backed SSO bootstrap..."
 	@set -euo pipefail; \
+		nextcloud_redirect_uri="https%3A%2F%2Fkosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"; \
+		forgejo_redirect_uri="https%3A%2F%2Fforgejo.kosmos.local%2Fuser%2Foauth2%2Fauthentik%2Fcallback"; \
 		if [ -z "$${KOSMOS_SSO_USER:-}" ]; then \
 			echo "ERROR: KOSMOS_SSO_USER must be set."; \
 			exit 1; \
@@ -325,4 +332,60 @@ show-sso-user:
 			echo "ERROR: Authentik default SSO user is missing."; \
 			exit 1; \
 		fi; \
+		nextcloud_location=$$(curl --silent --show-error --insecure --head "https://kosmos.local/apps/sociallogin/custom_oidc/authentik" | tr -d '\r' | awk 'tolower($$1)=="location:"{print $$2; exit}'); \
+		if [ -z "$$nextcloud_location" ]; then \
+			echo "ERROR: Nextcloud SSO endpoint did not return a redirect location."; \
+			exit 1; \
+		fi; \
+		if [[ "$$nextcloud_location" != https://authentik.kosmos.local/application/o/authorize/* ]]; then \
+			echo "ERROR: Nextcloud SSO did not redirect to public Authentik authorize URL."; \
+			echo "Location: $$nextcloud_location"; \
+			exit 1; \
+		fi; \
+		if [[ "$$nextcloud_location" != *"redirect_uri=$$nextcloud_redirect_uri"* ]]; then \
+			echo "ERROR: Nextcloud SSO redirect_uri is not the expected callback."; \
+			echo "Location: $$nextcloud_location"; \
+			exit 1; \
+		fi; \
+		forgejo_location=$$(curl --silent --show-error --insecure --head "https://forgejo.kosmos.local/user/oauth2/authentik" | tr -d '\r' | awk 'tolower($$1)=="location:"{print $$2; exit}'); \
+		if [ -z "$$forgejo_location" ]; then \
+			echo "ERROR: Forgejo SSO endpoint did not return a redirect location."; \
+			exit 1; \
+		fi; \
+		if [[ "$$forgejo_location" != https://authentik.kosmos.local/application/o/authorize/* ]]; then \
+			echo "ERROR: Forgejo SSO did not redirect to public Authentik authorize URL."; \
+			echo "Location: $$forgejo_location"; \
+			exit 1; \
+		fi; \
+		if [[ "$$forgejo_location" != *"redirect_uri=$$forgejo_redirect_uri"* ]]; then \
+			echo "ERROR: Forgejo SSO redirect_uri is not the expected callback."; \
+			echo "Location: $$forgejo_location"; \
+			exit 1; \
+		fi; \
+		nextcloud_body=$$(mktemp); \
+		nextcloud_code=$$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "$$nextcloud_body" --write-out "%{http_code}" "https://kosmos.local/apps/sociallogin/custom_oidc/authentik"); \
+		if [ "$$nextcloud_code" -ge 400 ]; then \
+			echo "ERROR: Nextcloud SSO login flow returned HTTP $$nextcloud_code"; \
+			rm -f "$$nextcloud_body"; \
+			exit 1; \
+		fi; \
+		if grep -qi "missing, invalid, or mismatching redirection URI" "$$nextcloud_body"; then \
+			echo "ERROR: Nextcloud SSO flow failed with redirect_uri mismatch."; \
+			rm -f "$$nextcloud_body"; \
+			exit 1; \
+		fi; \
+		rm -f "$$nextcloud_body"; \
+		forgejo_body=$$(mktemp); \
+		forgejo_code=$$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "$$forgejo_body" --write-out "%{http_code}" "https://forgejo.kosmos.local/user/oauth2/authentik"); \
+		if [ "$$forgejo_code" -ge 400 ]; then \
+			echo "ERROR: Forgejo SSO login flow returned HTTP $$forgejo_code"; \
+			rm -f "$$forgejo_body"; \
+			exit 1; \
+		fi; \
+		if grep -qi "missing, invalid, or mismatching redirection URI" "$$forgejo_body"; then \
+			echo "ERROR: Forgejo SSO flow failed with redirect_uri mismatch."; \
+			rm -f "$$forgejo_body"; \
+			exit 1; \
+		fi; \
+		rm -f "$$forgejo_body"; \
 		echo "OK: Authentik SSO bootstrap is configured for Forgejo and Nextcloud."

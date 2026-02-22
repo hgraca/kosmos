@@ -6,10 +6,7 @@ COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
 ENV_FILE="${ROOT_DIR}/.env"
 FORGEJO_CONFIG="/var/lib/gitea/custom/conf/app.ini"
 AUTH_SOURCE_NAME="authentik"
-DISCOVERY_URL="http://authentik:9000/application/o/kosmos-forgejo/.well-known/openid-configuration"
-AUTH_URL="https://authentik.kosmos.local/application/o/authorize/"
-TOKEN_URL="https://authentik.kosmos.local/application/o/token/"
-PROFILE_URL="https://authentik.kosmos.local/application/o/userinfo/"
+DISCOVERY_URL="https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
@@ -64,10 +61,6 @@ docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T forgejo \
   --key "${AUTHENTIK_FORGEJO_CLIENT_ID}" \
   --secret "${AUTHENTIK_FORGEJO_CLIENT_SECRET}" \
   --auto-discover-url "${DISCOVERY_URL}" \
-  --use-custom-urls true \
-  --custom-auth-url "${AUTH_URL}" \
-  --custom-token-url "${TOKEN_URL}" \
-  --custom-profile-url "${PROFILE_URL}" \
   --scopes openid \
   --scopes profile \
   --scopes email >/dev/null

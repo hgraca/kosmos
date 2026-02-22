@@ -484,9 +484,11 @@ services:
       FORGEJO__mailer__PASSWD: ${MAILPIT_SMTP_PASSWORD}
       FORGEJO__security__SECRET_KEY: ${FORGEJO_SECRET_KEY}
       FORGEJO__security__INSTALL_LOCK: "true"
+      SSL_CERT_FILE: /etc/kosmos/certs/wildcard.local.pem
     volumes:
       - forgejo_data:/var/lib/gitea
       - forgejo_config:/etc/gitea
+      - traefik_certs:/etc/kosmos/certs:ro
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
