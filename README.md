@@ -6,7 +6,8 @@ Self-hosted cloud backed by nextcloud
 To test the project while developing, run `make test`
 
 ## Manual steps
-- Update Nextcloud `config.php` with the settings below.
+- Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).
+- Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (SSO): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then create an OIDC Provider + Application for each service (e.g. Sentry, Git).
 - Forgejo 
   - storage: ensure `${STORAGE_PATH}/forgejo/data` and `${STORAGE_PATH}/forgejo/config` exist and are owned by UID/GID 1000.

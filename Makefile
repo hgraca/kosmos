@@ -37,7 +37,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -49,6 +49,9 @@ config:
 .up:
 	$(MAKE) .init-hosts
 	$(MAKE) .init-folders
+	$(MAKE) .init-nextcloud-autoconfig
+	$(MAKE) .init-nextcloud-config
+	$(MAKE) .init-nextcloud-permissions
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
 	$(MAKE) .init-db
@@ -83,6 +86,16 @@ config:
 	mkdir -p $(STORAGE_PATH)/crowdsec/config
 
 	mkdir -p $(STORAGE_PATH)/logs
+
+.init-nextcloud-autoconfig:
+	cp .infra/nextcloud/autoconfig.php $(STORAGE_PATH)/nextcloud/config/autoconfig.php
+
+.init-nextcloud-config:
+	cp .infra/nextcloud/kosmos.config.php $(STORAGE_PATH)/nextcloud/config/kosmos.config.php
+
+.init-nextcloud-permissions:
+	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
+		sh -c 'chown -R 82:82 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
@@ -186,19 +199,68 @@ config:
 		fi; \
 		for host in "$${hosts[@]}"; do \
 			url="https://$$host"; \
-			if [ "$$host" = "mailpit.kosmos.local" ]; then \
-				if [ -z "$${MAILPIT_UI_USER:-}" ] || [ -z "$${MAILPIT_UI_PASSWORD:-}" ]; then \
-					echo "ERROR: MAILPIT_UI_USER/MAILPIT_UI_PASSWORD are required to test $$url"; \
-					exit 1; \
+			code="000"; \
+			for i in $$(seq 1 30); do \
+				if [ "$$host" = "mailpit.kosmos.local" ]; then \
+					if [ -z "$${MAILPIT_UI_USER:-}" ] || [ -z "$${MAILPIT_UI_PASSWORD:-}" ]; then \
+						echo "ERROR: MAILPIT_UI_USER/MAILPIT_UI_PASSWORD are required to test $$url"; \
+						exit 1; \
+					fi; \
+					auth_header=$$(printf '%s' "$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}" | base64 -w 0); \
+					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" "$$url"); \
+				else \
+					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$url"); \
 				fi; \
-				auth_header=$$(printf '%s' "$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}" | base64 -w 0); \
-				code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" "$$url"); \
-			else \
-				code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$url"); \
-			fi; \
+				if [ "$$code" -eq 200 ]; then \
+					break; \
+				fi; \
+				sleep 2; \
+			done; \
 			if [ "$$code" -ne 200 ]; then \
 				echo "ERROR: $$url failed with HTTP $$code"; \
 				exit 1; \
 			fi; \
 			echo "OK: $$url -> HTTP $$code"; \
 		done
+
+.test-nextcloud:
+	@echo "Checking Nextcloud installation and admin login..."
+	@set -euo pipefail; \
+		if [ -z "$${NEXTCLOUD_ADMIN_USER:-}" ] || [ -z "$${NEXTCLOUD_ADMIN_PASSWORD:-}" ]; then \
+			echo "ERROR: NEXTCLOUD_ADMIN_USER/NEXTCLOUD_ADMIN_PASSWORD are required"; \
+			exit 1; \
+		fi; \
+		for i in $$(seq 1 30); do \
+			status_json=$$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/status.php" || true); \
+			if printf '%s' "$$status_json" | grep -q '"installed":true'; then \
+				break; \
+			fi; \
+			if [ "$$i" -eq 30 ]; then \
+				echo "ERROR: Nextcloud is not installed after waiting."; \
+				exit 1; \
+			fi; \
+			sleep 2; \
+		done; \
+		auth_header=$$(printf '%s' "$${NEXTCLOUD_ADMIN_USER}:$${NEXTCLOUD_ADMIN_PASSWORD}" | base64 -w 0); \
+		code=$$(curl --silent --show-error --output /tmp/nextcloud-user.json --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" -H "OCS-APIRequest: true" "https://kosmos.local/ocs/v2.php/cloud/user?format=json"); \
+		if [ "$$code" -ne 200 ]; then \
+			echo "ERROR: Nextcloud admin login check failed with HTTP $$code"; \
+			exit 1; \
+		fi; \
+		if ! grep -q "\"id\":\"$${NEXTCLOUD_ADMIN_USER}\"" /tmp/nextcloud-user.json; then \
+			echo "ERROR: Nextcloud admin user response did not match expected id."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:system:get overwriteprotocol | grep -qx "https"; then \
+			echo "ERROR: Nextcloud overwriteprotocol is not configured as https."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:system:get trusted_proxies 0 | grep -qx "web"; then \
+			echo "ERROR: Nextcloud trusted_proxies does not include expected proxy 'web'."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:system:get memcache.locking | grep -qx "\\\\OC\\\\Memcache\\\\Redis"; then \
+			echo "ERROR: Nextcloud memcache.locking is not configured to Redis."; \
+			exit 1; \
+		fi; \
+		echo "OK: Nextcloud installed and admin authentication succeeded."
