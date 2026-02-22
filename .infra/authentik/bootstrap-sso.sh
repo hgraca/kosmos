@@ -24,6 +24,8 @@ required_vars=(
   AUTHENTIK_FORGEJO_CLIENT_SECRET
   AUTHENTIK_NEXTCLOUD_CLIENT_ID
   AUTHENTIK_NEXTCLOUD_CLIENT_SECRET
+  AUTHENTIK_MINIO_CLIENT_ID
+  AUTHENTIK_MINIO_CLIENT_SECRET
 )
 
 for var_name in "${required_vars[@]}"; do
@@ -49,7 +51,28 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   fi
 done
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
-  ak apply_blueprint "${BLUEPRINT_PATH}" >/dev/null
+for ((i=1; i<=ATTEMPTS; i++)); do
+  set +e
+  apply_output="$(
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
+      ak apply_blueprint "${BLUEPRINT_PATH}" 2>&1
+  )"
+  apply_status=$?
+  set -e
 
-echo "Authentik SSO blueprint applied."
+  if [[ ${apply_status} -eq 0 ]]; then
+    echo "Authentik SSO blueprint applied."
+    exit 0
+  fi
+
+  if echo "${apply_output}" | grep -qiE "Blueprint invalid|Entry invalid|authorization_flow.*null"; then
+    sleep "${SLEEP_SECONDS}"
+    continue
+  fi
+
+  echo "${apply_output}" >&2
+  exit 1
+done
+
+echo "Failed to apply Authentik SSO blueprint after ${ATTEMPTS} attempts." >&2
+exit 1

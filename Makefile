@@ -20,6 +20,7 @@ up:
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
+	xdg-open "http://minio-api.kosmos.local"
 	xdg-open "http://forgejo.kosmos.local"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
 		xdg-open "https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local"; \
@@ -81,6 +82,7 @@ show-sso-user:
 	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    authentik.kosmos.local' /etc/hosts || echo '127.0.0.1    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.1    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.1    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.1    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.1    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.1    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
@@ -231,6 +233,10 @@ show-sso-user:
 		fi; \
 		for host in "$${hosts[@]}"; do \
 			url="https://$$host"; \
+			target_url="$$url"; \
+			if [ "$$host" = "minio-api.kosmos.local" ]; then \
+				target_url="$$url/minio/health/live"; \
+			fi; \
 			code="000"; \
 			for i in $$(seq 1 30); do \
 				if [ "$$host" = "mailpit.kosmos.local" ]; then \
@@ -239,9 +245,9 @@ show-sso-user:
 						exit 1; \
 					fi; \
 					auth_header=$$(printf '%s' "$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}" | base64 -w 0); \
-					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" "$$url"); \
+					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 -H "Authorization: Basic $$auth_header" "$$target_url"); \
 				else \
-					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$url"); \
+					code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$target_url"); \
 				fi; \
 				if [ "$$code" -eq 200 ]; then \
 					break; \
@@ -249,10 +255,10 @@ show-sso-user:
 				sleep 2; \
 			done; \
 			if [ "$$code" -ne 200 ]; then \
-				echo "ERROR: $$url failed with HTTP $$code"; \
+				echo "ERROR: $$target_url failed with HTTP $$code"; \
 				exit 1; \
 			fi; \
-			echo "OK: $$url -> HTTP $$code"; \
+			echo "OK: $$target_url -> HTTP $$code"; \
 		done
 
 .test-nextcloud:
@@ -313,7 +319,8 @@ show-sso-user:
 		fi; \
 		for discovery_url in \
 			"https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
-			"https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration"; do \
+			"https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration" \
+			"https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration"; do \
 			code=$$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "$$discovery_url"); \
 			if [ "$$code" -ne 200 ]; then \
 				echo "ERROR: $$discovery_url failed with HTTP $$code"; \
@@ -388,4 +395,66 @@ show-sso-user:
 			exit 1; \
 		fi; \
 		rm -f "$$forgejo_body"; \
-		echo "OK: Authentik SSO bootstrap is configured for Forgejo and Nextcloud."
+		minio_login_json=$$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://minio.kosmos.local/api/v1/login"); \
+		minio_login_unescaped=$$(printf '%s' "$$minio_login_json" | sed 's#\\\\/#/#g'); \
+		if ! printf '%s' "$$minio_login_unescaped" | grep -Eq '"loginStrategy":"redirect(-service-account)?"'; then \
+			echo "ERROR: MinIO is not exposing an SSO login strategy."; \
+			echo "MinIO /api/v1/login payload: $$minio_login_json"; \
+			exit 1; \
+		fi; \
+		minio_authorize_url=$$(printf '%s' "$$minio_login_unescaped" | grep -oE 'https://authentik\.kosmos\.local/application/o/authorize[^"]+' | head -n1); \
+		if [ -z "$$minio_authorize_url" ]; then \
+			echo "ERROR: MinIO login payload does not include an Authentik authorize URL."; \
+			echo "MinIO /api/v1/login payload: $$minio_login_json"; \
+			exit 1; \
+		fi; \
+		if [[ "$$minio_authorize_url" != *"redirect_uri=https%3A%2F%2Fminio.kosmos.local%2Foauth_callback"* ]]; then \
+			echo "ERROR: MinIO SSO redirect_uri is not the expected callback."; \
+			echo "Authorize URL: $$minio_authorize_url"; \
+			exit 1; \
+		fi; \
+		minio_body=$$(mktemp); \
+		minio_code=$$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "$$minio_body" --write-out "%{http_code}" "$$minio_authorize_url"); \
+		if [ "$$minio_code" -ge 400 ]; then \
+			echo "ERROR: MinIO SSO login flow returned HTTP $$minio_code"; \
+			rm -f "$$minio_body"; \
+			exit 1; \
+		fi; \
+		if grep -qi "missing, invalid, or mismatching redirection URI" "$$minio_body"; then \
+			echo "ERROR: MinIO SSO flow failed with redirect_uri mismatch."; \
+			rm -f "$$minio_body"; \
+			exit 1; \
+		fi; \
+		rm -f "$$minio_body"; \
+		minio_idp_resolution=$$(docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik getent hosts minio.kosmos.local | awk 'NR==1{print $$1}'); \
+		if [ -z "$$minio_idp_resolution" ]; then \
+			echo "ERROR: Authentik cannot resolve minio.kosmos.local."; \
+			exit 1; \
+		fi; \
+		if [ "$$minio_idp_resolution" = "127.0.0.1" ] || [ "$$minio_idp_resolution" = "::1" ]; then \
+			echo "ERROR: Authentik resolves minio.kosmos.local to loopback ($$minio_idp_resolution), which breaks MinIO SSO callback delivery."; \
+			exit 1; \
+		fi; \
+		if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); r=urllib.request.urlopen('https://minio.kosmos.local', timeout=5, context=ctx); raise SystemExit(0 if r.status in (200,302,307,308) else 1)"; then \
+			echo "ERROR: Authentik cannot reach https://minio.kosmos.local (MinIO SSO callback target)."; \
+			exit 1; \
+		fi; \
+		minio_sts_body=$$(mktemp); \
+		minio_sts_code=$$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 --output "$$minio_sts_body" --write-out "%{http_code}" "https://minio-api.kosmos.local/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&WebIdentityToken=invalid"); \
+		if [ "$$minio_sts_code" -lt 400 ]; then \
+			echo "ERROR: MinIO STS endpoint unexpectedly returned HTTP $$minio_sts_code for invalid web identity token."; \
+			rm -f "$$minio_sts_body"; \
+			exit 1; \
+		fi; \
+		if grep -qi "<html" "$$minio_sts_body"; then \
+			echo "ERROR: MinIO STS endpoint returned HTML instead of XML (console and API routes are mixed)."; \
+			rm -f "$$minio_sts_body"; \
+			exit 1; \
+		fi; \
+		if ! grep -q "<Error>" "$$minio_sts_body"; then \
+			echo "ERROR: MinIO STS endpoint did not return expected XML error payload."; \
+			rm -f "$$minio_sts_body"; \
+			exit 1; \
+		fi; \
+		rm -f "$$minio_sts_body"; \
+		echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, and MinIO."

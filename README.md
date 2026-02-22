@@ -7,7 +7,7 @@ To test the project while developing, run `make test`
 
 ## Manual steps
 - Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).
-- SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo, then Kosmos configures both apps to use Authentik.
+- SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO, then Kosmos configures the services to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
 - Forgejo 
@@ -16,6 +16,8 @@ To test the project while developing, run `make test`
   - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/forgejo/init-forgejo-db.sh`.
 - Nextcloud SSO (Social Login):
     - Social Login app + Authentik custom OIDC provider are configured automatically.
+- MinIO SSO:
+  - OpenID is configured automatically against Authentik using `AUTHENTIK_MINIO_CLIENT_ID` / `AUTHENTIK_MINIO_CLIENT_SECRET`.
 - If you skip `make up`, run `make .init-db` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
