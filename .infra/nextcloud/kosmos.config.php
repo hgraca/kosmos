@@ -9,6 +9,8 @@ $mailFromAddress = getenv('NEXTCLOUD_MAIL_FROM_ADDRESS') ?: 'nextcloud';
 $mailDomain = getenv('NEXTCLOUD_MAIL_DOMAIN') ?: 'kosmos.local';
 $smtpUser = getenv('MAILPIT_SMTP_USER') ?: '';
 $smtpPassword = getenv('MAILPIT_SMTP_PASSWORD') ?: '';
+$s3UseSsl = filter_var(getenv('OBJECTSTORE_S3_SSL') ?: 'false', FILTER_VALIDATE_BOOLEAN);
+$s3UsePathStyle = filter_var(getenv('OBJECTSTORE_S3_USEPATH_STYLE') ?: 'true', FILTER_VALIDATE_BOOLEAN);
 
 $CONFIG = [
     // Reverse proxy setup for Traefik -> nginx -> php-fpm.
@@ -38,4 +40,20 @@ $CONFIG = [
     'mail_smtpauth' => ($smtpUser !== '' && $smtpPassword !== '') ? 1 : 0,
     'mail_smtpname' => $smtpUser,
     'mail_smtppassword' => $smtpPassword,
+
+    // Store user files in MinIO (S3-compatible object storage).
+    'objectstore' => [
+        'class' => '\\OC\\Files\\ObjectStore\\S3',
+        'arguments' => [
+            'bucket' => getenv('OBJECTSTORE_S3_BUCKET') ?: 'nextcloud',
+            'autocreate' => true,
+            'key' => getenv('OBJECTSTORE_S3_KEY') ?: '',
+            'secret' => getenv('OBJECTSTORE_S3_SECRET') ?: '',
+            'hostname' => getenv('OBJECTSTORE_S3_HOST') ?: 'minio',
+            'port' => (int) (getenv('OBJECTSTORE_S3_PORT') ?: 9000),
+            'use_ssl' => $s3UseSsl,
+            'region' => getenv('OBJECTSTORE_S3_REGION') ?: 'us-east-1',
+            'use_path_style' => $s3UsePathStyle,
+        ],
+    ],
 ];
