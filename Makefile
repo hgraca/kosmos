@@ -75,6 +75,7 @@ show-sso-user:
 
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
 	$(MAKE) .init-sso
+	$(MAKE) .init-nextcloud-mail
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
@@ -160,6 +161,9 @@ show-sso-user:
 
 .init-sso-nextcloud:
 	bash .infra/nextcloud/init-nextcloud-sso.sh
+
+.init-nextcloud-mail:
+	bash .infra/nextcloud/init-nextcloud-mail.sh
 
 .test-compose:
 	@echo "Validating .infra/docker-compose.yml..."
