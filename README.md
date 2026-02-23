@@ -4,6 +4,7 @@ Self-hosted cloud backed by nextcloud
 ## Contributing
 
 To test the project while developing, run `make test`
+This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target).
 
 ## Manual steps
 - Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).

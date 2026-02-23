@@ -40,7 +40,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso .test-e2e
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -466,3 +466,17 @@ show-sso-user:
 		fi; \
 		rm -f "$$minio_sts_body"; \
 		echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, and MinIO."
+
+.test-e2e:
+	@echo "Running Playwright end-to-end smoke tests..."
+	@docker run --rm \
+		-v "$(PWD):/repo" \
+		-w /repo \
+		--network host \
+		--add-host kosmos.local:127.0.0.2 \
+		--add-host authentik.kosmos.local:127.0.0.2 \
+		--add-host forgejo.kosmos.local:127.0.0.2 \
+		--add-host minio.kosmos.local:127.0.0.2 \
+		-e CI=1 \
+		mcr.microsoft.com/playwright:v1.50.1-jammy \
+		sh -lc "cd /repo/tests/e2e && npm ci --no-audit --no-fund && npx playwright test --config=playwright.config.js"
