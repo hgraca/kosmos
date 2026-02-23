@@ -78,13 +78,13 @@ show-sso-user:
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
-	@grep -qxF '127.0.0.1    kosmos.local' /etc/hosts || echo '127.0.0.1    kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    traefik.kosmos.local' /etc/hosts || echo '127.0.0.1    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    authentik.kosmos.local' /etc/hosts || echo '127.0.0.1    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    minio.kosmos.local' /etc/hosts || echo '127.0.0.1    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.1    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.1    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.1    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.1    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    kosmos.local' /etc/hosts || echo '127.0.0.2    kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    traefik.kosmos.local' /etc/hosts || echo '127.0.0.2    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    authentik.kosmos.local' /etc/hosts || echo '127.0.0.2    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    minio.kosmos.local' /etc/hosts || echo '127.0.0.2    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.2    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 
 .init-folders:
@@ -431,7 +431,7 @@ show-sso-user:
 			echo "ERROR: Authentik cannot resolve minio.kosmos.local."; \
 			exit 1; \
 		fi; \
-		if [ "$$minio_idp_resolution" = "127.0.0.1" ] || [ "$$minio_idp_resolution" = "::1" ]; then \
+		if [ "$$minio_idp_resolution" = "127.0.0.2" ] || [ "$$minio_idp_resolution" = "::1" ]; then \
 			echo "ERROR: Authentik resolves minio.kosmos.local to loopback ($$minio_idp_resolution), which breaks MinIO SSO callback delivery."; \
 			exit 1; \
 		fi; \
