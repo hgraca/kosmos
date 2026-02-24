@@ -472,6 +472,7 @@ show-sso-user:
 	@docker run --rm \
 		-v "$(PWD):/repo" \
 		-w /repo \
+		--env-file .env \
 		--network host \
 		--add-host kosmos.local:127.0.0.2 \
 		--add-host authentik.kosmos.local:127.0.0.2 \

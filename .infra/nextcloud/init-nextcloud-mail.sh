@@ -31,9 +31,13 @@ done
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:install mail >/dev/null 2>&1 || true
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:enable mail >/dev/null 2>&1 || true
 
-if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:list | grep -qE '^  - mail:'; then
-  echo "Failed to verify that Nextcloud Mail app is enabled." >&2
-  exit 1
-fi
+for ((i=1; i<=ATTEMPTS; i++)); do
+  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:list | grep -qE '^  - mail:'; then
+    echo "Nextcloud Mail app is installed and enabled."
+    exit 0
+  fi
+  sleep "${SLEEP_SECONDS}"
+done
 
-echo "Nextcloud Mail app is installed and enabled."
+echo "Failed to verify that Nextcloud Mail app is enabled." >&2
+exit 1
