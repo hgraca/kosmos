@@ -12,7 +12,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
 - Forgejo 
-  - storage: ensure `${STORAGE_PATH}/forgejo/data` and `${STORAGE_PATH}/forgejo/config` exist and are owned by UID/GID 1000.
+  - storage: ensure `${STORAGE_PATH}/forgejo/data`, `${STORAGE_PATH}/forgejo/app_ini`, and `${STORAGE_PATH}/forgejo/config` exist and are owned by UID/GID 1000.
   - Authentik OIDC source is configured automatically as `authentik`.
   - database: `make up` will initialize the Forgejo database and user in the shared Postgres. If you skipped `make up`, run `bash .infra/forgejo/init-forgejo-db.sh`.
 - Nextcloud SSO (Social Login):

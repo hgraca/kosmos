@@ -497,6 +497,10 @@ services:
       FORGEJO__server__HTTP_PORT: "3000"
       FORGEJO__server__DISABLE_SSH: "true"
       FORGEJO__service__ENABLE_NOTIFY_MAIL: "true"
+      FORGEJO__service__DISABLE_LOCAL_LOGIN: "true"
+      FORGEJO__service__REQUIRE_EXTERNAL_REGISTRATION_PASSWORD: "false"
+      FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      FORGEJO__oauth2_client__REGISTER_EMAIL_CONFIRM: "false"
       FORGEJO__mailer__ENABLED: "true"
       FORGEJO__mailer__FROM: ${FORGEJO_MAILER_FROM}
       FORGEJO__mailer__PROTOCOL: smtp
@@ -509,6 +513,7 @@ services:
       SSL_CERT_FILE: /etc/kosmos/certs/wildcard.local.pem
     volumes:
       - forgejo_data:/var/lib/gitea
+      - forgejo_app_ini:/var/lib/gitea/custom/conf
       - forgejo_config:/etc/gitea
       - traefik_certs:/etc/kosmos/certs:ro
     labels:
@@ -660,6 +665,12 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/forgejo/data
+  forgejo_app_ini:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/forgejo/app_ini
   forgejo_config:
     driver: local
     driver_opts:

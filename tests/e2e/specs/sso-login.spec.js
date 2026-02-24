@@ -57,6 +57,8 @@ test.describe('SSO cross-app login', () => {
   test.skip(!ssoUser || !ssoPassword, 'KOSMOS_SSO_USER/KOSMOS_SSO_PASSWORD must be set');
 
   test('authentik login works and session grants access to app landing pages', async ({ page }) => {
+    test.setTimeout(90_000);
+
     await loginToAuthentik(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
@@ -76,7 +78,14 @@ test.describe('SSO cross-app login', () => {
       .click();
     await expect(page).toHaveURL(/forgejo\.kosmos\.local/);
     await expect(page).not.toHaveURL(/\/user\/login/);
+    await expect(page).not.toHaveURL(/\/user\/sign_up/);
     await expect(page.locator('body')).not.toContainText(/sign in to forgejo/i);
+    await expect(page.locator('body')).not.toContainText(/finalize.*account|complete.*account/i);
+
+    await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/');
+    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await expect(page.url()).toContain('/if/user/#/');
+    await expect(page.url()).not.toContain('/default-authentication-flow/');
 
     await gotoWithRetry(page, 'https://minio.kosmos.local');
     await expect(page).toHaveURL(/minio\.kosmos\.local/);

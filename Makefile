@@ -96,6 +96,7 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
 
 	mkdir -p $(STORAGE_PATH)/forgejo/data
+	mkdir -p $(STORAGE_PATH)/forgejo/app_ini
 	mkdir -p $(STORAGE_PATH)/forgejo/config
 
 	mkdir -p $(STORAGE_PATH)/postgres
