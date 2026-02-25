@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+nextcloud_redirect_uri="https%3A%2F%2Fkosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"
+forgejo_redirect_uri="https%3A%2F%2Fforgejo.kosmos.local%2Fuser%2Foauth2%2Fauthentik%2Fcallback"
+
+if [ -z "${KOSMOS_SSO_USER:-}" ]; then
+  echo "ERROR: KOSMOS_SSO_USER must be set."
+  exit 1
+fi
+
+for discovery_url in \
+  "https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
+  "https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration" \
+  "https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration"; do
+  code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "${discovery_url}")
+  if [ "${code}" -ne 200 ]; then
+    echo "ERROR: ${discovery_url} failed with HTTP ${code}"
+    exit 1
+  fi
+done
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T forgejo forgejo admin auth list --config /var/lib/gitea/custom/conf/app.ini | awk -F'\t' 'NR>1 && $2=="authentik"{found=1} END{exit found?0:1}'; then
+  echo "ERROR: Forgejo is missing the Authentik OIDC source."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:app:get sociallogin custom_providers | grep -q '"name":"authentik"'; then
+  echo "ERROR: Nextcloud Social Login is missing the Authentik OIDC provider."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik default SSO user is missing."
+  exit 1
+fi
+
+nextcloud_location=$(curl --silent --show-error --insecure --head "https://kosmos.local/apps/sociallogin/custom_oidc/authentik" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
+if [ -z "${nextcloud_location}" ]; then
+  echo "ERROR: Nextcloud SSO endpoint did not return a redirect location."
+  exit 1
+fi
+if [[ "${nextcloud_location}" != https://authentik.kosmos.local/application/o/authorize/* ]]; then
+  echo "ERROR: Nextcloud SSO did not redirect to public Authentik authorize URL."
+  echo "Location: ${nextcloud_location}"
+  exit 1
+fi
+if [[ "${nextcloud_location}" != *"redirect_uri=${nextcloud_redirect_uri}"* ]]; then
+  echo "ERROR: Nextcloud SSO redirect_uri is not the expected callback."
+  echo "Location: ${nextcloud_location}"
+  exit 1
+fi
+
+forgejo_location=$(curl --silent --show-error --insecure --head "https://forgejo.kosmos.local/user/oauth2/authentik" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
+if [ -z "${forgejo_location}" ]; then
+  echo "ERROR: Forgejo SSO endpoint did not return a redirect location."
+  exit 1
+fi
+if [[ "${forgejo_location}" != https://authentik.kosmos.local/application/o/authorize/* ]]; then
+  echo "ERROR: Forgejo SSO did not redirect to public Authentik authorize URL."
+  echo "Location: ${forgejo_location}"
+  exit 1
+fi
+if [[ "${forgejo_location}" != *"redirect_uri=${forgejo_redirect_uri}"* ]]; then
+  echo "ERROR: Forgejo SSO redirect_uri is not the expected callback."
+  echo "Location: ${forgejo_location}"
+  exit 1
+fi
+
+nextcloud_body=$(mktemp)
+nextcloud_code=$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "${nextcloud_body}" --write-out "%{http_code}" "https://kosmos.local/apps/sociallogin/custom_oidc/authentik")
+if [ "${nextcloud_code}" -ge 400 ]; then
+  echo "ERROR: Nextcloud SSO login flow returned HTTP ${nextcloud_code}"
+  rm -f "${nextcloud_body}"
+  exit 1
+fi
+if grep -qi "missing, invalid, or mismatching redirection URI" "${nextcloud_body}"; then
+  echo "ERROR: Nextcloud SSO flow failed with redirect_uri mismatch."
+  rm -f "${nextcloud_body}"
+  exit 1
+fi
+rm -f "${nextcloud_body}"
+
+forgejo_body=$(mktemp)
+forgejo_code=$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "${forgejo_body}" --write-out "%{http_code}" "https://forgejo.kosmos.local/user/oauth2/authentik")
+if [ "${forgejo_code}" -ge 400 ]; then
+  echo "ERROR: Forgejo SSO login flow returned HTTP ${forgejo_code}"
+  rm -f "${forgejo_body}"
+  exit 1
+fi
+if grep -qi "missing, invalid, or mismatching redirection URI" "${forgejo_body}"; then
+  echo "ERROR: Forgejo SSO flow failed with redirect_uri mismatch."
+  rm -f "${forgejo_body}"
+  exit 1
+fi
+rm -f "${forgejo_body}"
+
+minio_login_json=$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://minio.kosmos.local/api/v1/login")
+minio_login_unescaped=$(printf '%s' "${minio_login_json}" | sed 's#\\/#/#g')
+if ! printf '%s' "${minio_login_unescaped}" | grep -Eq '"loginStrategy":"redirect(-service-account)?"'; then
+  echo "ERROR: MinIO is not exposing an SSO login strategy."
+  echo "MinIO /api/v1/login payload: ${minio_login_json}"
+  exit 1
+fi
+
+minio_authorize_url=$(printf '%s' "${minio_login_unescaped}" | grep -oE 'https://authentik\.kosmos\.local/application/o/authorize[^"]+' | head -n1)
+if [ -z "${minio_authorize_url}" ]; then
+  echo "ERROR: MinIO login payload does not include an Authentik authorize URL."
+  echo "MinIO /api/v1/login payload: ${minio_login_json}"
+  exit 1
+fi
+if [[ "${minio_authorize_url}" != *"redirect_uri=https%3A%2F%2Fminio.kosmos.local%2Foauth_callback"* ]]; then
+  echo "ERROR: MinIO SSO redirect_uri is not the expected callback."
+  echo "Authorize URL: ${minio_authorize_url}"
+  exit 1
+fi
+
+minio_launch_location=$(curl --silent --show-error --insecure --head "https://minio.kosmos.local/sso-login" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
+if [ -z "${minio_launch_location}" ]; then
+  echo "ERROR: MinIO SSO launcher endpoint did not return a redirect location."
+  exit 1
+fi
+if [[ "${minio_launch_location}" != https://authentik.kosmos.local/application/o/authorize/* ]]; then
+  echo "ERROR: MinIO SSO launcher did not redirect to Authentik authorize URL."
+  echo "Location: ${minio_launch_location}"
+  exit 1
+fi
+if [[ "${minio_launch_location}" != *"redirect_uri=https%3A%2F%2Fminio.kosmos.local%2Foauth_callback"* ]]; then
+  echo "ERROR: MinIO SSO launcher redirect_uri is not the expected callback."
+  echo "Location: ${minio_launch_location}"
+  exit 1
+fi
+
+minio_body=$(mktemp)
+minio_code=$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "${minio_body}" --write-out "%{http_code}" "${minio_authorize_url}")
+if [ "${minio_code}" -ge 400 ]; then
+  echo "ERROR: MinIO SSO login flow returned HTTP ${minio_code}"
+  rm -f "${minio_body}"
+  exit 1
+fi
+if grep -qi "missing, invalid, or mismatching redirection URI" "${minio_body}"; then
+  echo "ERROR: MinIO SSO flow failed with redirect_uri mismatch."
+  rm -f "${minio_body}"
+  exit 1
+fi
+rm -f "${minio_body}"
+
+minio_idp_resolution=$(docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik getent hosts minio.kosmos.local | awk 'NR==1{print $1}')
+if [ -z "${minio_idp_resolution}" ]; then
+  echo "ERROR: Authentik cannot resolve minio.kosmos.local."
+  exit 1
+fi
+if [ "${minio_idp_resolution}" = "127.0.0.2" ] || [ "${minio_idp_resolution}" = "::1" ]; then
+  echo "ERROR: Authentik resolves minio.kosmos.local to loopback (${minio_idp_resolution}), which breaks MinIO SSO callback delivery."
+  exit 1
+fi
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); r=urllib.request.urlopen('https://minio.kosmos.local', timeout=5, context=ctx); raise SystemExit(0 if r.status in (200,302,307,308) else 1)"; then
+  echo "ERROR: Authentik cannot reach https://minio.kosmos.local (MinIO SSO callback target)."
+  exit 1
+fi
+
+minio_sts_body=$(mktemp)
+minio_sts_code=$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 --output "${minio_sts_body}" --write-out "%{http_code}" "https://minio-api.kosmos.local/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&WebIdentityToken=invalid")
+if [ "${minio_sts_code}" -lt 400 ]; then
+  echo "ERROR: MinIO STS endpoint unexpectedly returned HTTP ${minio_sts_code} for invalid web identity token."
+  rm -f "${minio_sts_body}"
+  exit 1
+fi
+if grep -qi "<html" "${minio_sts_body}"; then
+  echo "ERROR: MinIO STS endpoint returned HTML instead of XML (console and API routes are mixed)."
+  rm -f "${minio_sts_body}"
+  exit 1
+fi
+if ! grep -q "<Error>" "${minio_sts_body}"; then
+  echo "ERROR: MinIO STS endpoint did not return expected XML error payload."
+  rm -f "${minio_sts_body}"
+  exit 1
+fi
+rm -f "${minio_sts_body}"
+
+echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, and MinIO."
