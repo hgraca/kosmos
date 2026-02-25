@@ -37,43 +37,50 @@ async function loginToAuthentik(page, username, password) {
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(400);
 
-    const onAuthFlow = page.url().includes('/default-authentication-flow/');
-    const onPortal = page.url().includes('/if/user/#/');
+    try {
+      const onAuthFlow = page.url().includes('/default-authentication-flow/');
+      const onPortal = page.url().includes('/if/user/#/');
 
-    if (onPortal && !(await usernameInput.first().isVisible()) && !(await passwordInput.first().isVisible())) {
-      // Give Authentik's SPA a brief chance to redirect to the login flow before treating the portal as stable.
-      await page.waitForTimeout(500);
-      if (page.url().includes('/if/user/#/')) {
+      if (onPortal && !(await usernameInput.first().isVisible()) && !(await passwordInput.first().isVisible())) {
+        // Give Authentik's SPA a brief chance to redirect to the login flow before treating the portal as stable.
+        await page.waitForTimeout(500);
+        if (page.url().includes('/if/user/#/')) {
+          return;
+        }
+        continue;
+      }
+
+      if (!onAuthFlow && !onPortal) {
         return;
       }
-      continue;
-    }
 
-    if (!onAuthFlow && !onPortal) {
-      return;
-    }
+      if (await usernameInput.first().isVisible()) {
+        await usernameInput.first().fill(username);
+      }
 
-    if (await usernameInput.first().isVisible()) {
-      await usernameInput.first().fill(username);
-    }
+      if (await passwordInput.first().isVisible()) {
+        await passwordInput.first().fill(password);
+      }
 
-    if (await passwordInput.first().isVisible()) {
-      await passwordInput.first().fill(password);
-    }
+      if ((await passwordInput.count()) > 0 && (await submitButton.count()) === 0) {
+        await passwordInput.first().press('Enter');
+        continue;
+      }
 
-    if ((await passwordInput.count()) > 0 && (await submitButton.count()) === 0) {
-      await passwordInput.first().press('Enter');
-      continue;
-    }
-
-    if (await submitButton.first().isVisible()) {
-      try {
-        await submitButton.first().click({ force: true, timeout: 5_000 });
-      } catch (error) {
-        if (!page.url().includes('/if/user/#/')) {
-          throw error;
+      if (await submitButton.first().isVisible()) {
+        try {
+          await submitButton.first().click({ force: true, timeout: 5_000 });
+        } catch (error) {
+          if (!page.url().includes('/if/user/#/')) {
+            throw error;
+          }
         }
       }
+    } catch (error) {
+      if (String(error).includes('Execution context was destroyed')) {
+        continue;
+      }
+      throw error;
     }
   }
 
@@ -100,6 +107,24 @@ async function expectNextcloudLoginPageNotShown(page) {
   await expect(page.locator('input[name="password"], input#password, input[autocomplete="current-password"]')).toHaveCount(0);
 }
 
+async function expectMinioAuthenticated(page) {
+  await expect(page).toHaveURL(/minio\.kosmos\.local/);
+  await expect(page).not.toHaveURL(/\/login/);
+  await expect(page).not.toHaveURL(/\/oauth_callback\?/);
+  await expect.poll(
+    async () => {
+      const response = await page.request.get('https://minio.kosmos.local/api/v1/session', {
+        failOnStatusCode: false,
+      });
+      return response.status();
+    },
+    {
+      timeout: 30_000,
+      message: 'Expected MinIO session endpoint to report an authenticated session',
+    },
+  ).toBe(200);
+}
+
 test.describe('SSO cross-app login', () => {
   test.skip(!ssoUser || !ssoPassword, 'KOSMOS_SSO_USER/KOSMOS_SSO_PASSWORD must be set');
 
@@ -114,6 +139,18 @@ test.describe('SSO cross-app login', () => {
 
     await expectNextcloudLoginPageNotShown(page);
     await expectNextcloudAuthenticated(page);
+  });
+
+  test('authentik MinIO tile signs in to MinIO directly', async ({ page }) => {
+    test.setTimeout(90_000);
+
+    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await expect(page.url()).not.toContain('/default-authentication-flow/');
+    await expect(page.url()).toContain('/if/user/#/');
+
+    await openAuthentikAppTile(page, 'Kosmos MinIO');
+
+    await expectMinioAuthenticated(page);
   });
 
   test('authentik login session grants direct access to app landing pages', async ({ page }) => {
@@ -142,8 +179,7 @@ test.describe('SSO cross-app login', () => {
     await expect(page.url()).toContain('/if/user/#/');
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
-    await gotoWithRetry(page, 'https://minio.kosmos.local');
-    await expect(page).toHaveURL(/minio\.kosmos\.local/);
-    await expect(page.locator('body')).not.toContainText(/sign in to minio/i);
+    await gotoWithRetry(page, 'https://minio.kosmos.local/sso-login');
+    await expectMinioAuthenticated(page);
   });
 });
