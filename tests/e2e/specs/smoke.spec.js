@@ -27,6 +27,16 @@ test('Forgejo unauthenticated entrypoint redirects to Authentik', async ({ page 
   await expect(page.locator('body')).toContainText(/authentik|sign in/i);
 });
 
+test('MinIO unauthenticated entrypoint redirects to Authentik', async ({ page }) => {
+  const response = await page.goto('https://minio.kosmos.local', {
+    waitUntil: 'domcontentloaded',
+  });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBeLessThan(400);
+  await expect(page).toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+  await expect(page.locator('body')).toContainText(/authentik|sign in/i);
+});
+
 test('MinIO login API advertises redirect-based auth strategy', async ({ request }) => {
   const response = await request.get('https://minio.kosmos.local/api/v1/login', {
     failOnStatusCode: false,
