@@ -14,6 +14,14 @@ ifneq (,$(wildcard .env))
 	export
 endif
 
+night-agent:
+	opencode run --agent build " \
+    You are working autonomously. Read TASKS.no-vcs.md and implement tasks in order. \
+    After each task, run the project's tests and fix failures. \
+    When a task tests run pass, commit the changes with the task title as the commit title \
+    and the task description as the commit description. \
+    Repeat this until there are no more tasks."
+
 up:
 	$(MAKE) .up
 	xdg-open "http://kosmos.local"
