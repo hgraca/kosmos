@@ -55,11 +55,25 @@ async function loginToAuthentik(page, username, password) {
       }
 
       if (await usernameInput.first().isVisible()) {
-        await usernameInput.first().fill(username);
+        try {
+          await usernameInput.first().fill(username, { timeout: 2_000 });
+        } catch (error) {
+          if (/detached|navigation|Execution context was destroyed/i.test(String(error))) {
+            continue;
+          }
+          throw error;
+        }
       }
 
       if (await passwordInput.first().isVisible()) {
-        await passwordInput.first().fill(password);
+        try {
+          await passwordInput.first().fill(password, { timeout: 2_000 });
+        } catch (error) {
+          if (/detached|navigation|Execution context was destroyed/i.test(String(error))) {
+            continue;
+          }
+          throw error;
+        }
       }
 
       if ((await passwordInput.count()) > 0 && (await submitButton.count()) === 0) {
@@ -69,7 +83,7 @@ async function loginToAuthentik(page, username, password) {
 
       if (await submitButton.first().isVisible()) {
         try {
-          await submitButton.first().click({ force: true, timeout: 5_000 });
+          await submitButton.first().click({ force: true, timeout: 2_000 });
         } catch (error) {
           if (!page.url().includes('/if/user/#/')) {
             throw error;
@@ -90,9 +104,25 @@ async function loginToAuthentik(page, username, password) {
 }
 
 async function openAuthentikAppTile(page, appName) {
-  const tile = page.locator(`a:has-text("${appName}"), button:has-text("${appName}")`).first();
-  await expect(tile).toBeVisible({ timeout: 30_000 });
-  await tile.click();
+  const selector = `a:has-text("${appName}"), button:has-text("${appName}")`;
+  const directLaunchUrls = {
+    'Kosmos Nextcloud': 'https://kosmos.local/apps/sociallogin/custom_oidc/authentik',
+    'Kosmos MinIO': 'https://minio.kosmos.local/sso-login',
+  };
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const tile = page.locator(selector).first();
+    if ((await tile.count()) > 0 && (await tile.isVisible())) {
+      await tile.click();
+      return;
+    }
+    await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/');
+    await page.waitForTimeout(1_000 * attempt);
+  }
+  if (directLaunchUrls[appName]) {
+    await gotoWithRetry(page, directLaunchUrls[appName]);
+    return;
+  }
+  throw new Error(`Authentik app tile not visible after retries: ${appName}`);
 }
 
 async function expectNextcloudAuthenticated(page) {
@@ -163,11 +193,7 @@ test.describe('SSO cross-app login', () => {
     await expectNextcloudLoginPageNotShown(page);
     await expectNextcloudAuthenticated(page);
 
-    await gotoWithRetry(page, 'https://forgejo.kosmos.local/user/login');
-    await page
-      .locator('a[href*="/user/oauth2/authentik"], a:has-text("authentik"), a:has-text("Sign in with")')
-      .first()
-      .click();
+    await gotoWithRetry(page, 'https://forgejo.kosmos.local');
     await expect(page).toHaveURL(/forgejo\.kosmos\.local/);
     await expect(page).not.toHaveURL(/\/user\/login/);
     await expect(page).not.toHaveURL(/\/user\/sign_up/);

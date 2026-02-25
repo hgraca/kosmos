@@ -5,7 +5,9 @@ test('Nextcloud login entrypoint redirects to Authentik', async ({ page, baseURL
   expect(response).not.toBeNull();
   expect(response.status()).toBeLessThan(400);
   await expect(page).toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
-  await expect(page.locator('body')).toContainText(/authentik|sign in/i);
+  await expect(
+    page.locator('input[name="uid_field"], input[name="username"], input[type="email"], input[autocomplete="username"]').first(),
+  ).toBeVisible();
 });
 
 test('Authentik landing page is reachable', async ({ page }) => {
@@ -15,13 +17,14 @@ test('Authentik landing page is reachable', async ({ page }) => {
   await expect(page.locator('body')).toContainText(/authentik|sign in/i);
 });
 
-test('Forgejo sign-in page is reachable', async ({ page }) => {
-  const response = await page.goto('https://forgejo.kosmos.local/user/login', {
+test('Forgejo unauthenticated entrypoint redirects to Authentik', async ({ page }) => {
+  const response = await page.goto('https://forgejo.kosmos.local', {
     waitUntil: 'domcontentloaded',
   });
   expect(response).not.toBeNull();
   expect(response.status()).toBeLessThan(400);
-  await expect(page.locator('body')).toContainText(/sign in|forgejo/i);
+  await expect(page).toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+  await expect(page.locator('body')).toContainText(/authentik|sign in/i);
 });
 
 test('MinIO login API advertises redirect-based auth strategy', async ({ request }) => {

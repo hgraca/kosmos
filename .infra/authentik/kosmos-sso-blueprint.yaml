@@ -100,4 +100,4 @@ entries:
     attrs:
       name: Kosmos MinIO
       provider: !KeyOf kosmos-minio-provider
-      meta_launch_url: https://minio.kosmos.local
+      meta_launch_url: https://minio.kosmos.local/sso-login

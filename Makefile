@@ -422,6 +422,21 @@ show-sso-user:
 			echo "Authorize URL: $$minio_authorize_url"; \
 			exit 1; \
 		fi; \
+		minio_launch_location=$$(curl --silent --show-error --insecure --head "https://minio.kosmos.local/sso-login" | tr -d '\r' | awk 'tolower($$1)=="location:"{print $$2; exit}'); \
+		if [ -z "$$minio_launch_location" ]; then \
+			echo "ERROR: MinIO SSO launcher endpoint did not return a redirect location."; \
+			exit 1; \
+		fi; \
+		if [[ "$$minio_launch_location" != https://authentik.kosmos.local/application/o/authorize/* ]]; then \
+			echo "ERROR: MinIO SSO launcher did not redirect to Authentik authorize URL."; \
+			echo "Location: $$minio_launch_location"; \
+			exit 1; \
+		fi; \
+		if [[ "$$minio_launch_location" != *"redirect_uri=https%3A%2F%2Fminio.kosmos.local%2Foauth_callback"* ]]; then \
+			echo "ERROR: MinIO SSO launcher redirect_uri is not the expected callback."; \
+			echo "Location: $$minio_launch_location"; \
+			exit 1; \
+		fi; \
 		minio_body=$$(mktemp); \
 		minio_code=$$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "$$minio_body" --write-out "%{http_code}" "$$minio_authorize_url"); \
 		if [ "$$minio_code" -ge 400 ]; then \
