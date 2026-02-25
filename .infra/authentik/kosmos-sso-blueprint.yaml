@@ -68,12 +68,13 @@ entries:
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
 
   - model: authentik_core.application
+    state: present
     identifiers:
       slug: kosmos-nextcloud
     attrs:
       name: Kosmos Nextcloud
       provider: !KeyOf kosmos-nextcloud-provider
-      meta_launch_url: https://kosmos.local
+      meta_launch_url: https://kosmos.local/apps/sociallogin/custom_oidc/authentik
 
   - model: authentik_providers_oauth2.oauth2provider
     id: kosmos-minio-provider

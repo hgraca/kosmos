@@ -1,11 +1,11 @@
 const { test, expect } = require('@playwright/test');
 
-test('Nextcloud login page is reachable', async ({ page, baseURL }) => {
+test('Nextcloud login entrypoint redirects to Authentik', async ({ page, baseURL }) => {
   const response = await page.goto(`${baseURL}/login`, { waitUntil: 'domcontentloaded' });
   expect(response).not.toBeNull();
   expect(response.status()).toBeLessThan(400);
-  await expect(page).toHaveURL(/\/login/);
-  await expect(page.locator('body')).toContainText(/nextcloud/i);
+  await expect(page).toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+  await expect(page.locator('body')).toContainText(/authentik|sign in/i);
 });
 
 test('Authentik landing page is reachable', async ({ page }) => {

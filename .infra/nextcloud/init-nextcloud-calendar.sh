@@ -31,9 +31,19 @@ done
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:install calendar >/dev/null 2>&1 || true
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:enable calendar >/dev/null 2>&1 || true
 
-if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:list | grep -qE '^  - calendar:'; then
-  echo "Failed to verify that Nextcloud Calendar app is enabled." >&2
-  exit 1
-fi
+VERIFY_ATTEMPTS=20
+VERIFY_SLEEP_SECONDS=2
+for ((i=1; i<=VERIFY_ATTEMPTS; i++)); do
+  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:list | grep -qE '^  - calendar:'; then
+    break
+  fi
+
+  if [[ $i -eq ${VERIFY_ATTEMPTS} ]]; then
+    echo "Failed to verify that Nextcloud Calendar app is enabled." >&2
+    exit 1
+  fi
+
+  sleep "${VERIFY_SLEEP_SECONDS}"
+done
 
 echo "Nextcloud Calendar app is installed and enabled."

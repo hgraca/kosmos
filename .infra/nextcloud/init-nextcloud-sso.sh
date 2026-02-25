@@ -50,4 +50,17 @@ EOF
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app \
   php occ config:app:set sociallogin custom_providers --value="${custom_providers_json}" >/dev/null
 
+# Enable auto-login: redirect Nextcloud login page directly to the authentik OIDC provider.
+# Value format: "<type>/<provider_name>" e.g. "custom_oidc/authentik"
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app \
+  php occ config:app:set sociallogin auto_login --value="custom_oidc/authentik" >/dev/null
+
+# Social Login app redirects /login only when this Nextcloud system config is enabled.
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app \
+  php occ config:system:set social_login_auto_redirect --type=bool --value=true >/dev/null
+
+# Prevent creating duplicate accounts when email already exists.
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app \
+  php occ config:app:set sociallogin prevent_create_email_exists --value="1" >/dev/null
+
 echo "Nextcloud Authentik Social Login configured."

@@ -23,53 +23,108 @@ async function gotoWithRetry(page, url) {
 async function loginToAuthentik(page, username, password) {
   await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/');
 
-  for (let i = 0; i < 6; i += 1) {
-    if (!page.url().includes('/default-authentication-flow/')) {
+  const usernameInput = page.locator(
+    'input[name="uid_field"]:visible, input[name="username"]:visible, input[type="email"]:visible, input[autocomplete="username"]:visible',
+  );
+  const passwordInput = page.locator(
+    'input[name="password"]:visible, input[type="password"]:visible, input[autocomplete="current-password"]:visible',
+  );
+  const submitButton = page.locator(
+    'button[type="submit"]:visible, button:has-text("Continue"):visible, button:has-text("Sign in"):visible, input[type="submit"]:visible',
+  );
+
+  for (let i = 0; i < 10; i += 1) {
+    await page.waitForLoadState('domcontentloaded');
+    await page.waitForTimeout(400);
+
+    const onAuthFlow = page.url().includes('/default-authentication-flow/');
+    const onPortal = page.url().includes('/if/user/#/');
+
+    if (onPortal && !(await usernameInput.first().isVisible()) && !(await passwordInput.first().isVisible())) {
+      // Give Authentik's SPA a brief chance to redirect to the login flow before treating the portal as stable.
+      await page.waitForTimeout(500);
+      if (page.url().includes('/if/user/#/')) {
+        return;
+      }
+      continue;
+    }
+
+    if (!onAuthFlow && !onPortal) {
       return;
     }
 
-    const usernameInput = page.locator(
-      'input[name="uid_field"], input[name="username"], input[type="email"], input[autocomplete="username"]',
-    );
     if (await usernameInput.first().isVisible()) {
       await usernameInput.first().fill(username);
     }
 
-    const passwordInput = page.locator(
-      'input[name="password"], input[type="password"], input[autocomplete="current-password"]',
-    );
     if (await passwordInput.first().isVisible()) {
       await passwordInput.first().fill(password);
     }
 
-    await page
-      .locator(
-        'button[type="submit"], button:has-text("Continue"), button:has-text("Sign in"), input[type="submit"]',
-      )
-      .first()
-      .click();
+    if ((await passwordInput.count()) > 0 && (await submitButton.count()) === 0) {
+      await passwordInput.first().press('Enter');
+      continue;
+    }
 
-    await page.waitForLoadState('domcontentloaded');
+    if (await submitButton.first().isVisible()) {
+      try {
+        await submitButton.first().click({ force: true, timeout: 5_000 });
+      } catch (error) {
+        if (!page.url().includes('/if/user/#/')) {
+          throw error;
+        }
+      }
+    }
   }
+
+  if (page.url().includes('/default-authentication-flow/')) {
+    throw new Error(`Authentik login did not complete; still on login flow: ${page.url()}`);
+  }
+}
+
+async function openAuthentikAppTile(page, appName) {
+  const tile = page.locator(`a:has-text("${appName}"), button:has-text("${appName}")`).first();
+  await expect(tile).toBeVisible({ timeout: 30_000 });
+  await tile.click();
+}
+
+async function expectNextcloudAuthenticated(page) {
+  await expect(page).toHaveURL(/kosmos\.local/);
+  await expect(page).not.toHaveURL(/\/login/);
+  await expect(page.locator('body')).not.toContainText(/log in|sign in/i);
+  await expect(page.locator('body')).toContainText(/dashboard|files/i);
+}
+
+async function expectNextcloudLoginPageNotShown(page) {
+  await expect(page.locator('input[name="user"], input#user, input[autocomplete="username"]')).toHaveCount(0);
+  await expect(page.locator('input[name="password"], input#password, input[autocomplete="current-password"]')).toHaveCount(0);
 }
 
 test.describe('SSO cross-app login', () => {
   test.skip(!ssoUser || !ssoPassword, 'KOSMOS_SSO_USER/KOSMOS_SSO_PASSWORD must be set');
 
-  test('authentik login works and session grants access to app landing pages', async ({ page }) => {
+  test('authentik Nextcloud tile signs in to Nextcloud directly', async ({ page }) => {
+    test.setTimeout(90_000);
+
+    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await expect(page.url()).not.toContain('/default-authentication-flow/');
+    await expect(page.url()).toContain('/if/user/#/');
+
+    await openAuthentikAppTile(page, 'Kosmos Nextcloud');
+
+    await expectNextcloudLoginPageNotShown(page);
+    await expectNextcloudAuthenticated(page);
+  });
+
+  test('authentik login session grants direct access to app landing pages', async ({ page }) => {
     test.setTimeout(90_000);
 
     await loginToAuthentik(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
     await gotoWithRetry(page, 'https://kosmos.local/login');
-    await page
-      .locator('a[href*="/apps/sociallogin/custom_oidc/authentik"], a:has-text("Kosmos SSO"), a:has-text("authentik")')
-      .first()
-      .click();
-    await expect(page).toHaveURL(/kosmos\.local/);
-    await expect(page).not.toHaveURL(/\/login/);
-    await expect(page.locator('body')).toContainText(/dashboard|files|nextcloud/i);
+    await expectNextcloudLoginPageNotShown(page);
+    await expectNextcloudAuthenticated(page);
 
     await gotoWithRetry(page, 'https://forgejo.kosmos.local/user/login');
     await page
