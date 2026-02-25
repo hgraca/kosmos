@@ -138,6 +138,15 @@ services:
       - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
       - "traefik.http.routers.web.tls=true"
       - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.web-login-redirect.entrypoints=websecure"
+      - "traefik.http.routers.web-login-redirect.rule=Host(`kosmos.local`) && Path(`/login`)"
+      - "traefik.http.routers.web-login-redirect.priority=250"
+      - "traefik.http.routers.web-login-redirect.tls=true"
+      - "traefik.http.routers.web-login-redirect.middlewares=nextcloud-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.web-login-redirect.service=web"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.regex=^https://kosmos\\.local/login/?(\\?.*)?$"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.replacement=https://kosmos.local/apps/sociallogin/custom_oidc/authentik$$1"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.permanent=false"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/health"]

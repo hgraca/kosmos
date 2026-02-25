@@ -10,6 +10,14 @@ test('Nextcloud login entrypoint redirects to Authentik', async ({ page, baseURL
   ).toBeVisible();
 });
 
+test('Nextcloud unauthenticated entrypoint redirects to Authentik', async ({ page }) => {
+  const response = await page.goto('https://kosmos.local', { waitUntil: 'domcontentloaded' });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBeLessThan(400);
+  await expect(page).toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+  await expect(page.locator('body')).toContainText(/authentik|sign in/i);
+});
+
 test('Authentik landing page is reachable', async ({ page }) => {
   const response = await page.goto('https://authentik.kosmos.local', { waitUntil: 'domcontentloaded' });
   expect(response).not.toBeNull();
