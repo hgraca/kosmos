@@ -17,7 +17,10 @@ endif
 night-agent:
 	opencode run --agent build " \
     You are working autonomously. Read TASKS.no-vcs.md and implement tasks in order. \
-    After each task, run the project's tests and fix failures. \
+    After each task: \
+    	- create an e2e test to verify the task is correctly implemented \
+    	- if the task has acceptance criteria, create a test for each acceptance criteria \
+    	- run the project's tests and fix failures \
     When a task tests run pass, commit the changes with the task title as the commit title \
     and the task description as the commit description. \
     Repeat this until there are no more tasks."
