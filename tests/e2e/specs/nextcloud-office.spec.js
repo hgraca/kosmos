@@ -41,4 +41,13 @@ test.describe('Nextcloud built-in office suite', () => {
     expect(discovery).toContain('ext="odt"');
     expect(discovery).toContain('ext="docx"');
   });
+
+  test('richdocuments app metadata endpoint is available for authenticated admins', async ({ request }) => {
+    const response = await request.get('https://kosmos.local/ocs/v2.php/cloud/apps/richdocuments?format=json', {
+      headers: nextcloudAuthHeaders(),
+      failOnStatusCode: false,
+    });
+
+    expect(response.status()).toBe(200);
+  });
 });
