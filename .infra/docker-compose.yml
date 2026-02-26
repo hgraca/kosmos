@@ -492,6 +492,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 5
+      start_period: 120s
     deploy:
       resources:
         limits:
@@ -589,6 +590,15 @@ services:
       - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/user/login/?(\\?.*)?$"
       - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.replacement=https://forgejo.kosmos.local/user/oauth2/authentik$$1"
       - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.routers.forgejo-logout-end-session.entrypoints=websecure"
+      - "traefik.http.routers.forgejo-logout-end-session.rule=Host(`forgejo.kosmos.local`) && Path(`/`) && HeadersRegexp(`Referer`, `^https://forgejo\\.kosmos\\.local/user/logout.*$`)"
+      - "traefik.http.routers.forgejo-logout-end-session.priority=210"
+      - "traefik.http.routers.forgejo-logout-end-session.tls=true"
+      - "traefik.http.routers.forgejo-logout-end-session.middlewares=forgejo-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.forgejo-logout-end-session.service=forgejo"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/?$"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-forgejo/end-session/"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.permanent=false"
     depends_on:
       db:
         condition: service_healthy

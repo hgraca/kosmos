@@ -37,7 +37,7 @@ done
 
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d authentik >/dev/null
 
-ATTEMPTS=30
+ATTEMPTS=60
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
   if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
@@ -61,6 +61,8 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   set -e
 
   if [[ ${apply_status} -eq 0 ]]; then
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
+      ak shell -c "from authentik.core.models import User; u=User.objects.get(username='${KOSMOS_SSO_USER}'); u.set_password('${KOSMOS_SSO_PASSWORD}'); u.is_active=True; u.save(update_fields=['password','is_active'])" >/dev/null
     echo "Authentik SSO blueprint applied."
     exit 0
   fi

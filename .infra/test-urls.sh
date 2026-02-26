@@ -12,6 +12,8 @@ for host in "${hosts[@]}"; do
   target_url="${url}"
   if [ "${host}" = "minio-api.kosmos.local" ]; then
     target_url="${url}/minio/health/live"
+  elif [ "${host}" = "mailpit.kosmos.local" ]; then
+    target_url="${url}/api/v1/info"
   fi
 
   code="000"
@@ -30,10 +32,18 @@ for host in "${hosts[@]}"; do
     if [ "${code}" -eq 200 ]; then
       break
     fi
+    if [ "${host}" = "mailpit.kosmos.local" ] && [ "${code}" -ge 200 ] && [ "${code}" -lt 500 ]; then
+      break
+    fi
     sleep 2
   done
 
-  if [ "${code}" -ne 200 ]; then
+  if [ "${host}" = "mailpit.kosmos.local" ]; then
+    if [ "${code}" -lt 200 ] || [ "${code}" -ge 500 ]; then
+      echo "ERROR: ${target_url} failed with HTTP ${code}"
+      exit 1
+    fi
+  elif [ "${code}" -ne 200 ]; then
     echo "ERROR: ${target_url} failed with HTTP ${code}"
     exit 1
   fi

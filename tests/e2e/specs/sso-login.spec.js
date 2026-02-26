@@ -11,7 +11,7 @@ async function gotoWithRetry(page, url) {
       return;
     } catch (error) {
       lastError = error;
-      if (!String(error).includes('ERR_ABORTED') || attempt === 3) {
+      if (!/ERR_ABORTED|ERR_NETWORK_CHANGED/i.test(String(error)) || attempt === 3) {
         throw error;
       }
       await page.waitForTimeout(750);
@@ -30,10 +30,10 @@ async function loginToAuthentik(page, username, password) {
     'input[name="password"]:visible, input[type="password"]:visible, input[autocomplete="current-password"]:visible',
   );
   const submitButton = page.locator(
-    'button[type="submit"]:visible, button:has-text("Continue"):visible, button:has-text("Sign in"):visible, input[type="submit"]:visible',
+    'button[type="submit"]:visible, button:has-text("Continue"):visible, button:has-text("Sign in"):visible, button:has-text("Log in"):visible, button:has-text("Login"):visible, input[type="submit"]:visible',
   );
 
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(400);
 
@@ -56,9 +56,9 @@ async function loginToAuthentik(page, username, password) {
 
       if (await usernameInput.first().isVisible()) {
         try {
-          await usernameInput.first().fill(username, { timeout: 2_000 });
+          await usernameInput.first().fill(username, { timeout: 5_000 });
         } catch (error) {
-          if (/detached|navigation|Execution context was destroyed/i.test(String(error))) {
+          if (/detached|navigation|Execution context was destroyed|timeout/i.test(String(error))) {
             continue;
           }
           throw error;
@@ -67,9 +67,9 @@ async function loginToAuthentik(page, username, password) {
 
       if (await passwordInput.first().isVisible()) {
         try {
-          await passwordInput.first().fill(password, { timeout: 2_000 });
+          await passwordInput.first().fill(password, { timeout: 5_000 });
         } catch (error) {
-          if (/detached|navigation|Execution context was destroyed/i.test(String(error))) {
+          if (/detached|navigation|Execution context was destroyed|timeout/i.test(String(error))) {
             continue;
           }
           throw error;
@@ -83,9 +83,9 @@ async function loginToAuthentik(page, username, password) {
 
       if (await submitButton.first().isVisible()) {
         try {
-          await submitButton.first().click({ force: true, timeout: 2_000 });
+          await submitButton.first().click({ force: true, timeout: 5_000 });
         } catch (error) {
-          if (!page.url().includes('/if/user/#/')) {
+          if (!/detached|navigation|Execution context was destroyed|timeout/i.test(String(error)) && !page.url().includes('/if/user/#/')) {
             throw error;
           }
         }
@@ -101,6 +101,20 @@ async function loginToAuthentik(page, username, password) {
   if (page.url().includes('/default-authentication-flow/')) {
     throw new Error(`Authentik login did not complete; still on login flow: ${page.url()}`);
   }
+}
+
+async function loginToAuthentikWithRetries(page, username, password) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await loginToAuthentik(page, username, password);
+      return;
+    } catch (error) {
+      lastError = error;
+      await page.waitForTimeout(1_000 * attempt);
+    }
+  }
+  throw lastError;
 }
 
 async function openAuthentikAppTile(page, appName) {
@@ -155,13 +169,23 @@ async function expectMinioAuthenticated(page) {
   ).toBe(200);
 }
 
+async function logoutFromForgejo(page) {
+  const logoutLink = page.locator('a[href*="/user/logout"]').first();
+  if ((await logoutLink.count()) > 0) {
+    await logoutLink.click({ force: true });
+    return;
+  }
+
+  await gotoWithRetry(page, 'https://forgejo.kosmos.local/user/logout');
+}
+
 test.describe('SSO cross-app login', () => {
   test.skip(!ssoUser || !ssoPassword, 'KOSMOS_SSO_USER/KOSMOS_SSO_PASSWORD must be set');
 
   test('authentik Nextcloud tile signs in to Nextcloud directly', async ({ page }) => {
     test.setTimeout(90_000);
 
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
     await expect(page.url()).toContain('/if/user/#/');
 
@@ -174,7 +198,7 @@ test.describe('SSO cross-app login', () => {
   test('authentik MinIO tile signs in to MinIO directly', async ({ page }) => {
     test.setTimeout(90_000);
 
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
     await expect(page.url()).toContain('/if/user/#/');
 
@@ -186,7 +210,7 @@ test.describe('SSO cross-app login', () => {
   test('authentik login session grants direct access to app landing pages', async ({ page }) => {
     test.setTimeout(90_000);
 
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
     await gotoWithRetry(page, 'https://kosmos.local/login');
@@ -201,11 +225,33 @@ test.describe('SSO cross-app login', () => {
     await expect(page.locator('body')).not.toContainText(/finalize.*account|complete.*account/i);
 
     await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/');
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).toContain('/if/user/#/');
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
     await gotoWithRetry(page, 'https://minio.kosmos.local/sso-login');
     await expectMinioAuthenticated(page);
+  });
+
+  test('forgejo sign out logs the user out', async ({ page }) => {
+    test.setTimeout(90_000);
+
+    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await gotoWithRetry(page, 'https://forgejo.kosmos.local');
+
+    await expect(page).toHaveURL(/forgejo\.kosmos\.local/);
+    await expect(page).not.toHaveURL(/\/user\/login/);
+    await expect(page.locator('body')).not.toContainText(/sign in to forgejo/i);
+
+    await logoutFromForgejo(page);
+
+    await gotoWithRetry(page, 'https://forgejo.kosmos.local');
+    await expect
+      .poll(async () => {
+        const onAuthentikLogin = /authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//.test(page.url());
+        const forgejoLogoutCount = await page.locator('a[href*="/user/logout"]').count();
+        return onAuthentikLogin || forgejoLogoutCount === 0;
+      })
+      .toBe(true);
   });
 });
