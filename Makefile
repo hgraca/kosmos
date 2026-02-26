@@ -238,7 +238,7 @@ show-sso-user:
 	@docker run --rm \
 		-v "$(PWD):/repo:ro" \
 		zricethezav/gitleaks:v8.30.0 \
-		detect --source=/repo --no-git --redact --exit-code 1
+		detect --source=/repo --config=/repo/.gitleaks.toml --no-git --redact --exit-code 1
 
 .test-urls:
 	@echo "Checking exposed URLs..."

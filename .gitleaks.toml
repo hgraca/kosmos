@@ -1,0 +1,7 @@
+title = "Kosmos Gitleaks Config"
+
+[allowlist]
+description = "Allow everything, except files with a name matching these patterns"
+paths = [
+    '''(^|/) [^/]*no-vcs[^/]* (/|$)'''
+]
