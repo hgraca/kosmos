@@ -12,7 +12,8 @@ fi
 for discovery_url in \
   "https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
   "https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration" \
-  "https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration"; do
+  "https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration" \
+  "https://authentik.kosmos.local/application/o/kosmos-infisical/.well-known/openid-configuration"; do
   code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "${discovery_url}")
   if [ "${code}" -ne 200 ]; then
     echo "ERROR: ${discovery_url} failed with HTTP ${code}"
@@ -32,6 +33,17 @@ fi
 
 if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik default SSO user is missing."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-infisical').exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik Infisical application is missing."
+  exit 1
+fi
+
+infisical_status_code=$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" --connect-timeout 5 --max-time 15 "https://infisical.kosmos.local/api/status")
+if [ "${infisical_status_code}" -ne 200 ]; then
+  echo "ERROR: Infisical status endpoint failed with HTTP ${infisical_status_code}"
   exit 1
 fi
 

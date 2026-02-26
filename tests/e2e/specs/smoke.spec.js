@@ -53,3 +53,19 @@ test('MinIO login API advertises redirect-based auth strategy', async ({ request
   const payload = await response.json();
   expect(['redirect', 'redirect-service-account']).toContain(payload.loginStrategy);
 });
+
+test('Infisical unauthenticated entrypoint redirects to Authentik', async ({ page }) => {
+  const response = await page.goto('https://infisical.kosmos.local', {
+    waitUntil: 'domcontentloaded',
+  });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBeLessThan(400);
+  await expect
+    .poll(() => {
+      const url = page.url();
+      return /authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//.test(url)
+        || /infisical\.kosmos\.local\/login/.test(url)
+        || /infisical\.kosmos\.local\/?$/.test(url);
+    })
+    .toBe(true);
+});

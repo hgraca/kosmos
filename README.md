@@ -19,6 +19,10 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
     - Social Login app + Authentik custom OIDC provider are configured automatically.
 - MinIO SSO:
   - OpenID is configured automatically against Authentik using `AUTHENTIK_MINIO_CLIENT_ID` / `AUTHENTIK_MINIO_CLIENT_SECRET`.
+- Infisical:
+  - bootstrap is automatic on `make up` using `INFISICAL_ADMIN_EMAIL` / `INFISICAL_ADMIN_PASSWORD` and `INFISICAL_ORGANIZATION_NAME`.
+  - OIDC SSO is configured automatically against Authentik using `AUTHENTIK_INFISICAL_CLIENT_ID` / `AUTHENTIK_INFISICAL_CLIENT_SECRET`.
+  - open `https://infisical.kosmos.local` to access the UI.
 - If you skip `make up`, run `make .init-db` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.

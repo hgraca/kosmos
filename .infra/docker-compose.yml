@@ -67,6 +67,7 @@ services:
       app_net:
         aliases:
           - authentik.kosmos.local
+          - infisical.kosmos.local
           - minio.kosmos.local
           - minio-api.kosmos.local
     command:
@@ -468,6 +469,8 @@ services:
       AUTHENTIK_NEXTCLOUD_CLIENT_SECRET: ${AUTHENTIK_NEXTCLOUD_CLIENT_SECRET}
       AUTHENTIK_MINIO_CLIENT_ID: ${AUTHENTIK_MINIO_CLIENT_ID}
       AUTHENTIK_MINIO_CLIENT_SECRET: ${AUTHENTIK_MINIO_CLIENT_SECRET}
+      AUTHENTIK_INFISICAL_CLIENT_ID: ${AUTHENTIK_INFISICAL_CLIENT_ID}
+      AUTHENTIK_INFISICAL_CLIENT_SECRET: ${AUTHENTIK_INFISICAL_CLIENT_SECRET}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
@@ -529,6 +532,53 @@ services:
         limits:
           cpus: "0.50"
           memory: 256M
+
+  infisical:
+    image: infisical/infisical:v0.158.6
+    container_name: infisical
+    restart: unless-stopped
+    networks:
+      - app_net
+      - data_net
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      ENCRYPTION_KEY: ${INFISICAL_ENCRYPTION_KEY}
+      AUTH_SECRET: ${INFISICAL_AUTH_SECRET}
+      SITE_URL: https://infisical.kosmos.local
+      DB_CONNECTION_URI: postgresql://${INFISICAL_DB_USER}:${INFISICAL_DB_PASSWORD}@db:5432/${INFISICAL_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@cache:6379
+      SMTP_HOST: ${NEXTCLOUD_MAIL_SMTP_HOST:-mailpit}
+      SMTP_PORT: ${NEXTCLOUD_MAIL_SMTP_PORT:-1025}
+      SMTP_USERNAME: ${MAILPIT_SMTP_USER}
+      SMTP_PASSWORD: ${MAILPIT_SMTP_PASSWORD}
+      SMTP_FROM_ADDRESS: ${INFISICAL_SMTP_FROM_ADDRESS:-infisical@kosmos.local}
+      SMTP_FROM_NAME: ${INFISICAL_SMTP_FROM_NAME:-Infisical}
+      TELEMETRY_ENABLED: "false"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.infisical.entrypoints=websecure"
+      - "traefik.http.routers.infisical.rule=Host(`infisical.kosmos.local`)"
+      - "traefik.http.routers.infisical.tls=true"
+      - "traefik.http.routers.infisical.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.services.infisical.loadbalancer.server.port=8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8080/api/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
 
   forgejo:
     image: codeberg.org/forgejo/forgejo:14.0.2-rootless

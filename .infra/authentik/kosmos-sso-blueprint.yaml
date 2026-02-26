@@ -11,6 +11,8 @@ context:
   nextcloud_client_secret: !Env [AUTHENTIK_NEXTCLOUD_CLIENT_SECRET, null]
   minio_client_id: !Env [AUTHENTIK_MINIO_CLIENT_ID, null]
   minio_client_secret: !Env [AUTHENTIK_MINIO_CLIENT_SECRET, null]
+  infisical_client_id: !Env [AUTHENTIK_INFISICAL_CLIENT_ID, null]
+  infisical_client_secret: !Env [AUTHENTIK_INFISICAL_CLIENT_SECRET, null]
 entries:
   - model: authentik_core.user
     state: created
@@ -101,3 +103,29 @@ entries:
       name: Kosmos MinIO
       provider: !KeyOf kosmos-minio-provider
       meta_launch_url: https://minio.kosmos.local/sso-login
+
+  - model: authentik_providers_oauth2.oauth2provider
+    id: kosmos-infisical-provider
+    identifiers:
+      name: kosmos-infisical-provider
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      client_id: !Context infisical_client_id
+      client_secret: !Context infisical_client_secret
+      redirect_uris:
+        - matching_mode: strict
+          url: https://infisical.kosmos.local/api/v1/sso/oidc/callback
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+
+  - model: authentik_core.application
+    identifiers:
+      slug: kosmos-infisical
+    attrs:
+      name: Kosmos Infisical
+      provider: !KeyOf kosmos-infisical-provider
+      meta_launch_url: https://infisical.kosmos.local

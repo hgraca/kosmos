@@ -30,6 +30,7 @@ up:
 	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
+	xdg-open "http://infisical.kosmos.local"
 	xdg-open "http://minio.kosmos.local"
 	xdg-open "http://minio-api.kosmos.local"
 	xdg-open "http://forgejo.kosmos.local"
@@ -95,6 +96,7 @@ show-sso-user:
 	@grep -qxF '127.0.0.2    kosmos.local' /etc/hosts || echo '127.0.0.2    kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    traefik.kosmos.local' /etc/hosts || echo '127.0.0.2    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    authentik.kosmos.local' /etc/hosts || echo '127.0.0.2    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    infisical.kosmos.local' /etc/hosts || echo '127.0.0.2    infisical.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    minio.kosmos.local' /etc/hosts || echo '127.0.0.2    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
@@ -151,6 +153,7 @@ show-sso-user:
 .init-db:
 	$(MAKE) .init-db-nextcloud
 	$(MAKE) .init-db-authentik
+	$(MAKE) .init-db-infisical
 	$(MAKE) .init-db-forgejo
 
 .init-db-forgejo:  ## Create DBs/users for forgejo if missing
@@ -162,13 +165,20 @@ show-sso-user:
 .init-db-authentik:  ## Create DBs/users for Authentik if missing
 	bash .infra/authentik/init-authentik-db.sh
 
+.init-db-infisical:  ## Create DBs/users for Infisical if missing
+	bash .infra/infisical/init-infisical-db.sh
+
 .init-sso:
 	$(MAKE) .init-sso-authentik
+	$(MAKE) .init-sso-infisical
 	$(MAKE) .init-sso-forgejo
 	$(MAKE) .init-sso-nextcloud
 
 .init-sso-authentik:
 	bash .infra/authentik/bootstrap-sso.sh
+
+.init-sso-infisical:
+	bash .infra/infisical/bootstrap-infisical.sh
 
 .init-sso-forgejo:
 	bash .infra/forgejo/init-forgejo-oidc.sh
@@ -268,6 +278,7 @@ show-sso-user:
 		--network host \
 		--add-host kosmos.local:127.0.0.2 \
 		--add-host authentik.kosmos.local:127.0.0.2 \
+		--add-host infisical.kosmos.local:127.0.0.2 \
 		--add-host forgejo.kosmos.local:127.0.0.2 \
 		--add-host minio.kosmos.local:127.0.0.2 \
 		-e CI=1 \
