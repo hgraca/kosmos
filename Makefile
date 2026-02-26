@@ -88,6 +88,7 @@ show-sso-user:
 	$(MAKE) .init-sso
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
+	$(MAKE) .init-nextcloud-office
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
@@ -129,7 +130,7 @@ show-sso-user:
 
 .init-nextcloud-permissions:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
-		sh -c 'chown -R 82:82 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
+		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
@@ -180,6 +181,9 @@ show-sso-user:
 
 .init-nextcloud-calendar:
 	bash .infra/nextcloud/init-nextcloud-calendar.sh
+
+.init-nextcloud-office:
+	bash .infra/nextcloud/init-nextcloud-office.sh
 
 .test-compose:
 	@echo "Validating .infra/docker-compose.yml..."

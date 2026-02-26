@@ -1,7 +1,7 @@
 name: kosmos
 
 x-app-common: &app-common
-  image: nextcloud:32-fpm-alpine
+  image: nextcloud:32-fpm
   container_name: app
   restart: unless-stopped
   networks:

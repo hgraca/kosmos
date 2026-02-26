@@ -22,7 +22,7 @@ fi
 
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d app >/dev/null
 
-ATTEMPTS=30
+ATTEMPTS=120
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
   status_json="$(
