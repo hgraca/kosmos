@@ -4,6 +4,9 @@ MANDATORY START SEQUENCE
 
 Before any modification:
 
+NEVER read nor modify any file with "no-vcs" in the name, unless explicitly directed to read it.
+NEVER read nor modify any folder with "no-vcs" in the name, unless explicitly directed to read it.
+
 1. Read .ai/RULES.md
 2. Read .ai/GENERAL.md
 3. Read .ai/ARCHITECTURE.md
