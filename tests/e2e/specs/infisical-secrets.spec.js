@@ -25,7 +25,7 @@ test.describe('Infisical-backed secret wiring', () => {
   test('secret-bearing service environments use variable interpolation', async () => {
     const compose = getComposeText();
 
-    expect(compose).toMatch(/AUTHENTIK_POSTGRESQL__PASSWORD:\s*\$\{KOSMOS_SECRET_POSTGRES_PASSWORD/);
+    expect(compose).toMatch(/AUTHENTIK_POSTGRESQL__PASSWORD:\s*\$\{KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD/);
     expect(compose).toMatch(/AUTHENTIK_SECRET_KEY:\s*\$\{KOSMOS_SECRET_AUTHENTIK_SECRET_KEY/);
     expect(compose).toMatch(/AUTH_SECRET:\s*\$\{KOSMOS_SECRET_INFISICAL_AUTH_SECRET/);
     expect(compose).toMatch(/ENCRYPTION_KEY:\s*\$\{KOSMOS_SECRET_INFISICAL_ENCRYPTION_KEY/);

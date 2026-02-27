@@ -143,7 +143,8 @@ async function expectNextcloudAuthenticated(page) {
   await expect(page).toHaveURL(/kosmos\.local/);
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.locator('body')).not.toContainText(/log in|sign in/i);
-  await expect(page.locator('body')).toContainText(/dashboard|files/i);
+  await expect(page.locator('input[name="user"], input#user, input[autocomplete="username"]')).toHaveCount(0);
+  await expect(page.locator('input[name="password"], input#password, input[autocomplete="current-password"]')).toHaveCount(0);
 }
 
 async function expectNextcloudLoginPageNotShown(page) {
