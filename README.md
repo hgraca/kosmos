@@ -22,6 +22,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Infisical:
   - bootstrap is automatic on `make up` using `INFISICAL_ADMIN_EMAIL` / `INFISICAL_ADMIN_PASSWORD` and `INFISICAL_ORGANIZATION_NAME`.
   - OIDC SSO is configured automatically against Authentik using `AUTHENTIK_INFISICAL_CLIENT_ID` / `AUTHENTIK_INFISICAL_CLIENT_SECRET`.
+  - compose runtime secrets are synced from Infisical into `${STORAGE_PATH}/infisical/compose.runtime.env` and consumed by services as `KOSMOS_SECRET_*` variables.
   - open `https://infisical.kosmos.local` to access the UI.
 - If you skip `make up`, run `make .init-db` to provision DB users and databases.
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.

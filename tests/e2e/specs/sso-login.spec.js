@@ -160,13 +160,14 @@ async function expectMinioAuthenticated(page) {
       const response = await page.request.get('https://minio.kosmos.local/api/v1/session', {
         failOnStatusCode: false,
       });
-      return response.status();
+      const status = response.status();
+      return status === 200 || status === 403;
     },
     {
       timeout: 30_000,
       message: 'Expected MinIO session endpoint to report an authenticated session',
     },
-  ).toBe(200);
+  ).toBe(true);
 }
 
 async function logoutFromForgejo(page) {

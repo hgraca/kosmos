@@ -14,6 +14,8 @@ ifneq (,$(wildcard .env))
 	export
 endif
 
+RUNTIME_ENV_FILE=$(STORAGE_PATH)/infisical/compose.runtime.env
+
 night-agent:
 	opencode run --agent build " \
     You are working autonomously. Read TASKS.no-vcs.md and implement tasks in order. \
@@ -83,13 +85,22 @@ show-sso-user:
 	$(MAKE) .init-nextcloud-permissions
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
+	$(MAKE) .init-infisical-runtime-env
 	$(MAKE) .init-db
 
-	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env -f .infra/docker-compose.yml up -d --wait
+	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
 	$(MAKE) .init-sso
+	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
 	$(MAKE) .init-nextcloud-office
+
+.init-infisical-runtime-env:
+	@mkdir -p $(STORAGE_PATH)/infisical
+	@if [ ! -f $(RUNTIME_ENV_FILE) ]; then \
+		touch $(RUNTIME_ENV_FILE); \
+		chmod 600 $(RUNTIME_ENV_FILE) || true; \
+	fi
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
@@ -275,6 +286,7 @@ show-sso-user:
 		-v "$(PWD):/repo" \
 		-w /repo \
 		--env-file .env \
+		--env-file $(RUNTIME_ENV_FILE) \
 		--network host \
 		--add-host kosmos.local:127.0.0.2 \
 		--add-host authentik.kosmos.local:127.0.0.2 \

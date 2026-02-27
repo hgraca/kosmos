@@ -134,4 +134,6 @@ if [[ "${oidc_code}" -lt 200 || "${oidc_code}" -ge 300 ]]; then
 fi
 rm -f "${oidc_response_body}"
 
+bash "${ROOT_DIR}/.infra/infisical/sync-compose-secrets.sh"
+
 echo "Infisical bootstrap and OIDC configuration ensured."
