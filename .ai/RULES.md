@@ -2,18 +2,14 @@
 
 This file overrides all other documentation. If conflict exists: `RULES.md` wins.
 
---------------------------------------------------
-1. ENVIRONMENT MODEL
---------------------------------------------------
+## ENVIRONMENT MODEL
 
 - Single docker-compose configuration.
 - Production-grade only. No dev-mode stacks.
 - No profiles.
 - Local-only TLS exceptions allowed.
 
---------------------------------------------------
-2. CHANGE CONTROL
---------------------------------------------------
+## CHANGE CONTROL
 
 MUST:
 - Modify smallest possible surface.
@@ -28,9 +24,7 @@ MUST NOT:
 - Rename services without instruction.
 - Add speculative improvements.
 
---------------------------------------------------
-3. VALIDATION LOOP
---------------------------------------------------
+## VALIDATION LOOP
 
 After every modification:
 
@@ -43,9 +37,7 @@ After every modification:
 
 Maximum iterations: 100. If reached, abort, output a structured failure report, and stop editing.
 
---------------------------------------------------
-4. HEALTH CRITERIA
---------------------------------------------------
+## HEALTH CRITERIA
 
 Healthy system requires:
 - All containers running
@@ -58,9 +50,7 @@ Healthy system requires:
 - Cache reachable
 - Identity provider reachable
 
---------------------------------------------------
-5. SECURITY RULES
---------------------------------------------------
+## SECURITY RULES
 
 Mandatory:
 - No hardcoded secrets
@@ -78,9 +68,7 @@ Forbidden:
 - Host networking
 - `latest` image tags
 
---------------------------------------------------
-6. FOSS ENFORCEMENT
---------------------------------------------------
+## FOSS ENFORCEMENT
 
 All services must:
 - Be open source
@@ -90,9 +78,7 @@ All services must:
 
 If license unclear, do not introduce.
 
---------------------------------------------------
-7. DETERMINISM
---------------------------------------------------
+## DETERMINISM
 
 Services must:
 - Use fixed image tags
@@ -103,9 +89,7 @@ Services must:
 
 Compose must be idempotent.
 
---------------------------------------------------
-8. STOP CONDITION
---------------------------------------------------
+## STOP CONDITION
 
 Stop when:
 - System stable

@@ -3,9 +3,7 @@
 GOAL:
 Build a modular, FOSS, self-hosted Google Workspace replacement.
 
---------------------------------------------------
-CORE STACK
---------------------------------------------------
+## CORE STACK
 
 - Nextcloud
 - Traefik
@@ -17,9 +15,7 @@ Planned:
 - FOSS Git hosting (API required)
 - OpenStack integration
 
---------------------------------------------------
-ARCHITECTURAL PRINCIPLES
---------------------------------------------------
+## ARCHITECTURAL PRINCIPLES
 
 1. Production by default.
 2. Single compose configuration.
@@ -30,9 +26,7 @@ ARCHITECTURAL PRINCIPLES
 7. FOSS only.
 8. Stability over expansion.
 
---------------------------------------------------
-PRIORITY ORDER
---------------------------------------------------
+## PRIORITY ORDER
 
 1. Stability
 2. Security
