@@ -28,6 +28,9 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit with SMTP auth.
+- Coolify (control plane only):
+  - open `https://coolify.kosmos.local` to complete first-login setup.
+  - configure Coolify to deploy workloads to remote destination servers; do not deploy Coolify-managed apps on this same Kosmos host.
 - Nextcloud email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Authentik email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 

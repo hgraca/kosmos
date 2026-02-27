@@ -67,6 +67,7 @@ services:
       app_net:
         aliases:
           - authentik.kosmos.local
+          - coolify.kosmos.local
           - infisical.kosmos.local
           - minio.kosmos.local
           - minio-api.kosmos.local
@@ -187,7 +188,9 @@ services:
     container_name: db
     restart: unless-stopped
     networks:
-      - data_net
+      data_net:
+        aliases:
+          - postgres
     volumes:
       - postgres:/var/lib/postgresql
     environment:
@@ -210,7 +213,9 @@ services:
     container_name: cache
     restart: unless-stopped
     networks:
-      - data_net
+      data_net:
+        aliases:
+          - redis
     volumes:
       - redis:/data
     # maxmemory         Prevents OOM
@@ -670,6 +675,96 @@ services:
           cpus: "1.00"
           memory: 1024M
 
+  coolify:
+    image: ghcr.io/coollabsio/coolify:4.0.0-beta.463
+    container_name: coolify
+    restart: unless-stopped
+    working_dir: /var/www/html
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - app_net
+      - data_net
+    environment:
+      APP_ID: ${COOLIFY_APP_ID:-coolify}
+      APP_NAME: Coolify
+      APP_KEY: ${KOSMOS_SECRET_COOLIFY_APP_KEY:-${COOLIFY_APP_KEY:-${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}}}
+      APP_ENV: production
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${COOLIFY_DB:-coolify}
+      DB_USERNAME: ${COOLIFY_DB_USER:-coolify}
+      DB_PASSWORD: ${KOSMOS_SECRET_COOLIFY_DB_PASSWORD:-${COOLIFY_DB_PASSWORD:-${POSTGRES_PASSWORD}}}
+      REDIS_HOST: cache
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}
+      PUSHER_APP_ID: ${COOLIFY_PUSHER_APP_ID:-coolify}
+      PUSHER_APP_KEY: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_KEY:-${COOLIFY_PUSHER_APP_KEY:-coolify-key}}
+      PUSHER_APP_SECRET: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_SECRET:-${COOLIFY_PUSHER_APP_SECRET:-coolify-secret}}
+      ROOT_USERNAME: ${COOLIFY_ROOT_USERNAME:-}
+      ROOT_USER_EMAIL: ${COOLIFY_ROOT_USER_EMAIL:-}
+      ROOT_USER_PASSWORD: ${KOSMOS_SECRET_COOLIFY_ROOT_USER_PASSWORD:-${COOLIFY_ROOT_USER_PASSWORD:-}}
+    volumes:
+      - coolify_ssh:/var/www/html/storage/app/ssh
+      - coolify_applications:/var/www/html/storage/app/applications
+      - coolify_databases:/var/www/html/storage/app/databases
+      - coolify_services:/var/www/html/storage/app/services
+      - coolify_backups:/var/www/html/storage/app/backups
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.coolify.entrypoints=websecure"
+      - "traefik.http.routers.coolify.rule=Host(`coolify.kosmos.local`)"
+      - "traefik.http.routers.coolify.tls=true"
+      - "traefik.http.routers.coolify.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.services.coolify.loadbalancer.server.port=8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      coolify-realtime:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+
+  coolify-realtime:
+    image: ghcr.io/coollabsio/coolify-realtime:1.0.10
+    container_name: coolify-realtime
+    restart: unless-stopped
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - app_net
+    environment:
+      APP_NAME: Coolify
+      SOKETI_DEBUG: "false"
+      SOKETI_DEFAULT_APP_ID: ${COOLIFY_PUSHER_APP_ID:-coolify}
+      SOKETI_DEFAULT_APP_KEY: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_KEY:-${COOLIFY_PUSHER_APP_KEY:-coolify-key}}
+      SOKETI_DEFAULT_APP_SECRET: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_SECRET:-${COOLIFY_PUSHER_APP_SECRET:-coolify-secret}}
+    volumes:
+      - coolify_ssh:/var/www/html/storage/app/ssh
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6001/ready && wget -qO- http://127.0.0.1:6002/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
   mailpit:
     image: axllent/mailpit:v1.28.2
     container_name: mailpit
@@ -802,6 +897,36 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/forgejo/config
+  coolify_ssh:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/coolify/ssh
+  coolify_applications:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/coolify/applications
+  coolify_databases:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/coolify/databases
+  coolify_services:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/coolify/services
+  coolify_backups:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/coolify/backups
 
 networks:
   proxy_net:

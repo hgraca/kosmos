@@ -36,6 +36,7 @@ up:
 	xdg-open "http://minio.kosmos.local"
 	xdg-open "http://minio-api.kosmos.local"
 	xdg-open "http://forgejo.kosmos.local"
+	xdg-open "http://coolify.kosmos.local"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
 		xdg-open "https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local"; \
 	else \
@@ -86,10 +87,12 @@ show-sso-user:
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
 	$(MAKE) .init-infisical-runtime-env
+	$(MAKE) .init-coolify-runtime-env
 	$(MAKE) .init-db
 
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
 	$(MAKE) .init-sso
+	$(MAKE) .init-coolify-runtime-env
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
@@ -102,6 +105,14 @@ show-sso-user:
 		chmod 600 $(RUNTIME_ENV_FILE) || true; \
 	fi
 
+.init-coolify-runtime-env:
+	@set -euo pipefail; \
+		if ! grep -q '^COOLIFY_APP_ID=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_APP_ID=coolify" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_APP_KEY=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_APP_KEY=base64:$$(openssl rand -base64 32)" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_PUSHER_APP_ID=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_ID=coolify" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_PUSHER_APP_KEY=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_KEY=$$(openssl rand -hex 16)" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_PUSHER_APP_SECRET=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_SECRET=$$(openssl rand -hex 32)" >> $(RUNTIME_ENV_FILE); fi
+
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 	@grep -qxF '127.0.0.2    kosmos.local' /etc/hosts || echo '127.0.0.2    kosmos.local' | tee -a /etc/hosts > /dev/null
@@ -111,6 +122,7 @@ show-sso-user:
 	@grep -qxF '127.0.0.2    minio.kosmos.local' /etc/hosts || echo '127.0.0.2    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    coolify.kosmos.local' /etc/hosts || echo '127.0.0.2    coolify.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.2    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 
@@ -123,6 +135,13 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/forgejo/data
 	mkdir -p $(STORAGE_PATH)/forgejo/app_ini
 	mkdir -p $(STORAGE_PATH)/forgejo/config
+
+	mkdir -p $(STORAGE_PATH)/coolify/ssh
+	mkdir -p $(STORAGE_PATH)/coolify/applications
+	mkdir -p $(STORAGE_PATH)/coolify/databases
+	mkdir -p $(STORAGE_PATH)/coolify/services
+	mkdir -p $(STORAGE_PATH)/coolify/backups
+	docker run --rm -v $(STORAGE_PATH)/coolify:/coolify alpine:3.20.3 sh -c 'chown -R 9999:9999 /coolify'
 
 	mkdir -p $(STORAGE_PATH)/postgres
 
@@ -166,9 +185,13 @@ show-sso-user:
 	$(MAKE) .init-db-authentik
 	$(MAKE) .init-db-infisical
 	$(MAKE) .init-db-forgejo
+	$(MAKE) .init-db-coolify
 
 .init-db-forgejo:  ## Create DBs/users for forgejo if missing
 	bash .infra/forgejo/init-forgejo-db.sh
+
+.init-db-coolify:  ## Create DBs/users for coolify if missing
+	bash .infra/coolify/init-coolify-db.sh
 
 .init-db-nextcloud:  ## Create DBs/users for Nextcloud if missing
 	bash .infra/nextcloud/init-nextcloud-db.sh
