@@ -71,6 +71,7 @@ services:
           - infisical.kosmos.local
           - minio.kosmos.local
           - minio-api.kosmos.local
+          - registry.kosmos.local
     command:
 #      - "--log.level=DEBUG"
       - "--providers.docker=true"
@@ -765,6 +766,71 @@ services:
           cpus: "0.50"
           memory: 256M
 
+  registry:
+    image: registry:3.0.0
+    container_name: registry
+    restart: unless-stopped
+    networks:
+      - app_net
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - registry_data:/var/lib/registry
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.registry.entrypoints=websecure"
+      - "traefik.http.routers.registry.rule=Host(`registry.kosmos.local`)"
+      - "traefik.http.routers.registry.tls=true"
+      - "traefik.http.routers.registry.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.services.registry.loadbalancer.server.port=5000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:5000/v2/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+
+  k3s:
+    image: rancher/k3s:v1.33.4-k3s1
+    container_name: k3s
+    restart: unless-stopped
+    networks:
+      - app_net
+    command:
+      - "server"
+      - "--disable-agent"
+      - "--disable=traefik"
+      - "--disable=servicelb"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+      - k3s_kubeconfig:/output
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/k8s
+        target: /manifests
+        read_only: true
+    depends_on:
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "k3s", "--version"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 2048M
+
   mailpit:
     image: axllent/mailpit:v1.28.2
     container_name: mailpit
@@ -927,6 +993,18 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/coolify/backups
+  registry_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/registry
+  k3s_kubeconfig:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/k3s/kubeconfig
 
 networks:
   proxy_net:

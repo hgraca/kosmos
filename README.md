@@ -28,9 +28,13 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Mailpit: Web UI at `https://mailpit.kosmos.local`, SMTP at `mailpit:1025` for internal services.
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit with SMTP auth.
-- Coolify (control plane only):
+- Coolify + local Kubernetes (development):
   - open `https://coolify.kosmos.local` to complete first-login setup.
-  - configure Coolify to deploy workloads to remote destination servers; do not deploy Coolify-managed apps on this same Kosmos host.
+  - `make up` also bootstraps a local `k3d` cluster (`kosmos-local`, k3s-based) and a local OCI registry (`registry:5000`) inside the compose stack.
+  - a demo workload is deployed in namespace `demo` and pulls from the local registry (`registry.kosmos.local/kosmos/demo-nginx:1.29.2-alpine`) to validate registry-backed Kubernetes deployment flow.
+  - verify Kubernetes is healthy with `make test` (includes `.infra/test-k8s.sh`).
+  - for Coolify image pushes, use registry image names like `registry.kosmos.local/<app-name>:<git-sha>`.
+  - Coolify should be used for build/push workflows; runtime deployment target is the local k3s cluster.
 - Nextcloud email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Authentik email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 

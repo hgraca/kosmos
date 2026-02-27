@@ -37,6 +37,7 @@ up:
 	xdg-open "http://minio-api.kosmos.local"
 	xdg-open "http://forgejo.kosmos.local"
 	xdg-open "http://coolify.kosmos.local"
+	xdg-open "http://registry.kosmos.local/v2/"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
 		xdg-open "https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local"; \
 	else \
@@ -49,13 +50,14 @@ down:
 	docker compose --env-file .env -f .infra/docker-compose.yml down --remove-orphans
 
 purge:
+	$(MAKE) .purge-k8s
 	docker compose --env-file .env -f .infra/docker-compose.yml down -v --remove-orphans
 	docker volume ls -q --filter label=com.docker.compose.project=kosmos | xargs -r docker volume rm -f
 	docker run --rm -v ${STORAGE_PATH}:/storage alpine:3.20.3 sh -c 'rm -rf /storage/*'
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso .test-e2e
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso .test-k8s .test-e2e
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -94,6 +96,7 @@ show-sso-user:
 	$(MAKE) .init-sso
 	$(MAKE) .init-coolify-runtime-env
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
+	$(MAKE) .init-k8s
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
 	$(MAKE) .init-nextcloud-office
@@ -123,6 +126,7 @@ show-sso-user:
 	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    coolify.kosmos.local' /etc/hosts || echo '127.0.0.2    coolify.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    registry.kosmos.local' /etc/hosts || echo '127.0.0.2    registry.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.2    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 
@@ -142,6 +146,10 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/coolify/services
 	mkdir -p $(STORAGE_PATH)/coolify/backups
 	docker run --rm -v $(STORAGE_PATH)/coolify:/coolify alpine:3.20.3 sh -c 'chown -R 9999:9999 /coolify'
+
+	mkdir -p $(STORAGE_PATH)/registry
+
+	mkdir -p $(STORAGE_PATH)/k3s/kubeconfig
 
 	mkdir -p $(STORAGE_PATH)/postgres
 
@@ -192,6 +200,12 @@ show-sso-user:
 
 .init-db-coolify:  ## Create DBs/users for coolify if missing
 	bash .infra/coolify/init-coolify-db.sh
+
+.init-k8s:
+	bash .infra/k8s/bootstrap.sh
+
+.purge-k8s:
+	@docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b k3d cluster delete kosmos-local >/dev/null 2>&1 || true
 
 .init-db-nextcloud:  ## Create DBs/users for Nextcloud if missing
 	bash .infra/nextcloud/init-nextcloud-db.sh
@@ -319,3 +333,7 @@ show-sso-user:
 		-e CI=1 \
 		mcr.microsoft.com/playwright:v1.50.1-jammy \
 		sh -lc "cd /repo/tests/e2e && npm ci --no-audit --no-fund && npx playwright test --config=playwright.config.js"
+
+.test-k8s:
+	@echo "Checking local k3s and demo app..."
+	@bash .infra/test-k8s.sh

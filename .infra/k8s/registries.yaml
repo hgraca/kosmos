@@ -1,0 +1,4 @@
+mirrors:
+  "registry.kosmos.local":
+    endpoint:
+      - "http://registry:5000"
