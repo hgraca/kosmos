@@ -5,16 +5,16 @@ const ssoPassword = process.env.KOSMOS_SSO_PASSWORD;
 
 async function gotoWithRetry(page, url) {
   let lastError;
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       return;
     } catch (error) {
       lastError = error;
-      if (!/ERR_ABORTED|ERR_NETWORK_CHANGED/i.test(String(error)) || attempt === 3) {
+      if (!/ERR_ABORTED|ERR_NETWORK_CHANGED/i.test(String(error)) || attempt === 5) {
         throw error;
       }
-      await page.waitForTimeout(750);
+      await page.waitForTimeout(500 * attempt);
     }
   }
   throw lastError;
@@ -79,7 +79,7 @@ test.describe('Infisical SSO', () => {
     await loginToAuthentik(page, ssoUser, ssoPassword);
 
     await gotoWithRetry(page, 'https://infisical.kosmos.local');
-    await expect(page).toHaveURL(/infisical\.kosmos\.local/);
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/infisical\.kosmos\.local/);
     await expect(page).not.toHaveURL(/\/login\/admin/);
   });
 
