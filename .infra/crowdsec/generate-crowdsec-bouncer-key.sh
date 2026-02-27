@@ -24,7 +24,7 @@ ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
   set +e
-  OUTPUT="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T crowdsec cscli bouncers add traefik-bouncer -o raw)"
+  OUTPUT="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T crowdsec cscli bouncers add traefik-bouncer -o raw 2>&1)"
   STATUS=$?
   set -e
   if [[ ${STATUS} -eq 0 && -n "${OUTPUT}" ]]; then
