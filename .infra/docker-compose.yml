@@ -68,7 +68,7 @@ services:
         aliases:
           - authentik.kosmos.local
           - coolify.kosmos.local
-          - infisical.kosmos.local
+          - openbao.kosmos.local
           - minio.kosmos.local
           - minio-api.kosmos.local
     command:
@@ -474,8 +474,10 @@ services:
       AUTHENTIK_NEXTCLOUD_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_NEXTCLOUD_CLIENT_SECRET:-${AUTHENTIK_NEXTCLOUD_CLIENT_SECRET}}
       AUTHENTIK_MINIO_CLIENT_ID: ${AUTHENTIK_MINIO_CLIENT_ID}
       AUTHENTIK_MINIO_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_MINIO_CLIENT_SECRET:-${AUTHENTIK_MINIO_CLIENT_SECRET}}
-      AUTHENTIK_INFISICAL_CLIENT_ID: ${AUTHENTIK_INFISICAL_CLIENT_ID}
-      AUTHENTIK_INFISICAL_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_INFISICAL_CLIENT_SECRET:-${AUTHENTIK_INFISICAL_CLIENT_SECRET}}
+      AUTHENTIK_OPENBAO_CLIENT_ID: ${AUTHENTIK_OPENBAO_CLIENT_ID:-kosmos-openbao-client}
+      AUTHENTIK_OPENBAO_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_OPENBAO_CLIENT_SECRET:-${AUTHENTIK_OPENBAO_CLIENT_SECRET:-change-me-authentik-openbao-client-secret}}
+      AUTHENTIK_HOST: https://authentik.kosmos.local
+      AUTHENTIK_HOST_BROWSER: https://authentik.kosmos.local
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
@@ -487,11 +489,6 @@ services:
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.address=http://authentik:9000/outpost.goauthentik.io/auth/traefik"
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.trustForwardHeader=true"
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeaders=X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
-      - "traefik.http.routers.authentik-outpost-infisical.entrypoints=websecure"
-      - "traefik.http.routers.authentik-outpost-infisical.rule=Host(`infisical.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
-      - "traefik.http.routers.authentik-outpost-infisical.priority=300"
-      - "traefik.http.routers.authentik-outpost-infisical.tls=true"
-      - "traefik.http.routers.authentik-outpost-infisical.service=authentik"
       - "traefik.http.routers.authentik-outpost-coolify.entrypoints=websecure"
       - "traefik.http.routers.authentik-outpost-coolify.rule=Host(`coolify.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
       - "traefik.http.routers.authentik-outpost-coolify.priority=300"
@@ -534,6 +531,8 @@ services:
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD:-${AUTHENTIK_DB_PASSWORD}}
       AUTHENTIK_SECRET_KEY: ${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}
+      AUTHENTIK_HOST: https://authentik.kosmos.local
+      AUTHENTIK_HOST_BROWSER: https://authentik.kosmos.local
     depends_on:
       db:
         condition: service_healthy
@@ -551,76 +550,82 @@ services:
           cpus: "0.50"
           memory: 256M
 
-  infisical:
-    image: infisical/infisical:v0.158.6
-    container_name: infisical
+  openbao:
+    image: openbao/openbao:2.5.0
+    container_name: openbao
     restart: unless-stopped
     networks:
       - app_net
       - data_net
     environment:
-      NODE_ENV: production
-      HOST: 0.0.0.0
-      ENCRYPTION_KEY: ${KOSMOS_SECRET_INFISICAL_ENCRYPTION_KEY:-${INFISICAL_ENCRYPTION_KEY}}
-      AUTH_SECRET: ${KOSMOS_SECRET_INFISICAL_AUTH_SECRET:-${INFISICAL_AUTH_SECRET}}
-      SITE_URL: https://infisical.kosmos.local
-      DB_CONNECTION_URI: postgresql://${INFISICAL_DB_USER}:${KOSMOS_SECRET_INFISICAL_DB_PASSWORD:-${INFISICAL_DB_PASSWORD}}@db:5432/${INFISICAL_DB}
-      REDIS_URL: redis://:${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}@cache:6379
-      SMTP_HOST: ${NEXTCLOUD_MAIL_SMTP_HOST:-mailpit}
-      SMTP_PORT: ${NEXTCLOUD_MAIL_SMTP_PORT:-1025}
-      SMTP_USERNAME: ${MAILPIT_SMTP_USER}
-      SMTP_PASSWORD: ${KOSMOS_SECRET_MAILPIT_SMTP_PASSWORD:-${MAILPIT_SMTP_PASSWORD}}
-      SMTP_FROM_ADDRESS: ${INFISICAL_SMTP_FROM_ADDRESS:-infisical@kosmos.local}
-      SMTP_FROM_NAME: ${INFISICAL_SMTP_FROM_NAME:-Infisical}
-      TELEMETRY_ENABLED: "false"
+      BAO_API_ADDR: https://openbao.kosmos.local
+      BAO_ADDR: http://127.0.0.1:8200
+      BAO_PG_CONNECTION_URL: postgresql://${OPENBAO_DB_USER:-openbao}:${KOSMOS_SECRET_OPENBAO_DB_PASSWORD:-${OPENBAO_DB_PASSWORD:-change-me-openbao-db-password}}@db:5432/${OPENBAO_DB:-openbao}?sslmode=disable
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.infisical.entrypoints=websecure"
-      - "traefik.http.routers.infisical.rule=Host(`infisical.kosmos.local`)"
-      - "traefik.http.routers.infisical.tls=true"
-      - "traefik.http.routers.infisical.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.infisical.loadbalancer.server.port=8080"
-      - "traefik.http.routers.infisical-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.infisical-login-redirect.rule=Host(`infisical.kosmos.local`) && (Path(`/`) || Path(`/login`))"
-      - "traefik.http.routers.infisical-login-redirect.priority=260"
-      - "traefik.http.routers.infisical-login-redirect.tls=true"
-      - "traefik.http.routers.infisical-login-redirect.middlewares=infisical-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.infisical-login-redirect.service=infisical"
-      - "traefik.http.routers.infisical-api.entrypoints=websecure"
-      - "traefik.http.routers.infisical-api.rule=Host(`infisical.kosmos.local`) && PathPrefix(`/api/`)"
-      - "traefik.http.routers.infisical-api.priority=280"
-      - "traefik.http.routers.infisical-api.tls=true"
-      - "traefik.http.routers.infisical-api.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.infisical-api.service=infisical"
-      - "traefik.http.middlewares.infisical-login-to-authentik.redirectregex.regex=^https://infisical\\.kosmos\\.local/(login)?/?(\\?.*)?$"
-      - "traefik.http.middlewares.infisical-login-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=https://infisical.kosmos.local/"
-      - "traefik.http.middlewares.infisical-login-to-authentik.redirectregex.permanent=false"
-      - "traefik.http.routers.infisical-logout-end-session.entrypoints=websecure"
-      - "traefik.http.routers.infisical-logout-end-session.rule=Host(`infisical.kosmos.local`) && Path(`/logout`)"
-      - "traefik.http.routers.infisical-logout-end-session.priority=270"
-      - "traefik.http.routers.infisical-logout-end-session.tls=true"
-      - "traefik.http.routers.infisical-logout-end-session.middlewares=infisical-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.infisical-logout-end-session.service=infisical"
-      - "traefik.http.middlewares.infisical-logout-to-authentik.redirectregex.regex=^https://infisical\\.kosmos\\.local/logout/?$"
-      - "traefik.http.middlewares.infisical-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-infisical/end-session/?next=/if/flow/default-authentication-flow/"
-      - "traefik.http.middlewares.infisical-logout-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.routers.openbao.entrypoints=websecure"
+      - "traefik.http.routers.openbao.rule=Host(`openbao.kosmos.local`)"
+      - "traefik.http.routers.openbao.tls=true"
+      - "traefik.http.routers.openbao.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.services.openbao.loadbalancer.server.port=8200"
     depends_on:
       db:
         condition: service_healthy
-      cache:
-        condition: service_healthy
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    volumes:
+      - openbao_data:/openbao/data
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/openbao/openbao.hcl
+        target: /openbao/config/openbao.hcl
+        read_only: true
     healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:8080/api/status || exit 1"]
+      test: ["CMD-SHELL", "status=$$(bao status -address=http://127.0.0.1:8200 -format=json 2>/dev/null || true); [ -n \"$$status\" ]"]
       interval: 10s
       timeout: 5s
       retries: 20
-      start_period: 180s
+      start_period: 30s
     deploy:
       resources:
         limits:
           cpus: "1.00"
           memory: 1024M
+
+  openbao-sso-launcher:
+    image: python:3.12-alpine
+    container_name: openbao-sso-launcher
+    restart: unless-stopped
+    networks:
+      - app_net
+    command: ["python", "/app/openbao-sso-launcher.py"]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.openbao-sso-launcher.entrypoints=websecure"
+      - "traefik.http.routers.openbao-sso-launcher.rule=Host(`openbao.kosmos.local`) && (Path(`/sso-login`) || Path(`/sso-callback`))"
+      - "traefik.http.routers.openbao-sso-launcher.priority=250"
+      - "traefik.http.routers.openbao-sso-launcher.tls=true"
+      - "traefik.http.routers.openbao-sso-launcher.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.openbao-sso-launcher.service=openbao-sso-launcher"
+      - "traefik.http.services.openbao-sso-launcher.loadbalancer.server.port=8080"
+    volumes:
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/openbao/openbao-sso-launcher.py
+        target: /app/openbao-sso-launcher.py
+        read_only: true
+    depends_on:
+      openbao:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
 
   forgejo:
     image: codeberg.org/forgejo/forgejo:14.0.2-rootless
@@ -948,6 +953,12 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/minio
+  openbao_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/openbao/data
   crowdsec_data:
     driver: local
     driver_opts:

@@ -33,7 +33,7 @@ test('make up opens only admin service URLs', async () => {
   ]);
   expect(upTarget).toContain('mailpit.kosmos.local');
   expect(upTarget).not.toContain('http://kosmos.local');
-  expect(upTarget).not.toContain('http://infisical.kosmos.local');
+  expect(upTarget).not.toContain('http://openbao.kosmos.local');
   expect(upTarget).not.toContain('http://minio.kosmos.local');
   expect(upTarget).not.toContain('http://minio-api.kosmos.local');
   expect(upTarget).not.toContain('http://forgejo.kosmos.local');

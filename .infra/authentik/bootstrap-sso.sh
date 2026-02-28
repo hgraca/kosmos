@@ -16,6 +16,9 @@ set -a
 source "${ENV_FILE}"
 set +a
 
+AUTHENTIK_OPENBAO_CLIENT_ID="${AUTHENTIK_OPENBAO_CLIENT_ID:-kosmos-openbao-client}"
+AUTHENTIK_OPENBAO_CLIENT_SECRET="${AUTHENTIK_OPENBAO_CLIENT_SECRET:-change-me-authentik-openbao-client-secret}"
+
 required_vars=(
   KOSMOS_SSO_USER
   KOSMOS_SSO_EMAIL
@@ -26,8 +29,8 @@ required_vars=(
   AUTHENTIK_NEXTCLOUD_CLIENT_SECRET
   AUTHENTIK_MINIO_CLIENT_ID
   AUTHENTIK_MINIO_CLIENT_SECRET
-  AUTHENTIK_INFISICAL_CLIENT_ID
-  AUTHENTIK_INFISICAL_CLIENT_SECRET
+  AUTHENTIK_OPENBAO_CLIENT_ID
+  AUTHENTIK_OPENBAO_CLIENT_SECRET
 )
 
 for var_name in "${required_vars[@]}"; do
@@ -65,6 +68,8 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   if [[ ${apply_status} -eq 0 ]]; then
     docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
       ak shell -c "from authentik.core.models import User; u=User.objects.get(username='${KOSMOS_SSO_USER}'); u.set_password('${KOSMOS_SSO_PASSWORD}'); u.is_active=True; u.save(update_fields=['password','is_active'])" >/dev/null
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T authentik \
+      ak shell -c "from authentik.outposts.models import Outpost; from authentik.providers.proxy.models import ProxyProvider; o=Outpost.objects.get(name='authentik Embedded Outpost'); cfg=o._config or {}; cfg['authentik_host']='https://authentik.kosmos.local'; cfg['authentik_host_browser']='https://authentik.kosmos.local'; o._config=cfg; o.save(update_fields=['_config']); o.providers.add(*ProxyProvider.objects.filter(name='kosmos-coolify-proxy-provider'))" >/dev/null
     echo "Authentik SSO blueprint applied."
     exit 0
   fi

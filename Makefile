@@ -14,7 +14,7 @@ ifneq (,$(wildcard .env))
 	export
 endif
 
-RUNTIME_ENV_FILE=$(STORAGE_PATH)/infisical/compose.runtime.env
+RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
 
 night-agent:
 	opencode run --agent build " \
@@ -81,7 +81,7 @@ show-sso-user:
 	$(MAKE) .init-nextcloud-permissions
 	$(MAKE) .init-local-certificates
 	$(MAKE) .init-crowdsec-bouncer
-	$(MAKE) .init-infisical-runtime-env
+	$(MAKE) .init-openbao-runtime-env
 	$(MAKE) .init-coolify-runtime-env
 	$(MAKE) .init-db
 
@@ -96,8 +96,8 @@ show-sso-user:
 	$(MAKE) .init-nextcloud-calendar
 	$(MAKE) .init-nextcloud-office
 
-.init-infisical-runtime-env:
-	@mkdir -p $(STORAGE_PATH)/infisical
+.init-openbao-runtime-env:
+	@mkdir -p $(STORAGE_PATH)/openbao
 	@if [ ! -f $(RUNTIME_ENV_FILE) ]; then \
 		touch $(RUNTIME_ENV_FILE); \
 		chmod 600 $(RUNTIME_ENV_FILE) || true; \
@@ -127,7 +127,7 @@ show-sso-user:
 	@grep -qxF '127.0.0.2    kosmos.local' /etc/hosts || echo '127.0.0.2    kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    traefik.kosmos.local' /etc/hosts || echo '127.0.0.2    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    authentik.kosmos.local' /etc/hosts || echo '127.0.0.2    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.2    infisical.kosmos.local' /etc/hosts || echo '127.0.0.2    infisical.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    openbao.kosmos.local' /etc/hosts || echo '127.0.0.2    openbao.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    minio.kosmos.local' /etc/hosts || echo '127.0.0.2    minio.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
@@ -162,16 +162,24 @@ show-sso-user:
 
 	mkdir -p $(STORAGE_PATH)/minio
 
+	mkdir -p $(STORAGE_PATH)/openbao/data
+
 	mkdir -p $(STORAGE_PATH)/crowdsec/data
 	mkdir -p $(STORAGE_PATH)/crowdsec/config
 
 	mkdir -p $(STORAGE_PATH)/logs
 
 .init-nextcloud-autoconfig:
-	cp .infra/nextcloud/autoconfig.php $(STORAGE_PATH)/nextcloud/config/autoconfig.php
+	docker run --rm \
+		-v $(PWD)/.infra/nextcloud/autoconfig.php:/source/autoconfig.php:ro \
+		-v $(STORAGE_PATH)/nextcloud/config:/target \
+		alpine:3.20.3 sh -c 'cp /source/autoconfig.php /target/autoconfig.php'
 
 .init-nextcloud-config:
-	cp .infra/nextcloud/kosmos.config.php $(STORAGE_PATH)/nextcloud/config/kosmos.config.php
+	docker run --rm \
+		-v $(PWD)/.infra/nextcloud/kosmos.config.php:/source/kosmos.config.php:ro \
+		-v $(STORAGE_PATH)/nextcloud/config:/target \
+		alpine:3.20.3 sh -c 'cp /source/kosmos.config.php /target/kosmos.config.php'
 
 .init-nextcloud-permissions:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
@@ -196,7 +204,7 @@ show-sso-user:
 .init-db:
 	$(MAKE) .init-db-nextcloud
 	$(MAKE) .init-db-authentik
-	$(MAKE) .init-db-infisical
+	$(MAKE) .init-db-openbao
 	$(MAKE) .init-db-forgejo
 	$(MAKE) .init-db-coolify
 
@@ -218,20 +226,20 @@ show-sso-user:
 .init-db-authentik:  ## Create DBs/users for Authentik if missing
 	bash .infra/authentik/init-authentik-db.sh
 
-.init-db-infisical:  ## Create DBs/users for Infisical if missing
-	bash .infra/infisical/init-infisical-db.sh
+.init-db-openbao:  ## Create DBs/users for OpenBao if missing
+	bash .infra/openbao/init-openbao-db.sh
 
 .init-sso:
 	$(MAKE) .init-sso-authentik
-	$(MAKE) .init-sso-infisical
+	$(MAKE) .init-sso-openbao
 	$(MAKE) .init-sso-forgejo
 	$(MAKE) .init-sso-nextcloud
 
 .init-sso-authentik:
 	bash .infra/authentik/bootstrap-sso.sh
 
-.init-sso-infisical:
-	bash .infra/infisical/bootstrap-infisical.sh
+.init-sso-openbao:
+	bash .infra/openbao/bootstrap-openbao.sh
 
 .init-sso-forgejo:
 	bash .infra/forgejo/init-forgejo-oidc.sh
@@ -332,7 +340,7 @@ show-sso-user:
 		--network host \
 		--add-host kosmos.local:127.0.0.2 \
 		--add-host authentik.kosmos.local:127.0.0.2 \
-		--add-host infisical.kosmos.local:127.0.0.2 \
+		--add-host openbao.kosmos.local:127.0.0.2 \
 		--add-host forgejo.kosmos.local:127.0.0.2 \
 		--add-host minio.kosmos.local:127.0.0.2 \
 		-e CI=1 \

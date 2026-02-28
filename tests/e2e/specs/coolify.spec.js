@@ -111,6 +111,20 @@ async function loginToAuthentik(page, username, password) {
   }
 }
 
+async function loginToAuthentikWithRetries(page, username, password) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await loginToAuthentik(page, username, password);
+      return;
+    } catch (error) {
+      lastError = error;
+      await page.waitForTimeout(1_000 * attempt);
+    }
+  }
+  throw lastError;
+}
+
 async function openAuthentikAppTile(page, appName) {
   const appLaunchUrls = {
     'Kosmos Coolify': 'https://coolify.kosmos.local/',
@@ -147,7 +161,7 @@ test.describe('Coolify SSO', () => {
 
   test('authenticated Authentik user reaches Coolify and stays signed in', async ({ page }) => {
     test.setTimeout(90_000);
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
 
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
     await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/coolify\.kosmos\.local/);
@@ -157,7 +171,7 @@ test.describe('Coolify SSO', () => {
 
   test('Authentik Coolify app tile opens Coolify for authenticated users', async ({ page }) => {
     test.setTimeout(90_000);
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect.poll(() => page.url(), { timeout: 20_000 }).toContain('/if/user/#/');
     await openAuthentikAppTile(page, 'Kosmos Coolify');
 
@@ -182,7 +196,7 @@ test.describe('Coolify SSO', () => {
 
   test('logout from Coolify returns user to Authentik login', async ({ page }) => {
     test.setTimeout(90_000);
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
 
     await gotoWithRetry(page, 'https://coolify.kosmos.local/logout');

@@ -3,6 +3,7 @@ set -euo pipefail
 
 nextcloud_redirect_uri="https%3A%2F%2Fkosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"
 forgejo_redirect_uri="https%3A%2F%2Fforgejo.kosmos.local%2Fuser%2Foauth2%2Fauthentik%2Fcallback"
+openbao_redirect_uri="https%3A%2F%2Fopenbao.kosmos.local%2Fsso-callback"
 
 if [ -z "${KOSMOS_SSO_USER:-}" ]; then
   echo "ERROR: KOSMOS_SSO_USER must be set."
@@ -13,7 +14,7 @@ for discovery_url in \
   "https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
   "https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration" \
   "https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration" \
-  "https://authentik.kosmos.local/application/o/kosmos-infisical/.well-known/openid-configuration"; do
+  "https://authentik.kosmos.local/application/o/kosmos-openbao/.well-known/openid-configuration"; do
   code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "${discovery_url}")
   if [ "${code}" -ne 200 ]; then
     echo "ERROR: ${discovery_url} failed with HTTP ${code}"
@@ -36,14 +37,30 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authent
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-infisical').exists() else 1)" >/dev/null; then
-  echo "ERROR: Authentik Infisical application is missing."
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-openbao').exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik OpenBao application is missing."
   exit 1
 fi
 
-infisical_status_code=$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" --connect-timeout 5 --max-time 15 "https://infisical.kosmos.local/api/status")
-if [ "${infisical_status_code}" -ne 200 ]; then
-  echo "ERROR: Infisical status endpoint failed with HTTP ${infisical_status_code}"
+openbao_status_code=$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" --connect-timeout 5 --max-time 15 "https://openbao.kosmos.local/v1/sys/health")
+if [ "${openbao_status_code}" -ne 200 ]; then
+  echo "ERROR: OpenBao health endpoint failed with HTTP ${openbao_status_code}"
+  exit 1
+fi
+
+openbao_launch_location=$(curl --silent --show-error --insecure --head "https://openbao.kosmos.local/sso-login" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
+if [ -z "${openbao_launch_location}" ]; then
+  echo "ERROR: OpenBao SSO launcher endpoint did not return a redirect location."
+  exit 1
+fi
+if [[ "${openbao_launch_location}" != https://authentik.kosmos.local/application/o/authorize/* ]]; then
+  echo "ERROR: OpenBao SSO launcher did not redirect to Authentik authorize URL."
+  echo "Location: ${openbao_launch_location}"
+  exit 1
+fi
+if [[ "${openbao_launch_location}" != *"redirect_uri=${openbao_redirect_uri}"* ]]; then
+  echo "ERROR: OpenBao SSO launcher redirect_uri is not the expected callback."
+  echo "Location: ${openbao_launch_location}"
   exit 1
 fi
 
@@ -190,4 +207,4 @@ if ! grep -q "<Error>" "${minio_sts_body}"; then
 fi
 rm -f "${minio_sts_body}"
 
-echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, and MinIO."
+echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, MinIO, and OpenBao."

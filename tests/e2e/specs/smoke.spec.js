@@ -75,16 +75,15 @@ test('MinIO login API advertises redirect-based auth strategy', async ({ request
   expect(['redirect', 'redirect-service-account']).toContain(payload.loginStrategy);
 });
 
-test('Infisical unauthenticated entrypoint redirects to Authentik', async ({ page }) => {
-  const response = await gotoWithRetry(page, 'https://infisical.kosmos.local');
+test('OpenBao unauthenticated entrypoint is reachable', async ({ page }) => {
+  const response = await gotoWithRetry(page, 'https://openbao.kosmos.local/ui/');
   expect(response).not.toBeNull();
   expect(response.status()).toBeLessThan(400);
   await expect
     .poll(() => {
       const url = page.url();
-      return /authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//.test(url)
-        || /infisical\.kosmos\.local\/login/.test(url)
-        || /infisical\.kosmos\.local\/?$/.test(url);
+      return /openbao\.kosmos\.local/.test(url)
+        || /authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//.test(url);
     })
     .toBe(true);
 });
