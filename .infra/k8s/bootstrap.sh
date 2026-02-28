@@ -53,6 +53,8 @@ if ! docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/dock
     --agents 1 \
     --network kosmos_app_net \
     --registry-config /k3d/registries.yaml \
+    --k3s-arg '--tls-san=localhost2@server:*' \
+    --k3s-arg '--tls-san=127.0.0.2@server:*' \
     --k3s-arg '--disable=traefik@server:*' \
     --k3s-arg '--disable=servicelb@server:*' >/dev/null
 fi
@@ -60,12 +62,12 @@ fi
 docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock "${K3D_IMAGE}" \
   k3d kubeconfig get "${K3D_CLUSTER_NAME}" > "${KUBECONFIG_PATH}"
 
-sed -i 's#https://0.0.0.0:#https://localhost:#' "${KUBECONFIG_PATH}"
+sed -i 's#https://0.0.0.0:#https://localhost2:#' "${KUBECONFIG_PATH}"
 
 ATTEMPTS=90
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
-  if docker run --rm --network host -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  if docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
     kubectl --kubeconfig /kubeconfig get nodes >/dev/null 2>&1; then
     break
   fi
@@ -76,12 +78,12 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   sleep "${SLEEP_SECONDS}"
 done
 
-docker run --rm --network host \
+docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
   -v "${ROOT_DIR}/.infra/k8s:/manifests:ro" \
   "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /manifests/apps/demo/namespace.yaml >/dev/null
 
-docker run --rm --network host \
+docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
   -v "${ROOT_DIR}/.infra/k8s:/manifests:ro" \
   "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /manifests/apps/demo/deployment.yaml -f /manifests/apps/demo/service.yaml >/dev/null
