@@ -1,28 +1,38 @@
-# RULES
-
-This file overrides all other documentation. If conflict exists: `RULES.md` wins.
-
-## ENVIRONMENT MODEL
-
-- Single docker-compose configuration.
-- Production-grade only. No dev-mode stacks.
-- No profiles.
-- Local-only TLS exceptions allowed.
+# WORKFLOW
 
 ## CHANGE CONTROL
 
-MUST:
-- Modify smallest possible surface.
-- Preserve service names.
-- Preserve networks.
-- Preserve volumes.
-- Preserve compose structure.
+### MUST
 
-MUST NOT:
-- Refactor unrelated systems.
-- Reformat entire files.
-- Rename services without instruction.
-- Add speculative improvements.
+- When you learn something new, or you are given a new rule to follow, add it to the MEMORY.md file
+- Modify smallest possible surface
+- Preserve service names
+- Preserve networks
+- Preserve volumes
+- Preserve compose structure
+- Preserve reverse proxy integration
+- Document manual setup steps  in the README.md
+- When possible, reuse existing docker compose services, for example if a postgres db is needed by a service, it should use the existing db service
+
+### MUST NOT
+
+- Refactor unrelated systems
+- Reformat entire files
+- Add speculative improvements
+- Remove persistent volumes
+- Change existing files locations
+- Rename docker compose services, networks nor volumes
+- Create links in the root folder to files in the nested folders
+
+## MAKEFILE AUTHORITY
+
+Allowed commands:
+- `make up`
+- `make down`
+- `make purge`
+- `make test`
+
+Never bypass the Makefile. Extend the Makefile if lifecycle changes are required.
 
 ## VALIDATION LOOP
 
@@ -67,16 +77,6 @@ Forbidden:
 - Privileged containers
 - Host networking
 - `latest` image tags
-
-## FOSS ENFORCEMENT
-
-All services must:
-- Be open source
-- Provide documented API
-- Be self-hostable
-- Not depend on SaaS
-
-If license unclear, do not introduce.
 
 ## DETERMINISM
 

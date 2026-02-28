@@ -4,3 +4,6 @@
 # Playwright e2e
 tests/e2e/node_modules
 .claude
+
+.ai/**/LOCAL.md
+.ai/**/MEMORY.md
