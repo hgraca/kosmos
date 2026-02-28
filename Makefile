@@ -29,15 +29,8 @@ night-agent:
 
 up:
 	$(MAKE) .up
-	xdg-open "http://kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
-	xdg-open "http://infisical.kosmos.local"
-	xdg-open "http://minio.kosmos.local"
-	xdg-open "http://minio-api.kosmos.local"
-	xdg-open "http://forgejo.kosmos.local"
-	xdg-open "http://coolify.kosmos.local"
-	xdg-open "http://registry.kosmos.local/v2/"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
 		xdg-open "https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local"; \
 	else \
