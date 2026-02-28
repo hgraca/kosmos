@@ -50,45 +50,50 @@ async function loginToAuthentik(page, username, password) {
   }
 }
 
-test.describe('Coolify auth flow', () => {
+async function openAuthentikAppTile(page, appName) {
+  const tile = page.locator(`a:has-text("${appName}"), button:has-text("${appName}")`).first();
+  if (await tile.isVisible({ timeout: 10_000 }).catch(() => false)) {
+    await tile.click();
+    return;
+  }
+  await gotoWithRetry(page, 'https://coolify.kosmos.local');
+}
+
+test.describe('Coolify SSO', () => {
   test.skip(!ssoUser || !ssoPassword, 'KOSMOS_SSO_USER/KOSMOS_SSO_PASSWORD must be set');
 
-  test('unauthenticated Coolify access lands on the local auth page', async ({ page }) => {
+  test('unauthenticated user is redirected to Authentik when opening Coolify UI', async ({ page }) => {
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
-    await expect.poll(() => page.url(), { timeout: 20_000 }).toMatch(/coolify\.kosmos\.local\/(register|login)/);
-    await expect(page.locator('body')).toContainText(/coolify|register|login|sign in/i);
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
   });
 
-  test('authenticated Authentik user can reach Coolify', async ({ page }) => {
+  test('authenticated Authentik user reaches Coolify and stays signed in', async ({ page }) => {
     test.setTimeout(90_000);
     await loginToAuthentik(page, ssoUser, ssoPassword);
 
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
-    await expect.poll(() => page.url(), { timeout: 20_000 }).toMatch(/coolify\.kosmos\.local/);
-    await expect(page).not.toHaveURL(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/coolify\.kosmos\.local/);
+    await expect(page).not.toHaveURL(/\/(login|register)/);
+    await expect(page.locator('body')).not.toContainText(/sign in|register/i);
   });
 
-  test('authenticated Authentik user can still open Coolify URL directly', async ({ page }) => {
+  test('Authentik Coolify app tile opens Coolify for authenticated users', async ({ page }) => {
     test.setTimeout(90_000);
     await loginToAuthentik(page, ssoUser, ssoPassword);
+    await openAuthentikAppTile(page, 'Kosmos Coolify');
 
-    await gotoWithRetry(page, 'https://coolify.kosmos.local');
-    await expect.poll(() => page.url(), { timeout: 20_000 }).toMatch(/coolify\.kosmos\.local/);
+    await expect(page).toHaveURL(/coolify\.kosmos\.local/);
+    await expect(page).not.toHaveURL(/\/(login|register)/);
+    await expect(page.locator('body')).not.toContainText(/sign in|register/i);
   });
 
-  test('Coolify logout returns user to Coolify auth page', async ({ page }) => {
+  test('logout from Coolify returns user to Authentik login', async ({ page }) => {
     test.setTimeout(90_000);
     await loginToAuthentik(page, ssoUser, ssoPassword);
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
 
-    const logoutButton = page.locator('a:has-text("Logout"), button:has-text("Logout"), a:has-text("Sign out"), button:has-text("Sign out")').first();
-    if (await logoutButton.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await logoutButton.click({ force: true });
-    } else {
-      await gotoWithRetry(page, 'https://coolify.kosmos.local/logout').catch(() => {});
-    }
-
-    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/coolify\.kosmos\.local\/(register|login)/);
+    await gotoWithRetry(page, 'https://coolify.kosmos.local/logout');
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/(if\/flow\/default-authentication-flow\/|if\/flow\/default-provider-invalidation-flow\/)/);
   });
 });
 

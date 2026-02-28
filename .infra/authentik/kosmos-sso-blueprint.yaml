@@ -140,3 +140,22 @@ entries:
       name: Kosmos Infisical
       provider: !KeyOf kosmos-infisical-proxy-provider
       meta_launch_url: https://infisical.kosmos.local
+
+  - model: authentik_providers_proxy.proxyprovider
+    id: kosmos-coolify-proxy-provider
+    identifiers:
+      name: kosmos-coolify-proxy-provider
+    attrs:
+      mode: forward_single
+      external_host: https://coolify.kosmos.local
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+
+  - model: authentik_core.application
+    state: present
+    identifiers:
+      slug: kosmos-coolify
+    attrs:
+      name: Kosmos Coolify
+      provider: !KeyOf kosmos-coolify-proxy-provider
+      meta_launch_url: https://coolify.kosmos.local
