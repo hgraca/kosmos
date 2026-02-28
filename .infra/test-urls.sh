@@ -34,18 +34,10 @@ for host in "${hosts[@]}"; do
     if [ "${code}" -eq 200 ]; then
       break
     fi
-    if [ "${host}" = "mailpit.kosmos.local" ] && [ "${code}" -ge 200 ] && [ "${code}" -lt 500 ]; then
-      break
-    fi
     sleep 2
   done
 
-  if [ "${host}" = "mailpit.kosmos.local" ]; then
-    if [ "${code}" -lt 200 ] || [ "${code}" -ge 500 ]; then
-      echo "ERROR: ${target_url} failed with HTTP ${code}"
-      exit 1
-    fi
-  elif [ "${code}" -ne 200 ]; then
+  if [ "${code}" -ne 200 ]; then
     echo "ERROR: ${target_url} failed with HTTP ${code}"
     exit 1
   fi

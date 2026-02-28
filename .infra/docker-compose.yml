@@ -844,11 +844,12 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.mailpit.entrypoints=websecure"
-      - "traefik.http.routers.mailpit.rule=Host(`mailpit.kosmos.local`)"
-      - "traefik.http.routers.mailpit.tls=true"
-      - "traefik.http.routers.mailpit.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.mailpit.loadbalancer.server.port=8025"
+      - "traefik.http.routers.kosmos-mailpit.entrypoints=websecure"
+      - "traefik.http.routers.kosmos-mailpit.rule=Host(`mailpit.kosmos.local`)"
+      - "traefik.http.routers.kosmos-mailpit.tls=true"
+      - "traefik.http.routers.kosmos-mailpit.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.kosmos-mailpit.service=kosmos-mailpit"
+      - "traefik.http.services.kosmos-mailpit.loadbalancer.server.port=8025"
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://${MAILPIT_UI_USER}:${KOSMOS_SECRET_MAILPIT_UI_PASSWORD:-${MAILPIT_UI_PASSWORD}}@127.0.0.1:8025/ || exit 1"]
       interval: 10s
