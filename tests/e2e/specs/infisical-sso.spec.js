@@ -64,14 +64,7 @@ test.describe('Infisical SSO', () => {
 
   test('unauthenticated user is redirected to Authentik when opening Infisical UI', async ({ page }) => {
     await gotoWithRetry(page, 'https://infisical.kosmos.local');
-    await expect
-      .poll(() => {
-        const url = page.url();
-        return /authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//.test(url)
-          || /infisical\.kosmos\.local\/login/.test(url)
-          || /infisical\.kosmos\.local\/?$/.test(url);
-      })
-      .toBe(true);
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
   });
 
   test('authenticated Authentik user reaches Infisical and stays signed in', async ({ page }) => {
@@ -80,7 +73,8 @@ test.describe('Infisical SSO', () => {
 
     await gotoWithRetry(page, 'https://infisical.kosmos.local');
     await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/infisical\.kosmos\.local/);
-    await expect(page).not.toHaveURL(/\/login\/admin/);
+    await expect(page).not.toHaveURL(/\/login/);
+    await expect(page.locator('body')).not.toContainText(/sign in|login/i);
   });
 
   test('Authentik Infisical app tile opens Infisical for authenticated users', async ({ page }) => {
@@ -89,6 +83,8 @@ test.describe('Infisical SSO', () => {
     await openAuthentikAppTile(page, 'Kosmos Infisical');
 
     await expect(page).toHaveURL(/infisical\.kosmos\.local/);
+    await expect(page).not.toHaveURL(/\/login/);
+    await expect(page.locator('body')).not.toContainText(/sign in|login/i);
   });
 
   test('logout from Infisical returns user to Authentik login', async ({ page }) => {
@@ -96,18 +92,8 @@ test.describe('Infisical SSO', () => {
     await loginToAuthentik(page, ssoUser, ssoPassword);
     await gotoWithRetry(page, 'https://infisical.kosmos.local');
 
-    const logoutButton = page.locator('a:has-text("Logout"), button:has-text("Logout"), a:has-text("Sign out"), button:has-text("Sign out")').first();
-    if (await logoutButton.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await logoutButton.click({ force: true });
-    }
-
-    await gotoWithRetry(page, 'https://infisical.kosmos.local/logout').catch(async () => {
-      await gotoWithRetry(page, 'https://infisical.kosmos.local/login');
-    });
-
-    await expect
-      .poll(() => /authentik\.kosmos\.local|infisical\.kosmos\.local/.test(page.url()), { timeout: 30_000 })
-      .toBe(true);
+    await gotoWithRetry(page, 'https://infisical.kosmos.local/logout');
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/(if\/flow\/default-authentication-flow\/|if\/flow\/default-provider-invalidation-flow\/)/);
   });
 
   test('Infisical API status endpoint is healthy with env-backed configuration', async ({ request }) => {

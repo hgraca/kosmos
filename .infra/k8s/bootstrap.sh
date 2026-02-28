@@ -8,6 +8,7 @@ K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7
 K3D_CLUSTER_NAME="kosmos-local"
 SKOPEO_IMAGE="quay.io/skopeo/stable:v1.16.1"
 DEMO_IMAGE_SOURCE="docker://docker.io/library/nginx:1.29.2-alpine"
+DEMO_IMAGE_FALLBACK_SOURCE="docker-daemon:fholzer/nginx-brotli:v1.28.0"
 DEMO_IMAGE_TARGET="docker://registry:5000/kosmos/demo-nginx:1.29.2-alpine"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
@@ -36,7 +37,10 @@ for ((i=1; i<=30; i++)); do
 done
 
 if ! docker run --rm --network kosmos_app_net "${SKOPEO_IMAGE}" inspect --tls-verify=false "${DEMO_IMAGE_TARGET}" >/dev/null 2>&1; then
-  docker run --rm --network kosmos_app_net "${SKOPEO_IMAGE}" copy --all --dest-tls-verify=false "${DEMO_IMAGE_SOURCE}" "${DEMO_IMAGE_TARGET}" >/dev/null
+  if ! docker run --rm --network kosmos_app_net "${SKOPEO_IMAGE}" copy --all --dest-tls-verify=false "${DEMO_IMAGE_SOURCE}" "${DEMO_IMAGE_TARGET}" >/dev/null 2>&1; then
+    docker run --rm --network kosmos_app_net -v /var/run/docker.sock:/var/run/docker.sock "${SKOPEO_IMAGE}" \
+      copy --all --dest-tls-verify=false "${DEMO_IMAGE_FALLBACK_SOURCE}" "${DEMO_IMAGE_TARGET}" >/dev/null
+  fi
 fi
 
 if ! docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock "${K3D_IMAGE}" k3d cluster list | grep -q "${K3D_CLUSTER_NAME}"; then
