@@ -139,7 +139,7 @@ entries:
     attrs:
       name: Kosmos Infisical
       provider: !KeyOf kosmos-infisical-proxy-provider
-      meta_launch_url: https://infisical.kosmos.local
+      meta_launch_url: https://infisical.kosmos.local/outpost.goauthentik.io/start?rd=https://infisical.kosmos.local/
 
   - model: authentik_providers_proxy.proxyprovider
     id: kosmos-coolify-proxy-provider

@@ -80,6 +80,7 @@ test.describe('Infisical SSO', () => {
   test('Authentik Infisical app tile opens Infisical for authenticated users', async ({ page }) => {
     test.setTimeout(90_000);
     await loginToAuthentik(page, ssoUser, ssoPassword);
+    await expect.poll(() => page.url(), { timeout: 20_000 }).toContain('/if/user/#/');
     await openAuthentikAppTile(page, 'Kosmos Infisical');
 
     await expect(page).toHaveURL(/infisical\.kosmos\.local/);

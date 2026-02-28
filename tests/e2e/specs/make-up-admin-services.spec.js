@@ -26,8 +26,8 @@ test('make up opens only admin service URLs', async () => {
     .map((match) => match[1]);
 
   expect(openedUrls).toEqual([
-    'http://traefik.kosmos.local',
     'http://authentik.kosmos.local',
+    'http://traefik.kosmos.local',
     'https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local',
     'https://mailpit.kosmos.local',
   ]);
