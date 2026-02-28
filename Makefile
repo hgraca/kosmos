@@ -89,6 +89,8 @@ show-sso-user:
 	$(MAKE) .init-sso
 	$(MAKE) .init-coolify-runtime-env
 	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
+	$(MAKE) .init-coolify-user
+	$(MAKE) .patch-coolify
 	$(MAKE) .init-k8s
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
@@ -107,7 +109,17 @@ show-sso-user:
 		if ! grep -q '^COOLIFY_APP_KEY=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_APP_KEY=base64:$$(openssl rand -base64 32)" >> $(RUNTIME_ENV_FILE); fi; \
 		if ! grep -q '^COOLIFY_PUSHER_APP_ID=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_ID=coolify" >> $(RUNTIME_ENV_FILE); fi; \
 		if ! grep -q '^COOLIFY_PUSHER_APP_KEY=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_KEY=$$(openssl rand -hex 16)" >> $(RUNTIME_ENV_FILE); fi; \
-		if ! grep -q '^COOLIFY_PUSHER_APP_SECRET=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_SECRET=$$(openssl rand -hex 32)" >> $(RUNTIME_ENV_FILE); fi
+		if ! grep -q '^COOLIFY_PUSHER_APP_SECRET=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_PUSHER_APP_SECRET=$$(openssl rand -hex 32)" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_TRUSTED_HEADER_AUTH_ENABLED=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_TRUSTED_HEADER_AUTH_ENABLED=true" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_ROOT_USERNAME=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_ROOT_USERNAME=$${KOSMOS_SSO_USER:-admin}" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_ROOT_USER_EMAIL=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_ROOT_USER_EMAIL=$${KOSMOS_SSO_EMAIL:-admin@kosmos.local}" >> $(RUNTIME_ENV_FILE); fi; \
+		if ! grep -q '^COOLIFY_ROOT_USER_PASSWORD=' $(RUNTIME_ENV_FILE); then echo "COOLIFY_ROOT_USER_PASSWORD=$${KOSMOS_SSO_PASSWORD:-CoolifyAdmin1!}" >> $(RUNTIME_ENV_FILE); fi
+
+.patch-coolify:
+	bash .infra/coolify/apply-coolify-patch.sh
+
+.init-coolify-user:
+	bash .infra/coolify/bootstrap-coolify.sh
 
 .init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"

@@ -29,7 +29,8 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Mailpit auth: UI uses `MAILPIT_UI_USER` / `MAILPIT_UI_PASSWORD`, SMTP uses `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Forgejo: Web UI at `https://forgejo.kosmos.local`. Email delivery is configured to use Mailpit with SMTP auth.
 - Coolify + local Kubernetes (development):
-  - open `https://coolify.kosmos.local` to complete first-login setup.
+  - `make up` bootstraps a default Coolify root user from `KOSMOS_SSO_*` values and applies `.infra/coolify/patches/0001-trusted-header-autologin.patch` via `.infra/coolify/apply-coolify-patch.sh`.
+  - open `https://coolify.kosmos.local` (SSO from Authentik should land directly in the dashboard).
   - `make up` also bootstraps a local `k3d` cluster (`kosmos-local`, k3s-based) and a local OCI registry (`registry:5000`) inside the compose stack.
   - a demo workload is deployed in namespace `demo` and pulls from the local internal registry (`registry:5000/kosmos/demo-nginx:1.29.2-alpine`) to validate registry-backed Kubernetes deployment flow.
   - verify Kubernetes is healthy with `make test` (includes `.infra/test-k8s.sh`).

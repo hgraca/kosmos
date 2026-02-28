@@ -738,6 +738,7 @@ services:
       PUSHER_APP_ID: ${COOLIFY_PUSHER_APP_ID:-coolify}
       PUSHER_APP_KEY: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_KEY:-${COOLIFY_PUSHER_APP_KEY:-coolify-key}}
       PUSHER_APP_SECRET: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_SECRET:-${COOLIFY_PUSHER_APP_SECRET:-coolify-secret}}
+      TRUSTED_HEADER_AUTH_ENABLED: ${COOLIFY_TRUSTED_HEADER_AUTH_ENABLED:-false}
       ROOT_USERNAME: ${COOLIFY_ROOT_USERNAME:-}
       ROOT_USER_EMAIL: ${COOLIFY_ROOT_USER_EMAIL:-}
       ROOT_USER_PASSWORD: ${KOSMOS_SECRET_COOLIFY_ROOT_USER_PASSWORD:-${COOLIFY_ROOT_USER_PASSWORD:-}}
@@ -755,15 +756,6 @@ services:
       - "traefik.http.routers.coolify.tls=true"
       - "traefik.http.routers.coolify.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.services.coolify.loadbalancer.server.port=8080"
-      - "traefik.http.routers.coolify-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.coolify-login-redirect.rule=Host(`coolify.kosmos.local`) && (Path(`/`) || Path(`/login`) || Path(`/register`))"
-      - "traefik.http.routers.coolify-login-redirect.priority=260"
-      - "traefik.http.routers.coolify-login-redirect.tls=true"
-      - "traefik.http.routers.coolify-login-redirect.middlewares=coolify-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.coolify-login-redirect.service=coolify"
-      - "traefik.http.middlewares.coolify-login-to-authentik.redirectregex.regex=^https://coolify\\.kosmos\\.local/(login|register)?/?(\\?.*)?$"
-      - "traefik.http.middlewares.coolify-login-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=https://coolify.kosmos.local/"
-      - "traefik.http.middlewares.coolify-login-to-authentik.redirectregex.permanent=false"
       - "traefik.http.routers.coolify-api.entrypoints=websecure"
       - "traefik.http.routers.coolify-api.rule=Host(`coolify.kosmos.local`) && Path(`/api/health`)"
       - "traefik.http.routers.coolify-api.priority=280"

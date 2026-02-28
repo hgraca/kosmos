@@ -158,4 +158,4 @@ entries:
     attrs:
       name: Kosmos Coolify
       provider: !KeyOf kosmos-coolify-proxy-provider
-      meta_launch_url: https://coolify.kosmos.local
+      meta_launch_url: https://coolify.kosmos.local/

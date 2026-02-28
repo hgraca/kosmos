@@ -1,0 +1,76 @@
+diff --git a/app/Http/Kernel.php b/app/Http/Kernel.php
+index 70025eb..d5373d9 100644
+--- a/app/Http/Kernel.php
++++ b/app/Http/Kernel.php
+@@ -37,6 +37,7 @@ class Kernel extends HttpKernel
+             \Illuminate\Session\Middleware\StartSession::class,
+             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+             \App\Http\Middleware\VerifyCsrfToken::class,
++            \App\Http\Middleware\AuthenticateFromTrustedHeader::class,
+             \Illuminate\Routing\Middleware\SubstituteBindings::class,
+             \App\Http\Middleware\CheckForcePasswordReset::class,
+             \App\Http\Middleware\DecideWhatToDoWithUser::class,
+diff --git a/app/Http/Middleware/AuthenticateFromTrustedHeader.php b/app/Http/Middleware/AuthenticateFromTrustedHeader.php
+new file mode 100644
+index 0000000..21fdd87
+--- /dev/null
++++ b/app/Http/Middleware/AuthenticateFromTrustedHeader.php
+@@ -0,0 +1,58 @@
++<?php
++
++namespace App\Http\Middleware;
++
++use App\Models\User;
++use Closure;
++use Illuminate\Http\Request;
++use Illuminate\Support\Facades\Auth;
++use Symfony\Component\HttpFoundation\Response;
++
++class AuthenticateFromTrustedHeader
++{
++    public function handle(Request $request, Closure $next): Response
++    {
++        if (! $this->isEnabled() || Auth::check()) {
++            return $next($request);
++        }
++
++        $email = $this->getHeader($request, 'x-authentik-email');
++
++        if (blank($email)) {
++            return $next($request);
++        }
++
++        $user = User::whereEmail(str($email)->lower()->value())->first();
++
++        if (! $user) {
++            return $next($request);
++        }
++
++        if (is_null($user->email_verified_at)) {
++            $user->email_verified_at = now();
++            $user->save();
++        }
++
++        Auth::login($user);
++
++        return $next($request);
++    }
++
++    private function isEnabled(): bool
++    {
++        $flag = env('TRUSTED_HEADER_AUTH_ENABLED', false);
++
++        if (is_bool($flag)) {
++            return $flag;
++        }
++
++        return filter_var($flag, FILTER_VALIDATE_BOOL) === true;
++    }
++
++    private function getHeader(Request $request, string $name): ?string
++    {
++        $value = $request->headers->get($name);
++
++        return is_string($value) ? trim($value) : null;
++    }
++}
