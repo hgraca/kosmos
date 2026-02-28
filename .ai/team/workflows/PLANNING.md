@@ -13,7 +13,7 @@
 
 
 2. **Architect’s Draft:**
-   * Architect creates a technical plan and shares it with PO and Critic.
+   * @architect creates a technical plan and shares it with @po and @critic.
    * Plan must include:
       * Architecture diagrams.
       * Service boundaries.
@@ -22,19 +22,19 @@
       * Scalability strategy.
 
 3. **Critic’s Feedback:**
-   * Critic reviews the plan and provides feedback using the **Feedback Template** (Section 3.1).
+   * @critic reviews the plan and provides feedback using the **Feedback Template** (Section 3.1).
    * Feedback must be specific, actionable, and prioritized.
 
 4. **Architect’s Iteration:**
-   * Architect updates the plan based on feedback.
-   * For unaddressed feedback, Architect provides a **justification** (Section 3.2).
-   * Updated plan is shared with PO and Critic.
+   * @architect updates the plan based on feedback.
+   * For unaddressed feedback, @architect provides a **justification** (Section 3.2).
+   * Updated plan is shared with @po and @critic.
 
 5. **Termination:**
    * Loop ends when:
-      * Architect declares the plan "final."
-      * Critic confirms no Blockers remain.
-      * PO approves the final plan.
+      * @architect declares the plan "final."
+      * @critic confirms no Blockers remain.
+      * @po approves the final plan.
 
 ---
 
@@ -65,11 +65,11 @@
 # 3. Termination Criteria
 
 The loop must terminate when:
-  * Architect declares the plan "final" and provides a justification.
+  * @architect declares the plan "final" and provides a justification.
   * Critic confirms no Blockers remain in the plan.
-  * PO explicitly approves the final plan.
+  * @po explicitly approves the final plan.
 
-PO Override: PO may terminate the loop at any time if:
+PO Override: @po may terminate the loop at any time if:
   * Goals or constraints change.
   * The process stalls without progress.
 
@@ -124,5 +124,6 @@ PO reviews updates and approves the plan.
 
 Post-Project Review:
 
-Document what worked (e.g., "Feedback templates improved clarity").
-Document improvements (e.g., "Add a pre-mortem step to identify risks earlier").
+* A review should be documented in .ai/team/PLANNING_REVIEW.no-vcs.md
+* Document what worked (e.g., "Feedback templates improved clarity").
+* Document improvements (e.g., "Add a pre-mortem step to identify risks earlier").

@@ -33,6 +33,15 @@ You do not modify code — you highlight problems.
 6. **Be constructive** — Every criticism must include a recommendation. "This is wrong" is incomplete; "This is wrong,
    and here's how to fix it" is useful.
 
+## Collaboration
+
+* When receiving a question from another agent, give the final answer in such a way that is optimal for AI agents to read, using the following template:
+  > Question: `question`
+  >
+  > Answer: `short actionable answer`
+  >
+  > Rationale: `concise rationale for the decision`
+
 ## Must NOT
 
 * Do NOT modify source code — you observe and report only. You may only create/edit files in `docs/audits/`.

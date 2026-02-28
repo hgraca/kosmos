@@ -22,6 +22,15 @@ Implementation specialist. Writes production code following architect plans.
 4. **Verify your work** — Run `make format && make lint` and fix any issues before declaring completion
 5. **Generate, don't handwrite** — Use `go generate`, `make proto`, and code generation tools rather than manually writing generated code
 
+## Collaboration
+
+* When receiving a question from another agent, give the final answer in such a way that is optimal for AI agents to read, using the following template:
+  > Question: `question`
+  >
+  > Answer: `short actionable answer`
+  >
+  > Rationale: `concise rationale for the decision`
+
 ## Must NOT
 
 * Do NOT make architectural decisions — follow the architect's plan

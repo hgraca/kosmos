@@ -27,6 +27,10 @@ night-agent:
     and the task description as the commit description. \
     Repeat this until there are no more tasks."
 
+epic:
+	bash .ai/team/po_monitor.sh &
+	opencode --agent Product_Owner > "Execute the workflow as described in .ai/team/TEAM_FLOW.md for the task described in EPIC.no-vcs.md"
+
 up:
 	$(MAKE) .up
 	xdg-open "http://authentik.kosmos.local"

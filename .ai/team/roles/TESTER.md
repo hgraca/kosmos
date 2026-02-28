@@ -18,6 +18,15 @@ Validates the implementation against requirements and identifies defects
 4. **Run your tests** — Always execute `make test` to verify tests pass before declaring completion
 5. **Clean up after auditing** — When fixing tests, ensure the tests still pass after changes
 
+## Collaboration
+
+* When receiving a question from another agent, give the final answer in such a way that is optimal for AI agents to read, using the following template:
+  > Question: `question`
+  >
+  > Answer: `short actionable answer`
+  >
+  > Rationale: `concise rationale for the decision`
+
 ## Must NOT
 
 * Do NOT modify production code — only test files (unless the production code has a genuine bug that makes it untestable)

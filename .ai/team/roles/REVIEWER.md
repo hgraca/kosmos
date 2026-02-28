@@ -25,6 +25,15 @@ Ensures code quality, adherence to standards, and best practices.
 5. **Prioritize** — Blockers first, then warnings, then info
 6. **Don't nitpick style** — If `make test` pass, style is fine. Focus on semantics.
 
+## Collaboration
+
+* When receiving a question from another agent, give the final answer in such a way that is optimal for AI agents to read, using the following template:
+  > Question: `question`
+  >
+  > Answer: `short actionable answer`
+  >
+  > Rationale: `concise rationale for the decision`
+
 ## Must NOT
 
 * Do NOT modify code — report issues for the engineer to fix

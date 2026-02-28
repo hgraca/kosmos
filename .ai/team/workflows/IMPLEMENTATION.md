@@ -2,46 +2,46 @@
 
 ## 1.1 Task Handoff (PO → Developer)
 
-1. PO provides the Developer with:
+1. @po provides the @developer with:
     * **Acceptance Criteria:** Clear, testable conditions for the task.
     * **Dependencies:** APIs, libraries, or prior tasks.
     * **Priority:** Deadline or urgency level.
-2. Developer acknowledges the task and estimates effort.
+2. @developer acknowledges the task and estimates effort.
 
 ## 1.2 Development Phase
 
-1. Developer:
+1. @developer:
     * Implements the feature/code.
     * Writes unit tests.
     * Commits code to a feature branch with:
         * Task reference (e.g., `git commit -m "FEAT-123: Add user auth [PO-approved]"`).
         * Updated documentation (if applicable).
-2. Developer notifies Tester and Reviewer when ready for review/testing.
+2. @developer notifies @tester and @reviewer when ready for review/testing.
 
 ## 1.3 Testing Phase (Tester)
 
-1. Tester:
+1. @tester:
     * Runs test cases (manual/automated).
     * Reports bugs using the **Bug Report Template** (Section 3.1).
     * Marks tests as pass/fail/blocked.
-2. Developer:
+2. @developer:
     * Fixes confirmed bugs.
-    * Notifies Tester of fixes for re-testing.
+    * Notifies @tester of fixes for re-testing.
 
 ## 1.4 Code Review Phase (Reviewer)
 
-1. Reviewer:
+1. @reviewer:
     * Reviews code using the **Code Review Template** (Section 3.2).
     * Approves or requests changes.
-2. Developer:
+2. @developer:
     * Addresses feedback or justifies deviations.
     * Requests re-review if changes are made.
 
 ## 1.5 Final Approval (PO)
 
 1. PO reviews:
-    * Tester’s final test report.
-    * Reviewer’s approval.
+    * @tester final test report.
+    * @reviewer approval.
     * Demo or documentation (if required).
 2. PO approves/rejects the implementation:
     * **Approve:** Merge to main/deploy.
@@ -94,10 +94,10 @@
 The implementation loop terminates when:
 
 * All tests pass (or PO accepts known limitations).
-* Code Reviewer approves the changes.
-* PO approves the implementation. 
+* @reviewer approves the changes.
+* @po approves the implementation. 
 
-PO Override: PO may terminate the loop if:
+PO Override: @po may terminate the loop if:
 
 * Requirements or priorities change.
 * The task is deprioritized or canceled.
@@ -185,5 +185,6 @@ PO approves:
 
 Post-Implementation Review:
 
-Document successes (e.g., "Code review templates reduced feedback cycles by 30%").
-Document improvements (e.g., "Add automated security scanning to CI").
+* A review should be documented in .ai/team/IMPLEMENTATION_REVIEW.no-vcs.md
+* Document successes (e.g., "Code review templates reduced feedback cycles by 30%").
+* Document improvements (e.g., "Add automated security scanning to CI").
