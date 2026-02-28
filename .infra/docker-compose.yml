@@ -683,7 +683,7 @@ services:
       - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.replacement=https://forgejo.kosmos.local/user/oauth2/authentik$$1"
       - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.permanent=false"
       - "traefik.http.routers.forgejo-logout-end-session.entrypoints=websecure"
-      - "traefik.http.routers.forgejo-logout-end-session.rule=Host(`forgejo.kosmos.local`) && Path(`/`) && HeadersRegexp(`Referer`, `^https://forgejo\\.kosmos\\.local/user/logout.*$`)"
+      - "traefik.http.routers.forgejo-logout-end-session.rule=Host(`forgejo.kosmos.local`) && Path(`/`) && HeaderRegexp(`Referer`, `^https://forgejo\\.kosmos\\.local/user/logout.*$`)"
       - "traefik.http.routers.forgejo-logout-end-session.priority=210"
       - "traefik.http.routers.forgejo-logout-end-session.tls=true"
       - "traefik.http.routers.forgejo-logout-end-session.middlewares=forgejo-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
