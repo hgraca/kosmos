@@ -6,10 +6,11 @@ All configuration is production-grade by default.
 ## FOSS ENFORCEMENT
 
 All services must:
-- Be free and open source (FOSS)
-- Provide a stable and documented API
-- Be self-hostable
-- Not depend on SaaS
+* Be free and open source (FOSS)
+* Provide a stable and documented API
+* Be self-hostable
+* Not depend on SaaS
+* All services must allow for OIDC SSO, except for low level services like database, cache and admin services.
 
 If license unclear, do not introduce.
 
@@ -25,15 +26,15 @@ When we run `make up`, at the end, it must open only, and all, the admin service
 These are all the services that are not admin services.
 
 #### Acceptance criteria for product service UI in the stack
-- When an unauthenticated user reaches a product service UI, it should be redirected to the authentik login page
-- When a user authenticated in authentik reaches a product service UI, it should be logged in automatically
-- When a user authenticated in authentik clicks a product service button, it should be directed to a product service UI and be logged in automatically
-- When a user authenticated and inside a product service UI clicks to logout, it should ge logged out and redirected to the authentik login page
+* When an unauthenticated user reaches a product service UI, it should be redirected to the authentik login page
+* When a user authenticated in authentik reaches a product service UI, it should be logged in automatically
+* When a user authenticated in authentik clicks a product service button, it should be directed to a product service UI and be logged in automatically
+* When a user authenticated and inside a product service UI clicks to logout, it should ge logged out and redirected to the authentik login page
 
 ### Admin services
 These are the admin services:
-- authentik
-- mailpit
-- traefik
+* authentik
+* mailpit
+* traefik
 
 These services are exposed without any authentication.
