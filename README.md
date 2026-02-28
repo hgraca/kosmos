@@ -31,9 +31,9 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Coolify + local Kubernetes (development):
   - open `https://coolify.kosmos.local` to complete first-login setup.
   - `make up` also bootstraps a local `k3d` cluster (`kosmos-local`, k3s-based) and a local OCI registry (`registry:5000`) inside the compose stack.
-  - a demo workload is deployed in namespace `demo` and pulls from the local registry (`registry.kosmos.local/kosmos/demo-nginx:1.29.2-alpine`) to validate registry-backed Kubernetes deployment flow.
+  - a demo workload is deployed in namespace `demo` and pulls from the local internal registry (`registry:5000/kosmos/demo-nginx:1.29.2-alpine`) to validate registry-backed Kubernetes deployment flow.
   - verify Kubernetes is healthy with `make test` (includes `.infra/test-k8s.sh`).
-  - for Coolify image pushes, use registry image names like `registry.kosmos.local/<app-name>:<git-sha>`.
+  - for Coolify image pushes, use registry image names like `registry:5000/<app-name>:<git-sha>`.
   - Coolify should be used for build/push workflows; runtime deployment target is the local k3s cluster.
 - Nextcloud email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Authentik email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.

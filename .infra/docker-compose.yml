@@ -71,7 +71,6 @@ services:
           - infisical.kosmos.local
           - minio.kosmos.local
           - minio-api.kosmos.local
-          - registry.kosmos.local
     command:
 #      - "--log.level=DEBUG"
       - "--providers.docker=true"
@@ -776,14 +775,6 @@ services:
       REGISTRY_STORAGE_DELETE_ENABLED: "true"
     volumes:
       - registry_data:/var/lib/registry
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.registry.entrypoints=websecure"
-      - "traefik.http.routers.registry.rule=Host(`registry.kosmos.local`)"
-      - "traefik.http.routers.registry.tls=true"
-      - "traefik.http.routers.registry.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.registry.loadbalancer.server.port=5000"
     healthcheck:
       test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:5000/v2/ || exit 1"]
       interval: 10s

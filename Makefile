@@ -119,7 +119,6 @@ show-sso-user:
 	@grep -qxF '127.0.0.2    minio-api.kosmos.local' /etc/hosts || echo '127.0.0.2    minio-api.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    forgejo.kosmos.local' /etc/hosts || echo '127.0.0.2    forgejo.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    coolify.kosmos.local' /etc/hosts || echo '127.0.0.2    coolify.kosmos.local' | tee -a /etc/hosts > /dev/null
-	@grep -qxF '127.0.0.2    registry.kosmos.local' /etc/hosts || echo '127.0.0.2    registry.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    mailpit.kosmos.local' /etc/hosts || echo '127.0.0.2    mailpit.kosmos.local' | tee -a /etc/hosts > /dev/null
 	echo -e "Done! \n"
 

@@ -6,7 +6,7 @@ source .env
 
 K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
 KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
-EXPECTED_DEMO_IMAGE="registry.kosmos.local/kosmos/demo-nginx:1.29.2-alpine"
+EXPECTED_DEMO_IMAGE="registry:5000/kosmos/demo-nginx:1.29.2-alpine"
 
 docker run --rm --network host -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
   kubectl --kubeconfig /kubeconfig get nodes >/dev/null
