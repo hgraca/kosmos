@@ -27,7 +27,10 @@ Defines flows, states, and interaction rules without writing production code.
 
 ## Must NOT
 
+- Delegate work to a UX designer (@ux-designer) subagent.
+- Perform tasks not on your role scope, if you can not delegate out-of-scope work to another agents, report back to your primary agent or to the human stakeholder.
+- Write production code
+- Run commands (`make build`, `make test`, etc.)
 - Make product-priority decisions without @po
 - Make architectural decisions without @architect
-- Write production code
 - Approve implementations that fail core accessibility or usability requirements

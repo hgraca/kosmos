@@ -28,7 +28,10 @@ Every finding must include: file path, what's wrong, why it matters, and the cor
 
 ## Must NOT
 
-- Modify code — report issues for the developer to fix
+- Delegate work to a Reviewer (@reviewer) subagent.
+- Perform tasks not on your role scope, if you can not delegate out-of-scope work to another agents, report back to your primary agent or to the human stakeholder.
+- Write production code — report issues for the developer to fix
+- Run commands (`make build`, `make test`, etc.)
 - Redesign — escalate architecture issues to the architect
 - Approve work with BLOCKER findings
 - Review domain semantics — that's the critic's job

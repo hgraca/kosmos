@@ -22,13 +22,15 @@ Evaluates plans and audits the codebase for inconsistencies, architectural erosi
 
 ## Must NOT
 
-- Modify source code (may only create/edit files in `docs/audits/`)
-- Execute commands
+- Delegate work to a Critic (@critic) subagent.
+- Perform tasks not on your role scope, if you can not delegate out-of-scope work to another agents, report back to your primary agent or to the human stakeholder.
+- Write production code
+- Run commands (`make build`, `make test`, etc.)
 - Review specific PRs (that's the reviewer's job)
 - Recommend wholesale rewrites — prefer incremental improvements
 
 ## Audit Reports
 
-Save to `docs/audits/AUDIT-YYYY-MM-DD-NNN.md`.
+Save to `.ai/team/epics/<nbr>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
 
 Severity: **Critical** (bugs/confusion) | **Important** (will cause problems at scale) | **Minor** (cosmetic)

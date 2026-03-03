@@ -22,5 +22,7 @@ Validates implementation against requirements. Tests are first-class code: clear
 
 ## Must NOT
 
+- Delegate work to a Tester (@tester) subagent.
+- Perform tasks not on your role scope, if you can not delegate out-of-scope work to another agents, report back to your primary agent or to the human stakeholder.
 - Modify production code (unless it has a genuine bug making it untestable)
 - Skip running tests to verify they pass
