@@ -3,7 +3,10 @@
 
 # Playwright e2e
 tests/e2e/node_modules
-.claude
 
+###> ai ###
 .ai/**/LOCAL.md
 .ai/**/MEMORY.md
+.ai/team/epics/
+.claude/
+###< ai ###
