@@ -316,7 +316,7 @@ services:
           memory: 256M
 
   mariadb:
-    image: mariadb:11.4.8
+    image: mariadb:12.2.2
     container_name: mariadb
     user: "999:999"
     restart: unless-stopped
