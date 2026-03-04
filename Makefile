@@ -54,7 +54,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-sso .test-k8s .test-e2e
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-e2e
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -89,10 +89,11 @@ show-sso-user:
 	$(MAKE) .init-coolify-runtime-env
 	$(MAKE) .init-db
 
-	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
+	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0
 	$(MAKE) .init-sso
 	$(MAKE) .init-coolify-runtime-env
-	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait
+	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0
+	$(MAKE) .init-wordpress-bootstrap
 	$(MAKE) .init-coolify-user
 	$(MAKE) .patch-coolify
 	$(MAKE) .init-k8s
@@ -129,6 +130,8 @@ show-sso-user:
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 	@grep -qxF '127.0.0.2    localhost2' /etc/hosts || echo '127.0.0.2    localhost2' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    kosmos.local' /etc/hosts || echo '127.0.0.2    kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    nextcloud.kosmos.local' /etc/hosts || echo '127.0.0.2    nextcloud.kosmos.local' | tee -a /etc/hosts > /dev/null
+	@grep -qxF '127.0.0.2    www.kosmos.local' /etc/hosts || echo '127.0.0.2    www.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    traefik.kosmos.local' /etc/hosts || echo '127.0.0.2    traefik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    authentik.kosmos.local' /etc/hosts || echo '127.0.0.2    authentik.kosmos.local' | tee -a /etc/hosts > /dev/null
 	@grep -qxF '127.0.0.2    openbao.kosmos.local' /etc/hosts || echo '127.0.0.2    openbao.kosmos.local' | tee -a /etc/hosts > /dev/null
@@ -144,6 +147,8 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/nextcloud/config
 	mkdir -p $(STORAGE_PATH)/nextcloud/apps
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
+	mkdir -p $(STORAGE_PATH)/wordpress/html
+	mkdir -p $(STORAGE_PATH)/wordpress/db
 
 	mkdir -p $(STORAGE_PATH)/forgejo/data
 	mkdir -p $(STORAGE_PATH)/forgejo/app_ini
@@ -188,6 +193,8 @@ show-sso-user:
 .init-nextcloud-permissions:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
 		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
+	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
+		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /wordpress/db'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
@@ -220,6 +227,9 @@ show-sso-user:
 
 .init-k8s:
 	bash .infra/k8s/bootstrap.sh
+
+.init-wordpress-bootstrap:
+	docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up --no-deps wordpress-bootstrap
 
 .purge-k8s:
 	@docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b k3d cluster delete kosmos-local >/dev/null 2>&1 || true
@@ -330,6 +340,14 @@ show-sso-user:
 	@echo "Checking Nextcloud installation and admin login..."
 	@bash .infra/test-nextcloud.sh
 
+.test-wordpress:
+	@echo "Checking WordPress routing, auth, and bootstrap..."
+	@bash .infra/test-wordpress.sh
+
+.test-wordpress-migration-rollback:
+	@echo "Checking WordPress migration and rollback scenarios..."
+	@bash .infra/test-wordpress-migration-rollback.sh
+
 .test-sso:
 	@echo "Checking Authentik-backed SSO bootstrap..."
 	@bash .infra/test-sso.sh
@@ -343,6 +361,8 @@ show-sso-user:
 		--env-file $(RUNTIME_ENV_FILE) \
 		--network host \
 		--add-host kosmos.local:127.0.0.2 \
+		--add-host nextcloud.kosmos.local:127.0.0.2 \
+		--add-host www.kosmos.local:127.0.0.2 \
 		--add-host authentik.kosmos.local:127.0.0.2 \
 		--add-host openbao.kosmos.local:127.0.0.2 \
 		--add-host forgejo.kosmos.local:127.0.0.2 \

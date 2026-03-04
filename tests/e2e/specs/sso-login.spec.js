@@ -120,7 +120,7 @@ async function loginToAuthentikWithRetries(page, username, password) {
 async function openAuthentikAppTile(page, appName) {
   const selector = `a:has-text("${appName}"), button:has-text("${appName}")`;
   const directLaunchUrls = {
-    'Kosmos Nextcloud': 'https://kosmos.local/apps/sociallogin/custom_oidc/authentik',
+    'Kosmos Nextcloud': 'https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik',
     'Kosmos MinIO': 'https://minio.kosmos.local/sso-login',
   };
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -140,7 +140,7 @@ async function openAuthentikAppTile(page, appName) {
 }
 
 async function expectNextcloudAuthenticated(page) {
-  await expect(page).toHaveURL(/kosmos\.local/);
+  await expect(page).toHaveURL(/nextcloud\.kosmos\.local/);
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.locator('body')).not.toContainText(/log in|sign in/i);
   await expect(page.locator('input[name="user"], input#user, input[autocomplete="username"]')).toHaveCount(0);
@@ -215,7 +215,7 @@ test.describe('SSO cross-app login', () => {
     await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');
 
-    await gotoWithRetry(page, 'https://kosmos.local/login');
+    await gotoWithRetry(page, 'https://nextcloud.kosmos.local/login');
     await expectNextcloudLoginPageNotShown(page);
     await expectNextcloudAuthenticated(page);
 

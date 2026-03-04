@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-nextcloud_redirect_uri="https%3A%2F%2Fkosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"
+nextcloud_redirect_uri="https%3A%2F%2Fnextcloud.kosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"
 forgejo_redirect_uri="https%3A%2F%2Fforgejo.kosmos.local%2Fuser%2Foauth2%2Fauthentik%2Fcallback"
 openbao_redirect_uri="https%3A%2F%2Fopenbao.kosmos.local%2Fsso-callback"
 
@@ -64,7 +64,7 @@ if [[ "${openbao_launch_location}" != *"redirect_uri=${openbao_redirect_uri}"* ]
   exit 1
 fi
 
-nextcloud_location=$(curl --silent --show-error --insecure --head "https://kosmos.local/apps/sociallogin/custom_oidc/authentik" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
+nextcloud_location=$(curl --silent --show-error --insecure --head "https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2; exit}')
 if [ -z "${nextcloud_location}" ]; then
   echo "ERROR: Nextcloud SSO endpoint did not return a redirect location."
   exit 1
@@ -97,7 +97,7 @@ if [[ "${forgejo_location}" != *"redirect_uri=${forgejo_redirect_uri}"* ]]; then
 fi
 
 nextcloud_body=$(mktemp)
-nextcloud_code=$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "${nextcloud_body}" --write-out "%{http_code}" "https://kosmos.local/apps/sociallogin/custom_oidc/authentik")
+nextcloud_code=$(curl --silent --show-error --insecure --location --connect-timeout 5 --max-time 15 --output "${nextcloud_body}" --write-out "%{http_code}" "https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik")
 if [ "${nextcloud_code}" -ge 400 ]; then
   echo "ERROR: Nextcloud SSO login flow returned HTTP ${nextcloud_code}"
   rm -f "${nextcloud_body}"

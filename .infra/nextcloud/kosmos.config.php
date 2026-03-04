@@ -1,6 +1,8 @@
 <?php
 
-$trustedDomain = getenv('NEXTCLOUD_TRUSTED_DOMAIN') ?: 'kosmos.local';
+$trustedDomain = getenv('NEXTCLOUD_TRUSTED_DOMAIN') ?: 'nextcloud.kosmos.local';
+$trustedDomainsRaw = getenv('NEXTCLOUD_TRUSTED_DOMAINS') ?: ($trustedDomain . ',nextcloud.kosmos.local');
+$trustedDomains = array_values(array_unique(array_filter(preg_split('/[\s,]+/', $trustedDomainsRaw))));
 $overwriteCliUrl = getenv('NEXTCLOUD_OVERWRITE_CLI_URL') ?: sprintf('https://%s', $trustedDomain);
 $trustedProxiesRaw = getenv('NEXTCLOUD_TRUSTED_PROXIES') ?: 'web,traefik';
 $trustedProxies = array_values(array_filter(array_map('trim', explode(',', $trustedProxiesRaw))));
@@ -16,6 +18,7 @@ $CONFIG = [
     // Reverse proxy setup for Traefik -> nginx -> php-fpm.
     'overwrite.cli.url' => $overwriteCliUrl,
     'overwriteprotocol' => 'https',
+    'trusted_domains' => $trustedDomains,
     'trusted_proxies' => $trustedProxies,
     'forwarded_for_headers' => ['HTTP_X_FORWARDED_FOR'],
 

@@ -16,8 +16,8 @@ x-app-common: &app-common
     REDIS_HOST_PASSWORD: ${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}
     NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER}
     NEXTCLOUD_ADMIN_PASSWORD: ${KOSMOS_SECRET_NEXTCLOUD_ADMIN_PASSWORD:-${NEXTCLOUD_ADMIN_PASSWORD}}
-    NEXTCLOUD_TRUSTED_DOMAINS: ${NEXTCLOUD_TRUSTED_DOMAIN}
-    NEXTCLOUD_OVERWRITE_CLI_URL: ${NEXTCLOUD_OVERWRITE_CLI_URL:-https://kosmos.local}
+    NEXTCLOUD_TRUSTED_DOMAINS: ${NEXTCLOUD_TRUSTED_DOMAINS:-${NEXTCLOUD_TRUSTED_DOMAIN:-nextcloud.kosmos.local} nextcloud.kosmos.local}
+    NEXTCLOUD_OVERWRITE_CLI_URL: ${NEXTCLOUD_OVERWRITE_CLI_URL:-https://nextcloud.kosmos.local}
     NEXTCLOUD_TRUSTED_PROXIES: ${NEXTCLOUD_TRUSTED_PROXIES:-web,traefik}
     NEXTCLOUD_MAIL_FROM_ADDRESS: ${NEXTCLOUD_MAIL_FROM_ADDRESS:-nextcloud}
     NEXTCLOUD_MAIL_DOMAIN: ${NEXTCLOUD_MAIL_DOMAIN:-kosmos.local}
@@ -137,17 +137,17 @@ services:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
       - "traefik.http.routers.web.entrypoints=websecure"
-      - "traefik.http.routers.web.rule=Host(`kosmos.local`)"
+      - "traefik.http.routers.web.rule=Host(`nextcloud.kosmos.local`)"
       - "traefik.http.routers.web.tls=true"
       - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.routers.web-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.web-login-redirect.rule=Host(`kosmos.local`) && Path(`/login`)"
+      - "traefik.http.routers.web-login-redirect.rule=Host(`nextcloud.kosmos.local`) && Path(`/login`)"
       - "traefik.http.routers.web-login-redirect.priority=250"
       - "traefik.http.routers.web-login-redirect.tls=true"
       - "traefik.http.routers.web-login-redirect.middlewares=nextcloud-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.routers.web-login-redirect.service=web"
-      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.regex=^https://kosmos\\.local/login/?(\\?.*)?$"
-      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.replacement=https://kosmos.local/apps/sociallogin/custom_oidc/authentik$$1"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.regex=^https://nextcloud\\.kosmos\\.local/login/?(\\?.*)?$"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.replacement=https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik$$1"
       - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.permanent=false"
       - "traefik.http.services.web.loadbalancer.server.port=80"
     healthcheck:
@@ -182,6 +182,158 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  wordpress:
+    image: wordpress:6.8.3-php8.3-apache
+    container_name: wordpress
+    user: "33:33"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - app_net
+      - data_net
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
+      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
+      WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+      WORDPRESS_CONFIG_EXTRA: |
+        define('FS_METHOD', 'direct');
+    volumes:
+      - wordpress_html:/var/www/html
+    tmpfs:
+      - /tmp
+      - /var/run/apache2
+      - /var/lock/apache2
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.wordpress-public.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-public.rule=Host(`www.kosmos.local`)"
+      - "traefik.http.routers.wordpress-public.priority=100"
+      - "traefik.http.routers.wordpress-public.tls=true"
+      - "traefik.http.routers.wordpress-public.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-public.service=wordpress"
+      - "traefik.http.routers.wordpress-admin.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-admin.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-admin`)"
+      - "traefik.http.routers.wordpress-admin.priority=300"
+      - "traefik.http.routers.wordpress-admin.tls=true"
+      - "traefik.http.routers.wordpress-admin.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-admin.service=wordpress"
+      - "traefik.http.routers.wordpress-login.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-login.rule=Host(`www.kosmos.local`) && Path(`/wp-login.php`)"
+      - "traefik.http.routers.wordpress-login.priority=290"
+      - "traefik.http.routers.wordpress-login.tls=true"
+      - "traefik.http.routers.wordpress-login.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-login.service=wordpress"
+      - "traefik.http.routers.wordpress-json.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-json.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-json`)"
+      - "traefik.http.routers.wordpress-json.priority=280"
+      - "traefik.http.routers.wordpress-json.tls=true"
+      - "traefik.http.routers.wordpress-json.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-json.service=wordpress"
+      - "traefik.http.services.wordpress.loadbalancer.server.port=80"
+    healthcheck:
+      test: ["CMD-SHELL", "php -r '$$socket=@fsockopen(\"127.0.0.1\",80); if(!$$socket){exit(1);} fclose($$socket);'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      wordpress-db:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  wordpress-bootstrap:
+    image: wordpress:6.8.3-php8.3-apache
+    container_name: wordpress-bootstrap
+    user: "33:33"
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - app_net
+      - data_net
+    environment:
+      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
+      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
+      WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+      WORDPRESS_SITE_URL: https://www.kosmos.local
+      WORDPRESS_SITE_TITLE: ${WORDPRESS_SITE_TITLE:-Kosmos}
+      WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER:-${KOSMOS_SSO_USER}}
+      WORDPRESS_ADMIN_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_ADMIN_PASSWORD:-${WORDPRESS_ADMIN_PASSWORD:-${KOSMOS_SSO_PASSWORD}}}
+      WORDPRESS_ADMIN_EMAIL: ${WORDPRESS_ADMIN_EMAIL:-${KOSMOS_SSO_EMAIL}}
+      WORDPRESS_BOOTSTRAP_VERSION: "1"
+    volumes:
+      - wordpress_html:/var/www/html
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/wordpress/bootstrap-wordpress.sh
+        target: /bootstrap/bootstrap-wordpress.sh
+        read_only: true
+    tmpfs:
+      - /tmp
+    command: ["bash", "/bootstrap/bootstrap-wordpress.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "php -v >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      wordpress-db:
+        condition: service_healthy
+      wordpress:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+
+  wordpress-db:
+    image: mariadb:11.4.8
+    container_name: wordpress-db
+    user: "999:999"
+    restart: unless-stopped
+    # Exception: DB requires write access to persist data.
+    read_only: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      data_net:
+        aliases:
+          - wordpress-db
+    environment:
+      MYSQL_DATABASE: ${WORDPRESS_DB_NAME:-wordpress}
+      MYSQL_USER: ${WORDPRESS_DB_USER:-wordpress}
+      MYSQL_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+      MYSQL_ROOT_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_ROOT_PASSWORD:-${WORDPRESS_DB_ROOT_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+    volumes:
+      - wordpress_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD} mariadb-admin ping -h 127.0.0.1 -u root --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
 
   db:
     image: postgres:18-alpine
@@ -935,6 +1087,18 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/nextcloud/config
+  wordpress_html:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/wordpress/html
+  wordpress_db:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_PATH}/wordpress/db
   postgres:
     driver: local
     driver_opts:

@@ -8,6 +8,10 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 
 ## Manual steps
 - Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).
+- Nextcloud user entrypoint is `https://nextcloud.kosmos.local`.
+- WordPress marketing entrypoint is `https://www.kosmos.local`.
+- WordPress admin routes (`/wp-admin`, `/wp-login.php`) are protected by Authentik forward auth.
+- WordPress baseline content/theme/menu is bootstrapped automatically by `.infra/wordpress/bootstrap-wordpress.sh` and tracked with option `kosmos_bootstrap_version`.
 - SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO, then Kosmos configures the services to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.

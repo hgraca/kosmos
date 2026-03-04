@@ -12,7 +12,7 @@ module.exports = defineConfig({
   reporter: 'list',
   outputDir: '/tmp/kosmos-playwright-test-results',
   use: {
-    baseURL: 'https://kosmos.local',
+    baseURL: 'https://nextcloud.kosmos.local',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },

@@ -16,7 +16,7 @@ ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
   status_json="$(
-    curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/status.php" || true
+    curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/status.php" || true
   )"
   if printf '%s' "${status_json}" | grep -q '"installed":true'; then
     break
@@ -35,7 +35,7 @@ done
 
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T app php occ app:enable files_pdfviewer >/dev/null 2>&1 || true
 
-discovery_url="https://kosmos.local/apps/richdocumentscode/proxy.php?req=/hosting/discovery"
+discovery_url="https://nextcloud.kosmos.local/apps/richdocumentscode/proxy.php?req=/hosting/discovery"
 discovery_body="$(mktemp)"
 discovery_ready="false"
 for ((i=1; i<=30; i++)); do

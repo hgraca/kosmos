@@ -16,7 +16,7 @@ ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
   status_json="$(
-    curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/status.php" || true
+    curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/status.php" || true
   )"
   if printf '%s' "${status_json}" | grep -q '"installed":true'; then
     break

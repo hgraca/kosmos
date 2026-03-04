@@ -7,7 +7,7 @@ if [ -z "${NEXTCLOUD_ADMIN_USER:-}" ] || [ -z "${NEXTCLOUD_ADMIN_PASSWORD:-}" ];
 fi
 
 for i in $(seq 1 30); do
-  status_json=$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/status.php" || true)
+  status_json=$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/status.php" || true)
   if printf '%s' "${status_json}" | grep -q '"installed":true'; then
     break
   fi
@@ -20,7 +20,7 @@ for i in $(seq 1 30); do
 done
 
 auth_header=$(printf '%s' "${NEXTCLOUD_ADMIN_USER}:${NEXTCLOUD_ADMIN_PASSWORD}" | base64 -w 0)
-code=$(curl --silent --show-error --output /tmp/nextcloud-user.json --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 -H "Authorization: Basic ${auth_header}" -H "OCS-APIRequest: true" "https://kosmos.local/ocs/v2.php/cloud/user?format=json")
+code=$(curl --silent --show-error --output /tmp/nextcloud-user.json --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 -H "Authorization: Basic ${auth_header}" -H "OCS-APIRequest: true" "https://nextcloud.kosmos.local/ocs/v2.php/cloud/user?format=json")
 if [ "${code}" -ne 200 ]; then
   echo "ERROR: Nextcloud admin login check failed with HTTP ${code}"
   exit 1
@@ -46,7 +46,7 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php
   exit 1
 fi
 
-dashboard_code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 "https://kosmos.local/apps/dashboard/")
+dashboard_code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/apps/dashboard/")
 if [ "${dashboard_code}" -eq 403 ]; then
   echo "ERROR: Nextcloud route /apps/dashboard/ returned 403 (post-SSO redirect target is broken)."
   exit 1
