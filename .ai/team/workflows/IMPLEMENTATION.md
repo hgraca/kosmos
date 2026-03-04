@@ -15,6 +15,8 @@ Temporary collaboration artifacts go in the epic description folder.
 @developer:
 - Implements the feature following the architect's plan
 - Writes tests
+- Uses atomic commits (one logical change per commit)
+- Creates a commit each time a task is completed and validated
 - Commits to a feature branch with task reference (e.g. `FEAT-123: Add user auth`)
 - Notifies @tester and @reviewer when ready
 

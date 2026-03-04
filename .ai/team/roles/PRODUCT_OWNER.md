@@ -15,6 +15,8 @@ Represents business stakeholders. Leads epic work through planning and implement
 - Prioritize tasks and resolve ambiguities
 - Review completed features based on Tester and Reviewer feedback
 - Approve or reject implementations
+- When approving delivered scope, create/update a release note or changelog entry
+- Explicitly ask the developer to make a commit after every task
 
 ## Rules
 
