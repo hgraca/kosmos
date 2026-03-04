@@ -197,7 +197,7 @@ services:
       - app_net
       - data_net
     environment:
-      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_HOST: mariadb:3306
       WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
       WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
       WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
@@ -256,7 +256,7 @@ services:
       retries: 10
       start_period: 10s
     depends_on:
-      wordpress-db:
+      mariadb:
         condition: service_healthy
     deploy:
       resources:
@@ -278,7 +278,7 @@ services:
       - app_net
       - data_net
     environment:
-      WORDPRESS_DB_HOST: wordpress-db:3306
+      WORDPRESS_DB_HOST: mariadb:3306
       WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
       WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
       WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
@@ -305,7 +305,7 @@ services:
       timeout: 5s
       retries: 3
     depends_on:
-      wordpress-db:
+      mariadb:
         condition: service_healthy
       wordpress:
         condition: service_healthy
@@ -315,9 +315,9 @@ services:
           cpus: "0.25"
           memory: 256M
 
-  wordpress-db:
+  mariadb:
     image: mariadb:11.4.8
-    container_name: wordpress-db
+    container_name: mariadb
     user: "999:999"
     restart: unless-stopped
     # Exception: DB requires write access to persist data.
@@ -329,7 +329,7 @@ services:
     networks:
       data_net:
         aliases:
-          - wordpress-db
+          - mariadb
     environment:
       MYSQL_DATABASE: ${WORDPRESS_DB_NAME:-wordpress}
       MYSQL_USER: ${WORDPRESS_DB_USER:-wordpress}
