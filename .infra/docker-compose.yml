@@ -184,7 +184,7 @@ services:
       retries: 3
 
   wordpress:
-    image: wordpress:6.8.3-php8.3-apache
+    image: wordpress:6.9.1-php8.4-apache
     container_name: wordpress
     user: "33:33"
     restart: unless-stopped
@@ -265,7 +265,7 @@ services:
           memory: 512M
 
   wordpress-bootstrap:
-    image: wordpress:6.8.3-php8.3-apache
+    image: wordpress:6.9.1-php8.4-apache
     container_name: wordpress-bootstrap
     user: "33:33"
     restart: "no"
