@@ -8,7 +8,7 @@ x-app-common: &app-common
     - app_net
     - data_net
   environment:
-    POSTGRES_HOST: db
+    POSTGRES_HOST: postgresql
     POSTGRES_DB: ${NEXTCLOUD_DB}
     POSTGRES_USER: ${NEXTCLOUD_DB_USER}
     POSTGRES_PASSWORD: ${KOSMOS_SECRET_NEXTCLOUD_DB_PASSWORD:-${NEXTCLOUD_DB_PASSWORD}}
@@ -46,7 +46,7 @@ x-app-common: &app-common
       target: /usr/local/etc/php-fpm.d/www.conf
       read_only: true
   depends_on:
-    db:
+    postgresql:
       condition: service_healthy
     cache:
       condition: service_healthy
@@ -349,9 +349,9 @@ services:
           cpus: "0.50"
           memory: 512M
 
-  db:
+  postgresql:
     image: postgres:18-alpine
-    container_name: db
+    container_name: postgresql
     restart: unless-stopped
     networks:
       data_net:
@@ -624,7 +624,7 @@ services:
       - data_net
     environment:
       AUTHENTIK_REDIS__HOST: cache
-      AUTHENTIK_POSTGRESQL__HOST: db
+      AUTHENTIK_POSTGRESQL__HOST: postgresql
       AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_DB}
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD:-${AUTHENTIK_DB_PASSWORD}}
@@ -667,7 +667,7 @@ services:
       - "traefik.http.routers.authentik-outpost-wordpress.tls=true"
       - "traefik.http.routers.authentik-outpost-wordpress.service=authentik"
     depends_on:
-      db:
+      postgresql:
         condition: service_healthy
       cache:
         condition: service_healthy
@@ -698,7 +698,7 @@ services:
       - data_net
     environment:
       AUTHENTIK_REDIS__HOST: cache
-      AUTHENTIK_POSTGRESQL__HOST: db
+      AUTHENTIK_POSTGRESQL__HOST: postgresql
       AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_DB}
       AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD:-${AUTHENTIK_DB_PASSWORD}}
@@ -706,7 +706,7 @@ services:
       AUTHENTIK_HOST: https://authentik.kosmos.local
       AUTHENTIK_HOST_BROWSER: https://authentik.kosmos.local
     depends_on:
-      db:
+      postgresql:
         condition: service_healthy
       cache:
         condition: service_healthy
@@ -732,7 +732,7 @@ services:
     environment:
       BAO_API_ADDR: https://openbao.kosmos.local
       BAO_ADDR: http://127.0.0.1:8200
-      BAO_PG_CONNECTION_URL: postgresql://${OPENBAO_DB_USER:-openbao}:${KOSMOS_SECRET_OPENBAO_DB_PASSWORD:-${OPENBAO_DB_PASSWORD:-change-me-openbao-db-password}}@db:5432/${OPENBAO_DB:-openbao}?sslmode=disable
+      BAO_PG_CONNECTION_URL: postgresql://${OPENBAO_DB_USER:-openbao}:${KOSMOS_SECRET_OPENBAO_DB_PASSWORD:-${OPENBAO_DB_PASSWORD:-change-me-openbao-db-password}}@postgresql:5432/${OPENBAO_DB:-openbao}?sslmode=disable
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
@@ -742,7 +742,7 @@ services:
       - "traefik.http.routers.openbao.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.services.openbao.loadbalancer.server.port=8200"
     depends_on:
-      db:
+      postgresql:
         condition: service_healthy
     command: ["server", "-config=/openbao/config/openbao.hcl"]
     volumes:
@@ -811,7 +811,7 @@ services:
       USER_UID: "${UID:-1000}"
       USER_GID: "${GID:-1000}"
       FORGEJO__database__DB_TYPE: postgres
-      FORGEJO__database__HOST: db:5432
+      FORGEJO__database__HOST: postgresql:5432
       FORGEJO__database__NAME: ${FORGEJO_DB}
       FORGEJO__database__USER: ${FORGEJO_DB_USER}
       FORGEJO__database__PASSWD: ${KOSMOS_SECRET_FORGEJO_DB_PASSWORD:-${FORGEJO_DB_PASSWORD}}
@@ -869,7 +869,7 @@ services:
       - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-forgejo/end-session/"
       - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.permanent=false"
     depends_on:
-      db:
+      postgresql:
         condition: service_healthy
       mailpit:
         condition: service_healthy
@@ -904,7 +904,7 @@ services:
       APP_NAME: Coolify
       APP_KEY: ${KOSMOS_SECRET_COOLIFY_APP_KEY:-${COOLIFY_APP_KEY:-${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}}}
       APP_ENV: production
-      DB_HOST: db
+      DB_HOST: postgresql
       DB_PORT: 5432
       DB_DATABASE: ${COOLIFY_DB:-coolify}
       DB_USERNAME: ${COOLIFY_DB_USER:-coolify}
@@ -949,7 +949,7 @@ services:
       - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-coolify/end-session/?next=/if/flow/default-authentication-flow/"
       - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.permanent=false"
     depends_on:
-      db:
+      postgresql:
         condition: service_healthy
       cache:
         condition: service_healthy

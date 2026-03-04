@@ -24,12 +24,12 @@ if [[ -z "${POSTGRES_USER:-}" || -z "${POSTGRES_DB:-}" ]]; then
   exit 1
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d db >/dev/null
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d postgresql >/dev/null
 
 ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
-  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
+  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
     break
   fi
   sleep "${SLEEP_SECONDS}"
@@ -39,7 +39,7 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   fi
 done
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<SQL_EOF
 DO \$\$
 BEGIN
@@ -49,15 +49,15 @@ BEGIN
 END\$\$;
 SQL_EOF
 
-DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT 1 FROM pg_database WHERE datname='${openbao_db}'")"
 
 if [[ "${DB_EXISTS}" != "1" ]]; then
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
     createdb -U "${POSTGRES_USER}" -O "${openbao_db_user}" "${openbao_db}"
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
   -c "ALTER DATABASE \"${openbao_db}\" OWNER TO \"${openbao_db_user}\";" \
   -c "GRANT ALL PRIVILEGES ON DATABASE \"${openbao_db}\" TO \"${openbao_db_user}\";"

@@ -24,12 +24,12 @@ if [[ -z "${FORGEJO_DB:-}" || -z "${FORGEJO_DB_USER:-}" || -z "${FORGEJO_DB_PASS
   exit 1
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d db >/dev/null
+docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d postgresql >/dev/null
 
 ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
-  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
+  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
     break
   fi
   sleep "${SLEEP_SECONDS}"
@@ -43,7 +43,7 @@ PSQL_ATTEMPTS=20
 PSQL_SLEEP_SECONDS=2
 for ((i=1; i<=PSQL_ATTEMPTS; i++)); do
   set +e
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
     psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<SQL_EOF
 DO \$\$
 BEGIN
@@ -59,7 +59,7 @@ SQL_EOF
     continue
   fi
 
-  DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+  DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
     psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT 1 FROM pg_database WHERE datname='${FORGEJO_DB}'")"
   STATUS=$?
   if [[ ${STATUS} -ne 0 ]]; then
@@ -69,7 +69,7 @@ SQL_EOF
   fi
 
   if [[ "${DB_EXISTS}" != "1" ]]; then
-    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
       createdb -U "${POSTGRES_USER}" -O "${FORGEJO_DB_USER}" "${FORGEJO_DB}"
     STATUS=$?
     if [[ ${STATUS} -ne 0 ]]; then
@@ -79,7 +79,7 @@ SQL_EOF
     fi
   fi
 
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T db \
+  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
     psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
     -c "ALTER DATABASE \"${FORGEJO_DB}\" OWNER TO \"${FORGEJO_DB_USER}\";" \
     -c "GRANT ALL PRIVILEGES ON DATABASE \"${FORGEJO_DB}\" TO \"${FORGEJO_DB_USER}\";"
