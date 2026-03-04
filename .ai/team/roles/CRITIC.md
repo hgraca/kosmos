@@ -31,6 +31,6 @@ Evaluates plans and audits the codebase for inconsistencies, architectural erosi
 
 ## Audit Reports
 
-Save to `.ai/team/epics/<nbr>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
+Save to `.ai/team/epics/<id>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
 
 Severity: **Critical** (bugs/confusion) | **Important** (will cause problems at scale) | **Minor** (cosmetic)
