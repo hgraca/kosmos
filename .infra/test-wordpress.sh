@@ -13,6 +13,23 @@ if [[ "${public_effective_url}" == *"authentik.kosmos.local"* ]]; then
   exit 1
 fi
 
+root_alias_code="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "https://kosmos.local/")"
+if [ "${root_alias_code}" -ne 200 ]; then
+  echo "ERROR: kosmos.local did not resolve to the WordPress frontpage (HTTP ${root_alias_code})."
+  exit 1
+fi
+
+root_alias_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://kosmos.local/")"
+if [[ "${root_alias_effective_url}" == *"authentik.kosmos.local"* ]]; then
+  echo "ERROR: kosmos.local unexpectedly redirected to Authentik."
+  exit 1
+fi
+if [[ "${root_alias_effective_url}" != https://www.kosmos.local/* ]] && [[ "${root_alias_effective_url}" != https://kosmos.local/* ]]; then
+  echo "ERROR: kosmos.local did not resolve to a WordPress URL."
+  echo "Final URL: ${root_alias_effective_url}"
+  exit 1
+fi
+
 wp_admin_headers="$(curl --silent --show-error --insecure --head "https://www.kosmos.local/wp-admin/" | tr -d '\r')"
 wp_admin_location="$(printf '%s\n' "${wp_admin_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
 wp_admin_authentik_header="$(printf '%s\n' "${wp_admin_headers}" | awk 'tolower($1)=="x-authentik-id:"{print $2; exit}')"

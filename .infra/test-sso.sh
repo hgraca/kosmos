@@ -42,6 +42,16 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authent
   exit 1
 fi
 
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress-admin').exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik WordPress Admin application is missing."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.outposts.models import Outpost; import sys; outpost=Outpost.objects.get(name='authentik Embedded Outpost'); sys.exit(0 if outpost.providers.filter(name='kosmos-wordpress-admin-proxy-provider').exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik embedded outpost is missing the WordPress proxy provider."
+  exit 1
+fi
+
 openbao_status_code=$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" --connect-timeout 5 --max-time 15 "https://openbao.kosmos.local/v1/sys/health")
 if [ "${openbao_status_code}" -ne 200 ]; then
   echo "ERROR: OpenBao health endpoint failed with HTTP ${openbao_status_code}"
@@ -207,4 +217,4 @@ if ! grep -q "<Error>" "${minio_sts_body}"; then
 fi
 rm -f "${minio_sts_body}"
 
-echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, MinIO, and OpenBao."
+echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, MinIO, OpenBao, and WordPress Admin."

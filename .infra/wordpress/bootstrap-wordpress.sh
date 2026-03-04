@@ -178,6 +178,206 @@ ensure_menu() {
   printf '%s' "${menu_id}"
 }
 
+ensure_authentik_mu_plugin() {
+  local mu_plugins_dir="/var/www/html/wp-content/mu-plugins"
+  local plugin_path="${mu_plugins_dir}/kosmos-authentik-sso.php"
+
+  mkdir -p "${mu_plugins_dir}"
+  cat >"${plugin_path}" <<'PHP'
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+function kosmos_authentik_get_header_value($name) {
+    $normalized = strtoupper(str_replace('-', '_', $name));
+    $candidates = [
+        'HTTP_' . $normalized,
+        $normalized,
+        'REDIRECT_HTTP_' . $normalized,
+        'REDIRECT_' . $normalized,
+    ];
+
+    foreach ($candidates as $candidate) {
+        $value = $_SERVER[$candidate] ?? '';
+        if (is_string($value) && trim($value) !== '') {
+            return trim($value);
+        }
+    }
+
+    if (function_exists('getallheaders')) {
+        foreach (getallheaders() as $header_name => $header_value) {
+            if (strcasecmp($header_name, $name) === 0 && is_string($header_value) && trim($header_value) !== '') {
+                return trim($header_value);
+            }
+        }
+    }
+
+    return '';
+}
+
+function kosmos_authentik_is_admin_request() {
+    if (defined('WP_CLI') && WP_CLI) {
+        return false;
+    }
+    $request_uri = $_SERVER['REQUEST_URI'] ?? '';
+    return str_starts_with($request_uri, '/wp-admin') || str_starts_with($request_uri, '/wp-login.php');
+}
+
+function kosmos_authentik_resolve_user_id() {
+    if (!kosmos_authentik_is_admin_request()) {
+        return 0;
+    }
+
+    $header_username = sanitize_user((string) kosmos_authentik_get_header_value('X-Authentik-Username'), true);
+    $header_email = sanitize_email((string) kosmos_authentik_get_header_value('X-Authentik-Email'));
+    $header_uid = sanitize_user((string) kosmos_authentik_get_header_value('X-Authentik-Uid'), true);
+    $header_remote_user = sanitize_user((string) ($_SERVER['REMOTE_USER'] ?? $_SERVER['REDIRECT_REMOTE_USER'] ?? ''), true);
+    $auth_marker = strtolower((string) kosmos_authentik_get_header_value('X-Kosmos-Authentik-Authenticated'));
+    $is_trusted_authentik_request = in_array($auth_marker, ['1', 'true', 'yes'], true);
+
+    if (!$is_trusted_authentik_request && $header_username === '' && $header_email === '' && $header_uid === '' && $header_remote_user === '') {
+        return 0;
+    }
+
+    $login = $header_username;
+    if ($login === '' && $header_remote_user !== '') {
+        $login = $header_remote_user;
+    }
+    if ($login === '' && $header_uid !== '') {
+        $login = $header_uid;
+    }
+    if ($login === '' && $header_email !== '') {
+      $email_login = strstr($header_email, '@', true);
+      $login = sanitize_user((string) $email_login, true);
+    }
+    if ($login === '' && $is_trusted_authentik_request) {
+        $fallback_username = sanitize_user((string) (getenv('KOSMOS_SSO_USER') ?: ''), true);
+        $fallback_email = sanitize_email((string) (getenv('KOSMOS_SSO_EMAIL') ?: ''));
+        if ($fallback_username !== '') {
+            $login = $fallback_username;
+        } elseif ($fallback_email !== '') {
+            $email_login = strstr($fallback_email, '@', true);
+            $login = sanitize_user((string) $email_login, true);
+            if ($header_email === '') {
+                $header_email = $fallback_email;
+            }
+        }
+    }
+    if ($login === '') {
+        return 0;
+    }
+
+    $wp_user = get_user_by('login', $login);
+    if (!$wp_user && $header_email !== '') {
+        $wp_user = get_user_by('email', $header_email);
+    }
+
+    if (!$wp_user) {
+        $generated_email = $header_email !== '' ? $header_email : sprintf('%s@users.kosmos.local', $login);
+        $created_user_id = wp_create_user($login, wp_generate_password(64, true, true), $generated_email);
+        if (is_wp_error($created_user_id)) {
+            return 0;
+        }
+        $wp_user = get_user_by('id', (int) $created_user_id);
+        if (!$wp_user) {
+            return 0;
+        }
+        $wp_user->set_role('subscriber');
+    }
+
+    return (int) $wp_user->ID;
+}
+
+add_action('init', static function () {
+  $resolved_user_id = kosmos_authentik_resolve_user_id();
+  if ($resolved_user_id <= 0) {
+      return;
+  }
+
+    if ((int) get_current_user_id() !== $resolved_user_id) {
+        wp_set_current_user($resolved_user_id);
+  }
+  wp_set_auth_cookie($resolved_user_id, true, is_ssl());
+}, 0);
+
+add_action('login_init', static function () {
+    $resolved_user_id = kosmos_authentik_resolve_user_id();
+    if ($resolved_user_id <= 0) {
+        return;
+    }
+
+    wp_set_current_user($resolved_user_id);
+    wp_set_auth_cookie($resolved_user_id, true, is_ssl());
+
+    $redirect_target = admin_url();
+    if (isset($_REQUEST['redirect_to'])) {
+        $requested_redirect = wp_unslash((string) $_REQUEST['redirect_to']);
+        $redirect_target = wp_validate_redirect($requested_redirect, admin_url());
+    }
+
+    wp_safe_redirect($redirect_target);
+    exit;
+}, 0);
+
+add_filter('determine_current_user', static function ($user_id) {
+    if (!empty($user_id)) {
+        return $user_id;
+    }
+
+    $resolved_user_id = kosmos_authentik_resolve_user_id();
+    if ($resolved_user_id > 0) {
+        return $resolved_user_id;
+    }
+
+    return $user_id;
+}, 20);
+PHP
+  chmod 0644 "${plugin_path}"
+}
+
+ensure_sso_admin_user() {
+  run_wp eval '
+    $sso_username = sanitize_user((string) (getenv("KOSMOS_SSO_USER") ?: ""), true);
+    $sso_email = sanitize_email((string) (getenv("KOSMOS_SSO_EMAIL") ?: ""));
+    if ($sso_username === "" && $sso_email === "") {
+      return;
+    }
+
+    $login = $sso_username;
+    if ($login === "" && $sso_email !== "") {
+      $email_login = strstr($sso_email, "@", true);
+      $login = sanitize_user((string) $email_login, true);
+    }
+    if ($login === "") {
+      fwrite(STDERR, "invalid_sso_login\n");
+      exit(1);
+    }
+
+    $email = $sso_email !== "" ? $sso_email : sprintf("%s@users.kosmos.local", $login);
+    $wp_user = get_user_by("login", $login);
+    if (!$wp_user && $sso_email !== "") {
+      $wp_user = get_user_by("email", $sso_email);
+    }
+
+    if (!$wp_user) {
+      $created_user_id = wp_create_user($login, wp_generate_password(64, true, true), $email);
+      if (is_wp_error($created_user_id)) {
+        fwrite(STDERR, $created_user_id->get_error_message() . "\n");
+        exit(1);
+      }
+      $wp_user = get_user_by("id", (int) $created_user_id);
+    }
+
+    if (!$wp_user) {
+      fwrite(STDERR, "missing_sso_user\n");
+      exit(1);
+    }
+
+    $wp_user->set_role("administrator");
+  '
+}
+
 main() {
   check_global_timeout || fail "global_timeout"
 
@@ -208,6 +408,9 @@ main() {
   if run_wp theme is-installed twentytwentyfour >/dev/null 2>&1; then
     retry_step activate_theme run_wp theme activate twentytwentyfour
   fi
+
+  retry_step install_mu_plugin ensure_authentik_mu_plugin
+  retry_step sso_admin_user ensure_sso_admin_user
 
   home_id="$(ensure_page "home" "Freedom in Your Hands" "Kosmos is your sovereign, open source cloud workplace.")"
   platform_id="$(ensure_page "platform" "Platform" "Kosmos combines collaboration, files, identity, and operations in one self-hosted platform.")"

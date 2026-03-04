@@ -201,6 +201,8 @@ services:
       WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
       WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
       WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
+      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
       WORDPRESS_CONFIG_EXTRA: |
         define('FS_METHOD', 'direct');
     volumes:
@@ -212,6 +214,15 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=kosmos_app_net"
+      - "traefik.http.routers.wordpress-root-alias.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-root-alias.rule=Host(`kosmos.local`)"
+      - "traefik.http.routers.wordpress-root-alias.priority=110"
+      - "traefik.http.routers.wordpress-root-alias.tls=true"
+      - "traefik.http.routers.wordpress-root-alias.middlewares=wordpress-root-to-www,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-root-alias.service=wordpress"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.regex=^https://kosmos\\.local/?(.*)"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.replacement=https://www.kosmos.local/$$1"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.permanent=false"
       - "traefik.http.routers.wordpress-public.entrypoints=websecure"
       - "traefik.http.routers.wordpress-public.rule=Host(`www.kosmos.local`)"
       - "traefik.http.routers.wordpress-public.priority=100"
@@ -222,13 +233,13 @@ services:
       - "traefik.http.routers.wordpress-admin.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-admin`)"
       - "traefik.http.routers.wordpress-admin.priority=300"
       - "traefik.http.routers.wordpress-admin.tls=true"
-      - "traefik.http.routers.wordpress-admin.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-admin.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.routers.wordpress-admin.service=wordpress"
       - "traefik.http.routers.wordpress-login.entrypoints=websecure"
       - "traefik.http.routers.wordpress-login.rule=Host(`www.kosmos.local`) && Path(`/wp-login.php`)"
       - "traefik.http.routers.wordpress-login.priority=290"
       - "traefik.http.routers.wordpress-login.tls=true"
-      - "traefik.http.routers.wordpress-login.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-login.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.routers.wordpress-login.service=wordpress"
       - "traefik.http.routers.wordpress-json.entrypoints=websecure"
       - "traefik.http.routers.wordpress-json.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-json`)"
@@ -236,6 +247,7 @@ services:
       - "traefik.http.routers.wordpress-json.tls=true"
       - "traefik.http.routers.wordpress-json.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
       - "traefik.http.routers.wordpress-json.service=wordpress"
+      - "traefik.http.middlewares.wordpress-authentik-admin-marker.headers.customrequestheaders.X-Kosmos-Authentik-Authenticated=true"
       - "traefik.http.services.wordpress.loadbalancer.server.port=80"
     healthcheck:
       test: ["CMD-SHELL", "php -r '$$socket=@fsockopen(\"127.0.0.1\",80); if(!$$socket){exit(1);} fclose($$socket);'"]
@@ -270,6 +282,8 @@ services:
       WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
       WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
       WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
+      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
+      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
       WORDPRESS_SITE_URL: https://www.kosmos.local
       WORDPRESS_SITE_TITLE: ${WORDPRESS_SITE_TITLE:-Kosmos}
       WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER:-${KOSMOS_SSO_USER}}
@@ -641,11 +655,17 @@ services:
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.address=http://authentik:9000/outpost.goauthentik.io/auth/traefik"
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.trustForwardHeader=true"
       - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeaders=X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
+      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeadersRegex=^X-authentik-.*"
       - "traefik.http.routers.authentik-outpost-coolify.entrypoints=websecure"
       - "traefik.http.routers.authentik-outpost-coolify.rule=Host(`coolify.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
       - "traefik.http.routers.authentik-outpost-coolify.priority=300"
       - "traefik.http.routers.authentik-outpost-coolify.tls=true"
       - "traefik.http.routers.authentik-outpost-coolify.service=authentik"
+      - "traefik.http.routers.authentik-outpost-wordpress.entrypoints=websecure"
+      - "traefik.http.routers.authentik-outpost-wordpress.rule=Host(`www.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
+      - "traefik.http.routers.authentik-outpost-wordpress.priority=310"
+      - "traefik.http.routers.authentik-outpost-wordpress.tls=true"
+      - "traefik.http.routers.authentik-outpost-wordpress.service=authentik"
     depends_on:
       db:
         condition: service_healthy

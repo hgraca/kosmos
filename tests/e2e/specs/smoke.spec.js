@@ -42,6 +42,14 @@ test('WordPress public entrypoint is reachable without Authentik redirect', asyn
   await expect(page).not.toHaveURL(/authentik\.kosmos\.local/);
 });
 
+test('kosmos.local resolves to WordPress frontpage without Authentik redirect', async ({ page }) => {
+  const response = await page.goto('https://kosmos.local', { waitUntil: 'domcontentloaded' });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBeLessThan(400);
+  await expect(page).toHaveURL(/(www\.)?kosmos\.local/);
+  await expect(page).not.toHaveURL(/authentik\.kosmos\.local/);
+});
+
 test('WordPress admin entrypoint redirects to Authentik', async ({ page }) => {
   const response = await page.goto('https://www.kosmos.local/wp-admin/', { waitUntil: 'domcontentloaded' });
   expect(response).not.toBeNull();

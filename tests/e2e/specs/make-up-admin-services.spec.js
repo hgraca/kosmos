@@ -8,7 +8,7 @@ function readMakefile() {
   return fs.readFileSync(makefilePath, 'utf8');
 }
 
-test('make up opens only admin service URLs', async () => {
+test('make up opens required admin and marketing URLs', async () => {
   const makefile = readMakefile();
   const upTargetMatch = makefile.match(/(^up:\n(?:\t.*\n)+)/m);
 
@@ -26,13 +26,13 @@ test('make up opens only admin service URLs', async () => {
     .map((match) => match[1]);
 
   expect(openedUrls).toEqual([
+    'https://kosmos.local',
     'http://authentik.kosmos.local',
     'http://traefik.kosmos.local',
     'https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local',
     'https://mailpit.kosmos.local',
   ]);
   expect(upTarget).toContain('mailpit.kosmos.local');
-  expect(upTarget).not.toContain('http://kosmos.local');
   expect(upTarget).not.toContain('http://openbao.kosmos.local');
   expect(upTarget).not.toContain('http://minio.kosmos.local');
   expect(upTarget).not.toContain('http://minio-api.kosmos.local');

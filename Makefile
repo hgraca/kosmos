@@ -33,6 +33,7 @@ epic:
 
 up:
 	$(MAKE) .up
+	xdg-open "https://kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
