@@ -1,0 +1,25 @@
+/*
+Theme Name: Kosmos Unibiz Child
+Theme URI: https://www.kosmos.local
+Description: Kosmos child theme for the Unibiz parent theme.
+Author: Kosmos
+Template: unibiz
+Version: 1.0.0
+Text Domain: kosmos-unibiz-child
+*/
+
+@import url("assets/css/kosmos-design-tokens.css");
+
+body {
+  background: radial-gradient(circle at top right, rgba(45, 140, 255, 0.2), rgba(11, 18, 32, 0.9) 40%), var(--kosmos-color-bg);
+  color: var(--kosmos-color-text);
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--kosmos-color-accent);
+  outline-offset: 2px;
+}

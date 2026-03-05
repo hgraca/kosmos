@@ -1,0 +1,30 @@
+:root {
+  --kosmos-color-bg: #0b1220;
+  --kosmos-color-surface: #111a2e;
+  --kosmos-color-surface-alt: #16233d;
+  --kosmos-color-text: #e8eef8;
+  --kosmos-color-text-muted: #a9b6cc;
+  --kosmos-color-primary: #2d8cff;
+  --kosmos-color-primary-strong: #1c6fe0;
+  --kosmos-color-accent: #19c7b5;
+  --kosmos-color-border: #243552;
+  --kosmos-color-danger: #e85d75;
+
+  --kosmos-space-1: 4px;
+  --kosmos-space-2: 8px;
+  --kosmos-space-3: 12px;
+  --kosmos-space-4: 16px;
+  --kosmos-space-5: 24px;
+  --kosmos-space-6: 32px;
+  --kosmos-space-7: 48px;
+  --kosmos-space-8: 64px;
+  --kosmos-space-9: 96px;
+
+  --kosmos-radius-sm: 8px;
+  --kosmos-radius-md: 12px;
+  --kosmos-radius-lg: 16px;
+
+  --kosmos-shadow-sm: 0 4px 12px rgba(8, 16, 34, 0.25);
+  --kosmos-shadow-md: 0 12px 24px rgba(8, 16, 34, 0.28);
+  --kosmos-shadow-lg: 0 24px 48px rgba(8, 16, 34, 0.32);
+}
