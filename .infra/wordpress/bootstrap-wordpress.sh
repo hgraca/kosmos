@@ -18,6 +18,8 @@ UNIBIZ_ARTIFACT_PATH="/tmp/unibiz.zip"
 CHILD_THEME_SLUG="kosmos-unibiz-child"
 CHILD_THEME_SOURCE_DIR="${BOOTSTRAP_ROOT}/bootstrap/kosmos-child-theme"
 CHILD_THEME_TARGET_DIR="/var/www/html/wp-content/themes/${CHILD_THEME_SLUG}"
+SEED_CONTENT_DIR="${BOOTSTRAP_ROOT}/bootstrap/seed-content"
+MANAGED_PAGE_SLUGS="home,platform,pricing,security,contact"
 
 fail() {
   local reason="$1"
@@ -285,26 +287,61 @@ ensure_page() {
   printf '%s' "${page_id}"
 }
 
-ensure_menu_item() {
-  local menu_ref="$1"
-  local page_id="$2"
-  local item_ids
-  local primary_id
+read_template_field() {
+  local template_file="$1"
+  local field_name="$2"
+  php -r '
+    $file = $argv[1] ?? "";
+    $field = $argv[2] ?? "";
+    $decoded = json_decode((string) @file_get_contents($file), true);
+    if (!is_array($decoded) || !array_key_exists($field, $decoded)) {
+      exit(1);
+    }
+    $value = $decoded[$field];
+    if (!is_string($value)) {
+      exit(1);
+    }
+    echo $value;
+  ' "${template_file}" "${field_name}"
+}
 
-  item_ids="$(run_wp menu item list "${menu_ref}" --fields=db_id,object,object_id --format=csv |
-    awk -F, -v page_id="${page_id}" 'NR > 1 {gsub(/\r|"/, "", $0); if ($2 == "page" && $3 == page_id) print $1}')"
+ensure_page_from_template() {
+  local slug="$1"
+  local template_file="$2"
+  local title
+  local content
 
-  if [ -z "${item_ids}" ]; then
-    run_wp menu item add-post "${menu_ref}" "${page_id}" >/dev/null
-    return 0
+  if [ ! -f "${template_file}" ]; then
+    fail "missing_template_${slug}"
   fi
 
-  primary_id="$(printf '%s\n' "${item_ids}" | awk 'NF {print; exit}')"
-  if [ -n "${primary_id}" ]; then
-    printf '%s\n' "${item_ids}" | awk 'NF' | awk -v keep_id="${primary_id}" '$1 != keep_id {print $1}' | while read -r duplicate_item_id; do
-      run_wp post delete "${duplicate_item_id}" --force >/dev/null
+  title="$(read_template_field "${template_file}" title)" || fail "invalid_template_title_${slug}"
+  content="$(read_template_field "${template_file}" content)" || fail "invalid_template_content_${slug}"
+
+  ensure_page "${slug}" "${title}" "${content}"
+}
+
+sync_managed_menu_items() {
+  local menu_id="$1"
+  local home_id="$2"
+  local platform_id="$3"
+  local pricing_id="$4"
+  local security_id="$5"
+  local contact_id="$6"
+  local item_ids
+
+  item_ids="$(run_wp menu item list "${menu_id}" --format=ids 2>/dev/null || true)"
+  if [ -n "${item_ids}" ]; then
+    printf '%s\n' "${item_ids}" | tr ' ' '\n' | awk 'NF' | while read -r item_id; do
+      run_wp post delete "${item_id}" --force >/dev/null
     done
   fi
+
+  run_wp menu item add-post "${menu_id}" "${home_id}" >/dev/null
+  run_wp menu item add-post "${menu_id}" "${platform_id}" >/dev/null
+  run_wp menu item add-post "${menu_id}" "${pricing_id}" >/dev/null
+  run_wp menu item add-post "${menu_id}" "${security_id}" >/dev/null
+  run_wp menu item add-post "${menu_id}" "${contact_id}" >/dev/null
 }
 
 ensure_menu() {
@@ -555,9 +592,11 @@ main() {
   retry_step install_mu_plugin ensure_authentik_mu_plugin
   retry_step sso_admin_user ensure_sso_admin_user
 
-  home_id="$(ensure_page "home" "Freedom in Your Hands" "Kosmos is your sovereign, open source cloud workplace.")"
-  platform_id="$(ensure_page "platform" "Platform" "Kosmos combines collaboration, files, identity, and operations in one self-hosted platform.")"
-  about_id="$(ensure_page "about" "About" "Built in Europe for teams that value openness, control, and digital resilience.")"
+  home_id="$(ensure_page_from_template "home" "${SEED_CONTENT_DIR}/home.json")"
+  platform_id="$(ensure_page_from_template "platform" "${SEED_CONTENT_DIR}/platform.json")"
+  pricing_id="$(ensure_page_from_template "pricing" "${SEED_CONTENT_DIR}/pricing.json")"
+  security_id="$(ensure_page_from_template "security" "${SEED_CONTENT_DIR}/security.json")"
+  contact_id="$(ensure_page_from_template "contact" "${SEED_CONTENT_DIR}/contact.json")"
 
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
@@ -569,9 +608,7 @@ main() {
   if [ -n "${menu_location}" ]; then
     retry_step menu_location run_wp menu location assign "${menu_id}" "${menu_location}"
   fi
-  retry_step menu_item_home ensure_menu_item "${menu_id}" "${home_id}"
-  retry_step menu_item_platform ensure_menu_item "${menu_id}" "${platform_id}"
-  retry_step menu_item_about ensure_menu_item "${menu_id}" "${about_id}"
+  retry_step menu_sync sync_managed_menu_items "${menu_id}" "${home_id}" "${platform_id}" "${pricing_id}" "${security_id}" "${contact_id}"
 
   retry_step sentinel run_wp option update kosmos_bootstrap_version "${BOOTSTRAP_VERSION}"
 

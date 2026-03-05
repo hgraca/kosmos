@@ -1,0 +1,4 @@
+{
+  "title": "Pricing",
+  "content": "<!-- wp:group {\"layout\":{\"type\":\"constrained\",\"contentSize\":\"1000px\"},\"style\":{\"spacing\":{\"padding\":{\"top\":\"48px\",\"bottom\":\"48px\"}}}} -->\n<div class=\"wp-block-group\" style=\"padding-top:48px;padding-bottom:48px\"><!-- wp:heading {\"level\":1} -->\n<h1>Pricing built for open deployment models.</h1>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>Start with a community-oriented self-hosted baseline and scale to enterprise-ready operations as your team and compliance needs grow.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p><a href=\"/contact\">Contact us</a> to map your deployment profile and support needs.</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->"
+}

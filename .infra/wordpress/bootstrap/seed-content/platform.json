@@ -1,0 +1,4 @@
+{
+  "title": "Platform",
+  "content": "<!-- wp:group {\"layout\":{\"type\":\"constrained\",\"contentSize\":\"1100px\"},\"style\":{\"spacing\":{\"padding\":{\"top\":\"48px\",\"bottom\":\"48px\"}}}} -->\n<div class=\"wp-block-group\" style=\"padding-top:48px;padding-bottom:48px\"><!-- wp:heading {\"level\":1} -->\n<h1>One platform for modern, self-hosted work.</h1>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>Kosmos combines files, document collaboration, identity, and operator workflows into a single production-ready stack.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul><li>Files and collaboration powered by Nextcloud and integrated office editing.</li><li>Identity and policy enforcement through Authentik SSO.</li><li>Operational services for security, observability, and release workflows.</li></ul>\n<!-- /wp:list --></div>\n<!-- /wp:group -->"
+}

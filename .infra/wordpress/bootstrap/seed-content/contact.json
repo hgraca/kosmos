@@ -1,0 +1,4 @@
+{
+  "title": "Contact",
+  "content": "<!-- wp:group {\"layout\":{\"type\":\"constrained\",\"contentSize\":\"900px\"},\"style\":{\"spacing\":{\"padding\":{\"top\":\"48px\",\"bottom\":\"48px\"}}}} -->\n<div class=\"wp-block-group\" style=\"padding-top:48px;padding-bottom:48px\"><!-- wp:heading {\"level\":1} -->\n<h1>Contact the Kosmos team.</h1>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>Share your deployment goals, current constraints, and timeline. We will follow up with a practical rollout path for your environment.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:paragraph -->\n<p>Email us at <a href=\"mailto:hello@kosmos.local\">hello@kosmos.local</a>.</p>\n<!-- /wp:paragraph --></div>\n<!-- /wp:group -->"
+}

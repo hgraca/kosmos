@@ -1,0 +1,4 @@
+{
+  "title": "Security",
+  "content": "<!-- wp:group {\"layout\":{\"type\":\"constrained\",\"contentSize\":\"1000px\"},\"style\":{\"spacing\":{\"padding\":{\"top\":\"48px\",\"bottom\":\"48px\"}}}} -->\n<div class=\"wp-block-group\" style=\"padding-top:48px;padding-bottom:48px\"><!-- wp:heading {\"level\":1} -->\n<h1>Security by design, not as an add-on.</h1>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>Kosmos applies a zero-trust network posture, central identity controls, and deterministic infrastructure operations to reduce attack surface.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul><li>All ingress through reverse proxy with explicit route policy.</li><li>Data services isolated from public exposure.</li><li>Repeatable bootstrap and validation workflows for operational confidence.</li></ul>\n<!-- /wp:list --></div>\n<!-- /wp:group -->"
+}
