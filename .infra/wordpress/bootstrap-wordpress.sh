@@ -193,6 +193,35 @@ ensure_kosmos_child_theme() {
   retry_step child_theme_activate run_wp theme activate "${CHILD_THEME_SLUG}"
 }
 
+ensure_required_plugins() {
+  local declared_plugins
+  declared_plugins="${DECLARED_PLUGINS:-}"
+  if [ -n "${declared_plugins}" ]; then
+    fail "plugin_allowlist_violation"
+  fi
+
+  run_wp eval '
+    $active_plugins = get_option("active_plugins", []);
+    if (!is_array($active_plugins)) {
+      $active_plugins = [];
+    }
+
+    if (count($active_plugins) > 0) {
+      foreach ($active_plugins as $plugin_file) {
+        fwrite(STDERR, "unexpected active plugin: " . $plugin_file . "\n");
+      }
+      exit(1);
+    }
+
+    foreach (["akismet/akismet.php", "hello.php"] as $bundled_plugin) {
+      if (is_plugin_active($bundled_plugin)) {
+        fwrite(STDERR, "bundled plugin must be inactive: " . $bundled_plugin . "\n");
+        exit(1);
+      }
+    }
+  '
+}
+
 install_wp_cli() {
   if command -v wp >/dev/null 2>&1; then
     WP_CLI_BIN="$(command -v wp)"
@@ -588,6 +617,7 @@ main() {
 
   ensure_unibiz_theme
   ensure_kosmos_child_theme
+  ensure_required_plugins
 
   retry_step install_mu_plugin ensure_authentik_mu_plugin
   retry_step sso_admin_user ensure_sso_admin_user
