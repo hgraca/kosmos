@@ -3,6 +3,98 @@ set -euo pipefail
 
 compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
 
+capture_wordpress_state() {
+  "${compose_cmd[@]}" exec -T wordpress php -r '
+    require "/var/www/html/wp-load.php";
+    $required = ["home", "platform", "pricing", "security", "contact"];
+    $ids = [];
+    foreach ($required as $slug) {
+      $items = get_posts(["name" => $slug, "post_type" => "page", "post_status" => ["publish", "draft", "pending", "private"], "numberposts" => 50]);
+      if (count($items) !== 1) {
+        fwrite(STDERR, "page count mismatch: $slug\n");
+        exit(1);
+      }
+      $ids[$slug] = (int) $items[0]->ID;
+    }
+
+    $menu = wp_get_nav_menu_object("Kosmos Primary");
+    if (!$menu) {
+      fwrite(STDERR, "missing menu\n");
+      exit(1);
+    }
+
+    $items = wp_get_nav_menu_items($menu->term_id) ?: [];
+    $counts = ["home" => 0, "platform" => 0, "pricing" => 0, "security" => 0, "contact" => 0];
+    $order = [];
+    foreach ($items as $item) {
+      foreach ($ids as $slug => $id) {
+        if ((int) ($item->object_id ?? 0) === $id) {
+          $counts[$slug]++;
+          $order[] = $slug;
+        }
+      }
+    }
+
+    foreach ($counts as $slug => $count) {
+      if ($count !== 1) {
+        fwrite(STDERR, "menu duplicates for $slug: $count\n");
+        exit(1);
+      }
+    }
+
+    if ($order !== ["home", "platform", "pricing", "security", "contact"]) {
+      fwrite(STDERR, "menu order mismatch\n");
+      exit(1);
+    }
+
+    $about = get_page_by_path("about", OBJECT, "page");
+    $about_in_menu = false;
+    if ($about) {
+      foreach ($items as $item) {
+        if ((int) ($item->object_id ?? 0) === (int) $about->ID) {
+          $about_in_menu = true;
+          break;
+        }
+      }
+    }
+    if ($about_in_menu) {
+      fwrite(STDERR, "legacy about still in menu\n");
+      exit(1);
+    }
+
+    $active = get_option("active_plugins", []);
+    if (!is_array($active) || count($active) !== 0) {
+      fwrite(STDERR, "active plugin policy mismatch\n");
+      exit(1);
+    }
+
+    if (get_option("kosmos_bootstrap_version") !== "2") {
+      fwrite(STDERR, "sentinel mismatch\n");
+      exit(1);
+    }
+    if (wp_get_theme()->get_stylesheet() !== "kosmos-unibiz-child") {
+      fwrite(STDERR, "child theme mismatch\n");
+      exit(1);
+    }
+    $parent = wp_get_theme("unibiz");
+    if (!$parent->exists() || $parent->get("Version") !== "1.0.6") {
+      fwrite(STDERR, "parent theme mismatch\n");
+      exit(1);
+    }
+
+    ksort($ids);
+    echo json_encode([
+      "sentinel" => get_option("kosmos_bootstrap_version"),
+      "active_theme" => wp_get_theme()->get_stylesheet(),
+      "parent_version" => $parent->get("Version"),
+      "pages" => $ids,
+      "menu_order" => $order,
+      "active_plugins" => $active,
+      "about_in_menu" => $about_in_menu,
+    ], JSON_UNESCAPED_SLASHES);
+  '
+}
+
 public_code="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 "https://www.kosmos.local/")"
 if [ "${public_code}" -ne 200 ]; then
   echo "ERROR: E02-T01 failed (www.kosmos.local not public)."
@@ -43,51 +135,10 @@ if [[ "${nextcloud_effective_url}" != https://authentik.kosmos.local/* ]]; then
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php -r '
-  require "/var/www/html/wp-load.php";
-  if (get_option("kosmos_bootstrap_version") !== "2") { fwrite(STDERR, "sentinel mismatch\n"); exit(1); }
-  if (wp_get_theme()->get_stylesheet() !== "kosmos-unibiz-child") { fwrite(STDERR, "child theme mismatch\n"); exit(1); }
-  $parent = wp_get_theme("unibiz");
-  if (!$parent->exists() || $parent->get("Version") !== "1.0.6") { fwrite(STDERR, "parent theme mismatch\n"); exit(1); }
-  $required = ["home","platform","pricing","security","contact"];
-  $ids = [];
-  foreach ($required as $slug) {
-    $items = get_posts(["name"=>$slug,"post_type"=>"page","post_status"=>["publish","draft","pending","private"],"numberposts"=>50]);
-    if (count($items) !== 1) { fwrite(STDERR, "page count mismatch: $slug\n"); exit(1); }
-    $ids[$slug] = (int) $items[0]->ID;
-  }
-  $menu = wp_get_nav_menu_object("Kosmos Primary");
-  if (!$menu) { fwrite(STDERR, "missing menu\n"); exit(1); }
-  $items = wp_get_nav_menu_items($menu->term_id) ?: [];
-  $counts = ["home"=>0,"platform"=>0,"pricing"=>0,"security"=>0,"contact"=>0];
-  $order = [];
-  foreach ($items as $item) {
-    foreach ($ids as $slug => $id) {
-      if ((int) ($item->object_id ?? 0) === $id) {
-        $counts[$slug]++;
-        $order[] = $slug;
-      }
-    }
-  }
-  foreach ($counts as $slug => $count) {
-    if ($count !== 1) { fwrite(STDERR, "menu duplicates for $slug: $count\n"); exit(1); }
-  }
-  if ($order !== ["home","platform","pricing","security","contact"]) { fwrite(STDERR, "menu order mismatch\n"); exit(1); }
-  $about = get_page_by_path("about", OBJECT, "page");
-  if ($about) {
-    foreach ($items as $item) {
-      if ((int) ($item->object_id ?? 0) === (int) $about->ID) {
-        fwrite(STDERR, "legacy about still in menu\n");
-        exit(1);
-      }
-    }
-  }
-  $active = get_option("active_plugins", []);
-  if (!is_array($active) || count($active) !== 0) { fwrite(STDERR, "active plugin policy mismatch\n"); exit(1); }
-'; then
+before_rerun_state="$(capture_wordpress_state)" || {
   echo "ERROR: E02-T06..T10b validation failed."
   exit 1
-fi
+}
 
 if ! grep -q '^UNIBIZ_VERSION=1.0.6$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_SOURCE_URL=https://downloads.wordpress.org/theme/unibiz.1.0.6.zip$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_ZIP_SHA256=caebdc5d67b84089d9ce6a46caf8e80bd0919e194895926d009349667fdd46b0$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_LICENSE_SPDX=GPL-2.0-or-later$' .infra/wordpress/vendor/unibiz/manifest.env; then
   echo "ERROR: E02-T06a failed (manifest metadata missing)."
@@ -107,6 +158,16 @@ fi
 if ! "${compose_cmd[@]}" up --no-deps wordpress-bootstrap >/tmp/wordpress-bootstrap-rerun.log 2>&1; then
   echo "ERROR: E02-T10 failed (bootstrap rerun failed)."
   sed -n '$p' /tmp/wordpress-bootstrap-rerun.log
+  exit 1
+fi
+
+after_rerun_state="$(capture_wordpress_state)" || {
+  echo "ERROR: E02-T10 failed (post-rerun deterministic assertions failed)."
+  exit 1
+}
+
+if [ "${before_rerun_state}" != "${after_rerun_state}" ]; then
+  echo "ERROR: E02-T10 failed (post-rerun state drift detected)."
   exit 1
 fi
 
