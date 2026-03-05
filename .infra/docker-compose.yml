@@ -293,8 +293,8 @@ services:
     volumes:
       - wordpress_html:/var/www/html
       - type: bind
-        source: ${PROJECT_ROOT}/.infra/wordpress/bootstrap-wordpress.sh
-        target: /bootstrap/bootstrap-wordpress.sh
+        source: ${PROJECT_ROOT}/.infra/wordpress
+        target: /bootstrap
         read_only: true
     tmpfs:
       - /tmp

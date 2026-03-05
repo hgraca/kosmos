@@ -11,6 +11,10 @@ WP_CLI_BIN="${WORDPRESS_WP_CLI_BIN:-/tmp/wp-${WP_CLI_VERSION}.phar}"
 WP_CLI_URL="https://github.com/wp-cli/wp-cli/releases/download/v${WP_CLI_VERSION}/wp-cli-${WP_CLI_VERSION}.phar"
 WP_CLI_SHA256="${WORDPRESS_WP_CLI_SHA256:-a39021ac809530ea607580dbf93afbc46ba02f86b6cffd03de4b126ca53079f6}"
 SCRIPT_START_EPOCH="$(date +%s)"
+BOOTSTRAP_ROOT="${WORDPRESS_BOOTSTRAP_ROOT:-/bootstrap}"
+VENDOR_MANIFEST_PATH="${BOOTSTRAP_ROOT}/vendor/unibiz/manifest.env"
+VENDOR_LICENSE_LEDGER_PATH="${BOOTSTRAP_ROOT}/vendor/licenses/unibiz-and-plugins.csv"
+UNIBIZ_ARTIFACT_PATH="/tmp/unibiz.zip"
 
 fail() {
   local reason="$1"
@@ -47,6 +51,115 @@ check_global_timeout() {
     return 1
   fi
   return 0
+}
+
+is_allowed_spdx() {
+  local spdx="$1"
+  case "${spdx}" in
+    GPL-2.0-or-later|GPL-3.0-or-later|MIT|BSD-2-Clause|BSD-3-Clause|Apache-2.0)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+require_manifest_field() {
+  local key="$1"
+  local value="${!key:-}"
+  if [ -z "${value}" ]; then
+    fail "missing_manifest_field_${key}"
+  fi
+}
+
+validate_component_record() {
+  local component="$1"
+  local version="$2"
+  local spdx="$3"
+  local source_url="$4"
+
+  if ! is_allowed_spdx "${spdx}"; then
+    fail "forbidden_spdx_${component}"
+  fi
+
+  if [[ "${source_url}" != https://* ]]; then
+    fail "invalid_source_url_${component}"
+  fi
+
+  if ! awk -F, -v component="${component}" -v version="${version}" -v spdx="${spdx}" -v source_url="${source_url}" '
+    NR == 1 { next }
+    {
+      gsub(/\r/, "", $0)
+      if ($1 == component && $2 == version && $3 == spdx && $4 == source_url) {
+        found=1
+      }
+    }
+    END { exit found ? 0 : 1 }
+  ' "${VENDOR_LICENSE_LEDGER_PATH}"; then
+    fail "missing_license_evidence_${component}"
+  fi
+}
+
+verify_checksum() {
+  local file_path="$1"
+  local expected_sha256="$2"
+  local actual_sha256
+
+  actual_sha256="$(sha256sum "${file_path}" | awk '{print $1}')"
+  if [ "${actual_sha256}" != "${expected_sha256}" ]; then
+    fail "checksum_mismatch"
+  fi
+}
+
+verify_foss_compliance() {
+  if [ ! -f "${VENDOR_MANIFEST_PATH}" ]; then
+    fail "missing_manifest"
+  fi
+  if [ ! -f "${VENDOR_LICENSE_LEDGER_PATH}" ]; then
+    fail "missing_license_ledger"
+  fi
+
+  set -a
+  # shellcheck disable=SC1090
+  . "${VENDOR_MANIFEST_PATH}"
+  set +a
+
+  require_manifest_field UNIBIZ_VERSION
+  require_manifest_field UNIBIZ_SOURCE_URL
+  require_manifest_field UNIBIZ_ZIP_SHA256
+  require_manifest_field UNIBIZ_LICENSE_SPDX
+
+  validate_component_record "unibiz" "${UNIBIZ_VERSION}" "${UNIBIZ_LICENSE_SPDX}" "${UNIBIZ_SOURCE_URL}"
+
+  if ! curl -fsSL "${UNIBIZ_SOURCE_URL}" -o "${UNIBIZ_ARTIFACT_PATH}"; then
+    fail "unibiz_download_failed"
+  fi
+  verify_checksum "${UNIBIZ_ARTIFACT_PATH}" "${UNIBIZ_ZIP_SHA256}"
+
+  local declared_plugins
+  declared_plugins="${DECLARED_PLUGINS:-}"
+  if [ -n "${declared_plugins}" ]; then
+    local slug token
+    IFS=',' read -r -a token <<< "${declared_plugins}"
+    for slug in "${token[@]}"; do
+      slug="$(printf '%s' "${slug}" | xargs)"
+      [ -z "${slug}" ] && continue
+      local key_prefix upper
+      upper="$(printf '%s' "${slug}" | tr '[:lower:]-' '[:upper:]_')"
+      key_prefix="PLUGIN_${upper}"
+      local version_var source_var checksum_var license_var
+      version_var="${key_prefix}_VERSION"
+      source_var="${key_prefix}_SOURCE_URL"
+      checksum_var="${key_prefix}_ZIP_SHA256"
+      license_var="${key_prefix}_LICENSE_SPDX"
+      require_manifest_field "${version_var}"
+      require_manifest_field "${source_var}"
+      require_manifest_field "${checksum_var}"
+      require_manifest_field "${license_var}"
+      validate_component_record "${slug}" "${!version_var}" "${!license_var}" "${!source_var}"
+    done
+  fi
 }
 
 install_wp_cli() {
@@ -390,6 +503,8 @@ main() {
   require_env WORDPRESS_ADMIN_USER
   require_env WORDPRESS_ADMIN_PASSWORD
   require_env WORDPRESS_ADMIN_EMAIL
+
+  verify_foss_compliance
 
   retry_step wp_cli install_wp_cli
   retry_step db_gate wait_for_db
