@@ -14,6 +14,8 @@ for host in "${hosts[@]}"; do
     target_url="${url}/minio/health/live"
   elif [ "${host}" = "mailpit.kosmos.local" ]; then
     target_url="${url}/api/v1/info"
+  elif [ "${host}" = "traefik.kosmos.local" ]; then
+    target_url="${url}/api/rawdata"
   elif [ "${host}" = "registry.kosmos.local" ]; then
     target_url="${url}/v2/"
   fi

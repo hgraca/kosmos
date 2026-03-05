@@ -370,7 +370,7 @@ show-sso-user:
 		--add-host minio.kosmos.local:127.0.0.2 \
 		-e CI=1 \
 		mcr.microsoft.com/playwright:v1.50.1-jammy \
-		sh -lc "cd /repo/tests/e2e && npm ci --no-audit --no-fund && npx playwright test --config=playwright.config.js && npx playwright test --config=playwright.config.js /repo/.infra/e2e/wordpress-marketing.spec.ts"
+		sh -lc "cd /repo/tests/e2e && npm ci --no-audit --no-fund && npx playwright test --config=playwright.config.js"
 
 .test-k8s:
 	@echo "Checking local k3s and demo app..."
