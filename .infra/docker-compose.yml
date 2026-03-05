@@ -222,7 +222,7 @@ services:
       - "traefik.http.routers.wordpress-root-alias.service=wordpress"
       - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.regex=^https://kosmos\\.local/?(.*)"
       - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.replacement=https://www.kosmos.local/$$1"
-      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.permanent=false"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.permanent=true"
       - "traefik.http.routers.wordpress-public.entrypoints=websecure"
       - "traefik.http.routers.wordpress-public.rule=Host(`www.kosmos.local`)"
       - "traefik.http.routers.wordpress-public.priority=100"
@@ -289,7 +289,7 @@ services:
       WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER:-${KOSMOS_SSO_USER}}
       WORDPRESS_ADMIN_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_ADMIN_PASSWORD:-${WORDPRESS_ADMIN_PASSWORD:-${KOSMOS_SSO_PASSWORD}}}
       WORDPRESS_ADMIN_EMAIL: ${WORDPRESS_ADMIN_EMAIL:-${KOSMOS_SSO_EMAIL}}
-      WORDPRESS_BOOTSTRAP_VERSION: "1"
+      WORDPRESS_BOOTSTRAP_VERSION: "2"
     volumes:
       - wordpress_html:/var/www/html
       - type: bind

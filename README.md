@@ -45,6 +45,42 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Nextcloud email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 - Authentik email: configure SMTP host `mailpit`, port `1025`, and SMTP auth with `MAILPIT_SMTP_USER` / `MAILPIT_SMTP_PASSWORD`.
 
+## WordPress compliance and operations runbook
+
+- Compliance gate inputs are versioned at `.infra/wordpress/vendor/unibiz/manifest.env` and `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
+- Bootstrap fails closed if Unibiz SPDX/source/checksum metadata is missing or mismatched.
+- Epic 02 MVP plugin policy is deterministic: no active third-party plugins, bundled `akismet` and `hello` remain inactive.
+
+### Backup before WordPress baseline changes
+
+Run these commands before first rollout or before changing baseline templates/theme metadata:
+
+```bash
+docker compose --env-file .env -f .infra/docker-compose.yml exec -T wordpress \
+  wp db export /var/www/html/wp-content/uploads/backups/pre-epic02-$(date +%Y%m%d-%H%M%S).sql
+
+docker compose --env-file .env -f .infra/docker-compose.yml exec -T wordpress \
+  wp export --dir=/var/www/html/wp-content/uploads/backups --filename_format=pre-epic02-$(date +%Y%m%d-%H%M%S)-content
+```
+
+Verify both backup files exist and are non-empty before proceeding.
+
+### Recovery checkpoints
+
+- Restore DB snapshot in a maintenance window if managed page/menu data is lost.
+- Re-run `make up` (or `.init-wordpress-bootstrap`) to reapply deterministic managed state.
+- Validate with `make test` and confirm:
+  - required slugs/menu contract,
+  - public/protected route behavior,
+  - child theme + plugin scope determinism.
+
+### Unibiz version bump workflow
+
+1. Update Unibiz version/source/checksum/SPDX in `.infra/wordpress/vendor/unibiz/manifest.env`.
+2. Update evidence row in `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
+3. If visual changes are needed, update child-theme files under `.infra/wordpress/bootstrap/kosmos-child-theme/`.
+4. Bump `WORDPRESS_BOOTSTRAP_VERSION` in `.infra/docker-compose.yml` and rerun `make test`.
+
 ### Nextcloud config:
 ```php
 // /var/www/html/config/config.php
