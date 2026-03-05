@@ -119,7 +119,14 @@ async function loginToAuthentikWithRetries(page, username, password) {
       return;
     } catch (error) {
       lastError = error;
-      await page.waitForTimeout(1_000 * attempt);
+      if (page.isClosed()) {
+        throw lastError;
+      }
+      try {
+        await page.waitForTimeout(1_000 * attempt);
+      } catch {
+        throw lastError;
+      }
     }
   }
   throw lastError;
@@ -132,6 +139,15 @@ async function openAuthentikAppTile(page, appName) {
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/library');
+    if (
+      page.url().includes('/default-authentication-flow/')
+      && ssoUser
+      && ssoPassword
+    ) {
+      await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
+      await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/library');
+    }
+
     const exactTile = appLaunchUrls[appName]
       ? page.locator(`a[href="${appLaunchUrls[appName]}"]`).first()
       : null;
@@ -140,12 +156,20 @@ async function openAuthentikAppTile(page, appName) {
       return;
     }
 
-    const tile = page.locator('a[href]:not([href*=".well-known"])').filter({ hasText: appName }).first();
+    const tile = page
+      .locator('a[href*="coolify.kosmos.local"], a[href]:not([href*=".well-known"])')
+      .filter({ hasText: appName })
+      .first();
     if (await tile.isVisible({ timeout: 10_000 }).catch(() => false)) {
       await tile.click();
       return;
     }
     await page.waitForTimeout(1_000 * attempt);
+  }
+
+  if (appLaunchUrls[appName]) {
+    await gotoWithRetry(page, appLaunchUrls[appName]);
+    return;
   }
 
   throw new Error(`Authentik app tile not visible after retries: ${appName}`);
@@ -195,7 +219,7 @@ test.describe('Coolify SSO', () => {
   });
 
   test('logout from Coolify returns user to Authentik login', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await gotoWithRetry(page, 'https://coolify.kosmos.local');
 

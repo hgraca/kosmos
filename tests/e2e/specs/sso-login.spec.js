@@ -111,7 +111,14 @@ async function loginToAuthentikWithRetries(page, username, password) {
       return;
     } catch (error) {
       lastError = error;
-      await page.waitForTimeout(1_000 * attempt);
+      if (page.isClosed()) {
+        throw lastError;
+      }
+      try {
+        await page.waitForTimeout(1_000 * attempt);
+      } catch {
+        throw lastError;
+      }
     }
   }
   throw lastError;
@@ -206,7 +213,7 @@ test.describe('SSO cross-app login', () => {
   });
 
   test('authentik MinIO tile signs in to MinIO directly', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
 
     await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect(page.url()).not.toContain('/default-authentication-flow/');

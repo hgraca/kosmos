@@ -25,31 +25,81 @@ async function gotoWithRetry(page, url) {
 async function loginToAuthentik(page, username, password) {
   await gotoWithRetry(page, 'https://authentik.kosmos.local/if/user/#/');
 
-  const usernameInput = page.locator('input[name="uid_field"], input[name="username"], input[type="email"], input[autocomplete="username"]').first();
-  const passwordInput = page.locator('input[name="password"], input[type="password"], input[autocomplete="current-password"]').first();
-  const submitButton = page.locator('button[type="submit"], button:has-text("Continue"), button:has-text("Sign in"), button:has-text("Log in"), button:has-text("Login"), input[type="submit"]').first();
+  const usernameInput = page.locator(
+    'input[name="uid_field"]:visible, input[name="username"]:visible, input[type="email"]:visible, input[autocomplete="username"]:visible',
+  );
+  const passwordInput = page.locator(
+    'input[name="password"]:visible, input[type="password"]:visible, input[autocomplete="current-password"]:visible',
+  );
+  const submitButton = page.locator(
+    'button[type="submit"]:visible, button:has-text("Continue"):visible, button:has-text("Sign in"):visible, button:has-text("Log in"):visible, button:has-text("Login"):visible, input[type="submit"]:visible',
+  );
 
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 30; i += 1) {
+    await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(400);
 
-    if (page.url().includes('/if/user/#/') && !(await usernameInput.isVisible()) && !(await passwordInput.isVisible())) {
-      return;
-    }
+    try {
+      const onAuthFlow = page.url().includes('/default-authentication-flow/');
+      const onPortal = page.url().includes('/if/user/#/');
 
-    if (await usernameInput.isVisible()) {
-      await usernameInput.fill(username);
-    }
-    if (await passwordInput.isVisible()) {
-      await passwordInput.fill(password);
-    }
-    if (await submitButton.isVisible()) {
-      await submitButton.click({ force: true, timeout: 5_000 }).catch(() => {});
+      if (onPortal && !(await usernameInput.first().isVisible()) && !(await passwordInput.first().isVisible())) {
+        await page.waitForTimeout(500);
+        if (page.url().includes('/if/user/#/')) {
+          return;
+        }
+        continue;
+      }
+
+      if (!onAuthFlow && !onPortal) {
+        return;
+      }
+
+      if (await usernameInput.first().isVisible()) {
+        try {
+          await usernameInput.first().fill(username, { timeout: 5_000 });
+        } catch (error) {
+          if (/detached|navigation|Execution context was destroyed|timeout/i.test(String(error))) {
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      if (await passwordInput.first().isVisible()) {
+        try {
+          await passwordInput.first().fill(password, { timeout: 5_000 });
+        } catch (error) {
+          if (/detached|navigation|Execution context was destroyed|timeout/i.test(String(error))) {
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      if ((await passwordInput.count()) > 0 && (await submitButton.count()) === 0) {
+        await passwordInput.first().press('Enter');
+        continue;
+      }
+
+      if (await submitButton.first().isVisible()) {
+        try {
+          await submitButton.first().click({ force: true, timeout: 5_000 });
+        } catch (error) {
+          if (!/detached|navigation|Execution context was destroyed|timeout/i.test(String(error)) && !page.url().includes('/if/user/#/')) {
+            throw error;
+          }
+        }
+      }
+    } catch (error) {
+      if (String(error).includes('Execution context was destroyed')) {
+        continue;
+      }
+      throw error;
     }
   }
 
-  if (page.url().includes('/default-authentication-flow/')) {
-    throw new Error(`Authentik login did not complete: ${page.url()}`);
-  }
+  await expect.poll(() => page.url(), { timeout: 20_000 }).toContain('/if/user/#/');
 }
 
 async function loginToAuthentikWithRetries(page, username, password) {
@@ -81,6 +131,15 @@ async function findAuthentikAppTile(page, appName) {
   ].join(', ');
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     await gotoWithRetry(page, authentikUserLibraryUrl);
+    if (
+      page.url().includes('/default-authentication-flow/')
+      && ssoUser
+      && ssoPassword
+    ) {
+      await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
+      await gotoWithRetry(page, authentikUserLibraryUrl);
+    }
+
     await page.waitForLoadState('domcontentloaded');
     const tile = page.locator(selector).first();
     if (await tile.isVisible({ timeout: 10_000 }).catch(() => false)) {
@@ -114,7 +173,7 @@ test.describe('OpenBao SSO', () => {
 
   test('authenticated Authentik user reaches OpenBao and stays signed in', async ({ page }) => {
     test.setTimeout(90_000);
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
 
     await gotoWithRetry(page, 'https://openbao.kosmos.local/ui/');
     await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/openbao\.kosmos\.local/);
@@ -123,7 +182,7 @@ test.describe('OpenBao SSO', () => {
 
   test('Authentik OpenBao app tile opens OpenBao Secrets Engines page for authenticated users', async ({ page }) => {
     test.setTimeout(90_000);
-    await loginToAuthentik(page, ssoUser, ssoPassword);
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
     await expect.poll(() => page.url(), { timeout: 20_000 }).toContain('/if/user/#/');
     await openAuthentikAppTile(page, 'Kosmos OpenBao');
 
