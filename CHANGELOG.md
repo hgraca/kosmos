@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-03-06
+
+### Epic 02 - Unibiz-based creative marketing experience
+- Added a deterministic Unibiz-based WordPress theming flow with a Kosmos child theme, tokenized visual system, and bootstrap versioning.
+- Upgraded marketing IA/content with richer narrative pages (`home`, `platform`, `pricing`, `security`, `contact`), stronger CTA journeys, and managed menu migration rules.
+- Added compliance controls for theme artifacts (license/provenance/checksum evidence) and deterministic plugin-policy enforcement.
+- Added and expanded WordPress marketing validation coverage for routing/auth invariants, bootstrap idempotency, responsive behavior, and accessibility smoke checks.
+- Updated operator runbook documentation for compliance gates, backup/recovery expectations, and Epic 02 maintenance workflow.
+
 ## 2026-03-04
 
 ### Epic 01 - WordPress marketing entrypoint and Nextcloud domain move
