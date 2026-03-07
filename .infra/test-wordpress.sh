@@ -63,8 +63,16 @@ capture_wordpress_state() {
     }
 
     $active = get_option("active_plugins", []);
-    if (!is_array($active) || count($active) !== 0) {
+    sort($active);
+    $expected_active = ["daggerhart-openid-connect-generic/openid-connect-generic.php"];
+    if (!is_array($active) || $active !== $expected_active) {
       fwrite(STDERR, "active plugin policy mismatch\n");
+      exit(1);
+    }
+
+    $oidc = get_option("openid_connect_generic_settings", []);
+    if (!is_array($oidc) || ($oidc["endpoint_login"] ?? "") !== "https://authentik.kosmos.local/application/o/authorize/") {
+      fwrite(STDERR, "openid plugin config mismatch\n");
       exit(1);
     }
 
@@ -140,11 +148,11 @@ before_rerun_state="$(capture_wordpress_state)" || {
   exit 1
 }
 
-if ! grep -q '^UNIBIZ_VERSION=1.0.6$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_SOURCE_URL=https://downloads.wordpress.org/theme/unibiz.1.0.6.zip$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_ZIP_SHA256=caebdc5d67b84089d9ce6a46caf8e80bd0919e194895926d009349667fdd46b0$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_LICENSE_SPDX=GPL-2.0-or-later$' .infra/wordpress/vendor/unibiz/manifest.env; then
+if ! grep -q '^UNIBIZ_VERSION=1.0.6$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_SOURCE_URL=https://downloads.wordpress.org/theme/unibiz.1.0.6.zip$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_ZIP_SHA256=caebdc5d67b84089d9ce6a46caf8e80bd0919e194895926d009349667fdd46b0$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^UNIBIZ_LICENSE_SPDX=GPL-2.0-or-later$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^DECLARED_PLUGINS=openid-connect-generic$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^PLUGIN_OPENID_CONNECT_GENERIC_VERSION=3.11.3$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^PLUGIN_OPENID_CONNECT_GENERIC_SOURCE_URL=https://downloads.wordpress.org/plugin/daggerhart-openid-connect-generic.3.11.3.zip$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^PLUGIN_OPENID_CONNECT_GENERIC_ZIP_SHA256=81c009fe8f8f1504b329656d5a41176b5de09febfca4574393889c46387f8a97$' .infra/wordpress/vendor/unibiz/manifest.env || ! grep -q '^PLUGIN_OPENID_CONNECT_GENERIC_LICENSE_SPDX=GPL-2.0-or-later$' .infra/wordpress/vendor/unibiz/manifest.env; then
   echo "ERROR: E02-T06a failed (manifest metadata missing)."
   exit 1
 fi
-if ! grep -q '^unibiz,1.0.6,GPL-2.0-or-later,https://downloads.wordpress.org/theme/unibiz.1.0.6.zip,' .infra/wordpress/vendor/licenses/unibiz-and-plugins.csv; then
+if ! grep -q '^unibiz,1.0.6,GPL-2.0-or-later,https://downloads.wordpress.org/theme/unibiz.1.0.6.zip,' .infra/wordpress/vendor/licenses/unibiz-and-plugins.csv || ! grep -q '^openid-connect-generic,3.11.3,GPL-2.0-or-later,https://downloads.wordpress.org/plugin/daggerhart-openid-connect-generic.3.11.3.zip,' .infra/wordpress/vendor/licenses/unibiz-and-plugins.csv; then
   echo "ERROR: E02-T06a failed (license ledger evidence missing)."
   exit 1
 fi

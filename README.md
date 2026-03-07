@@ -14,7 +14,8 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - WordPress admin routes (`/wp-admin`, `/wp-login.php`) are protected by Authentik forward auth.
 - Authentik tile `Kosmos WordPress Admin` opens `https://www.kosmos.local/wp-admin/` with automatic SSO user mapping.
 - WordPress baseline content/theme/menu is bootstrapped automatically by `.infra/wordpress/bootstrap-wordpress.sh` and tracked with option `kosmos_bootstrap_version`.
-- SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO, then Kosmos configures the services to use Authentik.
+- WordPress installs and activates OpenID Connect Generic during bootstrap and configures it against Authentik using `AUTHENTIK_WORDPRESS_CLIENT_ID` / `AUTHENTIK_WORDPRESS_CLIENT_SECRET`.
+- SSO bootstrap is automatic on `make up`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO/OpenBao/WordPress, then Kosmos configures the services to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
 - Forgejo 
@@ -49,7 +50,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 
 - Compliance gate inputs are versioned at `.infra/wordpress/vendor/unibiz/manifest.env` and `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
 - Bootstrap fails closed if Unibiz SPDX/source/checksum metadata is missing or mismatched.
-- Epic 02 MVP plugin policy is deterministic: no active third-party plugins, bundled `akismet` and `hello` remain inactive.
+- Epic 02 MVP plugin policy is deterministic: only manifest-declared managed plugins are active (`openid-connect-generic`), and bundled `akismet` and `hello` remain inactive.
 
 ### Backup before WordPress baseline changes
 

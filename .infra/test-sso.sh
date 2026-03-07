@@ -14,7 +14,8 @@ for discovery_url in \
   "https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration" \
   "https://authentik.kosmos.local/application/o/kosmos-nextcloud/.well-known/openid-configuration" \
   "https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration" \
-  "https://authentik.kosmos.local/application/o/kosmos-openbao/.well-known/openid-configuration"; do
+  "https://authentik.kosmos.local/application/o/kosmos-openbao/.well-known/openid-configuration" \
+  "https://authentik.kosmos.local/application/o/kosmos-wordpress/.well-known/openid-configuration"; do
   code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --insecure --location --connect-timeout 5 --max-time 15 "${discovery_url}")
   if [ "${code}" -ne 200 ]; then
     echo "ERROR: ${discovery_url} failed with HTTP ${code}"
@@ -47,8 +48,49 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authent
   exit 1
 fi
 
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress').exists() else 1)" >/dev/null; then
+  echo "ERROR: Authentik WordPress OIDC application is missing."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.providers.oauth2.models import OAuth2Provider; import sys; provider=OAuth2Provider.objects.filter(name='kosmos-wordpress-provider').first(); expected='https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize'; uris=(provider.redirect_uris if provider else []); normalized=[(item.get('url') if isinstance(item, dict) else getattr(item, 'url', None)) for item in uris]; sys.exit(0 if provider and expected in normalized else 1)" >/dev/null; then
+  echo "ERROR: Authentik WordPress OIDC provider redirect URI is missing or incorrect."
+  exit 1
+fi
+
 if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.outposts.models import Outpost; import sys; outpost=Outpost.objects.get(name='authentik Embedded Outpost'); sys.exit(0 if outpost.providers.filter(name='kosmos-wordpress-admin-proxy-provider').exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik embedded outpost is missing the WordPress proxy provider."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T -e EXPECTED_AUTHENTIK_WORDPRESS_CLIENT_ID="${AUTHENTIK_WORDPRESS_CLIENT_ID}" wordpress php -r '
+require "/var/www/html/wp-load.php";
+require_once ABSPATH . "wp-admin/includes/plugin.php";
+$settings = get_option("openid_connect_generic_settings", []);
+if (!is_array($settings)) {
+  fwrite(STDERR, "settings missing\n");
+  exit(1);
+}
+if (!is_plugin_active("daggerhart-openid-connect-generic/openid-connect-generic.php")) {
+  fwrite(STDERR, "plugin inactive\n");
+  exit(1);
+}
+$expected = [
+  "client_id" => (string) getenv("EXPECTED_AUTHENTIK_WORDPRESS_CLIENT_ID"),
+  "endpoint_login" => "https://authentik.kosmos.local/application/o/authorize/",
+  "endpoint_token" => "https://authentik.kosmos.local/application/o/token/",
+  "endpoint_userinfo" => "https://authentik.kosmos.local/application/o/userinfo/",
+  "issuer" => "https://authentik.kosmos.local/application/o/kosmos-wordpress/",
+  "endpoint_end_session" => "https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/",
+];
+foreach ($expected as $key => $value) {
+  if (($settings[$key] ?? "") !== $value) {
+    fwrite(STDERR, "wordpress oidc mismatch: {$key}\n");
+    exit(1);
+  }
+}
+' >/dev/null; then
+  echo "ERROR: WordPress OpenID Connect Generic plugin is not configured for Authentik."
   exit 1
 fi
 
@@ -217,4 +259,4 @@ if ! grep -q "<Error>" "${minio_sts_body}"; then
 fi
 rm -f "${minio_sts_body}"
 
-echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, MinIO, OpenBao, and WordPress Admin."
+echo "OK: Authentik SSO bootstrap is configured for Forgejo, Nextcloud, MinIO, OpenBao, WordPress, and WordPress Admin."

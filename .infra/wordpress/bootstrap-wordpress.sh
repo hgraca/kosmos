@@ -195,22 +195,108 @@ ensure_kosmos_child_theme() {
 
 ensure_required_plugins() {
   local declared_plugins
+  local managed_plugin_files=()
   declared_plugins="${DECLARED_PLUGINS:-}"
   if [ -n "${declared_plugins}" ]; then
-    fail "plugin_allowlist_violation"
+    local slug
+    local token
+    IFS=',' read -r -a token <<< "${declared_plugins}"
+    for slug in "${token[@]}"; do
+      slug="$(printf '%s' "${slug}" | xargs)"
+      [ -z "${slug}" ] && continue
+
+      local upper key_prefix
+      upper="$(printf '%s' "${slug}" | tr '[:lower:]-' '[:upper:]_')"
+      key_prefix="PLUGIN_${upper}"
+
+      local version_var source_var checksum_var
+      version_var="${key_prefix}_VERSION"
+      source_var="${key_prefix}_SOURCE_URL"
+      checksum_var="${key_prefix}_ZIP_SHA256"
+
+      local plugin_artifact_path plugin_file installed_version
+      plugin_artifact_path="/tmp/plugin-${slug}.zip"
+      curl -fsSL "${!source_var}" -o "${plugin_artifact_path}" || fail "plugin_download_failed_${slug}"
+      verify_checksum "${plugin_artifact_path}" "${!checksum_var}"
+
+      retry_step "plugin_install_${slug}" run_wp plugin install "${plugin_artifact_path}" --force
+
+      if [ "${slug}" = "openid-connect-generic" ]; then
+        plugin_file="$(run_wp eval '
+          require_once ABSPATH . "wp-admin/includes/plugin.php";
+          foreach (get_plugins() as $plugin_file => $plugin_meta) {
+            if (basename($plugin_file) === "openid-connect-generic.php") {
+              echo $plugin_file;
+              exit(0);
+            }
+          }
+          exit(1);
+        ')" || fail "plugin_not_discovered_${slug}"
+      else
+        plugin_file="$(KOSMOS_PLUGIN_SLUG="${slug}" run_wp eval '
+          require_once ABSPATH . "wp-admin/includes/plugin.php";
+          $slug = (string) getenv("KOSMOS_PLUGIN_SLUG");
+          foreach (get_plugins() as $plugin_file => $plugin_meta) {
+            if (str_starts_with($plugin_file, $slug . "/")) {
+              echo $plugin_file;
+              exit(0);
+            }
+          }
+          exit(1);
+        ')" || fail "plugin_not_discovered_${slug}"
+      fi
+
+      retry_step "plugin_activate_${slug}" run_wp plugin activate "${plugin_file}"
+
+      installed_version="$(KOSMOS_PLUGIN_FILE="${plugin_file}" run_wp eval '
+        require_once ABSPATH . "wp-admin/includes/plugin.php";
+        $plugin_file = (string) getenv("KOSMOS_PLUGIN_FILE");
+        $plugins = get_plugins();
+        if (!isset($plugins[$plugin_file])) {
+          exit(1);
+        }
+        echo (string) ($plugins[$plugin_file]["Version"] ?? "");
+      ')" || fail "plugin_version_unavailable_${slug}"
+
+      if [ "${installed_version}" != "${!version_var}" ]; then
+        fail "plugin_version_mismatch_${slug}"
+      fi
+
+      managed_plugin_files+=("${plugin_file}")
+
+      if [ "${slug}" = "openid-connect-generic" ]; then
+        configure_openid_connect_generic_plugin
+      fi
+    done
   fi
 
-  run_wp eval '
+  run_wp plugin deactivate akismet hello --quiet >/dev/null 2>&1 || true
+
+  local managed_plugin_files_csv
+  managed_plugin_files_csv="$(IFS=,; printf '%s' "${managed_plugin_files[*]:-}")"
+  KOSMOS_MANAGED_PLUGIN_FILES="${managed_plugin_files_csv}" run_wp eval '
+    require_once ABSPATH . "wp-admin/includes/plugin.php";
+
     $active_plugins = get_option("active_plugins", []);
     if (!is_array($active_plugins)) {
       $active_plugins = [];
     }
 
-    if (count($active_plugins) > 0) {
-      foreach ($active_plugins as $plugin_file) {
+    $managed = array_values(array_filter(array_map("trim", explode(",", (string) getenv("KOSMOS_MANAGED_PLUGIN_FILES")))));
+    $managed_lookup = array_fill_keys($managed, true);
+
+    foreach ($active_plugins as $plugin_file) {
+      if (!isset($managed_lookup[$plugin_file])) {
         fwrite(STDERR, "unexpected active plugin: " . $plugin_file . "\n");
+        exit(1);
       }
-      exit(1);
+    }
+
+    foreach ($managed as $plugin_file) {
+      if (!is_plugin_active($plugin_file)) {
+        fwrite(STDERR, "managed plugin must be active: " . $plugin_file . "\n");
+        exit(1);
+      }
     }
 
     foreach (["akismet/akismet.php", "hello.php"] as $bundled_plugin) {
@@ -219,6 +305,40 @@ ensure_required_plugins() {
         exit(1);
       }
     }
+  '
+}
+
+configure_openid_connect_generic_plugin() {
+  require_env AUTHENTIK_WORDPRESS_CLIENT_ID
+  require_env AUTHENTIK_WORDPRESS_CLIENT_SECRET
+
+  run_wp eval '
+    $settings = get_option("openid_connect_generic_settings", []);
+    if (!is_array($settings)) {
+      $settings = [];
+    }
+
+    $settings["login_type"] = "button";
+    $settings["client_id"] = (string) getenv("AUTHENTIK_WORDPRESS_CLIENT_ID");
+    $settings["client_secret"] = (string) getenv("AUTHENTIK_WORDPRESS_CLIENT_SECRET");
+    $settings["scope"] = "openid profile email";
+    $settings["endpoint_login"] = "https://authentik.kosmos.local/application/o/authorize/";
+    $settings["endpoint_userinfo"] = "https://authentik.kosmos.local/application/o/userinfo/";
+    $settings["endpoint_token"] = "https://authentik.kosmos.local/application/o/token/";
+    $settings["endpoint_end_session"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/";
+    $settings["endpoint_jwks"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/jwks/";
+    $settings["issuer"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/";
+    $settings["identity_key"] = "preferred_username";
+    $settings["nickname_key"] = "preferred_username";
+    $settings["email_format"] = "{email}";
+    $settings["enforce_privacy"] = 0;
+    $settings["alternate_redirect_uri"] = 0;
+    $settings["create_if_does_not_exist"] = 1;
+    $settings["link_existing_users"] = 1;
+    $settings["redirect_on_logout"] = 1;
+    $settings["redirect_user_back"] = 0;
+
+    update_option("openid_connect_generic_settings", $settings, false);
   '
 }
 

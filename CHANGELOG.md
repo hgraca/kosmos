@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-03-07
+
+### WordPress OIDC bootstrap with Authentik
+- Added deterministic first-boot installation and activation of WordPress `openid-connect-generic` from manifest-pinned metadata (source, checksum, SPDX evidence).
+- Added automatic OpenID Connect Generic configuration against Authentik endpoints and WordPress callback URL, using environment-provided client credentials.
+- Extended Authentik SSO bootstrap with a dedicated WordPress OAuth/OIDC application and provider, plus test coverage for provider/app presence and WordPress plugin configuration.
+- Updated operator documentation and environment templates for new WordPress Authentik client variables.
+
 ## 2026-03-06
 
 ### Epic 02 - Unibiz-based creative marketing experience
