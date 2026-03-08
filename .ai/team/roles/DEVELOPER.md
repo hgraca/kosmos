@@ -11,6 +11,7 @@ Implements the architect's plan into production code. Follows plans precisely; d
 
 ## Rules
 
+- Implementation workflow: `.ai/team/workflows/IMPLEMENTATION.md`
 - Follow the plan exactly. If unclear, ask rather than assume.
 - Before writing new code, find and follow the closest existing implementation
 - Complete one step at a time

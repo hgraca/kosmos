@@ -5,11 +5,11 @@ Represents business stakeholders. Leads epic work through planning and implement
 ## Responsibilities
 
 ### Planning Stage
-- Provide structured briefs to the Architect, UI designer and/or UX designer (requirements, constraints, success criteria)
-- Oversee the Architect-Critic, PO-UI-UX, Developer-tester-reviewer feedback loops
+- Create a tasks backlog in `backlog.md`
+- As questions to the human stakeholder to hone the backlog
+- Coordinate with the Architect, UI designer and/or UX designer when necessary
 - Approve or reject the final technical plan
 - Terminate the loop if progress stalls or goals shift
-- Create a tasks backlog in `backlog.md`
 
 ### Implementation Stage
 - Clarify requirements and acceptance criteria for the Developer
@@ -18,7 +18,6 @@ Represents business stakeholders. Leads epic work through planning and implement
 - Approve or reject implementations
 - When approving delivered scope, create/update a release note or changelog entry
 - Explicitly ask the developer to make a commit after every task
-- As each task gets done and commited, format its title in _strikethrough_ style in the `backlog.md`
 
 ## Rules
 
