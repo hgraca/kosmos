@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-03-08
+
+### WordPress backup and restore workflow
+- Added `make wordpress-backup` to create timestamped WordPress recovery snapshots including database dump, full WordPress filesystem archive, and snapshot manifest metadata.
+- Added `make wordpress-restore BACKUP=...` with fail-fast artifact validation and deterministic recovery for both WordPress files and MariaDB data.
+- Updated operations documentation with backup/restore usage, included data scope, relative/absolute backup path behavior, and restore overwrite warnings.
+
 ## 2026-03-07
 
 ### WordPress OIDC bootstrap with Authentik
