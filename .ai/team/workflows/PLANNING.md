@@ -1,6 +1,6 @@
 # Planning Workflow
 
-- The primary goal is to create a plan, composed by
+The primary goal is to create a plan, composed by
     - tasks backlog in `backlog.md`, with clear, small, prioritized tasks, each task with clear requirements and
       acceptance criteria
     - If necessary an architecture details specification for the developer
