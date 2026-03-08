@@ -15,7 +15,7 @@ ifneq (,$(wildcard .env))
 endif
 
 RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
-WORDPRESS_BACKUP_ROOT=$(STORAGE_PATH)/wordpress/backups
+BACKUP_ROOT=backups
 
 night-agent:
 	opencode run --agent build " \
@@ -61,17 +61,16 @@ test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcl
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
 
-wordpress-backup:
+backup-wordpress:
 	@set -euo pipefail; \
 		if [ -z "$(STORAGE_PATH)" ]; then \
 			echo "ERROR: STORAGE_PATH is not set."; \
 			exit 1; \
 		fi; \
 		TIMESTAMP="$$(date -u +%Y%m%dT%H%M%SZ)"; \
-		BACKUP_DIR="$(WORDPRESS_BACKUP_ROOT)/$$TIMESTAMP"; \
+		BACKUP_DIR="$(BACKUP_ROOT)/$$TIMESTAMP"; \
 		DB_DUMP_PATH="$$BACKUP_DIR/wordpress-db.sql"; \
-		FILES_ARCHIVE_PATH="$$BACKUP_DIR/wordpress-html.tar.gz"; \
-		MANIFEST_PATH="$$BACKUP_DIR/manifest.txt"; \
+		ARTIFACT_PATH="$$BACKUP_DIR/wordpress.gz"; \
 		mkdir -p "$$BACKUP_DIR"; \
 		echo "Creating WordPress DB dump..."; \
 		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb-dump --single-transaction --quick -u root "$$MYSQL_DATABASE"' > "$$DB_DUMP_PATH"; \
@@ -79,63 +78,65 @@ wordpress-backup:
 			echo "ERROR: DB dump is empty: $$DB_DUMP_PATH"; \
 			exit 1; \
 		fi; \
-		echo "Archiving WordPress files..."; \
-		docker run --rm -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html:ro" -v "$$BACKUP_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /wordpress_html -czf /backup/wordpress-html.tar.gz .'; \
-		if [ ! -s "$$FILES_ARCHIVE_PATH" ]; then \
-			echo "ERROR: Files archive is empty: $$FILES_ARCHIVE_PATH"; \
+		echo "Creating WordPress backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html:ro" -v "$$BACKUP_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/html && cp /backup/wordpress-db.sql /payload/wordpress-db.sql && cp -a /wordpress_html/. /payload/html/ && tar -C /payload -czf /backup/wordpress.gz wordpress-db.sql html'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
 			exit 1; \
 		fi; \
-		printf 'backup_version=1\n' > "$$MANIFEST_PATH"; \
-		printf 'created_at_utc=%s\n' "$$TIMESTAMP" >> "$$MANIFEST_PATH"; \
-		printf 'project=%s\n' "kosmos" >> "$$MANIFEST_PATH"; \
-		printf 'wordpress_service=%s\n' "wordpress" >> "$$MANIFEST_PATH"; \
-		printf 'database_service=%s\n' "mariadb" >> "$$MANIFEST_PATH"; \
-		printf 'database_name=%s\n' "$${WORDPRESS_DB_NAME:-wordpress}" >> "$$MANIFEST_PATH"; \
-		printf 'database_user=%s\n' "$${WORDPRESS_DB_USER:-wordpress}" >> "$$MANIFEST_PATH"; \
-		printf 'db_dump_file=%s\n' "wordpress-db.sql" >> "$$MANIFEST_PATH"; \
-		printf 'files_archive=%s\n' "wordpress-html.tar.gz" >> "$$MANIFEST_PATH"; \
-		echo "WordPress backup created: $$BACKUP_DIR"
+		echo "WordPress backup created: $$ARTIFACT_PATH"
 
-wordpress-restore:
+restore-wordpress:
 	@set -euo pipefail; \
 		if [ -z "$(STORAGE_PATH)" ]; then \
 			echo "ERROR: STORAGE_PATH is not set."; \
 			exit 1; \
 		fi; \
-		if [ -z "$(BACKUP)" ]; then \
-			echo "ERROR: BACKUP is required. Example: make wordpress-restore BACKUP=$(WORDPRESS_BACKUP_ROOT)/<timestamp>"; \
+		if [ -z "$(BACKUP_DIR)" ]; then \
+			echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; \
 			exit 1; \
 		fi; \
-		BACKUP_INPUT="$(BACKUP)"; \
+		BACKUP_INPUT="$(BACKUP_DIR)"; \
 		if [[ "$$BACKUP_INPUT" = /* ]]; then \
 			BACKUP_PATH="$$BACKUP_INPUT"; \
 		else \
 			BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; \
 		fi; \
 		if [ ! -d "$$BACKUP_PATH" ]; then \
-			echo "ERROR: BACKUP path does not exist: $$BACKUP_PATH"; \
+			echo "ERROR: BACKUP_DIR does not exist: $$BACKUP_PATH"; \
 			exit 1; \
 		fi; \
-		DB_DUMP_PATH="$$BACKUP_PATH/wordpress-db.sql"; \
-		FILES_ARCHIVE_PATH="$$BACKUP_PATH/wordpress-html.tar.gz"; \
-		MANIFEST_PATH="$$BACKUP_PATH/manifest.txt"; \
-		if [ ! -f "$$DB_DUMP_PATH" ]; then \
-			echo "ERROR: Missing DB dump: $$DB_DUMP_PATH"; \
+		ARTIFACT_PATH="$$BACKUP_PATH/wordpress.gz"; \
+		if [ ! -f "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; \
 			exit 1; \
 		fi; \
-		if [ ! -f "$$FILES_ARCHIVE_PATH" ]; then \
-			echo "ERROR: Missing WordPress files archive: $$FILES_ARCHIVE_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
 			exit 1; \
 		fi; \
-		if [ ! -f "$$MANIFEST_PATH" ]; then \
-			echo "ERROR: Missing manifest: $$MANIFEST_PATH"; \
+		if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
+			echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; \
 			exit 1; \
 		fi; \
-		echo "Restoring WordPress files from $$FILES_ARCHIVE_PATH..."; \
-		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html" alpine:3.20.3 sh -c 'rm -rf /wordpress_html/* /wordpress_html/.[!.]* /wordpress_html/..?* && tar -C /wordpress_html -xzf /backup/wordpress-html.tar.gz && chown -R 33:33 /wordpress_html'; \
-		echo "Restoring WordPress database from $$DB_DUMP_PATH..."; \
-		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb -u root "$$MYSQL_DATABASE"' < "$$DB_DUMP_PATH"; \
+		if ! tar -tzf "$$ARTIFACT_PATH" wordpress-db.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing wordpress-db.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		if ! tar -tzf "$$ARTIFACT_PATH" html >/dev/null 2>&1; then \
+			echo "ERROR: Missing html payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring WordPress files from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html" alpine:3.20.3 sh -c 'rm -rf /wordpress_html/* /wordpress_html/.[!.]* /wordpress_html/..?* && tar -xzf /backup/wordpress.gz -C /wordpress_html --strip-components=1 html && chown -R 33:33 /wordpress_html'; \
+		echo "Restoring WordPress database from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" wordpress-db.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb -u root "$$MYSQL_DATABASE"'; \
 		echo "WordPress restore completed from: $$BACKUP_PATH"
+
+wordpress-backup: backup-wordpress
+
+wordpress-restore: restore-wordpress
 
 show-sso-user:
 	@set -euo pipefail; \

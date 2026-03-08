@@ -1,5 +1,6 @@
 .env
 .infra/traefik/certs
+backups/
 
 # Playwright e2e
 tests/e2e/node_modules
