@@ -40,7 +40,7 @@ epic:
 	bash .ai/team/po_monitor.sh &
 	opencode --agent Product_Owner > "Execute the workflow as described in .ai/team/TEAM_FLOW.md for the task described in EPIC.no-vcs.md"
 
-up:
+build:
 	$(MAKE) .up
 	xdg-open "https://kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
@@ -52,6 +52,14 @@ up:
 	fi
 	sleep 3
 	$(MAKE) show-sso-user
+
+up:
+	@set -euo pipefail; \
+		if [ -n "$(PROFILE)" ]; then \
+			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml --profile "$(PROFILE)" up -d --wait --scale wordpress-bootstrap=0; \
+		else \
+			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0; \
+		fi
 
 down:
 	docker compose --env-file .env -f .infra/docker-compose.yml down --remove-orphans
