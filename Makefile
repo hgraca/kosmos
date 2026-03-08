@@ -16,6 +16,12 @@ endif
 
 RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
 BACKUP_ROOT=backups
+BACKUP_ARTIFACT_EXTENSION=gz
+
+BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
+RESTORE_REQUIRE_BACKUP_DIR = if [ -z "$(BACKUP_DIR)" ]; then echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; exit 1; fi
+RESTORE_RESOLVE_BACKUP_DIR = BACKUP_INPUT="$(BACKUP_DIR)"; if [[ "$$BACKUP_INPUT" = /* ]]; then BACKUP_PATH="$$BACKUP_INPUT"; else BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; fi; if [ ! -d "$$BACKUP_PATH" ]; then echo "ERROR: BACKUP_DIR does not exist: $$BACKUP_PATH"; exit 1; fi
+RESTORE_REQUIRE_ARTIFACT = if [ ! -f "$$ARTIFACT_PATH" ]; then echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; exit 1; fi; if [ ! -s "$$ARTIFACT_PATH" ]; then echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; exit 1; fi; if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; exit 1; fi
 
 night-agent:
 	opencode run --agent build " \
@@ -61,17 +67,21 @@ test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcl
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
 
+backup-all:
+	@set -euo pipefail; \
+		BACKUP_TIMESTAMP="$$(date -u +%Y%m%dT%H%M%SZ)"; \
+		$(MAKE) backup-wordpress BACKUP_TIMESTAMP="$$BACKUP_TIMESTAMP"; \
+		echo "Full backup created at: $(BACKUP_ROOT)/$$BACKUP_TIMESTAMP"
+
 backup-wordpress:
 	@set -euo pipefail; \
 		if [ -z "$(STORAGE_PATH)" ]; then \
 			echo "ERROR: STORAGE_PATH is not set."; \
 			exit 1; \
 		fi; \
-		TIMESTAMP="$$(date -u +%Y%m%dT%H%M%SZ)"; \
-		BACKUP_DIR="$(BACKUP_ROOT)/$$TIMESTAMP"; \
-		DB_DUMP_PATH="$$BACKUP_DIR/wordpress-db.sql"; \
-		ARTIFACT_PATH="$$BACKUP_DIR/wordpress.gz"; \
-		mkdir -p "$$BACKUP_DIR"; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/wordpress-db.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/wordpress.$(BACKUP_ARTIFACT_EXTENSION)"; \
 		echo "Creating WordPress DB dump..."; \
 		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb-dump --single-transaction --quick -u root "$$MYSQL_DATABASE"' > "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$DB_DUMP_PATH" ]; then \
@@ -79,7 +89,7 @@ backup-wordpress:
 			exit 1; \
 		fi; \
 		echo "Creating WordPress backup artifact..."; \
-		docker run --rm -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html:ro" -v "$$BACKUP_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/html && cp /backup/wordpress-db.sql /payload/wordpress-db.sql && cp -a /wordpress_html/. /payload/html/ && tar -C /payload -czf /backup/wordpress.gz wordpress-db.sql html'; \
+		docker run --rm -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/html && cp /backup/wordpress-db.sql /payload/wordpress-db.sql && cp -a /wordpress_html/. /payload/html/ && tar -C /payload -czf /backup/wordpress.$(BACKUP_ARTIFACT_EXTENSION) wordpress-db.sql html'; \
 		rm -f "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$ARTIFACT_PATH" ]; then \
 			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
@@ -93,33 +103,10 @@ restore-wordpress:
 			echo "ERROR: STORAGE_PATH is not set."; \
 			exit 1; \
 		fi; \
-		if [ -z "$(BACKUP_DIR)" ]; then \
-			echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; \
-			exit 1; \
-		fi; \
-		BACKUP_INPUT="$(BACKUP_DIR)"; \
-		if [[ "$$BACKUP_INPUT" = /* ]]; then \
-			BACKUP_PATH="$$BACKUP_INPUT"; \
-		else \
-			BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; \
-		fi; \
-		if [ ! -d "$$BACKUP_PATH" ]; then \
-			echo "ERROR: BACKUP_DIR does not exist: $$BACKUP_PATH"; \
-			exit 1; \
-		fi; \
-		ARTIFACT_PATH="$$BACKUP_PATH/wordpress.gz"; \
-		if [ ! -f "$$ARTIFACT_PATH" ]; then \
-			echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; \
-			exit 1; \
-		fi; \
-		if [ ! -s "$$ARTIFACT_PATH" ]; then \
-			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
-			exit 1; \
-		fi; \
-		if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
-			echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; \
-			exit 1; \
-		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/wordpress.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
 		if ! tar -tzf "$$ARTIFACT_PATH" wordpress-db.sql >/dev/null 2>&1; then \
 			echo "ERROR: Missing wordpress-db.sql inside artifact: $$ARTIFACT_PATH"; \
 			exit 1; \
