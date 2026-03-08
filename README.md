@@ -63,11 +63,13 @@ Backup contract:
 
 Restore warning (destructive):
 - All restore targets are destructive for their scope and can overwrite files and/or databases.
-- Run restores only in a maintenance window and validate `BACKUP_DIR=backups/<timestamp>` before execution.
+- Run restores only in a maintenance window.
+- If `BACKUP_DIR` is omitted, restore targets automatically use the latest backup folder in `backups/`.
 
 Full stack operations:
 - Create full backup: `make backup-all`
-- Restore full backup: `make restore-all BACKUP_DIR=backups/<timestamp>`
+- Restore full backup (latest backup by default): `make restore-all`
+- Restore full backup (specific backup): `make restore-all BACKUP_DIR=backups/<timestamp>`
 
 Per-tool backup targets:
 ```text
@@ -95,31 +97,27 @@ make backup-minio-sso-launcher
 
 Per-tool restore targets:
 ```text
-make restore-mariadb BACKUP_DIR=backups/<timestamp>
-make restore-postgresql BACKUP_DIR=backups/<timestamp>
-make restore-redis BACKUP_DIR=backups/<timestamp>
-make restore-minio BACKUP_DIR=backups/<timestamp>
-make restore-registry BACKUP_DIR=backups/<timestamp>
-make restore-k3s BACKUP_DIR=backups/<timestamp>
-make restore-traefik BACKUP_DIR=backups/<timestamp>
-make restore-crowdsec BACKUP_DIR=backups/<timestamp>
-make restore-vector BACKUP_DIR=backups/<timestamp>
-make restore-ofelia BACKUP_DIR=backups/<timestamp>
-make restore-openbao BACKUP_DIR=backups/<timestamp>
-make restore-openbao-sso-launcher BACKUP_DIR=backups/<timestamp>
-make restore-ip-reputation-filter BACKUP_DIR=backups/<timestamp>
-make restore-mailpit BACKUP_DIR=backups/<timestamp>
-make restore-nextcloud BACKUP_DIR=backups/<timestamp>
-make restore-wordpress BACKUP_DIR=backups/<timestamp>
-make restore-authentik BACKUP_DIR=backups/<timestamp>
-make restore-forgejo BACKUP_DIR=backups/<timestamp>
-make restore-coolify BACKUP_DIR=backups/<timestamp>
-make restore-minio-sso-launcher BACKUP_DIR=backups/<timestamp>
+make restore-mariadb
+make restore-postgresql
+make restore-redis
+make restore-minio
+make restore-registry
+make restore-k3s
+make restore-traefik
+make restore-crowdsec
+make restore-vector
+make restore-ofelia
+make restore-openbao
+make restore-openbao-sso-launcher
+make restore-ip-reputation-filter
+make restore-mailpit
+make restore-nextcloud
+make restore-wordpress
+make restore-authentik
+make restore-forgejo
+make restore-coolify
+make restore-minio-sso-launcher
 ```
-
-WordPress backward compatibility aliases:
-- `make wordpress-backup` (alias for `make backup-wordpress`)
-- `make wordpress-restore BACKUP_DIR=backups/<timestamp>` (alias for `make restore-wordpress BACKUP_DIR=...`)
 
 ### Recovery checkpoints
 

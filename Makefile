@@ -21,8 +21,8 @@ BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec ve
 RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
 
 BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(CURDIR)/$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
-RESTORE_REQUIRE_BACKUP_DIR = if [ -z "$(BACKUP_DIR)" ]; then echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; exit 1; fi
-RESTORE_RESOLVE_BACKUP_DIR = BACKUP_INPUT="$(BACKUP_DIR)"; if [[ "$$BACKUP_INPUT" = /* ]]; then BACKUP_PATH="$$BACKUP_INPUT"; else BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; fi; if [ ! -d "$$BACKUP_PATH" ]; then echo "ERROR: BACKUP_DIR does not exist: $$BACKUP_PATH"; exit 1; fi
+RESTORE_REQUIRE_BACKUP_DIR = :
+RESTORE_RESOLVE_BACKUP_DIR = if [ -n "$(BACKUP_DIR)" ]; then BACKUP_INPUT="$(BACKUP_DIR)"; else LATEST_BACKUP_NAME="$$(ls -1 "$(CURDIR)/$(BACKUP_ROOT)" 2>/dev/null | grep -E '^[0-9]{8}T[0-9]{6}Z$$' | sort | tail -n 1 || true)"; if [ -z "$$LATEST_BACKUP_NAME" ]; then echo "ERROR: No backup found under $(BACKUP_ROOT). Provide BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>."; exit 1; fi; BACKUP_INPUT="$(BACKUP_ROOT)/$$LATEST_BACKUP_NAME"; echo "BACKUP_DIR not provided. Using latest backup: $$BACKUP_INPUT"; fi; if [[ "$$BACKUP_INPUT" = /* ]]; then BACKUP_PATH="$$BACKUP_INPUT"; else BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; fi; if [ ! -d "$$BACKUP_PATH" ]; then echo "ERROR: Backup directory does not exist: $$BACKUP_PATH"; exit 1; fi
 RESTORE_REQUIRE_ARTIFACT = if [ ! -f "$$ARTIFACT_PATH" ]; then echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; exit 1; fi; if [ ! -s "$$ARTIFACT_PATH" ]; then echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; exit 1; fi; if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; exit 1; fi
 
 night-agent:
@@ -857,10 +857,6 @@ restore-minio-sso-launcher:
 		echo "Restoring MinIO SSO launcher from $$ARTIFACT_PATH..."; \
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra/minio:/minio" alpine:3.20.3 sh -c 'tar -xzf /backup/minio-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION) -C /minio minio-sso-launcher.py'; \
 		echo "MinIO SSO launcher restore completed from: $$BACKUP_PATH"
-
-wordpress-backup: backup-wordpress
-
-wordpress-restore: restore-wordpress
 
 show-sso-user:
 	@set -euo pipefail; \
