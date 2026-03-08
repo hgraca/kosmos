@@ -52,23 +52,74 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - Bootstrap fails closed if Unibiz SPDX/source/checksum metadata is missing or mismatched.
 - Epic 02 MVP plugin policy is deterministic: only manifest-declared managed plugins are active (`openid-connect-generic`), and bundled `akismet` and `hello` remain inactive.
 
-### Backup before WordPress baseline changes
+### Backup and recovery runbook
 
-Use the Makefile targets to create and restore WordPress snapshots (database dump + filesystem archive).
+Backup contract:
+- Full backups are created under repository-root `backups/<YYYYMMDDTHHMMSSZ>/`.
+- Every `backup-<tool>` target writes exactly one `*.gz` artifact in that timestamp folder.
+- `backup-all` also writes `backups/<timestamp>/manifest.txt` with the timestamp and expected artifact names.
+- `backups/` is operator-managed backup material and must be persisted separately from `${STORAGE_PATH}`.
+- `${STORAGE_PATH}` is the active runtime state for mounted service volumes; restore targets overwrite this live state.
 
-- Create backup: `make wordpress-backup`
-- Restore backup: `make wordpress-restore BACKUP=${STORAGE_PATH}/wordpress/backups/<timestamp>`
-  - `BACKUP` may be absolute or relative; relative paths are resolved from the directory where `make` runs.
+Restore warning (destructive):
+- All restore targets are destructive for their scope and can overwrite files and/or databases.
+- Run restores only in a maintenance window and validate `BACKUP_DIR=backups/<timestamp>` before execution.
 
-Each backup is stored under `${STORAGE_PATH}/wordpress/backups/<timestamp>` and includes:
-- `wordpress-db.sql` (full MariaDB dump for WordPress DB)
-- `wordpress-html.tar.gz` (full `/var/www/html` snapshot, including themes/templates, plugins, uploads, and content files)
-- `manifest.txt` (backup metadata: timestamp and source context; restore checks file presence only)
+Full stack operations:
+- Create full backup: `make backup-all`
+- Restore full backup: `make restore-all BACKUP_DIR=backups/<timestamp>`
 
-Restore warnings:
-- `make wordpress-restore` overwrites the current WordPress filesystem state and database.
-- Run restore only in a maintenance window and verify `BACKUP` points to the intended snapshot.
-- The restore target reapplies WordPress ownership to `33:33` on restored files.
+Per-tool backup targets:
+```text
+make backup-mariadb
+make backup-postgresql
+make backup-redis
+make backup-minio
+make backup-registry
+make backup-k3s
+make backup-traefik
+make backup-crowdsec
+make backup-vector
+make backup-ofelia
+make backup-openbao
+make backup-openbao-sso-launcher
+make backup-ip-reputation-filter
+make backup-mailpit
+make backup-nextcloud
+make backup-wordpress
+make backup-authentik
+make backup-forgejo
+make backup-coolify
+make backup-minio-sso-launcher
+```
+
+Per-tool restore targets:
+```text
+make restore-mariadb BACKUP_DIR=backups/<timestamp>
+make restore-postgresql BACKUP_DIR=backups/<timestamp>
+make restore-redis BACKUP_DIR=backups/<timestamp>
+make restore-minio BACKUP_DIR=backups/<timestamp>
+make restore-registry BACKUP_DIR=backups/<timestamp>
+make restore-k3s BACKUP_DIR=backups/<timestamp>
+make restore-traefik BACKUP_DIR=backups/<timestamp>
+make restore-crowdsec BACKUP_DIR=backups/<timestamp>
+make restore-vector BACKUP_DIR=backups/<timestamp>
+make restore-ofelia BACKUP_DIR=backups/<timestamp>
+make restore-openbao BACKUP_DIR=backups/<timestamp>
+make restore-openbao-sso-launcher BACKUP_DIR=backups/<timestamp>
+make restore-ip-reputation-filter BACKUP_DIR=backups/<timestamp>
+make restore-mailpit BACKUP_DIR=backups/<timestamp>
+make restore-nextcloud BACKUP_DIR=backups/<timestamp>
+make restore-wordpress BACKUP_DIR=backups/<timestamp>
+make restore-authentik BACKUP_DIR=backups/<timestamp>
+make restore-forgejo BACKUP_DIR=backups/<timestamp>
+make restore-coolify BACKUP_DIR=backups/<timestamp>
+make restore-minio-sso-launcher BACKUP_DIR=backups/<timestamp>
+```
+
+WordPress backward compatibility aliases:
+- `make wordpress-backup` (alias for `make backup-wordpress`)
+- `make wordpress-restore BACKUP_DIR=backups/<timestamp>` (alias for `make restore-wordpress BACKUP_DIR=...`)
 
 ### Recovery checkpoints
 
