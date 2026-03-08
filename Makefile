@@ -349,6 +349,254 @@ restore-k3s:
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/k3s/kubeconfig:/k3s_data" alpine:3.20.3 sh -c 'rm -rf /k3s_data/* /k3s_data/.[!.]* /k3s_data/..?* && tar -C /k3s_data -xzf /backup/k3s.$(BACKUP_ARTIFACT_EXTENSION)'; \
 		echo "k3s restore completed from: $$BACKUP_PATH"
 
+backup-traefik:
+	@set -euo pipefail; \
+		if [ ! -d "$(CURDIR)/.infra/traefik" ]; then \
+			echo "ERROR: Traefik config directory does not exist: $(CURDIR)/.infra/traefik"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/traefik.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Traefik backup artifact..."; \
+		docker run --rm -v "$(CURDIR)/.infra:/infra:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /infra -czf /backup/traefik.$(BACKUP_ARTIFACT_EXTENSION) traefik'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Traefik backup created: $$ARTIFACT_PATH"
+
+restore-traefik:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/traefik.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" traefik >/dev/null 2>&1; then \
+			echo "ERROR: Missing traefik payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Traefik config from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra:/infra" alpine:3.20.3 sh -c 'rm -rf /infra/traefik/* /infra/traefik/.[!.]* /infra/traefik/..?* && tar -xzf /backup/traefik.$(BACKUP_ARTIFACT_EXTENSION) -C /infra --strip-components=1 traefik'; \
+		echo "Traefik restore completed from: $$BACKUP_PATH"
+
+backup-crowdsec:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/crowdsec" ]; then \
+			echo "ERROR: CrowdSec storage directory does not exist: $(STORAGE_PATH)/crowdsec"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/crowdsec.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating CrowdSec backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH):/storage:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /storage -czf /backup/crowdsec.$(BACKUP_ARTIFACT_EXTENSION) crowdsec'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "CrowdSec backup created: $$ARTIFACT_PATH"
+
+restore-crowdsec:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/crowdsec.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" crowdsec >/dev/null 2>&1; then \
+			echo "ERROR: Missing crowdsec payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring CrowdSec data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/crowdsec/* /storage/crowdsec/.[!.]* /storage/crowdsec/..?* && tar -xzf /backup/crowdsec.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 crowdsec'; \
+		echo "CrowdSec restore completed from: $$BACKUP_PATH"
+
+backup-vector:
+	@set -euo pipefail; \
+		if [ ! -d "$(CURDIR)/.infra/vector" ]; then \
+			echo "ERROR: Vector config directory does not exist: $(CURDIR)/.infra/vector"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/vector.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Vector backup artifact..."; \
+		docker run --rm -v "$(CURDIR)/.infra:/infra:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /infra -czf /backup/vector.$(BACKUP_ARTIFACT_EXTENSION) vector'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Vector backup created: $$ARTIFACT_PATH"
+
+restore-vector:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/vector.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" vector >/dev/null 2>&1; then \
+			echo "ERROR: Missing vector payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Vector config from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra:/infra" alpine:3.20.3 sh -c 'rm -rf /infra/vector/* /infra/vector/.[!.]* /infra/vector/..?* && tar -xzf /backup/vector.$(BACKUP_ARTIFACT_EXTENSION) -C /infra --strip-components=1 vector'; \
+		echo "Vector restore completed from: $$BACKUP_PATH"
+
+backup-ofelia:
+	@set -euo pipefail; \
+		$(BACKUP_PREPARE); \
+		METADATA_PATH="$$BACKUP_TARGET_DIR/ofelia.txt"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/ofelia.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		printf 'service=ofelia\nstate=stateless\n' > "$$METADATA_PATH"; \
+		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/ofelia.$(BACKUP_ARTIFACT_EXTENSION) ofelia.txt'; \
+		rm -f "$$METADATA_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Ofelia backup created: $$ARTIFACT_PATH"
+
+restore-ofelia:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/ofelia.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" ofelia.txt >/dev/null 2>&1; then \
+			echo "ERROR: Missing ofelia metadata inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Ofelia restore validation completed from: $$BACKUP_PATH"
+
+backup-openbao:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/openbao" ]; then \
+			echo "ERROR: OpenBao storage directory does not exist: $(STORAGE_PATH)/openbao"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/openbao.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating OpenBao backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH):/storage:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /storage -czf /backup/openbao.$(BACKUP_ARTIFACT_EXTENSION) openbao'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "OpenBao backup created: $$ARTIFACT_PATH"
+
+restore-openbao:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/openbao.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" openbao >/dev/null 2>&1; then \
+			echo "ERROR: Missing openbao payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring OpenBao data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/openbao/* /storage/openbao/.[!.]* /storage/openbao/..?* && tar -xzf /backup/openbao.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 openbao'; \
+		echo "OpenBao restore completed from: $$BACKUP_PATH"
+
+backup-openbao-sso-launcher:
+	@set -euo pipefail; \
+		if [ ! -f "$(CURDIR)/.infra/openbao/openbao-sso-launcher.py" ]; then \
+			echo "ERROR: OpenBao SSO launcher file does not exist: $(CURDIR)/.infra/openbao/openbao-sso-launcher.py"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/openbao-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating OpenBao SSO launcher backup artifact..."; \
+		docker run --rm -v "$(CURDIR)/.infra/openbao:/openbao:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /openbao -czf /backup/openbao-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION) openbao-sso-launcher.py'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "OpenBao SSO launcher backup created: $$ARTIFACT_PATH"
+
+restore-openbao-sso-launcher:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/openbao-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" openbao-sso-launcher.py >/dev/null 2>&1; then \
+			echo "ERROR: Missing openbao-sso-launcher.py inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring OpenBao SSO launcher from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra/openbao:/openbao" alpine:3.20.3 sh -c 'tar -xzf /backup/openbao-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION) -C /openbao openbao-sso-launcher.py'; \
+		echo "OpenBao SSO launcher restore completed from: $$BACKUP_PATH"
+
+backup-ip-reputation-filter:
+	@set -euo pipefail; \
+		if [ ! -d "$(CURDIR)/.infra/blocklist" ]; then \
+			echo "ERROR: IP reputation filter directory does not exist: $(CURDIR)/.infra/blocklist"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/ip-reputation-filter.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating IP reputation filter backup artifact..."; \
+		docker run --rm -v "$(CURDIR)/.infra:/infra:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /infra -czf /backup/ip-reputation-filter.$(BACKUP_ARTIFACT_EXTENSION) blocklist'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "IP reputation filter backup created: $$ARTIFACT_PATH"
+
+restore-ip-reputation-filter:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/ip-reputation-filter.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" blocklist >/dev/null 2>&1; then \
+			echo "ERROR: Missing blocklist payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring IP reputation filter data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra:/infra" alpine:3.20.3 sh -c 'rm -rf /infra/blocklist/* /infra/blocklist/.[!.]* /infra/blocklist/..?* && tar -xzf /backup/ip-reputation-filter.$(BACKUP_ARTIFACT_EXTENSION) -C /infra --strip-components=1 blocklist'; \
+		echo "IP reputation filter restore completed from: $$BACKUP_PATH"
+
+backup-mailpit:
+	@set -euo pipefail; \
+		$(BACKUP_PREPARE); \
+		METADATA_PATH="$$BACKUP_TARGET_DIR/mailpit.txt"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/mailpit.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		printf 'service=mailpit\nstate=stateless\n' > "$$METADATA_PATH"; \
+		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/mailpit.$(BACKUP_ARTIFACT_EXTENSION) mailpit.txt'; \
+		rm -f "$$METADATA_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Mailpit backup created: $$ARTIFACT_PATH"
+
+restore-mailpit:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/mailpit.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" mailpit.txt >/dev/null 2>&1; then \
+			echo "ERROR: Missing mailpit metadata inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Mailpit restore validation completed from: $$BACKUP_PATH"
+
 wordpress-backup: backup-wordpress
 
 wordpress-restore: restore-wordpress
