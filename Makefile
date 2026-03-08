@@ -121,6 +121,234 @@ restore-wordpress:
 		tar -xOzf "$$ARTIFACT_PATH" wordpress-db.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb -u root "$$MYSQL_DATABASE"'; \
 		echo "WordPress restore completed from: $$BACKUP_PATH"
 
+backup-mariadb:
+	@set -euo pipefail; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/mariadb.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/mariadb.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating MariaDB backup dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb-dump --single-transaction --quick -u root --all-databases' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: MariaDB dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/mariadb.$(BACKUP_ARTIFACT_EXTENSION) mariadb.sql'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "MariaDB backup created: $$ARTIFACT_PATH"
+
+restore-mariadb:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/mariadb.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" mariadb.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing mariadb.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring MariaDB from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" mariadb.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb -u root'; \
+		docker run --rm -v "$(STORAGE_PATH)/mariadb:/mariadb" alpine:3.20.3 sh -c 'chown -R 999:999 /mariadb'; \
+		echo "MariaDB restore completed from: $$BACKUP_PATH"
+
+backup-postgresql:
+	@set -euo pipefail; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/postgresql.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/postgresql.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating PostgreSQL backup dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dumpall -U "$$POSTGRES_USER"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: PostgreSQL dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/postgresql.$(BACKUP_ARTIFACT_EXTENSION) postgresql.sql'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "PostgreSQL backup created: $$ARTIFACT_PATH"
+
+restore-postgresql:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/postgresql.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" postgresql.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing postgresql.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring PostgreSQL from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" postgresql.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" postgres'; \
+		docker run --rm -v "$(STORAGE_PATH)/postgres:/postgres" alpine:3.20.3 sh -c 'chown -R 70:70 /postgres'; \
+		echo "PostgreSQL restore completed from: $$BACKUP_PATH"
+
+backup-redis:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/redis" ]; then \
+			echo "ERROR: Redis data directory does not exist: $(STORAGE_PATH)/redis"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/redis.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Redis backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH)/redis:/redis_data:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /redis_data -czf /backup/redis.$(BACKUP_ARTIFACT_EXTENSION) .'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Redis backup created: $$ARTIFACT_PATH"
+
+restore-redis:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/redis.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
+			echo "ERROR: Backup artifact is not a readable tar archive: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Redis data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/redis:/redis_data" alpine:3.20.3 sh -c 'rm -rf /redis_data/* /redis_data/.[!.]* /redis_data/..?* && tar -C /redis_data -xzf /backup/redis.$(BACKUP_ARTIFACT_EXTENSION) && chown -R 999:1000 /redis_data'; \
+		echo "Redis restore completed from: $$BACKUP_PATH"
+
+backup-minio:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/minio" ]; then \
+			echo "ERROR: MinIO data directory does not exist: $(STORAGE_PATH)/minio"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/minio.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating MinIO backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH)/minio:/minio_data:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /minio_data -czf /backup/minio.$(BACKUP_ARTIFACT_EXTENSION) .'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "MinIO backup created: $$ARTIFACT_PATH"
+
+restore-minio:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/minio.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
+			echo "ERROR: Backup artifact is not a readable tar archive: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring MinIO data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/minio:/minio_data" alpine:3.20.3 sh -c 'rm -rf /minio_data/* /minio_data/.[!.]* /minio_data/..?* && tar -C /minio_data -xzf /backup/minio.$(BACKUP_ARTIFACT_EXTENSION)'; \
+		echo "MinIO restore completed from: $$BACKUP_PATH"
+
+backup-registry:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/registry" ]; then \
+			echo "ERROR: Registry data directory does not exist: $(STORAGE_PATH)/registry"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/registry.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Registry backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH)/registry:/registry_data:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /registry_data -czf /backup/registry.$(BACKUP_ARTIFACT_EXTENSION) .'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Registry backup created: $$ARTIFACT_PATH"
+
+restore-registry:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/registry.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
+			echo "ERROR: Backup artifact is not a readable tar archive: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Registry data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/registry:/registry_data" alpine:3.20.3 sh -c 'rm -rf /registry_data/* /registry_data/.[!.]* /registry_data/..?* && tar -C /registry_data -xzf /backup/registry.$(BACKUP_ARTIFACT_EXTENSION)'; \
+		echo "Registry restore completed from: $$BACKUP_PATH"
+
+backup-k3s:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/k3s/kubeconfig" ]; then \
+			echo "ERROR: k3s data directory does not exist: $(STORAGE_PATH)/k3s/kubeconfig"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/k3s.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating k3s backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH)/k3s/kubeconfig:/k3s_data:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /k3s_data -czf /backup/k3s.$(BACKUP_ARTIFACT_EXTENSION) .'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "k3s backup created: $$ARTIFACT_PATH"
+
+restore-k3s:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/k3s.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" >/dev/null 2>&1; then \
+			echo "ERROR: Backup artifact is not a readable tar archive: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring k3s data from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/k3s/kubeconfig:/k3s_data" alpine:3.20.3 sh -c 'rm -rf /k3s_data/* /k3s_data/.[!.]* /k3s_data/..?* && tar -C /k3s_data -xzf /backup/k3s.$(BACKUP_ARTIFACT_EXTENSION)'; \
+		echo "k3s restore completed from: $$BACKUP_PATH"
+
 wordpress-backup: backup-wordpress
 
 wordpress-restore: restore-wordpress
