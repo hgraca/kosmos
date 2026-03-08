@@ -339,7 +339,7 @@ services:
       MYSQL_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
       MYSQL_ROOT_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_ROOT_PASSWORD:-${WORDPRESS_DB_ROOT_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
     volumes:
-      - wordpress_db:/var/lib/mysql
+      - mariadb:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD} mariadb-admin ping -h 127.0.0.1 -u root --silent"]
       interval: 10s
@@ -1118,12 +1118,12 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/wordpress/html
-  wordpress_db:
+  mariadb:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: ${STORAGE_PATH}/wordpress/db
+      device: ${STORAGE_PATH}/mariadb
   postgres:
     driver: local
     driver_opts:

@@ -149,7 +149,7 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/nextcloud/apps
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
 	mkdir -p $(STORAGE_PATH)/wordpress/html
-	mkdir -p $(STORAGE_PATH)/wordpress/db
+	mkdir -p $(STORAGE_PATH)/mariadb
 
 	mkdir -p $(STORAGE_PATH)/forgejo/data
 	mkdir -p $(STORAGE_PATH)/forgejo/app_ini
@@ -195,7 +195,7 @@ show-sso-user:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
 		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
 	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
-		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /wordpress/db'
+		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /mariadb'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
