@@ -20,7 +20,7 @@ BACKUP_ARTIFACT_EXTENSION=gz
 BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit nextcloud wordpress authentik forgejo coolify minio-sso-launcher
 RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
 
-BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
+BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(CURDIR)/$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
 RESTORE_REQUIRE_BACKUP_DIR = if [ -z "$(BACKUP_DIR)" ]; then echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; exit 1; fi
 RESTORE_RESOLVE_BACKUP_DIR = BACKUP_INPUT="$(BACKUP_DIR)"; if [[ "$$BACKUP_INPUT" = /* ]]; then BACKUP_PATH="$$BACKUP_INPUT"; else BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; fi; if [ ! -d "$$BACKUP_PATH" ]; then echo "ERROR: BACKUP_DIR does not exist: $$BACKUP_PATH"; exit 1; fi
 RESTORE_REQUIRE_ARTIFACT = if [ ! -f "$$ARTIFACT_PATH" ]; then echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; exit 1; fi; if [ ! -s "$$ARTIFACT_PATH" ]; then echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; exit 1; fi; if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; exit 1; fi
@@ -64,7 +64,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-e2e
+test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
@@ -653,7 +653,7 @@ backup-nextcloud:
 		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/nextcloud.sql"; \
 		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/nextcloud.$(BACKUP_ARTIFACT_EXTENSION)"; \
 		echo "Creating Nextcloud database dump..."; \
-		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$NEXTCLOUD_DB"' > "$$DB_DUMP_PATH"; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$(NEXTCLOUD_DB)"' > "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$DB_DUMP_PATH" ]; then \
 			echo "ERROR: Nextcloud database dump is empty: $$DB_DUMP_PATH"; \
 			exit 1; \
@@ -688,7 +688,7 @@ restore-nextcloud:
 		echo "Restoring Nextcloud files from $$ARTIFACT_PATH..."; \
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/nextcloud/* /storage/nextcloud/.[!.]* /storage/nextcloud/..?* && tar -xzf /backup/nextcloud.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 nextcloud && chown -R 33:33 /storage/nextcloud'; \
 		echo "Restoring Nextcloud database from $$ARTIFACT_PATH..."; \
-		tar -xOzf "$$ARTIFACT_PATH" nextcloud.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$NEXTCLOUD_DB"'; \
+		tar -xOzf "$$ARTIFACT_PATH" nextcloud.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$(NEXTCLOUD_DB)"'; \
 		echo "Nextcloud restore completed from: $$BACKUP_PATH"
 
 backup-authentik:
@@ -697,7 +697,7 @@ backup-authentik:
 		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/authentik.sql"; \
 		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/authentik.$(BACKUP_ARTIFACT_EXTENSION)"; \
 		echo "Creating Authentik database dump..."; \
-		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$AUTHENTIK_DB"' > "$$DB_DUMP_PATH"; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$(AUTHENTIK_DB)"' > "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$DB_DUMP_PATH" ]; then \
 			echo "ERROR: Authentik database dump is empty: $$DB_DUMP_PATH"; \
 			exit 1; \
@@ -721,7 +721,7 @@ restore-authentik:
 			exit 1; \
 		fi; \
 		echo "Restoring Authentik database from $$ARTIFACT_PATH..."; \
-		tar -xOzf "$$ARTIFACT_PATH" authentik.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$AUTHENTIK_DB"'; \
+		tar -xOzf "$$ARTIFACT_PATH" authentik.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$(AUTHENTIK_DB)"'; \
 		echo "Authentik restore completed from: $$BACKUP_PATH"
 
 backup-forgejo:
@@ -738,7 +738,7 @@ backup-forgejo:
 		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/forgejo.sql"; \
 		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/forgejo.$(BACKUP_ARTIFACT_EXTENSION)"; \
 		echo "Creating Forgejo database dump..."; \
-		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$FORGEJO_DB"' > "$$DB_DUMP_PATH"; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$(FORGEJO_DB)"' > "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$DB_DUMP_PATH" ]; then \
 			echo "ERROR: Forgejo database dump is empty: $$DB_DUMP_PATH"; \
 			exit 1; \
@@ -773,7 +773,7 @@ restore-forgejo:
 		echo "Restoring Forgejo files from $$ARTIFACT_PATH..."; \
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/forgejo/* /storage/forgejo/.[!.]* /storage/forgejo/..?* && tar -xzf /backup/forgejo.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 forgejo && chown -R ${UID:-1000}:${GID:-1000} /storage/forgejo'; \
 		echo "Restoring Forgejo database from $$ARTIFACT_PATH..."; \
-		tar -xOzf "$$ARTIFACT_PATH" forgejo.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$FORGEJO_DB"'; \
+		tar -xOzf "$$ARTIFACT_PATH" forgejo.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$(FORGEJO_DB)"'; \
 		echo "Forgejo restore completed from: $$BACKUP_PATH"
 
 backup-coolify:
@@ -790,7 +790,7 @@ backup-coolify:
 		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/coolify.sql"; \
 		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/coolify.$(BACKUP_ARTIFACT_EXTENSION)"; \
 		echo "Creating Coolify database dump..."; \
-		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$COOLIFY_DB"' > "$$DB_DUMP_PATH"; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$(COOLIFY_DB)"' > "$$DB_DUMP_PATH"; \
 		if [ ! -s "$$DB_DUMP_PATH" ]; then \
 			echo "ERROR: Coolify database dump is empty: $$DB_DUMP_PATH"; \
 			exit 1; \
@@ -825,7 +825,7 @@ restore-coolify:
 		echo "Restoring Coolify files from $$ARTIFACT_PATH..."; \
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/coolify/* /storage/coolify/.[!.]* /storage/coolify/..?* && tar -xzf /backup/coolify.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 coolify && chown -R 9999:9999 /storage/coolify'; \
 		echo "Restoring Coolify database from $$ARTIFACT_PATH..."; \
-		tar -xOzf "$$ARTIFACT_PATH" coolify.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$COOLIFY_DB"'; \
+		tar -xOzf "$$ARTIFACT_PATH" coolify.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$(COOLIFY_DB)"'; \
 		echo "Coolify restore completed from: $$BACKUP_PATH"
 
 backup-minio-sso-launcher:
@@ -1180,3 +1180,7 @@ show-sso-user:
 .test-k8s:
 	@echo "Checking local k3s and demo app..."
 	@bash .infra/test-k8s.sh
+
+.test-backup-contract:
+	@echo "Checking backup contract coverage..."
+	@bash .infra/test-backup-contract.sh
