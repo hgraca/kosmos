@@ -54,17 +54,21 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 
 ### Backup before WordPress baseline changes
 
-Run these commands before first rollout or before changing baseline templates/theme metadata:
+Use the Makefile targets to create and restore WordPress snapshots (database dump + filesystem archive).
 
-```bash
-docker compose --env-file .env -f .infra/docker-compose.yml exec -T wordpress \
-  wp db export /var/www/html/wp-content/uploads/backups/pre-epic02-$(date +%Y%m%d-%H%M%S).sql
+- Create backup: `make wordpress-backup`
+- Restore backup: `make wordpress-restore BACKUP=${STORAGE_PATH}/wordpress/backups/<timestamp>`
+  - `BACKUP` may be absolute or relative; relative paths are resolved from the directory where `make` runs.
 
-docker compose --env-file .env -f .infra/docker-compose.yml exec -T wordpress \
-  wp export --dir=/var/www/html/wp-content/uploads/backups --filename_format=pre-epic02-$(date +%Y%m%d-%H%M%S)-content
-```
+Each backup is stored under `${STORAGE_PATH}/wordpress/backups/<timestamp>` and includes:
+- `wordpress-db.sql` (full MariaDB dump for WordPress DB)
+- `wordpress-html.tar.gz` (full `/var/www/html` snapshot, including themes/templates, plugins, uploads, and content files)
+- `manifest.txt` (backup metadata: timestamp and source context; restore checks file presence only)
 
-Verify both backup files exist and are non-empty before proceeding.
+Restore warnings:
+- `make wordpress-restore` overwrites the current WordPress filesystem state and database.
+- Run restore only in a maintenance window and verify `BACKUP` points to the intended snapshot.
+- The restore target reapplies WordPress ownership to `33:33` on restored files.
 
 ### Recovery checkpoints
 

@@ -15,6 +15,7 @@ ifneq (,$(wildcard .env))
 endif
 
 RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
+WORDPRESS_BACKUP_ROOT=$(STORAGE_PATH)/wordpress/backups
 
 night-agent:
 	opencode run --agent build " \
@@ -59,6 +60,82 @@ test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcl
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
+
+wordpress-backup:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		TIMESTAMP="$$(date -u +%Y%m%dT%H%M%SZ)"; \
+		BACKUP_DIR="$(WORDPRESS_BACKUP_ROOT)/$$TIMESTAMP"; \
+		DB_DUMP_PATH="$$BACKUP_DIR/wordpress-db.sql"; \
+		FILES_ARCHIVE_PATH="$$BACKUP_DIR/wordpress-html.tar.gz"; \
+		MANIFEST_PATH="$$BACKUP_DIR/manifest.txt"; \
+		mkdir -p "$$BACKUP_DIR"; \
+		echo "Creating WordPress DB dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb-dump --single-transaction --quick -u root "$$MYSQL_DATABASE"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: DB dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Archiving WordPress files..."; \
+		docker run --rm -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html:ro" -v "$$BACKUP_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /wordpress_html -czf /backup/wordpress-html.tar.gz .'; \
+		if [ ! -s "$$FILES_ARCHIVE_PATH" ]; then \
+			echo "ERROR: Files archive is empty: $$FILES_ARCHIVE_PATH"; \
+			exit 1; \
+		fi; \
+		printf 'backup_version=1\n' > "$$MANIFEST_PATH"; \
+		printf 'created_at_utc=%s\n' "$$TIMESTAMP" >> "$$MANIFEST_PATH"; \
+		printf 'project=%s\n' "kosmos" >> "$$MANIFEST_PATH"; \
+		printf 'wordpress_service=%s\n' "wordpress" >> "$$MANIFEST_PATH"; \
+		printf 'database_service=%s\n' "mariadb" >> "$$MANIFEST_PATH"; \
+		printf 'database_name=%s\n' "$${WORDPRESS_DB_NAME:-wordpress}" >> "$$MANIFEST_PATH"; \
+		printf 'database_user=%s\n' "$${WORDPRESS_DB_USER:-wordpress}" >> "$$MANIFEST_PATH"; \
+		printf 'db_dump_file=%s\n' "wordpress-db.sql" >> "$$MANIFEST_PATH"; \
+		printf 'files_archive=%s\n' "wordpress-html.tar.gz" >> "$$MANIFEST_PATH"; \
+		echo "WordPress backup created: $$BACKUP_DIR"
+
+wordpress-restore:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ -z "$(BACKUP)" ]; then \
+			echo "ERROR: BACKUP is required. Example: make wordpress-restore BACKUP=$(WORDPRESS_BACKUP_ROOT)/<timestamp>"; \
+			exit 1; \
+		fi; \
+		BACKUP_INPUT="$(BACKUP)"; \
+		if [[ "$$BACKUP_INPUT" = /* ]]; then \
+			BACKUP_PATH="$$BACKUP_INPUT"; \
+		else \
+			BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; \
+		fi; \
+		if [ ! -d "$$BACKUP_PATH" ]; then \
+			echo "ERROR: BACKUP path does not exist: $$BACKUP_PATH"; \
+			exit 1; \
+		fi; \
+		DB_DUMP_PATH="$$BACKUP_PATH/wordpress-db.sql"; \
+		FILES_ARCHIVE_PATH="$$BACKUP_PATH/wordpress-html.tar.gz"; \
+		MANIFEST_PATH="$$BACKUP_PATH/manifest.txt"; \
+		if [ ! -f "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: Missing DB dump: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		if [ ! -f "$$FILES_ARCHIVE_PATH" ]; then \
+			echo "ERROR: Missing WordPress files archive: $$FILES_ARCHIVE_PATH"; \
+			exit 1; \
+		fi; \
+		if [ ! -f "$$MANIFEST_PATH" ]; then \
+			echo "ERROR: Missing manifest: $$MANIFEST_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring WordPress files from $$FILES_ARCHIVE_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH)/wordpress/html:/wordpress_html" alpine:3.20.3 sh -c 'rm -rf /wordpress_html/* /wordpress_html/.[!.]* /wordpress_html/..?* && tar -C /wordpress_html -xzf /backup/wordpress-html.tar.gz && chown -R 33:33 /wordpress_html'; \
+		echo "Restoring WordPress database from $$DB_DUMP_PATH..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T mariadb sh -lc 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb -u root "$$MYSQL_DATABASE"' < "$$DB_DUMP_PATH"; \
+		echo "WordPress restore completed from: $$BACKUP_PATH"
 
 show-sso-user:
 	@set -euo pipefail; \
@@ -149,6 +226,7 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/nextcloud/apps
 	mkdir -p $(STORAGE_PATH)/nextcloud/data
 	mkdir -p $(STORAGE_PATH)/wordpress/html
+	mkdir -p $(STORAGE_PATH)/wordpress/db
 	mkdir -p $(STORAGE_PATH)/mariadb
 
 	mkdir -p $(STORAGE_PATH)/forgejo/data
@@ -195,7 +273,9 @@ show-sso-user:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
 		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
 	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
-		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /mariadb'
+		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /wordpress/db'
+	docker run --rm -v $(STORAGE_PATH)/mariadb:/mariadb alpine:3.20.3 \
+		sh -c 'chown -R 999:999 /mariadb'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
