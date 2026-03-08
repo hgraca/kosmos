@@ -17,6 +17,8 @@ endif
 RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
 BACKUP_ROOT=backups
 BACKUP_ARTIFACT_EXTENSION=gz
+BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit nextcloud wordpress authentik forgejo coolify minio-sso-launcher
+RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
 
 BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
 RESTORE_REQUIRE_BACKUP_DIR = if [ -z "$(BACKUP_DIR)" ]; then echo "ERROR: BACKUP_DIR is required. Example: make restore-wordpress BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>"; exit 1; fi
@@ -70,8 +72,48 @@ config:
 backup-all:
 	@set -euo pipefail; \
 		BACKUP_TIMESTAMP="$$(date -u +%Y%m%dT%H%M%SZ)"; \
-		$(MAKE) backup-wordpress BACKUP_TIMESTAMP="$$BACKUP_TIMESTAMP"; \
-		echo "Full backup created at: $(BACKUP_ROOT)/$$BACKUP_TIMESTAMP"
+		BACKUP_DIR="$(BACKUP_ROOT)/$$BACKUP_TIMESTAMP"; \
+		for tool in $(BACKUP_ALL_TOOLS); do \
+			echo "Running backup-$$tool..."; \
+			if ! $(MAKE) "backup-$$tool" BACKUP_TIMESTAMP="$$BACKUP_TIMESTAMP"; then \
+				echo "ERROR: backup-all failed at tool: $$tool"; \
+				exit 1; \
+			fi; \
+		done; \
+		MANIFEST_PATH="$$BACKUP_DIR/manifest.txt"; \
+		printf 'timestamp=%s\n' "$$BACKUP_TIMESTAMP" > "$$MANIFEST_PATH"; \
+		for artifact in $(foreach tool,$(BACKUP_ALL_TOOLS),$(tool).$(BACKUP_ARTIFACT_EXTENSION)); do \
+			if [ ! -s "$$BACKUP_DIR/$$artifact" ]; then \
+				echo "ERROR: Missing expected artifact: $$BACKUP_DIR/$$artifact"; \
+				exit 1; \
+			fi; \
+			printf 'artifact=%s\n' "$$artifact" >> "$$MANIFEST_PATH"; \
+		done; \
+		echo "Full backup created at: $$BACKUP_DIR"
+
+restore-all:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		MANIFEST_PATH="$$BACKUP_PATH/manifest.txt"; \
+		if [ ! -f "$$MANIFEST_PATH" ]; then \
+			echo "ERROR: Missing manifest: $$MANIFEST_PATH"; \
+			exit 1; \
+		fi; \
+		for artifact in $(foreach tool,$(BACKUP_ALL_TOOLS),$(tool).$(BACKUP_ARTIFACT_EXTENSION)); do \
+			if [ ! -s "$$BACKUP_PATH/$$artifact" ]; then \
+				echo "ERROR: Missing expected artifact: $$BACKUP_PATH/$$artifact"; \
+				exit 1; \
+			fi; \
+		done; \
+		for tool in $(RESTORE_ALL_TOOLS); do \
+			echo "Running restore-$$tool..."; \
+			if ! $(MAKE) "restore-$$tool" BACKUP_DIR="$$BACKUP_PATH"; then \
+				echo "ERROR: restore-all failed at tool: $$tool"; \
+				exit 1; \
+			fi; \
+		done; \
+		echo "Full restore completed from: $$BACKUP_PATH"
 
 backup-wordpress:
 	@set -euo pipefail; \
