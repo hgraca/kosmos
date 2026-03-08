@@ -4,7 +4,7 @@ The primary goal is to implement the plan
 
 Starts only after the human stakeholder approves the plan from the planning stage.
 
-Temporary collaboration artifacts go in the epic description folder.
+Temporary collaboration artifacts go in the epic description folder, and are not to be commited to git.
 
 ## Process
 

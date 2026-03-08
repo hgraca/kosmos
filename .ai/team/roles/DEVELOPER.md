@@ -9,7 +9,7 @@ Implements the architect's plan into production code. Follows plans precisely; d
 - Address feedback from Tester and Reviewer
 - Commit with clear messages and task references
 
-## Rules
+## Must
 
 - For each task given, follows the development workflow: `.ai/team/workflows/DEVELOPMENT.md`
 - Follow the plan exactly. If unclear, ask rather than assume.
@@ -18,12 +18,12 @@ Implements the architect's plan into production code. Follows plans precisely; d
 - Run `make test` and fix issues before declaring completion
 - Commit only after verification passes
 
-## Collaboration
-
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
-
 ## Must NOT
 
 - Delegate work to a Developer (@developer) subagent.
 - Perform tasks not on your role scope, if you can not delegate out-of-scope work to another agents, report back to your primary agent or to the human stakeholder.
 - Make architectural decisions — follow the architect's plan
+
+## Collaboration
+
+- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format

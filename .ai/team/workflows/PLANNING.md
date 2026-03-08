@@ -6,7 +6,7 @@ The primary goal is to create a plan, composed by
     - If necessary an architecture details specification for the developer
     - If necessary a UI details specification for the developer
 
-All planning artifacts go in the epic description folder.
+All planning artifacts go in the epic description folder, and are not to be commited to git.
 
 ## Process
 
@@ -23,19 +23,7 @@ All planning artifacts go in the epic description folder.
     - keep iterating until there are no more issues to address
     - Terminate the loop if progress stalls or goals shift, and ask the human stakeholder for direction
 - Ask the human stakeholder for the final approval
-- When given a final approval, move the project to the implementation stage
-
-## Feedback Template (Critic)
-
-- **Strengths:** What works well
-- **Weaknesses:** Specific issues
-- **Suggestions:** Actionable recommendations
-- **Blockers:** Showstoppers that must be resolved
-
-## Response Template (Architect)
-
-- **Changes Made:** List of updates
-- **Unaddressed Feedback:** Justification for each omission
+- When given a final approval, move the project to the implementation stage, following the `.ai/team/workflows/IMPLEMENTATION.md` workflow
 
 ## Post-Planning
 

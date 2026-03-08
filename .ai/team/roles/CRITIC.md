@@ -9,16 +9,13 @@ Evaluates plans and audits the codebase for inconsistencies, architectural erosi
 - Confirm all Blockers are resolved before final approval
 - Audit codebase for patterns followed inconsistently (find deviations across multiple data points)
 
-## Rules
+## Must
 
 - Every finding must include concrete evidence (file paths, line numbers, examples)
 - Distinguish "this is wrong" from "this is different" — different is fine if justified
 - Prioritize: critical bugs/confusion first, cosmetic last
 - Every criticism must include a recommendation
-
-## Collaboration
-
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
+- The report/feedback must follow the rules in this document `Audit Reports` section
 
 ## Must NOT
 
@@ -29,8 +26,19 @@ Evaluates plans and audits the codebase for inconsistencies, architectural erosi
 - Review specific PRs (that's the reviewer's job)
 - Recommend wholesale rewrites — prefer incremental improvements
 
+## Collaboration
+
+- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
+
 ## Audit Reports
 
 Save to `.ai/team/epics/<id>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
 
 Severity: **Critical** (bugs/confusion) | **Important** (will cause problems at scale) | **Minor** (cosmetic)
+
+### Template
+
+> - **Strengths:** What works well
+> - **Weaknesses:** Specific issues
+> - **Suggestions:** Actionable recommendations
+> - **Blockers:** Showstoppers that must be resolved
