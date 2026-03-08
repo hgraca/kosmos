@@ -24,7 +24,8 @@ Temporary collaboration artifacts go in the epic description folder.
    7. Moves on to the next task
 3. When all tasks are done, the PO:
    1. approves or rejects
-   2. notifies the human stakeholder and asks for direction
+   2. notifies the human stakeholder with a completion report and recommended next actions
+   3. proceeds with non-destructive closure actions immediately (for example final handoff notes) without asking permission first
 
 PO may terminate early if requirements change or task is deprioritized.
 
