@@ -2,6 +2,13 @@
 
 ## 2026-03-08
 
+### Full platform backup and restore contract
+- Added a canonical backup contract with repository-level `backups/<timestamp>/` output, one gzip artifact per tool, and deterministic artifact naming.
+- Added per-tool Makefile targets (`backup-<tool>` and `restore-<tool>`) for data-layer, platform-state, and app services, with fail-fast restore validation using `BACKUP_DIR=...`.
+- Added full orchestration targets `make backup-all` and `make restore-all BACKUP_DIR=...` with manifest output and dependency-safe restore order.
+- Added automated contract validation in test flow to verify target availability, timestamped backup layout, one-artifact-per-tool output, and `.gitignore` coverage for `backups/`.
+- Updated runbook documentation with full and per-tool backup/restore operations, compatibility aliases for WordPress commands, and destructive-restore maintenance-window guidance.
+
 ### WordPress backup and restore workflow
 - Added `make wordpress-backup` to create timestamped WordPress recovery snapshots including database dump, full WordPress filesystem archive, and snapshot manifest metadata.
 - Added `make wordpress-restore BACKUP=...` with fail-fast artifact validation and deterministic recovery for both WordPress files and MariaDB data.
