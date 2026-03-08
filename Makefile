@@ -74,7 +74,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
+test: purge .test-compose .test-policy .test-secrets build .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
