@@ -597,6 +597,225 @@ restore-mailpit:
 		fi; \
 		echo "Mailpit restore validation completed from: $$BACKUP_PATH"
 
+backup-nextcloud:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/nextcloud" ]; then \
+			echo "ERROR: Nextcloud storage directory does not exist: $(STORAGE_PATH)/nextcloud"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/nextcloud.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/nextcloud.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Nextcloud database dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$NEXTCLOUD_DB"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: Nextcloud database dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Creating Nextcloud backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH):/storage:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/nextcloud && cp /backup/nextcloud.sql /payload/nextcloud.sql && cp -a /storage/nextcloud/. /payload/nextcloud/ && tar -C /payload -czf /backup/nextcloud.$(BACKUP_ARTIFACT_EXTENSION) nextcloud.sql nextcloud'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Nextcloud backup created: $$ARTIFACT_PATH"
+
+restore-nextcloud:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/nextcloud.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" nextcloud.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing nextcloud.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		if ! tar -tzf "$$ARTIFACT_PATH" nextcloud >/dev/null 2>&1; then \
+			echo "ERROR: Missing nextcloud payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Nextcloud files from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/nextcloud/* /storage/nextcloud/.[!.]* /storage/nextcloud/..?* && tar -xzf /backup/nextcloud.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 nextcloud && chown -R 33:33 /storage/nextcloud'; \
+		echo "Restoring Nextcloud database from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" nextcloud.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$NEXTCLOUD_DB"'; \
+		echo "Nextcloud restore completed from: $$BACKUP_PATH"
+
+backup-authentik:
+	@set -euo pipefail; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/authentik.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/authentik.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Authentik database dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$AUTHENTIK_DB"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: Authentik database dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/authentik.$(BACKUP_ARTIFACT_EXTENSION) authentik.sql'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Authentik backup created: $$ARTIFACT_PATH"
+
+restore-authentik:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/authentik.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" authentik.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing authentik.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Authentik database from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" authentik.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$AUTHENTIK_DB"'; \
+		echo "Authentik restore completed from: $$BACKUP_PATH"
+
+backup-forgejo:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/forgejo" ]; then \
+			echo "ERROR: Forgejo storage directory does not exist: $(STORAGE_PATH)/forgejo"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/forgejo.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/forgejo.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Forgejo database dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$FORGEJO_DB"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: Forgejo database dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Creating Forgejo backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH):/storage:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/forgejo && cp /backup/forgejo.sql /payload/forgejo.sql && cp -a /storage/forgejo/. /payload/forgejo/ && tar -C /payload -czf /backup/forgejo.$(BACKUP_ARTIFACT_EXTENSION) forgejo.sql forgejo'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Forgejo backup created: $$ARTIFACT_PATH"
+
+restore-forgejo:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/forgejo.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" forgejo.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing forgejo.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		if ! tar -tzf "$$ARTIFACT_PATH" forgejo >/dev/null 2>&1; then \
+			echo "ERROR: Missing forgejo payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Forgejo files from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/forgejo/* /storage/forgejo/.[!.]* /storage/forgejo/..?* && tar -xzf /backup/forgejo.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 forgejo && chown -R ${UID:-1000}:${GID:-1000} /storage/forgejo'; \
+		echo "Restoring Forgejo database from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" forgejo.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$FORGEJO_DB"'; \
+		echo "Forgejo restore completed from: $$BACKUP_PATH"
+
+backup-coolify:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		if [ ! -d "$(STORAGE_PATH)/coolify" ]; then \
+			echo "ERROR: Coolify storage directory does not exist: $(STORAGE_PATH)/coolify"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		DB_DUMP_PATH="$$BACKUP_TARGET_DIR/coolify.sql"; \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/coolify.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating Coolify database dump..."; \
+		docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" pg_dump -U "$$POSTGRES_USER" "$$COOLIFY_DB"' > "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$DB_DUMP_PATH" ]; then \
+			echo "ERROR: Coolify database dump is empty: $$DB_DUMP_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Creating Coolify backup artifact..."; \
+		docker run --rm -v "$(STORAGE_PATH):/storage:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'mkdir -p /payload/coolify && cp /backup/coolify.sql /payload/coolify.sql && cp -a /storage/coolify/. /payload/coolify/ && tar -C /payload -czf /backup/coolify.$(BACKUP_ARTIFACT_EXTENSION) coolify.sql coolify'; \
+		rm -f "$$DB_DUMP_PATH"; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Coolify backup created: $$ARTIFACT_PATH"
+
+restore-coolify:
+	@set -euo pipefail; \
+		if [ -z "$(STORAGE_PATH)" ]; then \
+			echo "ERROR: STORAGE_PATH is not set."; \
+			exit 1; \
+		fi; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/coolify.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" coolify.sql >/dev/null 2>&1; then \
+			echo "ERROR: Missing coolify.sql inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		if ! tar -tzf "$$ARTIFACT_PATH" coolify >/dev/null 2>&1; then \
+			echo "ERROR: Missing coolify payload inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring Coolify files from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(STORAGE_PATH):/storage" alpine:3.20.3 sh -c 'rm -rf /storage/coolify/* /storage/coolify/.[!.]* /storage/coolify/..?* && tar -xzf /backup/coolify.$(BACKUP_ARTIFACT_EXTENSION) -C /storage --strip-components=1 coolify && chown -R 9999:9999 /storage/coolify'; \
+		echo "Restoring Coolify database from $$ARTIFACT_PATH..."; \
+		tar -xOzf "$$ARTIFACT_PATH" coolify.sql | docker compose --env-file .env -f .infra/docker-compose.yml exec -T postgresql sh -lc 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" "$$COOLIFY_DB"'; \
+		echo "Coolify restore completed from: $$BACKUP_PATH"
+
+backup-minio-sso-launcher:
+	@set -euo pipefail; \
+		if [ ! -f "$(CURDIR)/.infra/minio/minio-sso-launcher.py" ]; then \
+			echo "ERROR: MinIO SSO launcher file does not exist: $(CURDIR)/.infra/minio/minio-sso-launcher.py"; \
+			exit 1; \
+		fi; \
+		$(BACKUP_PREPARE); \
+		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/minio-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		echo "Creating MinIO SSO launcher backup artifact..."; \
+		docker run --rm -v "$(CURDIR)/.infra/minio:/minio:ro" -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /minio -czf /backup/minio-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION) minio-sso-launcher.py'; \
+		if [ ! -s "$$ARTIFACT_PATH" ]; then \
+			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "MinIO SSO launcher backup created: $$ARTIFACT_PATH"
+
+restore-minio-sso-launcher:
+	@set -euo pipefail; \
+		$(RESTORE_REQUIRE_BACKUP_DIR); \
+		$(RESTORE_RESOLVE_BACKUP_DIR); \
+		ARTIFACT_PATH="$$BACKUP_PATH/minio-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION)"; \
+		$(RESTORE_REQUIRE_ARTIFACT); \
+		if ! tar -tzf "$$ARTIFACT_PATH" minio-sso-launcher.py >/dev/null 2>&1; then \
+			echo "ERROR: Missing minio-sso-launcher.py inside artifact: $$ARTIFACT_PATH"; \
+			exit 1; \
+		fi; \
+		echo "Restoring MinIO SSO launcher from $$ARTIFACT_PATH..."; \
+		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra/minio:/minio" alpine:3.20.3 sh -c 'tar -xzf /backup/minio-sso-launcher.$(BACKUP_ARTIFACT_EXTENSION) -C /minio minio-sso-launcher.py'; \
+		echo "MinIO SSO launcher restore completed from: $$BACKUP_PATH"
+
 wordpress-backup: backup-wordpress
 
 wordpress-restore: restore-wordpress
