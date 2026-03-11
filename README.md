@@ -126,13 +126,13 @@ make restore-minio-sso-launcher
 - Validate with `make test` and confirm:
   - required slugs/menu contract,
   - public/protected route behavior,
-  - child theme + plugin scope determinism.
+  - active Unibiz theme + plugin scope determinism.
 
 ### Unibiz version bump workflow
 
 1. Update Unibiz version/source/checksum/SPDX in `.infra/wordpress/vendor/unibiz/manifest.env`.
 2. Update evidence row in `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
-3. If visual changes are needed, update child-theme files under `.infra/wordpress/bootstrap/kosmos-child-theme/`.
+3. Keep the stock Unibiz theme active (no custom child-theme override).
 4. Bump `WORDPRESS_BOOTSTRAP_VERSION` in `.infra/docker-compose.yml` and rerun `make test`.
 
 ### Plugin version bump workflow

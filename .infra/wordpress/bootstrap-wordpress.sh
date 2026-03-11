@@ -15,9 +15,6 @@ BOOTSTRAP_ROOT="${WORDPRESS_BOOTSTRAP_ROOT:-/bootstrap}"
 VENDOR_MANIFEST_PATH="${BOOTSTRAP_ROOT}/vendor/unibiz/manifest.env"
 VENDOR_LICENSE_LEDGER_PATH="${BOOTSTRAP_ROOT}/vendor/licenses/unibiz-and-plugins.csv"
 UNIBIZ_ARTIFACT_PATH="/tmp/unibiz.zip"
-CHILD_THEME_SLUG="kosmos-unibiz-child"
-CHILD_THEME_SOURCE_DIR="${BOOTSTRAP_ROOT}/bootstrap/kosmos-child-theme"
-CHILD_THEME_TARGET_DIR="/var/www/html/wp-content/themes/${CHILD_THEME_SLUG}"
 SEED_CONTENT_DIR="${BOOTSTRAP_ROOT}/bootstrap/seed-content"
 MANAGED_PAGE_SLUGS="home,platform,pricing,security,contact"
 
@@ -175,22 +172,6 @@ ensure_unibiz_theme() {
   if [ "${installed_version}" != "${UNIBIZ_VERSION}" ]; then
     fail "unibiz_version_mismatch"
   fi
-}
-
-ensure_kosmos_child_theme() {
-  if [ ! -d "${CHILD_THEME_SOURCE_DIR}" ]; then
-    fail "missing_child_theme_source"
-  fi
-
-  rm -rf "${CHILD_THEME_TARGET_DIR}"
-  mkdir -p "${CHILD_THEME_TARGET_DIR}"
-  cp -a "${CHILD_THEME_SOURCE_DIR}/." "${CHILD_THEME_TARGET_DIR}/"
-
-  if ! run_wp theme is-installed "${CHILD_THEME_SLUG}" >/dev/null 2>&1; then
-    fail "child_theme_not_installed"
-  fi
-
-  retry_step child_theme_activate run_wp theme activate "${CHILD_THEME_SLUG}"
 }
 
 ensure_required_plugins() {
@@ -736,7 +717,7 @@ main() {
   fi
 
   ensure_unibiz_theme
-  ensure_kosmos_child_theme
+  retry_step unibiz_activate run_wp theme activate unibiz
   ensure_required_plugins
 
   retry_step install_mu_plugin ensure_authentik_mu_plugin

@@ -89,13 +89,13 @@ capture_wordpress_state() {
       fwrite(STDERR, "sentinel mismatch\n");
       exit(1);
     }
-    if (wp_get_theme()->get_stylesheet() !== "kosmos-unibiz-child") {
-      fwrite(STDERR, "child theme mismatch\n");
+    if (wp_get_theme()->get_stylesheet() !== "unibiz") {
+      fwrite(STDERR, "active theme mismatch\n");
       exit(1);
     }
-    $parent = wp_get_theme("unibiz");
-    if (!$parent->exists() || $parent->get("Version") !== "1.0.6") {
-      fwrite(STDERR, "parent theme mismatch\n");
+    $theme = wp_get_theme("unibiz");
+    if (!$theme->exists() || $theme->get("Version") !== "1.0.6") {
+      fwrite(STDERR, "unibiz theme mismatch\n");
       exit(1);
     }
 
@@ -103,7 +103,7 @@ capture_wordpress_state() {
     echo json_encode([
       "sentinel" => get_option("kosmos_bootstrap_version"),
       "active_theme" => wp_get_theme()->get_stylesheet(),
-      "parent_version" => $parent->get("Version"),
+      "unibiz_version" => $theme->get("Version"),
       "pages" => $ids,
       "menu_order" => $order,
       "active_plugins" => $active,
