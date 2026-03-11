@@ -1,3 +1,4 @@
 component,version,spdx,source_url,evidence_note,reviewer,date
 unibiz,1.0.6,GPL-2.0-or-later,https://downloads.wordpress.org/theme/unibiz.1.0.6.zip,WordPress.org theme metadata plus checksum pinned in manifest,OpenCode,2026-03-04
 openid-connect-generic,3.11.3,GPL-2.0-or-later,https://downloads.wordpress.org/plugin/daggerhart-openid-connect-generic.3.11.3.zip,WordPress.org plugin metadata plus checksum pinned in manifest,OpenCode,2026-03-07
+login-logout-menu,1.5.2,GPL-2.0-or-later,https://downloads.wordpress.org/plugin/login-logout-menu.1.5.2.zip,WordPress.org plugin metadata plus checksum pinned in manifest,OpenCode,2026-03-11

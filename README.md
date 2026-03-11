@@ -14,7 +14,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - WordPress admin routes (`/wp-admin`, `/wp-login.php`) are protected by Authentik forward auth.
 - Authentik tile `Kosmos WordPress Admin` opens `https://www.kosmos.local/wp-admin/` with automatic SSO user mapping.
 - WordPress baseline content/theme/menu is bootstrapped automatically by `.infra/wordpress/bootstrap-wordpress.sh` and tracked with option `kosmos_bootstrap_version`.
-- WordPress installs and activates OpenID Connect Generic during bootstrap and configures it against Authentik using `AUTHENTIK_WORDPRESS_CLIENT_ID` / `AUTHENTIK_WORDPRESS_CLIENT_SECRET`.
+- WordPress installs and activates manifest-pinned plugins during bootstrap (`openid-connect-generic` and `login-logout-menu`, the WordPress.org artifact used for WP Menu Login) and configures OpenID Connect Generic against Authentik using `AUTHENTIK_WORDPRESS_CLIENT_ID` / `AUTHENTIK_WORDPRESS_CLIENT_SECRET`.
 - SSO bootstrap is automatic on `make build`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO/OpenBao/WordPress, then Kosmos configures the services to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
@@ -50,7 +50,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 
 - Compliance gate inputs are versioned at `.infra/wordpress/vendor/unibiz/manifest.env` and `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
 - Bootstrap fails closed if Unibiz SPDX/source/checksum metadata is missing or mismatched.
-- Epic 02 MVP plugin policy is deterministic: only manifest-declared managed plugins are active (`openid-connect-generic`), and bundled `akismet` and `hello` remain inactive.
+- Epic 02 MVP plugin policy is deterministic: only manifest-declared managed plugins are active (`openid-connect-generic`, `login-logout-menu`), and bundled `akismet` and `hello` remain inactive.
 
 ### Backup and recovery runbook
 
@@ -134,6 +134,19 @@ make restore-minio-sso-launcher
 2. Update evidence row in `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
 3. If visual changes are needed, update child-theme files under `.infra/wordpress/bootstrap/kosmos-child-theme/`.
 4. Bump `WORDPRESS_BOOTSTRAP_VERSION` in `.infra/docker-compose.yml` and rerun `make test`.
+
+### Plugin version bump workflow
+
+1. Update plugin pin fields in `.infra/wordpress/vendor/unibiz/manifest.env`:
+   - `DECLARED_PLUGINS`
+   - `PLUGIN_<SLUG>_VERSION`
+   - `PLUGIN_<SLUG>_SOURCE_URL`
+   - `PLUGIN_<SLUG>_ZIP_SHA256`
+   - `PLUGIN_<SLUG>_LICENSE_SPDX`
+2. Update the matching evidence row in `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
+3. Keep plugin sources versioned URLs only (no `latest` endpoints).
+4. Apply plugin pin updates only through reviewed pull requests during dependency maintenance windows.
+5. Bump `WORDPRESS_BOOTSTRAP_VERSION` in `.infra/docker-compose.yml` and rerun `make test`.
 
 ### Nextcloud config:
 ```php
