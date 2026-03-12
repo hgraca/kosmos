@@ -59,6 +59,7 @@ open:
 	$(MAKE) show-sso-user
 
 build:
+	$(MAKE) .init-openbao-runtime-env
 	$(MAKE) date
 	@set -euo pipefail; \
 		if [ -n "$(PROFILE)" ]; then \
