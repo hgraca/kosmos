@@ -40,7 +40,7 @@ epic:
 	bash .ai/team/po_monitor.sh &
 	opencode --agent Product_Owner > "Execute the workflow as described in .ai/team/TEAM_FLOW.md for the task described in EPIC.no-vcs.md"
 
-rebuild: purge build
+rebuild: purge .up
 
 up:
 	$(MAKE) build
