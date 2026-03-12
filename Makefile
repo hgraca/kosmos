@@ -42,8 +42,8 @@ epic:
 
 rebuild: purge build
 
-build:
-	$(MAKE) .up
+up:
+	$(MAKE) .build
 	xdg-open "https://kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
@@ -55,7 +55,7 @@ build:
 	sleep 3
 	$(MAKE) show-sso-user
 
-up:
+build:
 	@set -euo pipefail; \
 		if [ -n "$(PROFILE)" ]; then \
 			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml --profile "$(PROFILE)" up -d --wait --scale wordpress-bootstrap=0; \
