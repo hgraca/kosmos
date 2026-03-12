@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-03-12
+
+### Epic login-2 - Frontpage menu login widget
+- Added a frontpage menu login experience on `https://www.kosmos.local` using the pinned WP Menu Login integration, with logged-out controls (`username/email`, `password`, `registration`) and deterministic authenticated state rendering.
+- Standardized authentication outcomes: successful login now redirects to `https://authentik.kosmos.local/if/user/#/`, logout returns users to `https://www.kosmos.local`, and registration links to the Authentik self-service flow.
+- Hardened user-facing failure behavior with canonical generic messaging only, preventing credential/provider-detail leakage while preserving deterministic non-JS and server-rendered behavior.
+- Expanded deterministic validation coverage across widget states, keyboard/focus and responsive behavior, redirect paths, failure classes, and guardrails ensuring `https://www.kosmos.local` remains publicly reachable.
+
 ## 2026-03-08
 
 ### Full platform backup and restore contract
