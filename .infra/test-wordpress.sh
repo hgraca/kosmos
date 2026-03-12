@@ -2,6 +2,15 @@
 set -euo pipefail
 
 compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
+authentik_outage_started=0
+
+restore_authentik_if_needed() {
+  if [ "${authentik_outage_started}" -eq 1 ]; then
+    "${compose_cmd[@]}" start authentik >/dev/null 2>&1 || true
+  fi
+}
+
+trap restore_authentik_if_needed EXIT
 
 capture_wordpress_state() {
   "${compose_cmd[@]}" exec -T wordpress php -r '
@@ -171,6 +180,18 @@ if ! printf '%s' "${home_html}" | grep -q 'href="https://authentik.kosmos.local/
   echo "ERROR: E02-T14 failed (registration link target mismatch)."
   exit 1
 fi
+if ! printf '%s' "${home_html}" | grep -q '<label for="kosmos-menu-login-username">Username or email</label>'; then
+  echo "ERROR: E02-T14 failed (username/email label missing from login widget)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q '<label for="kosmos-menu-login-password">Password</label>'; then
+  echo "ERROR: E02-T14 failed (password label missing from login widget)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q ':focus-visible{outline:2px solid currentColor;outline-offset:2px;}'; then
+  echo "ERROR: E02-T14 failed (deterministic focus-visible style missing)."
+  exit 1
+fi
 
 nonce_value="$(printf '%s' "${home_html}" | tr '>' '\n' | grep 'name="_kosmos_menu_login_nonce"' | awk -F'value="' '{print $2}' | awk -F'"' 'NR==1 {print $1}')"
 if [ -z "${nonce_value}" ]; then
@@ -204,6 +225,10 @@ if ! printf '%s' "${failed_login_page}" | grep -q 'Login failed. Check your cred
   echo "ERROR: E02-T15 failed (canonical generic failure text missing)."
   exit 1
 fi
+if printf '%s' "${failed_login_page}" | grep -Eqi 'invalid (user(name)?|email)|user does not exist|account not found|unknown user'; then
+  echo "ERROR: E02-T15 failed (user enumeration leakage detected in failure response)."
+  exit 1
+fi
 if ! printf '%s' "${failed_login_page}" | grep -q 'name="log" type="text" autocomplete="username" value="invalid-user@example.com"'; then
   echo "ERROR: E02-T15 failed (failed login must preserve username/email field value)."
   exit 1
@@ -219,10 +244,111 @@ if [[ "${valid_login_location}" != https://www.kosmos.local/wp-login.php*action=
   echo "ERROR: E02-T15 failed (login endpoint does not delegate to WordPress OIDC flow)."
   exit 1
 fi
+if [[ "${valid_login_location}" != *redirect_to=https%3A%2F%2Fauthentik.kosmos.local%2Fif%2Fuser%2F%23%2F* ]]; then
+  echo "ERROR: E02-T15 failed (login success redirect target mismatch)."
+  exit 1
+fi
 if [[ "${valid_login_location}" == *log=* ]] || [[ "${valid_login_location}" == *pwd=* ]]; then
   echo "ERROR: E02-T15 failed (credentials leaked in OIDC delegation redirect)."
   exit 1
 fi
+
+oidc_authorize_headers="$(curl --silent --show-error --insecure --head "${valid_login_location}" | tr -d '\r')"
+oidc_authorize_location="$(printf '%s\n' "${oidc_authorize_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
+if [[ "${oidc_authorize_location}" != https://authentik.kosmos.local/* ]]; then
+  echo "ERROR: E02-T15 failed (OIDC authorize redirect target mismatch)."
+  exit 1
+fi
+
+logged_in_cookie="$(${compose_cmd[@]} exec -T wordpress php -r '
+require "/var/www/html/wp-load.php";
+$sso_login = getenv("KOSMOS_SSO_USER") ?: "";
+$user = $sso_login !== "" ? get_user_by("login", $sso_login) : false;
+if (!$user) {
+    $admins = get_users(["role" => "administrator", "number" => 1, "orderby" => "ID", "order" => "ASC"]);
+    $user = is_array($admins) && !empty($admins) ? $admins[0] : false;
+}
+if (!$user) {
+    fwrite(STDERR, "missing_admin_user\n");
+    exit(1);
+}
+$expiration = time() + 300;
+$manager = WP_Session_Tokens::get_instance((int) $user->ID);
+$token = $manager->create($expiration);
+echo LOGGED_IN_COOKIE . "=" . wp_generate_auth_cookie((int) $user->ID, $expiration, "logged_in", $token);
+')"
+if [ -z "${logged_in_cookie}" ]; then
+  echo "ERROR: E02-T15 failed (unable to generate deterministic logged-in cookie fixture)."
+  exit 1
+fi
+
+logged_in_home_html="$(curl --silent --show-error --insecure --cookie "${logged_in_cookie}" "https://www.kosmos.local/")"
+if ! printf '%s' "${logged_in_home_html}" | grep -q 'kosmos-menu-login-authenticated'; then
+  echo "ERROR: E02-T15 failed (logged-in widget state missing on frontpage return)."
+  exit 1
+fi
+if ! printf '%s' "${logged_in_home_html}" | grep -q 'Signed in as'; then
+  echo "ERROR: E02-T15 failed (logged-in identity cue missing on frontpage return)."
+  exit 1
+fi
+if printf '%s' "${logged_in_home_html}" | grep -q 'name="log"'; then
+  echo "ERROR: E02-T15 failed (logged-in widget must hide username/email input)."
+  exit 1
+fi
+if printf '%s' "${logged_in_home_html}" | grep -q 'name="pwd"'; then
+  echo "ERROR: E02-T15 failed (logged-in widget must hide password input)."
+  exit 1
+fi
+
+authentik_outage_started=1
+"${compose_cmd[@]}" stop authentik >/dev/null
+auth_backend_unavailable_status="$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" "${oidc_authorize_location}")"
+"${compose_cmd[@]}" start authentik >/dev/null
+authentik_outage_started=0
+if [ "${auth_backend_unavailable_status}" -lt 500 ] || [ "${auth_backend_unavailable_status}" -gt 599 ]; then
+  echo "ERROR: E02-T15 failed (auth backend outage simulation did not produce upstream failure status)."
+  exit 1
+fi
+
+authentik_recovery_deadline=$((SECONDS + 120))
+while true; do
+  authentik_running="$(docker inspect --format='{{.State.Running}}' authentik 2>/dev/null || true)"
+  authentik_health="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' authentik 2>/dev/null || true)"
+  if [ "${authentik_running}" = "true" ] && [ "${authentik_health}" = "healthy" ]; then
+    break
+  fi
+  if [ "${SECONDS}" -ge "${authentik_recovery_deadline}" ]; then
+    echo "ERROR: E02-T15 failed (auth backend did not recover after outage simulation)."
+    exit 1
+  fi
+  sleep 2
+done
+
+frontend_recovery_deadline=$((SECONDS + 60))
+while true; do
+  recovered_home_html="$(curl --silent --show-error --insecure "https://www.kosmos.local/" || true)"
+  if printf '%s' "${recovered_home_html}" | grep -q 'name="log"'; then
+    break
+  fi
+  if [ "${SECONDS}" -ge "${frontend_recovery_deadline}" ]; then
+    echo "ERROR: E02-T15 failed (frontpage did not recover after auth backend outage simulation)."
+    exit 1
+  fi
+  sleep 2
+done
+
+for failure_class in invalid_credentials auth_backend_unavailable callback_processing_error; do
+  failure_fixture_url="https://www.kosmos.local/?kosmos_login_error=1&kosmos_login_user=invalid-user%40example.com&kosmos_login_error_class=${failure_class}"
+  class_failure_page="$(curl --silent --show-error --insecure "${failure_fixture_url}")"
+  if ! printf '%s' "${class_failure_page}" | grep -q 'Login failed. Check your credentials and try again.'; then
+    echo "ERROR: E02-T15 failed (${failure_class} fixture did not render canonical failure text)."
+    exit 1
+  fi
+  if printf '%s' "${class_failure_page}" | grep -Eqi 'invalid (user(name)?|email)|user does not exist|account not found|unknown user|openid connect error'; then
+    echo "ERROR: E02-T15 failed (${failure_class} fixture leaked provider-specific error details)."
+    exit 1
+  fi
+done
 
 nextcloud_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/")"
 if [[ "${nextcloud_effective_url}" != https://authentik.kosmos.local/* ]]; then
