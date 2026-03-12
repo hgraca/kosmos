@@ -59,6 +59,7 @@ open:
 	$(MAKE) show-sso-user
 
 build:
+	$(MAKE) .init-folders
 	$(MAKE) .init-openbao-runtime-env
 	$(MAKE) date
 	@set -euo pipefail; \
