@@ -56,6 +56,7 @@ up:
 	$(MAKE) show-sso-user
 
 build:
+	$(MAKE) date
 	@set -euo pipefail; \
 		if [ -n "$(PROFILE)" ]; then \
 			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml --profile "$(PROFILE)" up -d --wait --scale wordpress-bootstrap=0; \
@@ -74,7 +75,10 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: purge .test-compose .test-policy .test-secrets build .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
+test: date purge .test-compose .test-policy .test-secrets build .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
+
+date:
+	date +"%Y-%m-%d-%H:%M:%S"
 
 config:
 	docker compose --env-file .env -f .infra/docker-compose.yml config
