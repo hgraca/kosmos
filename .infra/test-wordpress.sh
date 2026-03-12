@@ -146,6 +146,84 @@ if [[ "${wp_login_location}" != https://authentik.kosmos.local/* ]] && [ -z "${w
   exit 1
 fi
 
+home_html="$(curl --silent --show-error --insecure "https://www.kosmos.local/")"
+if ! printf '%s' "${home_html}" | grep -q 'name="log"'; then
+  echo "ERROR: E02-T14 failed (username/email input missing from frontpage login widget)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q 'name="pwd"'; then
+  echo "ERROR: E02-T14 failed (password input missing from frontpage login widget)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -qi 'method="post"'; then
+  echo "ERROR: E02-T14 failed (login widget must submit via POST)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q 'action="https://www.kosmos.local/?kosmos_menu_login=1"'; then
+  echo "ERROR: E02-T14 failed (deterministic login endpoint mismatch)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q 'name="_kosmos_menu_login_nonce"'; then
+  echo "ERROR: E02-T14 failed (CSRF nonce missing from login widget)."
+  exit 1
+fi
+if ! printf '%s' "${home_html}" | grep -q 'href="https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=%2Fif%2Fuser%2F%23%2F"'; then
+  echo "ERROR: E02-T14 failed (registration link target mismatch)."
+  exit 1
+fi
+
+nonce_value="$(printf '%s' "${home_html}" | tr '>' '\n' | grep 'name="_kosmos_menu_login_nonce"' | awk -F'value="' '{print $2}' | awk -F'"' 'NR==1 {print $1}')"
+if [ -z "${nonce_value}" ]; then
+  echo "ERROR: E02-T15 failed (unable to parse login widget nonce)."
+  exit 1
+fi
+
+menu_login_get_status="$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" "https://www.kosmos.local/?kosmos_menu_login=1")"
+if [ "${menu_login_get_status}" -ne 405 ]; then
+  echo "ERROR: E02-T15 failed (login endpoint must reject non-POST methods)."
+  exit 1
+fi
+
+invalid_login_headers="$(curl --silent --show-error --insecure --request POST --data 'log=invalid-user@example.com&pwd=invalid-pass' --dump-header - --output /dev/null "https://www.kosmos.local/?kosmos_menu_login=1" | tr -d '\r')"
+invalid_login_location="$(printf '%s\n' "${invalid_login_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
+if [[ "${invalid_login_location}" != https://www.kosmos.local/?kosmos_login_error=1* ]]; then
+  echo "ERROR: E02-T15 failed (invalid login must redirect to generic failure state)."
+  exit 1
+fi
+if [[ "${invalid_login_location}" != *kosmos_login_user=invalid-user%40example.com* ]]; then
+  echo "ERROR: E02-T15 failed (failed login must preserve username/email only)."
+  exit 1
+fi
+if [[ "${invalid_login_location}" == *log=* ]] || [[ "${invalid_login_location}" == *pwd=* ]]; then
+  echo "ERROR: E02-T15 failed (credentials leaked in invalid login redirect)."
+  exit 1
+fi
+
+failed_login_page="$(curl --silent --show-error --insecure "https://www.kosmos.local/?kosmos_login_error=1")"
+if ! printf '%s' "${failed_login_page}" | grep -q 'Login failed. Check your credentials and try again.'; then
+  echo "ERROR: E02-T15 failed (canonical generic failure text missing)."
+  exit 1
+fi
+if ! printf '%s' "${failed_login_page}" | grep -q 'name="log" type="text" autocomplete="username" value="invalid-user@example.com"'; then
+  echo "ERROR: E02-T15 failed (failed login must preserve username/email field value)."
+  exit 1
+fi
+if printf '%s' "${failed_login_page}" | grep -q 'name="pwd" type="password"[^>]*value='; then
+  echo "ERROR: E02-T15 failed (failed login must not repopulate password field)."
+  exit 1
+fi
+
+valid_login_headers="$(curl --silent --show-error --insecure --request POST --data-urlencode "_kosmos_menu_login_nonce=${nonce_value}" --data-urlencode 'log=invalid-user@example.com' --data-urlencode 'pwd=invalid-pass' --data-urlencode 'redirect_to=https://www.kosmos.local/' --dump-header - --output /dev/null "https://www.kosmos.local/?kosmos_menu_login=1" | tr -d '\r')"
+valid_login_location="$(printf '%s\n' "${valid_login_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
+if [[ "${valid_login_location}" != https://www.kosmos.local/wp-login.php*action=openid-connect-authorize* ]]; then
+  echo "ERROR: E02-T15 failed (login endpoint does not delegate to WordPress OIDC flow)."
+  exit 1
+fi
+if [[ "${valid_login_location}" == *log=* ]] || [[ "${valid_login_location}" == *pwd=* ]]; then
+  echo "ERROR: E02-T15 failed (credentials leaked in OIDC delegation redirect)."
+  exit 1
+fi
+
 nextcloud_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/")"
 if [[ "${nextcloud_effective_url}" != https://authentik.kosmos.local/* ]]; then
   echo "ERROR: E02-T05 failed (nextcloud auth policy regressed)."
@@ -193,4 +271,4 @@ if ! grep -qi 'compliance' README.md || ! grep -qi 'backup' README.md || ! grep 
   exit 1
 fi
 
-echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13)."
+echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T15)."
