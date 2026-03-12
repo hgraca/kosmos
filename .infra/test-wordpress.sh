@@ -190,7 +190,7 @@ if [[ "${invalid_login_location}" != https://www.kosmos.local/?kosmos_login_erro
   echo "ERROR: E02-T15 failed (invalid login must redirect to generic failure state)."
   exit 1
 fi
-if [[ "${invalid_login_location}" != *kosmos_login_user=invalid-user%40example.com* ]]; then
+if [[ "${invalid_login_location}" != *kosmos_login_user=invalid-user%40example.com* ]] && [[ "${invalid_login_location}" != *kosmos_login_user=invalid-user@example.com* ]]; then
   echo "ERROR: E02-T15 failed (failed login must preserve username/email only)."
   exit 1
 fi
@@ -199,7 +199,7 @@ if [[ "${invalid_login_location}" == *log=* ]] || [[ "${invalid_login_location}"
   exit 1
 fi
 
-failed_login_page="$(curl --silent --show-error --insecure "https://www.kosmos.local/?kosmos_login_error=1")"
+failed_login_page="$(curl --silent --show-error --insecure "${invalid_login_location}")"
 if ! printf '%s' "${failed_login_page}" | grep -q 'Login failed. Check your credentials and try again.'; then
   echo "ERROR: E02-T15 failed (canonical generic failure text missing)."
   exit 1
