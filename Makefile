@@ -80,7 +80,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: date purge .test-compose .test-policy .test-secrets build .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
+test: date purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
 
 date:
 	date +"%Y-%m-%d-%H:%M:%S"
@@ -1019,8 +1019,8 @@ show-sso-user:
 		sh -c 'chown -R 999:999 /mariadb'
 
 .init-local-certificates:  ## Generate local certificates
-	if [ ! -d ${CERTIFICATES_LOCATION} ]; then \
-		echo "Certificates don't exist, will create them at: ${CERTIFICATES_LOCATION}"; \
+	if [ ! -f ${CERTIFICATES_LOCATION}/wildcard.local.pem ] || [ ! -f ${CERTIFICATES_LOCATION}/wildcard.local.key.pem ]; then \
+		echo "Certificates missing, will create them at: ${CERTIFICATES_LOCATION}"; \
 		mkdir -p ${CERTIFICATES_LOCATION}; \
 		mkcert \
 			-cert-file ${CERTIFICATES_LOCATION}/wildcard.local.pem \
