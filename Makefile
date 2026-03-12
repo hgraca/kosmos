@@ -43,7 +43,10 @@ epic:
 rebuild: purge build
 
 up:
-	$(MAKE) .build
+	$(MAKE) build
+	$(MAKE) open
+
+open:
 	xdg-open "https://kosmos.local"
 	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
