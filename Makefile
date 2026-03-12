@@ -996,6 +996,7 @@ show-sso-user:
 	mkdir -p $(STORAGE_PATH)/crowdsec/config
 
 	mkdir -p $(STORAGE_PATH)/logs
+	mkdir -p $(CERTIFICATES_LOCATION)
 
 .init-nextcloud-autoconfig:
 	docker run --rm \
