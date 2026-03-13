@@ -14,7 +14,7 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 - WordPress admin routes (`/wp-admin`, `/wp-login.php`) are protected by Authentik forward auth.
 - Authentik tile `Kosmos WordPress Admin` opens `https://www.kosmos.local/wp-admin/` with automatic SSO user mapping.
 - WordPress baseline content/theme/menu is bootstrapped automatically by `.infra/wordpress/bootstrap-wordpress.sh` and tracked with option `kosmos_bootstrap_version`.
-- WordPress installs and activates manifest-pinned plugins during bootstrap (`openid-connect-generic` and `login-logout-menu`, the WordPress.org artifact used for WP Menu Login) and configures OpenID Connect Generic against Authentik using `AUTHENTIK_WORDPRESS_CLIENT_ID` / `AUTHENTIK_WORDPRESS_CLIENT_SECRET`.
+- WordPress installs and activates manifest-pinned plugins during bootstrap (`openid-connect-generic` and `login-logout-menu`) and configures OpenID Connect Generic against Authentik using `AUTHENTIK_WORDPRESS_CLIENT_ID` / `AUTHENTIK_WORDPRESS_CLIENT_SECRET`.
 - SSO bootstrap is automatic on `make build`: Authentik creates the default user (`KOSMOS_SSO_*`) and OIDC apps for Nextcloud/Forgejo/MinIO/OpenBao/WordPress, then Kosmos configures the services to use Authentik.
 - Optional: tune Nextcloud `config.php` with the settings below.
 - Authentik (admin): open `https://authentik.kosmos.local`, log in with `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD`, enable MFA, then manage additional providers/apps as needed.
@@ -49,25 +49,14 @@ This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target)
 ## WordPress compliance and operations runbook
 
 - Compliance gate inputs are versioned at `.infra/wordpress/vendor/unibiz/manifest.env` and `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
-- Bootstrap fails closed if Unibiz SPDX/source/checksum metadata is missing or mismatched.
+- Bootstrap fails closed if managed theme SPDX/source/checksum metadata is missing or mismatched.
 - Epic 02 MVP plugin policy is deterministic: only manifest-declared managed plugins are active (`openid-connect-generic`, `login-logout-menu`), and bundled `akismet` and `hello` remain inactive.
 
-### Frontpage login widget behavior and constraints
+### Frontpage navigation and login behavior
 
 - Frontpage scope: `https://www.kosmos.local` remains publicly reachable and must not be globally SSO-protected.
-- Logged-out menu behavior: the widget shows username/email and password inputs plus login and registration actions.
-- Login endpoint contract: submit only to `https://www.kosmos.local/?kosmos_menu_login=1` via `POST` with a WordPress nonce; authentication is delegated to OIDC (no local password-auth path).
-- Login success redirect: `https://authentik.kosmos.local/if/user/#/`.
-- Registration link destination: `https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=%2Fif%2Fuser%2F%23%2F`.
-- Logged-in menu behavior: hide credential inputs and show authenticated menu state; logout from the menu posts to `https://www.kosmos.local/?kosmos_menu_logout=1` and redirects to `https://www.kosmos.local`.
-- Canonical generic login failure text (all failure classes): `Login failed. Check your credentials and try again.`
-- Canonical registration-unavailable text: `Registration is currently unavailable. Please try again later.`
-
-| Frontpage state | Menu/widget behavior | User-visible message | Redirect/link target |
-| --- | --- | --- | --- |
-| Logged-out (normal) | Show username/email + password + login + registration link | None | Login submit: `POST https://www.kosmos.local/?kosmos_menu_login=1`; registration link: `https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=%2Fif%2Fuser%2F%23%2F` |
-| Failure/unavailable | Keep widget available; preserve username/email; clear password; no raw provider details | `Login failed. Check your credentials and try again.` or `Registration is currently unavailable. Please try again later.` | Retry uses same deterministic login endpoint; registration keeps same destination |
-| Logged-in | Hide credential inputs; show authenticated menu and deterministic logout action | None | Logout: `POST https://www.kosmos.local/?kosmos_menu_logout=1` then redirect to `https://www.kosmos.local` |
+- WordPress admin routes (`/wp-admin`, `/wp-login.php`) remain protected by Authentik forward auth.
+- Theme/header/menu rendering is controlled by the active WordPress theme and `Appearance -> Menus`; bootstrap does not inject hardcoded login/menu/header markup.
 
 ### Backup and recovery runbook
 
@@ -141,15 +130,15 @@ make restore-minio-sso-launcher
 - Restore DB snapshot in a maintenance window if managed page/menu data is lost.
 - Re-run `make build` (or `.init-wordpress-bootstrap`) to reapply deterministic managed state.
 - Validate with `make test` and confirm:
-  - required slugs/menu contract,
+  - required page slug contract,
   - public/protected route behavior,
-  - active Unibiz theme + plugin scope determinism.
+  - active SAAS Software Technology theme + plugin scope determinism.
 
-### Unibiz version bump workflow
+### Managed theme version bump workflow
 
-1. Update Unibiz version/source/checksum/SPDX in `.infra/wordpress/vendor/unibiz/manifest.env`.
+1. Update managed theme version/source/checksum/SPDX in `.infra/wordpress/vendor/unibiz/manifest.env`.
 2. Update evidence row in `.infra/wordpress/vendor/licenses/unibiz-and-plugins.csv`.
-3. Keep the stock Unibiz theme active (no custom child-theme override).
+3. Keep the stock `saas-software-technology` theme active.
 4. Bump `WORDPRESS_BOOTSTRAP_VERSION` in `.infra/docker-compose.yml` and rerun `make test`.
 
 ### Plugin version bump workflow

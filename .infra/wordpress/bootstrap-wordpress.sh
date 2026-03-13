@@ -14,7 +14,8 @@ SCRIPT_START_EPOCH="$(date +%s)"
 BOOTSTRAP_ROOT="${WORDPRESS_BOOTSTRAP_ROOT:-/bootstrap}"
 VENDOR_MANIFEST_PATH="${BOOTSTRAP_ROOT}/vendor/unibiz/manifest.env"
 VENDOR_LICENSE_LEDGER_PATH="${BOOTSTRAP_ROOT}/vendor/licenses/unibiz-and-plugins.csv"
-UNIBIZ_ARTIFACT_PATH="/tmp/unibiz.zip"
+MANAGED_THEME_SLUG="${WORDPRESS_THEME_SLUG:-saas-software-technology}"
+THEME_ARTIFACT_PATH="/tmp/managed-theme.zip"
 SEED_CONTENT_DIR="${BOOTSTRAP_ROOT}/bootstrap/seed-content"
 MANAGED_PAGE_SLUGS="home,platform,pricing,security,contact"
 
@@ -132,12 +133,12 @@ verify_foss_compliance() {
   require_manifest_field UNIBIZ_ZIP_SHA256
   require_manifest_field UNIBIZ_LICENSE_SPDX
 
-  validate_component_record "unibiz" "${UNIBIZ_VERSION}" "${UNIBIZ_LICENSE_SPDX}" "${UNIBIZ_SOURCE_URL}"
+  validate_component_record "${MANAGED_THEME_SLUG}" "${UNIBIZ_VERSION}" "${UNIBIZ_LICENSE_SPDX}" "${UNIBIZ_SOURCE_URL}"
 
-  if ! curl -fsSL "${UNIBIZ_SOURCE_URL}" -o "${UNIBIZ_ARTIFACT_PATH}"; then
-    fail "unibiz_download_failed"
+  if ! curl -fsSL "${UNIBIZ_SOURCE_URL}" -o "${THEME_ARTIFACT_PATH}"; then
+    fail "managed_theme_download_failed"
   fi
-  verify_checksum "${UNIBIZ_ARTIFACT_PATH}" "${UNIBIZ_ZIP_SHA256}"
+  verify_checksum "${THEME_ARTIFACT_PATH}" "${UNIBIZ_ZIP_SHA256}"
 
   local declared_plugins
   declared_plugins="${DECLARED_PLUGINS:-}"
@@ -164,13 +165,13 @@ verify_foss_compliance() {
   fi
 }
 
-ensure_unibiz_theme() {
-  retry_step unibiz_install run_wp theme install "${UNIBIZ_ARTIFACT_PATH}" --force
+ensure_managed_theme() {
+  retry_step managed_theme_install run_wp theme install "${THEME_ARTIFACT_PATH}" --force
 
   local installed_version
-  installed_version="$(run_wp theme get unibiz --field=version)"
+  installed_version="$(run_wp theme get "${MANAGED_THEME_SLUG}" --field=version)"
   if [ "${installed_version}" != "${UNIBIZ_VERSION}" ]; then
-    fail "unibiz_version_mismatch"
+    fail "managed_theme_version_mismatch"
   fi
 }
 
@@ -451,42 +452,6 @@ ensure_page_from_template() {
   ensure_page "${slug}" "${title}" "${content}"
 }
 
-sync_managed_menu_items() {
-  local menu_id="$1"
-  local home_id="$2"
-  local platform_id="$3"
-  local pricing_id="$4"
-  local security_id="$5"
-  local contact_id="$6"
-  local item_ids
-
-  item_ids="$(run_wp menu item list "${menu_id}" --format=ids 2>/dev/null || true)"
-  if [ -n "${item_ids}" ]; then
-    printf '%s\n' "${item_ids}" | tr ' ' '\n' | awk 'NF' | while read -r item_id; do
-      run_wp post delete "${item_id}" --force >/dev/null
-    done
-  fi
-
-  run_wp menu item add-post "${menu_id}" "${home_id}" >/dev/null
-  run_wp menu item add-post "${menu_id}" "${platform_id}" >/dev/null
-  run_wp menu item add-post "${menu_id}" "${pricing_id}" >/dev/null
-  run_wp menu item add-post "${menu_id}" "${security_id}" >/dev/null
-  run_wp menu item add-post "${menu_id}" "${contact_id}" >/dev/null
-}
-
-ensure_menu() {
-  local menu_name="$1"
-  local menu_id
-
-  menu_id="$(run_wp menu list --format=csv --fields=term_id,name |
-    awk -F, -v menu_name="${menu_name}" 'NR > 1 {gsub(/\r|"/, "", $0); if ($2 == menu_name) {print $1; exit}}')"
-  if [ -z "${menu_id}" ]; then
-    menu_id="$(run_wp menu create "${menu_name}" --porcelain)"
-  fi
-
-  printf '%s' "${menu_id}"
-}
-
 ensure_authentik_mu_plugin() {
   local mu_plugins_dir="/var/www/html/wp-content/mu-plugins"
   local plugin_path="${mu_plugins_dir}/kosmos-authentik-sso.php"
@@ -649,248 +614,9 @@ PHP
   chmod 0644 "${plugin_path}"
 }
 
-ensure_menu_login_mu_plugin() {
-  local mu_plugins_dir="/var/www/html/wp-content/mu-plugins"
-  local plugin_path="${mu_plugins_dir}/kosmos-menu-login-widget.php"
-
-  mkdir -p "${mu_plugins_dir}"
-  cat >"${plugin_path}" <<'PHP'
-<?php
-if (!defined('ABSPATH')) {
-    exit;
-}
-
-const KOSMOS_MENU_LOGIN_REGISTRATION_URL = 'https://authentik.kosmos.local/if/flow/default-authentication-flow/?next=%2Fif%2Fuser%2F%23%2F';
-const KOSMOS_MENU_LOGIN_FAILURE_TEXT = 'Login failed. Check your credentials and try again.';
-const KOSMOS_MENU_LOGIN_REGISTRATION_UNAVAILABLE_TEXT = 'Registration is currently unavailable. Please try again later.';
-const KOSMOS_MENU_LOGIN_SUCCESS_REDIRECT_URL = 'https://authentik.kosmos.local/if/user/#/';
-
-function kosmos_menu_login_widget_endpoint_url() {
-    return home_url('/?kosmos_menu_login=1');
-}
-
-function kosmos_menu_login_widget_is_target_menu($args) {
-    $theme_location = (string) ($args->theme_location ?? '');
-    if ($theme_location === 'primary') {
-        return true;
-    }
-
-    $menu_name = '';
-    if (isset($args->menu) && is_object($args->menu) && isset($args->menu->name)) {
-        $menu_name = (string) $args->menu->name;
-    }
-
-    return $menu_name === 'Kosmos Primary';
-}
-
-add_filter('query_vars', static function ($vars) {
-    $vars[] = 'kosmos_menu_login';
-    $vars[] = 'kosmos_menu_logout';
-    $vars[] = 'kosmos_login_error';
-    $vars[] = 'kosmos_login_user';
-    return $vars;
-});
-
-add_filter('login_logout_menu_register', static function () {
-    return KOSMOS_MENU_LOGIN_REGISTRATION_URL;
-});
-
-add_action('template_redirect', static function () {
-    if ((string) get_query_var('kosmos_menu_logout') === '1') {
-        if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
-            status_header(405);
-            header('Allow: POST');
-            nocache_headers();
-            exit;
-        }
-
-        $logout_nonce = isset($_POST['_kosmos_menu_logout_nonce'])
-            ? sanitize_text_field(wp_unslash((string) $_POST['_kosmos_menu_logout_nonce']))
-            : '';
-        if (wp_verify_nonce($logout_nonce, 'kosmos_menu_logout_submit')) {
-            wp_logout();
-        }
-
-        wp_safe_redirect(home_url('/'), 303);
-        exit;
-    }
-
-    if ((string) get_query_var('kosmos_menu_login') !== '1') {
-        return;
-    }
-
-    if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
-        status_header(405);
-        header('Allow: POST');
-        nocache_headers();
-        exit;
-    }
-
-    $nonce = isset($_POST['_kosmos_menu_login_nonce'])
-        ? sanitize_text_field(wp_unslash((string) $_POST['_kosmos_menu_login_nonce']))
-        : '';
-    $username = isset($_POST['log'])
-        ? sanitize_text_field(wp_unslash((string) $_POST['log']))
-        : '';
-    $password = isset($_POST['pwd'])
-        ? (string) wp_unslash($_POST['pwd'])
-        : '';
-
-    if (!wp_verify_nonce($nonce, 'kosmos_menu_login_submit') || $username === '' || $password === '') {
-        $failure_query = ['kosmos_login_error' => '1'];
-        if ($username !== '') {
-            $failure_query['kosmos_login_user'] = $username;
-        }
-        $failure_url = add_query_arg($failure_query, home_url('/'));
-        wp_safe_redirect($failure_url, 303);
-        exit;
-    }
-
-    $oidc_login_url = wp_login_url(KOSMOS_MENU_LOGIN_SUCCESS_REDIRECT_URL);
-    $oidc_login_url = add_query_arg('action', 'openid-connect-authorize', $oidc_login_url);
-    wp_safe_redirect($oidc_login_url, 303);
-    exit;
-}, 0);
-
-function kosmos_menu_login_widget_markup() {
-    $endpoint_url = kosmos_menu_login_widget_endpoint_url();
-    $logout_endpoint_url = home_url('/?kosmos_menu_logout=1');
-    $registration_url = KOSMOS_MENU_LOGIN_REGISTRATION_URL;
-    $is_registration_available = wp_http_validate_url($registration_url);
-
-    $message_html = '';
-    $query_login_error = isset($_GET['kosmos_login_error'])
-        ? sanitize_text_field(wp_unslash((string) $_GET['kosmos_login_error']))
-        : '';
-    $query_login_user = isset($_GET['kosmos_login_user'])
-        ? sanitize_text_field(wp_unslash((string) $_GET['kosmos_login_user']))
-        : '';
-    $username_value = (string) get_query_var('kosmos_login_user');
-    if ($username_value === '') {
-        $username_value = $query_login_user;
-    }
-
-    if ((string) get_query_var('kosmos_login_error') === '1' || $query_login_error === '1') {
-        $message_html = sprintf(
-            '<p class="kosmos-menu-login-message" role="alert" aria-live="polite">%s</p>',
-            esc_html(KOSMOS_MENU_LOGIN_FAILURE_TEXT)
-        );
-    }
-
-    if (!$is_registration_available) {
-        $message_html .= sprintf(
-            '<p class="kosmos-menu-login-message" role="alert" aria-live="polite">%s</p>',
-            esc_html(KOSMOS_MENU_LOGIN_REGISTRATION_UNAVAILABLE_TEXT)
-        );
-    }
-
-    $registration_markup = $is_registration_available
-        ? sprintf(
-            '<a class="kosmos-menu-login-register" href="%s">%s</a>',
-            esc_url($registration_url),
-            esc_html__('Registration', 'login-logout-menu')
-        )
-        : '<span class="kosmos-menu-login-register-unavailable">Registration</span>';
-
-    if (is_user_logged_in()) {
-        $current_user = wp_get_current_user();
-        $display_name = trim((string) ($current_user->display_name ?? ''));
-        if ($display_name === '') {
-            $display_name = trim((string) ($current_user->user_login ?? ''));
-        }
-        if ($display_name === '') {
-            $display_name = esc_html__('Authenticated user', 'login-logout-menu');
-        }
-
-        $identity_secondary = trim((string) ($current_user->user_email ?? ''));
-
-        $markup = '<div class="menu-item-kosmos-login-widget">';
-        $markup .= '<div class="kosmos-menu-login-authenticated" aria-live="polite">';
-        $markup .= '<p class="kosmos-menu-login-identity-label">Signed in as</p>';
-        $markup .= '<p class="kosmos-menu-login-identity-name">' . esc_html($display_name) . '</p>';
-        if ($identity_secondary !== '') {
-            $markup .= '<p class="kosmos-menu-login-identity-secondary">' . esc_html($identity_secondary) . '</p>';
-        }
-        $markup .= '<a class="kosmos-menu-login-dashboard" href="' . esc_url(KOSMOS_MENU_LOGIN_SUCCESS_REDIRECT_URL) . '">Open dashboard</a>';
-        $markup .= '<form class="kosmos-menu-logout-form" method="post" action="' . esc_url($logout_endpoint_url) . '">';
-        $markup .= wp_nonce_field('kosmos_menu_logout_submit', '_kosmos_menu_logout_nonce', true, false);
-        $markup .= '<button type="submit">Logout</button>';
-        $markup .= '</form>';
-        $markup .= '</div>';
-        $markup .= '</div>';
-
-        return $markup;
-    }
-
-    $markup = '<div class="menu-item-kosmos-login-widget">';
-    $markup .= '<form class="kosmos-menu-login-form" method="post" action="' . esc_url($endpoint_url) . '">';
-    $markup .= '<label for="kosmos-menu-login-username">Username or email</label>';
-    $markup .= '<input id="kosmos-menu-login-username" name="log" type="text" autocomplete="username" value="' . esc_attr($username_value) . '" required />';
-    $markup .= '<label for="kosmos-menu-login-password">Password</label>';
-    $markup .= '<input id="kosmos-menu-login-password" name="pwd" type="password" autocomplete="current-password" required />';
-    $markup .= wp_nonce_field('kosmos_menu_login_submit', '_kosmos_menu_login_nonce', true, false);
-    $markup .= '<input type="hidden" name="redirect_to" value="' . esc_url(KOSMOS_MENU_LOGIN_SUCCESS_REDIRECT_URL) . '" />';
-    $markup .= '<button type="submit">Login</button>';
-    $markup .= $registration_markup;
-    $markup .= $message_html;
-    $markup .= '</form>';
-    $markup .= '</div>';
-
-    return $markup;
-}
-
-add_action('template_redirect', static function () {
-    if (
-        is_admin()
-        || (string) get_query_var('kosmos_menu_login') === '1'
-        || (string) get_query_var('kosmos_menu_logout') === '1'
-    ) {
-        return;
-    }
-
-    ob_start(static function ($html) {
-        $widget_markup = kosmos_menu_login_widget_markup();
-        if ($widget_markup === '') {
-            return $html;
-        }
-
-        $nav_close_pos = stripos($html, '</nav>');
-        if ($nav_close_pos !== false) {
-            return substr_replace($html, $widget_markup . '</nav>', $nav_close_pos, 6);
-        }
-
-        $header_close_pos = stripos($html, '</header>');
-        if ($header_close_pos !== false) {
-            return substr_replace($html, $widget_markup . '</header>', $header_close_pos, 9);
-        }
-
-        return $widget_markup . $html;
-    });
-}, 1);
-
-add_action('wp_head', static function () {
-    if (is_admin()) {
-        return;
-    }
-
-    echo '<style id="kosmos-menu-login-widget-css">';
-    echo '.menu-item-kosmos-login-widget{display:block;width:100%;}';
-    echo '.kosmos-menu-login-form,.kosmos-menu-login-authenticated{display:grid;gap:0.4rem;max-width:17rem;min-height:13.5rem;align-content:start;}';
-    echo '.kosmos-menu-login-authenticated p{margin:0;}';
-    echo '.kosmos-menu-login-identity-label{font-size:0.875rem;opacity:0.85;}';
-    echo '.kosmos-menu-login-identity-name{font-weight:600;word-break:break-word;}';
-    echo '.kosmos-menu-login-identity-secondary{font-size:0.875rem;word-break:break-word;}';
-    echo '.kosmos-menu-login-form input,.kosmos-menu-login-form button,.kosmos-menu-login-register,.kosmos-menu-login-dashboard,.kosmos-menu-logout-form button{font:inherit;}';
-    echo '.kosmos-menu-login-form input,.kosmos-menu-login-form button,.kosmos-menu-logout-form button{padding:0.45rem 0.6rem;}';
-    echo '.kosmos-menu-login-dashboard{display:inline-block;padding:0.45rem 0.6rem;text-decoration:none;border:1px solid currentColor;}';
-    echo '.kosmos-menu-logout-form{margin:0;}';
-    echo '.kosmos-menu-login-form :focus-visible{outline:2px solid currentColor;outline-offset:2px;}';
-    echo '.kosmos-menu-login-authenticated :focus-visible{outline:2px solid currentColor;outline-offset:2px;}';
-    echo '.kosmos-menu-login-message{margin:0.2rem 0 0;}';
-    echo '</style>';
-});
-PHP
-  chmod 0644 "${plugin_path}"
+remove_legacy_menu_login_mu_plugin() {
+  local legacy_plugin_path="/var/www/html/wp-content/mu-plugins/kosmos-menu-login-widget.php"
+  rm -f "${legacy_plugin_path}"
 }
 
 ensure_sso_admin_user() {
@@ -964,12 +690,15 @@ main() {
       --skip-email
   fi
 
-  ensure_unibiz_theme
-  retry_step unibiz_activate run_wp theme activate unibiz
+  ensure_managed_theme
+  retry_step managed_theme_activate run_wp theme activate "${MANAGED_THEME_SLUG}"
+  if [ "${MANAGED_THEME_SLUG}" != "unibiz" ]; then
+    run_wp theme delete unibiz --quiet >/dev/null 2>&1 || true
+  fi
   ensure_required_plugins
 
   retry_step install_mu_plugin ensure_authentik_mu_plugin
-  retry_step menu_login_mu_plugin ensure_menu_login_mu_plugin
+  retry_step remove_legacy_menu_login_mu_plugin remove_legacy_menu_login_mu_plugin
   retry_step sso_admin_user ensure_sso_admin_user
 
   home_id="$(ensure_page_from_template "home" "${SEED_CONTENT_DIR}/home.json")"
@@ -980,15 +709,6 @@ main() {
 
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
-
-  menu_name="Kosmos Primary"
-  menu_id="$(retry_step create_menu ensure_menu "${menu_name}")"
-
-  menu_location="$(run_wp eval '$locations = get_registered_nav_menus(); if (isset($locations["primary"])) { echo "primary"; } elseif (!empty($locations)) { $keys = array_keys($locations); echo $keys[0]; }')"
-  if [ -n "${menu_location}" ]; then
-    retry_step menu_location run_wp menu location assign "${menu_id}" "${menu_location}"
-  fi
-  retry_step menu_sync sync_managed_menu_items "${menu_id}" "${home_id}" "${platform_id}" "${pricing_id}" "${security_id}" "${contact_id}"
 
   retry_step sentinel run_wp option update kosmos_bootstrap_version "${BOOTSTRAP_VERSION}"
 
