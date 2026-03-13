@@ -40,14 +40,43 @@ epic:
 	bash .ai/team/po_monitor.sh &
 	opencode --agent Product_Owner > "Execute the workflow as described in .ai/team/TEAM_FLOW.md for the task described in EPIC.no-vcs.md"
 
-rebuild: purge .up
+rebuild: purge build
 
 up:
 	$(MAKE) build
 	$(MAKE) open
 
+build:
+	$(MAKE) .init-hosts
+	$(MAKE) .init-folders
+	$(MAKE) .init-nextcloud-autoconfig
+	$(MAKE) .init-nextcloud-config
+	$(MAKE) .init-nextcloud-permissions
+	$(MAKE) .init-wordpress-permissions
+	$(MAKE) .init-local-certificates
+	$(MAKE) .init-crowdsec-bouncer
+	$(MAKE) .init-openbao-runtime-env
+	$(MAKE) .init-coolify-runtime-env
+	$(MAKE) .init-db
+	@set -euo pipefail; \
+		if [ -n "$(PROFILE)" ]; then \
+			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml --profile "$(PROFILE)" up -d --wait --scale wordpress-bootstrap=0; \
+		else \
+			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0; \
+		fi
+	$(MAKE) .init-sso
+	$(MAKE) .init-coolify-runtime-env
+	$(MAKE) .init-wordpress-bootstrap
+	$(MAKE) .init-coolify-user
+	$(MAKE) .patch-coolify
+	$(MAKE) .init-k8s
+	$(MAKE) .init-nextcloud-mail
+	$(MAKE) .init-nextcloud-calendar
+	$(MAKE) .init-nextcloud-office
+
 open:
 	xdg-open "https://kosmos.local"
+	xdg-open "https://kosmos.local/wp-admin"
 	xdg-open "http://authentik.kosmos.local"
 	xdg-open "http://traefik.kosmos.local"
 	@if [ -n "$${MAILPIT_UI_USER:-}" ] && [ -n "$${MAILPIT_UI_PASSWORD:-}" ]; then \
@@ -57,18 +86,6 @@ open:
 	fi
 	sleep 3
 	$(MAKE) show-sso-user
-
-build:
-	$(MAKE) .init-folders
-	$(MAKE) .init-wordpress-permissions
-	$(MAKE) .init-openbao-runtime-env
-	$(MAKE) date
-	@set -euo pipefail; \
-		if [ -n "$(PROFILE)" ]; then \
-			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml --profile "$(PROFILE)" up -d --wait --scale wordpress-bootstrap=0; \
-		else \
-			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0; \
-		fi
 
 down:
 	docker compose --env-file .env -f .infra/docker-compose.yml down --remove-orphans
@@ -81,7 +98,7 @@ purge:
 	rm -rf ${CERTIFICATES_LOCATION}
 	bash .infra/crowdsec/clear-crowdsec-bouncer-key.sh
 
-test: date purge .test-compose .test-policy .test-secrets .up .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
+test: date purge .test-compose .test-policy .test-secrets build .test-urls .test-nextcloud .test-wordpress .test-wordpress-migration-rollback .test-sso .test-k8s .test-backup-contract .test-e2e
 
 date:
 	date +"%Y-%m-%d-%H:%M:%S"
@@ -895,31 +912,6 @@ show-sso-user:
 ########################################################################################################################
 # Hidden
 #
-
-.up:
-	$(MAKE) .init-hosts
-	$(MAKE) .init-folders
-	$(MAKE) .init-nextcloud-autoconfig
-	$(MAKE) .init-nextcloud-config
-	$(MAKE) .init-nextcloud-permissions
-	$(MAKE) .init-local-certificates
-	$(MAKE) .init-crowdsec-bouncer
-	$(MAKE) .init-openbao-runtime-env
-	$(MAKE) .init-coolify-runtime-env
-	$(MAKE) .init-db
-
-	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0
-	$(MAKE) .init-sso
-	$(MAKE) .init-coolify-runtime-env
-	env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0
-	$(MAKE) .init-wordpress-bootstrap
-	$(MAKE) .init-coolify-user
-	$(MAKE) .patch-coolify
-	$(MAKE) .init-k8s
-	$(MAKE) .init-nextcloud-mail
-	$(MAKE) .init-nextcloud-calendar
-	$(MAKE) .init-nextcloud-office
-
 .init-openbao-runtime-env:
 	@mkdir -p $(STORAGE_PATH)/openbao
 	@if [ ! -f $(RUNTIME_ENV_FILE) ]; then \
@@ -1014,7 +1006,6 @@ show-sso-user:
 .init-nextcloud-permissions:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
 		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
-	$(MAKE) .init-wordpress-permissions
 	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
 		sh -c 'chown -R 999:999 /wordpress/db'
 	docker run --rm -v $(STORAGE_PATH)/mariadb:/mariadb alpine:3.20.3 \
