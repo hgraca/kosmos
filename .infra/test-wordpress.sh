@@ -6,7 +6,7 @@ compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
 capture_wordpress_state() {
   "${compose_cmd[@]}" exec -T wordpress php -r '
     require "/var/www/html/wp-load.php";
-    $required = ["home", "sample-page", "platform", "pricing", "security", "contact"];
+    $required = ["home", "sample-page", "platform", "pricing", "security", "contact", "profile"];
     $ids = [];
     foreach ($required as $slug) {
       $items = get_posts(["name" => $slug, "post_type" => "page", "post_status" => ["publish", "draft", "pending", "private"], "numberposts" => 50]);
@@ -102,7 +102,7 @@ capture_wordpress_state() {
       ["title" => "Pricing", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["pricing"]],
       ["title" => "Security", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["security"]],
       ["title" => "Contact", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["contact"]],
-      ["title" => "Account", "type" => "custom", "url" => "#"],
+      ["title" => "Account", "type" => "custom", "url" => "#kosmos-account#"],
     ];
 
     if (count($top_level_menu_items) !== count($expected_top_level_menu)) {
@@ -155,9 +155,9 @@ capture_wordpress_state() {
 
     $expected_account_children = [
       ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
-      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
-      ["title" => "Login | Logout", "type" => "custom", "url" => "#loginpress-loginlogout#"],
-      ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
+      ["title" => "Profile", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["profile"]],
+      ["title" => "Login | Logout", "type" => "custom", "url" => "#kosmos-login-logout#"],
+      ["title" => "Register", "type" => "custom", "url" => "https://authentik.kosmos.local/if/flow/default-enrollment-flow/"],
     ];
 
     if (count($account_children) !== count($expected_account_children)) {
@@ -172,12 +172,27 @@ capture_wordpress_state() {
         exit(1);
       }
       $item_id = (int) ($item->ID ?? 0);
-      $item_title = (string) ($item->post_title ?? "");
       $item_type = (string) get_post_meta($item_id, "_menu_item_type", true);
-      $item_url = (string) get_post_meta($item_id, "_menu_item_url", true);
-      if ($item_title !== (string) $expected["title"] || $item_type !== (string) $expected["type"] || $item_url !== (string) $expected["url"]) {
+      if ($item_type !== (string) $expected["type"]) {
         fwrite(STDERR, "account submenu item mismatch\n");
         exit(1);
+      }
+
+      if ($item_type === "post_type") {
+        $item_object = (string) get_post_meta($item_id, "_menu_item_object", true);
+        $item_object_id = (int) get_post_meta($item_id, "_menu_item_object_id", true);
+        $resolved_title = (string) get_the_title($item_object_id);
+        if ($resolved_title !== (string) ($expected["title"] ?? "") || $item_object !== (string) ($expected["object"] ?? "") || $item_object_id !== (int) ($expected["object_id"] ?? 0)) {
+          fwrite(STDERR, "account submenu page item mismatch\n");
+          exit(1);
+        }
+      } else {
+        $item_title = (string) ($item->post_title ?? "");
+        $item_url = (string) get_post_meta($item_id, "_menu_item_url", true);
+        if ($item_title !== (string) ($expected["title"] ?? "") || $item_url !== (string) ($expected["url"] ?? "")) {
+          fwrite(STDERR, "account submenu custom url mismatch\n");
+          exit(1);
+        }
       }
     }
 
@@ -264,6 +279,127 @@ fi
 
 if ! "${compose_cmd[@]}" exec -T wordpress php -r "exit(strpos(file_get_contents('/var/www/html/wp-content/mu-plugins/kosmos-authentik-sso.php'), \"wp_validate_auth_cookie('', 'logged_in')\") !== false ? 0 : 1);"; then
   echo "ERROR: E02-T15 failed (admin SSO bridge must not rotate auth cookies on every admin request)."
+  exit 1
+fi
+
+if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+<?php
+require '/var/www/html/wp-load.php';
+
+function kosmos_test_menu_link_by_text(DOMXPath $xpath, string $label): ?DOMElement {
+    $query = sprintf("//a[normalize-space(text())='%s']", $label);
+    $nodes = $xpath->query($query);
+    if (!$nodes || $nodes->length < 1) {
+        return null;
+    }
+    $node = $nodes->item(0);
+    return ($node instanceof DOMElement) ? $node : null;
+}
+
+function kosmos_test_assert_menu_state(bool $loggedIn): bool {
+    if ($loggedIn) {
+        $admin_login = (string) (getenv('KOSMOS_SSO_USER') ?: '');
+        $admin_user = $admin_login !== '' ? get_user_by('login', $admin_login) : false;
+        if (!$admin_user) {
+            fwrite(STDERR, "missing menu test user\n");
+            return false;
+        }
+        wp_set_current_user((int) $admin_user->ID);
+        wp_set_auth_cookie((int) $admin_user->ID, true, is_ssl());
+    } else {
+        wp_clear_auth_cookie();
+        wp_set_current_user(0);
+    }
+
+    $menu_html = wp_nav_menu([
+        'theme_location' => 'primary',
+        'echo' => false,
+        'fallback_cb' => false,
+    ]);
+    if (!is_string($menu_html) || $menu_html === '') {
+        fwrite(STDERR, "menu html unavailable\n");
+        return false;
+    }
+
+    libxml_use_internal_errors(true);
+    $doc = new DOMDocument();
+    $doc->loadHTML('<?xml encoding="utf-8" ?>' . $menu_html);
+    libxml_clear_errors();
+    $xpath = new DOMXPath($doc);
+
+    $account = kosmos_test_menu_link_by_text($xpath, 'Account');
+    if (!$account) {
+        fwrite(STDERR, "account menu link missing\n");
+        return false;
+    }
+    if ($account->hasAttribute('href') && trim((string) $account->getAttribute('href')) !== '') {
+        fwrite(STDERR, "account menu item must be non-clickable\n");
+        return false;
+    }
+
+    $profile = kosmos_test_menu_link_by_text($xpath, 'Profile');
+    $profile_page = get_page_by_path('profile');
+    $expected_profile_url = $profile_page ? (string) get_permalink((int) $profile_page->ID) : '';
+    if (!$profile || $expected_profile_url === '' || (string) $profile->getAttribute('href') !== $expected_profile_url) {
+        fwrite(STDERR, "profile menu link mismatch\n");
+        return false;
+    }
+
+    $register = kosmos_test_menu_link_by_text($xpath, 'Register');
+    if (!$register || (string) $register->getAttribute('href') !== 'https://authentik.kosmos.local/if/flow/default-enrollment-flow/') {
+        fwrite(STDERR, "register menu link mismatch\n");
+        return false;
+    }
+
+    if ($loggedIn) {
+        $logout = kosmos_test_menu_link_by_text($xpath, 'Logout');
+        if (!$logout) {
+            fwrite(STDERR, "logout menu label missing\n");
+            return false;
+        }
+        $logout_href = (string) $logout->getAttribute('href');
+        if (strpos($logout_href, 'https://www.kosmos.local/?kosmos_authentik_action=logout') !== 0 || strpos($logout_href, '_wpnonce=') === false) {
+            fwrite(STDERR, "logout menu target mismatch\n");
+            return false;
+        }
+    } else {
+        $login = kosmos_test_menu_link_by_text($xpath, 'Login');
+        if (!$login || (string) $login->getAttribute('href') !== 'https://www.kosmos.local/?kosmos_authentik_action=login') {
+            fwrite(STDERR, "login menu target mismatch\n");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+if (!kosmos_test_assert_menu_state(false) || !kosmos_test_assert_menu_state(true)) {
+    exit(1);
+}
+PHP
+then
+  echo "ERROR: E02-T18 failed (menu action rendering does not match Authentik/OIDC behavior)."
+  exit 1
+fi
+
+profile_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://www.kosmos.local/profile/")"
+if [[ "${profile_effective_url}" != https://authentik.kosmos.local/* ]]; then
+  echo "ERROR: E02-T19 failed (logged-out profile page should redirect to Authentik login)."
+  exit 1
+fi
+
+logged_in_cookie="$("${compose_cmd[@]}" exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $login=(string)(getenv("KOSMOS_SSO_USER")?:""); $user=$login!==""?get_user_by("login",$login):false; if(!$user){fwrite(STDERR,"missing sso user\n"); exit(1);} echo "wordpress_logged_in_" . COOKIEHASH . "=" . wp_generate_auth_cookie((int)$user->ID, time()+600, "logged_in");')" || {
+  echo "ERROR: E02-T19 failed (unable to create logged-in cookie for profile assertions)."
+  exit 1
+}
+
+profile_html="$(curl --silent --show-error --insecure --cookie "${logged_in_cookie}" "https://www.kosmos.local/profile/")"
+if ! printf '%s' "${profile_html}" | grep -q 'name="kosmos_profile_nonce"'; then
+  echo "ERROR: E02-T19 failed (profile form nonce missing)."
+  exit 1
+fi
+if ! printf '%s' "${profile_html}" | grep -q 'name="user_email"'; then
+  echo "ERROR: E02-T19 failed (profile form fields missing)."
   exit 1
 fi
 
@@ -397,4 +533,4 @@ if ! grep -qi 'compliance' README.md || ! grep -qi 'backup' README.md || ! grep 
   exit 1
 fi
 
-echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T17)."
+echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T19)."

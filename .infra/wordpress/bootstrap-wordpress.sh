@@ -18,6 +18,10 @@ MANAGED_THEME_SLUG="${WORDPRESS_THEME_SLUG:-saas-software-technology}"
 THEME_ARTIFACT_PATH="/tmp/managed-theme.zip"
 SEED_CONTENT_DIR="${BOOTSTRAP_ROOT}/bootstrap/seed-content"
 MANAGED_PAGE_SLUGS="home,platform,pricing,security,contact"
+AUTHENTIK_BASE_URL="${AUTHENTIK_BASE_URL:-https://authentik.kosmos.local}"
+AUTHENTIK_WORDPRESS_APP_SLUG="${AUTHENTIK_WORDPRESS_APP_SLUG:-kosmos-wordpress}"
+AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL:-${AUTHENTIK_BASE_URL}/if/flow/default-enrollment-flow/}"
+PROFILE_PAGE_SLUG="${WORDPRESS_PROFILE_PAGE_SLUG:-profile}"
 
 fail() {
   local reason="$1"
@@ -195,11 +199,11 @@ ensure_default_navigation_menu() {
 }
 
 ensure_managed_navigation_menu_items() {
-  if [ -z "${sample_page_id:-}" ] || [ -z "${platform_id:-}" ] || [ -z "${pricing_id:-}" ] || [ -z "${security_id:-}" ] || [ -z "${contact_id:-}" ]; then
+  if [ -z "${sample_page_id:-}" ] || [ -z "${platform_id:-}" ] || [ -z "${pricing_id:-}" ] || [ -z "${security_id:-}" ] || [ -z "${contact_id:-}" ] || [ -z "${profile_page_id:-}" ]; then
     fail "missing_menu_page_ids"
   fi
 
-  KOSMOS_SAMPLE_PAGE_ID="${sample_page_id}" KOSMOS_PLATFORM_PAGE_ID="${platform_id}" KOSMOS_PRICING_PAGE_ID="${pricing_id}" KOSMOS_SECURITY_PAGE_ID="${security_id}" KOSMOS_CONTACT_PAGE_ID="${contact_id}" run_wp eval '
+  KOSMOS_SAMPLE_PAGE_ID="${sample_page_id}" KOSMOS_PLATFORM_PAGE_ID="${platform_id}" KOSMOS_PRICING_PAGE_ID="${pricing_id}" KOSMOS_SECURITY_PAGE_ID="${security_id}" KOSMOS_CONTACT_PAGE_ID="${contact_id}" KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL}" run_wp eval '
     $menu_name = "Primary Navigation";
     $menu = wp_get_nav_menu_object($menu_name);
     if (!$menu) {
@@ -252,7 +256,7 @@ ensure_managed_navigation_menu_items() {
         "key" => "account",
         "kind" => "custom",
         "title" => "Account",
-        "url" => "#",
+        "url" => "#kosmos-account#",
       ],
       [
         "key" => "user",
@@ -264,23 +268,23 @@ ensure_managed_navigation_menu_items() {
       [
         "key" => "profile",
         "parent_key" => "account",
-        "kind" => "custom",
+        "kind" => "page",
         "title" => "Profile",
-        "url" => "#loginpress-profile#",
+        "object_id" => (int) getenv("KOSMOS_PROFILE_PAGE_ID"),
       ],
       [
         "key" => "login_logout",
         "parent_key" => "account",
         "kind" => "custom",
         "title" => "Login | Logout",
-        "url" => "#loginpress-loginlogout#",
+        "url" => "#kosmos-login-logout#",
       ],
       [
         "key" => "register",
         "parent_key" => "account",
         "kind" => "custom",
         "title" => "Register",
-        "url" => "#loginpress-register#",
+        "url" => (string) getenv("KOSMOS_AUTHENTIK_REGISTRATION_URL"),
       ],
     ];
 
@@ -516,7 +520,14 @@ configure_openid_connect_generic_plugin() {
   require_env AUTHENTIK_WORDPRESS_CLIENT_ID
   require_env AUTHENTIK_WORDPRESS_CLIENT_SECRET
 
-  run_wp eval '
+  KOSMOS_AUTHENTIK_BASE_URL="${AUTHENTIK_BASE_URL}" KOSMOS_AUTHENTIK_WORDPRESS_APP_SLUG="${AUTHENTIK_WORDPRESS_APP_SLUG}" run_wp eval '
+    $authentik_base_url = rtrim((string) getenv("KOSMOS_AUTHENTIK_BASE_URL"), "/");
+    $wordpress_app_slug = trim((string) getenv("KOSMOS_AUTHENTIK_WORDPRESS_APP_SLUG"));
+    if ($authentik_base_url === "" || $wordpress_app_slug === "") {
+      fwrite(STDERR, "openid_connect_generic_invalid_authentik_configuration\n");
+      exit(1);
+    }
+
     $settings = get_option("openid_connect_generic_settings", []);
     if (!is_array($settings)) {
       $settings = [];
@@ -526,12 +537,12 @@ configure_openid_connect_generic_plugin() {
     $settings["client_id"] = (string) getenv("AUTHENTIK_WORDPRESS_CLIENT_ID");
     $settings["client_secret"] = (string) getenv("AUTHENTIK_WORDPRESS_CLIENT_SECRET");
     $settings["scope"] = "openid profile email";
-    $settings["endpoint_login"] = "https://authentik.kosmos.local/application/o/authorize/";
-    $settings["endpoint_userinfo"] = "https://authentik.kosmos.local/application/o/userinfo/";
-    $settings["endpoint_token"] = "https://authentik.kosmos.local/application/o/token/";
-    $settings["endpoint_end_session"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/";
-    $settings["endpoint_jwks"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/jwks/";
-    $settings["issuer"] = "https://authentik.kosmos.local/application/o/kosmos-wordpress/";
+    $settings["endpoint_login"] = $authentik_base_url . "/application/o/authorize/";
+    $settings["endpoint_userinfo"] = $authentik_base_url . "/application/o/userinfo/";
+    $settings["endpoint_token"] = $authentik_base_url . "/application/o/token/";
+    $settings["endpoint_end_session"] = $authentik_base_url . "/application/o/" . $wordpress_app_slug . "/end-session/";
+    $settings["endpoint_jwks"] = $authentik_base_url . "/application/o/" . $wordpress_app_slug . "/jwks/";
+    $settings["issuer"] = $authentik_base_url . "/application/o/" . $wordpress_app_slug . "/";
     $settings["identity_key"] = "preferred_username";
     $settings["nickname_key"] = "preferred_username";
     $settings["email_format"] = "{email}";
@@ -832,6 +843,247 @@ add_filter('determine_current_user', static function ($user_id) {
 
     return $user_id;
 }, 20);
+
+function kosmos_authentik_action_query_key() {
+    return 'kosmos_authentik_action';
+}
+
+function kosmos_authentik_is_profile_page_request() {
+    return function_exists('is_page') && is_page('profile');
+}
+
+function kosmos_authentik_profile_url() {
+    return home_url('/profile/');
+}
+
+function kosmos_authentik_login_action_url() {
+    return add_query_arg([kosmos_authentik_action_query_key() => 'login'], home_url('/'));
+}
+
+function kosmos_authentik_logout_action_url() {
+    return add_query_arg([kosmos_authentik_action_query_key() => 'logout'], home_url('/'));
+}
+
+function kosmos_authentik_login_redirect_url($redirect_to = '') {
+    $target = $redirect_to !== '' ? $redirect_to : home_url('/');
+    return add_query_arg([
+        'action' => 'openid-connect-authorize',
+        'redirect_to' => $target,
+    ], admin_url('admin-ajax.php'));
+}
+
+function kosmos_authentik_logout_redirect_url() {
+    $settings = get_option('openid_connect_generic_settings', []);
+    if (!is_array($settings)) {
+        $settings = [];
+    }
+    $end_session_url = (string) ($settings['endpoint_end_session'] ?? '');
+    if ($end_session_url === '') {
+        return home_url('/');
+    }
+    return add_query_arg('next', home_url('/'), $end_session_url);
+}
+
+add_action('init', static function () {
+    if (defined('WP_CLI') && WP_CLI) {
+        return;
+    }
+
+    $action = isset($_GET[kosmos_authentik_action_query_key()]) ? sanitize_key(wp_unslash((string) $_GET[kosmos_authentik_action_query_key()])) : '';
+    if ($action === '') {
+        return;
+    }
+
+    if ($action === 'login') {
+        wp_safe_redirect(kosmos_authentik_login_redirect_url());
+        exit;
+    }
+
+    if ($action === 'logout') {
+        $nonce = isset($_GET['_wpnonce']) ? sanitize_text_field(wp_unslash((string) $_GET['_wpnonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'kosmos_authentik_logout')) {
+            wp_safe_redirect(home_url('/'));
+            exit;
+        }
+
+        if (is_user_logged_in()) {
+            wp_logout();
+        }
+
+        wp_redirect(kosmos_authentik_logout_redirect_url());
+        exit;
+    }
+}, 1);
+
+add_action('template_redirect', static function () {
+    if (!kosmos_authentik_is_profile_page_request() || is_user_logged_in()) {
+        return;
+    }
+
+    wp_safe_redirect(kosmos_authentik_login_action_url());
+    exit;
+}, 1);
+
+add_filter('wp_nav_menu_objects', static function ($items) {
+    if (!is_array($items)) {
+        return $items;
+    }
+
+    $login_url = kosmos_authentik_login_action_url();
+    $logout_url = wp_nonce_url(kosmos_authentik_logout_action_url(), 'kosmos_authentik_logout');
+
+    foreach ($items as $item) {
+        if (!is_object($item)) {
+            continue;
+        }
+        $item_url = (string) ($item->url ?? '');
+        if ($item_url === '#kosmos-login-logout#') {
+            if (is_user_logged_in()) {
+                $item->title = 'Logout';
+                $item->url = $logout_url;
+            } else {
+                $item->title = 'Login';
+                $item->url = $login_url;
+            }
+            continue;
+        }
+        if ($item_url === '#loginpress-profile#') {
+            $item->url = kosmos_authentik_profile_url();
+        }
+    }
+
+    return $items;
+}, 20);
+
+add_filter('nav_menu_link_attributes', static function ($atts, $item) {
+    if (!is_object($item)) {
+        return $atts;
+    }
+
+    if (((string) ($item->url ?? '')) !== '#kosmos-account#') {
+        return $atts;
+    }
+
+    unset($atts['href']);
+    $atts['aria-disabled'] = 'true';
+    $atts['tabindex'] = '-1';
+
+    return $atts;
+}, 20, 2);
+
+function kosmos_frontend_profile_shortcode() {
+    if (!is_user_logged_in()) {
+        return '';
+    }
+
+    $current_user_id = (int) get_current_user_id();
+    $user = get_userdata($current_user_id);
+    if (!$user) {
+        return '<p>Unable to load your profile.</p>';
+    }
+
+    $errors = [];
+    $success_message = '';
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kosmos_profile_action']) && wp_unslash((string) $_POST['kosmos_profile_action']) === 'update_profile') {
+        if (!current_user_can('read')) {
+            $errors[] = 'You are not allowed to update this profile.';
+        }
+
+        $nonce = isset($_POST['kosmos_profile_nonce']) ? sanitize_text_field(wp_unslash((string) $_POST['kosmos_profile_nonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'kosmos_profile_update')) {
+            $errors[] = 'Security check failed. Please retry.';
+        }
+
+        if (empty($errors)) {
+            $first_name = sanitize_text_field(wp_unslash((string) ($_POST['first_name'] ?? '')));
+            $last_name = sanitize_text_field(wp_unslash((string) ($_POST['last_name'] ?? '')));
+            $nickname = sanitize_text_field(wp_unslash((string) ($_POST['nickname'] ?? '')));
+            $display_name = sanitize_text_field(wp_unslash((string) ($_POST['display_name'] ?? '')));
+            $user_email = sanitize_email(wp_unslash((string) ($_POST['user_email'] ?? '')));
+            $password = (string) wp_unslash((string) ($_POST['password'] ?? ''));
+            $password_confirm = (string) wp_unslash((string) ($_POST['password_confirm'] ?? ''));
+
+            if ($display_name === '') {
+                $errors[] = 'Display name is required.';
+            }
+            if ($nickname === '') {
+                $errors[] = 'Nickname is required.';
+            }
+            if (!is_email($user_email)) {
+                $errors[] = 'Email must be valid.';
+            } else {
+                $email_owner = email_exists($user_email);
+                if ($email_owner && (int) $email_owner !== $current_user_id) {
+                    $errors[] = 'Email is already in use.';
+                }
+            }
+            if ($password !== '' || $password_confirm !== '') {
+                if ($password !== $password_confirm) {
+                    $errors[] = 'New password and confirmation do not match.';
+                }
+            }
+
+            if (empty($errors)) {
+                $update_payload = [
+                    'ID' => $current_user_id,
+                    'first_name' => $first_name,
+                    'last_name' => $last_name,
+                    'nickname' => $nickname,
+                    'display_name' => $display_name,
+                    'user_email' => $user_email,
+                ];
+                if ($password !== '') {
+                    $update_payload['user_pass'] = $password;
+                }
+
+                $updated = wp_update_user($update_payload);
+                if (is_wp_error($updated)) {
+                    foreach ($updated->get_error_messages() as $message) {
+                        $errors[] = $message;
+                    }
+                } else {
+                    $success_message = 'Profile updated successfully.';
+                    wp_set_auth_cookie($current_user_id, true, is_ssl());
+                    $user = get_userdata($current_user_id);
+                }
+            }
+        }
+    }
+
+    ob_start();
+    ?>
+    <div class="kosmos-profile-page">
+      <h2>Profile</h2>
+      <?php if ($success_message !== '') : ?>
+        <p><?php echo esc_html($success_message); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($errors)) : ?>
+        <ul>
+          <?php foreach ($errors as $error) : ?>
+            <li><?php echo esc_html($error); ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <form method="post" action="<?php echo esc_url(kosmos_authentik_profile_url()); ?>">
+        <?php echo wp_nonce_field('kosmos_profile_update', 'kosmos_profile_nonce', true, false); ?>
+        <input type="hidden" name="kosmos_profile_action" value="update_profile" />
+        <p><label for="profile_username">Username</label><br /><input id="profile_username" type="text" value="<?php echo esc_attr((string) $user->user_login); ?>" readonly /></p>
+        <p><label for="profile_email">Email</label><br /><input id="profile_email" name="user_email" type="email" value="<?php echo esc_attr((string) $user->user_email); ?>" required /></p>
+        <p><label for="profile_display_name">Display name</label><br /><input id="profile_display_name" name="display_name" type="text" value="<?php echo esc_attr((string) $user->display_name); ?>" required /></p>
+        <p><label for="profile_nickname">Nickname</label><br /><input id="profile_nickname" name="nickname" type="text" value="<?php echo esc_attr((string) $user->nickname); ?>" required /></p>
+        <p><label for="profile_first_name">First name</label><br /><input id="profile_first_name" name="first_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'first_name', true)); ?>" /></p>
+        <p><label for="profile_last_name">Last name</label><br /><input id="profile_last_name" name="last_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'last_name', true)); ?>" /></p>
+        <p><label for="profile_password">New password</label><br /><input id="profile_password" name="password" type="password" autocomplete="new-password" /></p>
+        <p><label for="profile_password_confirm">Confirm new password</label><br /><input id="profile_password_confirm" name="password_confirm" type="password" autocomplete="new-password" /></p>
+        <p><button type="submit">Save profile</button></p>
+      </form>
+    </div>
+    <?php
+    return (string) ob_get_clean();
+}
+
+add_shortcode('kosmos_profile_form', 'kosmos_frontend_profile_shortcode');
 PHP
   chmod 0644 "${plugin_path}"
 }
@@ -929,6 +1181,10 @@ main() {
   pricing_id="$(ensure_page_from_template "pricing" "${SEED_CONTENT_DIR}/pricing.json")"
   security_id="$(ensure_page_from_template "security" "${SEED_CONTENT_DIR}/security.json")"
   contact_id="$(ensure_page_from_template "contact" "${SEED_CONTENT_DIR}/contact.json")"
+  profile_page_id="$(ensure_page "${PROFILE_PAGE_SLUG}" "Profile" "[kosmos_profile_form]")"
+
+  retry_step permalink_structure run_wp option update permalink_structure '/%postname%/'
+  retry_step permalink_flush run_wp rewrite flush --hard
 
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
