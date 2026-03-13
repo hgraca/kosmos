@@ -350,6 +350,11 @@ for failure_class in invalid_credentials auth_backend_unavailable callback_proce
   fi
 done
 
+if ! "${compose_cmd[@]}" exec -T wordpress php -r "exit(strpos(file_get_contents('/var/www/html/wp-content/mu-plugins/kosmos-authentik-sso.php'), \"wp_validate_auth_cookie('', 'logged_in')\") !== false ? 0 : 1);"; then
+  echo "ERROR: E02-T15 failed (admin SSO bridge must not rotate auth cookies on every admin request)."
+  exit 1
+fi
+
 if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
 <?php
 require '/var/www/html/wp-load.php';

@@ -604,10 +604,14 @@ add_action('init', static function () {
       return;
   }
 
-    if ((int) get_current_user_id() !== $resolved_user_id) {
-        wp_set_current_user($resolved_user_id);
+  if ((int) get_current_user_id() !== $resolved_user_id) {
+      wp_set_current_user($resolved_user_id);
   }
-  wp_set_auth_cookie($resolved_user_id, true, is_ssl());
+
+  $logged_in_cookie_user_id = (int) wp_validate_auth_cookie('', 'logged_in');
+  if ($logged_in_cookie_user_id !== $resolved_user_id) {
+      wp_set_auth_cookie($resolved_user_id, true, is_ssl());
+  }
 }, 0);
 
 add_action('login_init', static function () {
