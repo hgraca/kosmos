@@ -155,9 +155,9 @@ capture_wordpress_state() {
 
     $expected_account_children = [
       ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
-      ["title" => "Profile", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["profile"]],
+      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
       ["title" => "Login | Logout", "type" => "custom", "url" => "#kosmos-login-logout#"],
-      ["title" => "Register", "type" => "custom", "url" => "https://authentik.kosmos.local/if/flow/default-enrollment-flow/"],
+      ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
     ];
 
     if (count($account_children) !== count($expected_account_children)) {
@@ -296,13 +296,13 @@ function kosmos_test_menu_link_by_text(DOMXPath $xpath, string $label): ?DOMElem
     return ($node instanceof DOMElement) ? $node : null;
 }
 
-function kosmos_test_assert_menu_state(bool $loggedIn): bool {
+function kosmos_test_render_menu_state(bool $loggedIn): ?array {
     if ($loggedIn) {
         $admin_login = (string) (getenv('KOSMOS_SSO_USER') ?: '');
         $admin_user = $admin_login !== '' ? get_user_by('login', $admin_login) : false;
         if (!$admin_user) {
             fwrite(STDERR, "missing menu test user\n");
-            return false;
+            return null;
         }
         wp_set_current_user((int) $admin_user->ID);
         wp_set_auth_cookie((int) $admin_user->ID, true, is_ssl());
@@ -318,7 +318,7 @@ function kosmos_test_assert_menu_state(bool $loggedIn): bool {
     ]);
     if (!is_string($menu_html) || $menu_html === '') {
         fwrite(STDERR, "menu html unavailable\n");
-        return false;
+        return null;
     }
 
     libxml_use_internal_errors(true);
@@ -330,52 +330,109 @@ function kosmos_test_assert_menu_state(bool $loggedIn): bool {
     $account = kosmos_test_menu_link_by_text($xpath, 'Account');
     if (!$account) {
         fwrite(STDERR, "account menu link missing\n");
+        return null;
+    }
+
+    $profile = kosmos_test_menu_link_by_text($xpath, 'Profile');
+    $register = kosmos_test_menu_link_by_text($xpath, 'Register');
+
+    return [
+        'account_has_href' => $account->hasAttribute('href') && trim((string) $account->getAttribute('href')) !== '',
+        'profile_href' => $profile ? (string) $profile->getAttribute('href') : '',
+        'register_href' => $register ? (string) $register->getAttribute('href') : '',
+        'login_href' => ($login = kosmos_test_menu_link_by_text($xpath, 'Login')) ? (string) $login->getAttribute('href') : '',
+        'logout_href' => ($logout = kosmos_test_menu_link_by_text($xpath, 'Logout')) ? (string) $logout->getAttribute('href') : '',
+    ];
+}
+
+function kosmos_test_assert_menu_state(bool $loggedIn, string $expectedProfileUrl, string $expectedRegisterUrl): bool {
+    $state = kosmos_test_render_menu_state($loggedIn);
+    if (!is_array($state)) {
         return false;
     }
-    if ($account->hasAttribute('href') && trim((string) $account->getAttribute('href')) !== '') {
+
+    if (!empty($state['account_has_href'])) {
         fwrite(STDERR, "account menu item must be non-clickable\n");
         return false;
     }
 
-    $profile = kosmos_test_menu_link_by_text($xpath, 'Profile');
-    $profile_page = get_page_by_path('profile');
-    $expected_profile_url = $profile_page ? (string) get_permalink((int) $profile_page->ID) : '';
-    if (!$profile || $expected_profile_url === '' || (string) $profile->getAttribute('href') !== $expected_profile_url) {
-        fwrite(STDERR, "profile menu link mismatch\n");
-        return false;
-    }
-
-    $register = kosmos_test_menu_link_by_text($xpath, 'Register');
-    if (!$register || (string) $register->getAttribute('href') !== 'https://authentik.kosmos.local/if/flow/default-enrollment-flow/') {
-        fwrite(STDERR, "register menu link mismatch\n");
-        return false;
-    }
-
     if ($loggedIn) {
-        $logout = kosmos_test_menu_link_by_text($xpath, 'Logout');
-        if (!$logout) {
-            fwrite(STDERR, "logout menu label missing\n");
+        if ((string) ($state['profile_href'] ?? '') !== $expectedProfileUrl) {
+            fwrite(STDERR, "logged-in profile menu link mismatch\n");
             return false;
         }
-        $logout_href = (string) $logout->getAttribute('href');
+        if ((string) ($state['register_href'] ?? '') !== '') {
+            fwrite(STDERR, "logged-in register menu item should be hidden\n");
+            return false;
+        }
+        if ((string) ($state['login_href'] ?? '') !== '') {
+            fwrite(STDERR, "logged-in login menu item should be hidden\n");
+            return false;
+        }
+        $logout_href = (string) ($state['logout_href'] ?? '');
         if (strpos($logout_href, 'https://www.kosmos.local/?kosmos_authentik_action=logout') !== 0 || strpos($logout_href, '_wpnonce=') === false) {
             fwrite(STDERR, "logout menu target mismatch\n");
             return false;
         }
-    } else {
-        $login = kosmos_test_menu_link_by_text($xpath, 'Login');
-        if (!$login || (string) $login->getAttribute('href') !== 'https://www.kosmos.local/?kosmos_authentik_action=login') {
-            fwrite(STDERR, "login menu target mismatch\n");
-            return false;
-        }
+        return true;
+    }
+
+    if ((string) ($state['profile_href'] ?? '') !== '') {
+        fwrite(STDERR, "logged-out profile menu item should be hidden\n");
+        return false;
+    }
+    if ((string) ($state['register_href'] ?? '') !== $expectedRegisterUrl) {
+        fwrite(STDERR, "logged-out register menu link mismatch\n");
+        return false;
+    }
+    if ((string) ($state['logout_href'] ?? '') !== '') {
+        fwrite(STDERR, "logged-out logout menu item should be hidden\n");
+        return false;
+    }
+    if ((string) ($state['login_href'] ?? '') !== 'https://www.kosmos.local/?kosmos_authentik_action=login') {
+        fwrite(STDERR, "login menu target mismatch\n");
+        return false;
     }
 
     return true;
 }
 
-if (!kosmos_test_assert_menu_state(false) || !kosmos_test_assert_menu_state(true)) {
+$stored_map = get_option('kosmos_menu_placeholder_url_map', []);
+if (!is_array($stored_map)) {
+    $stored_map = [];
+}
+$initial_profile_url = esc_url_raw((string) ($stored_map['#loginpress-profile#'] ?? ''));
+$initial_register_url = esc_url_raw((string) ($stored_map['#loginpress-register#'] ?? ''));
+if ($initial_profile_url === '' || $initial_register_url === '') {
+    fwrite(STDERR, "menu placeholder url map missing\n");
     exit(1);
 }
+
+if (!kosmos_test_assert_menu_state(false, $initial_profile_url, $initial_register_url) || !kosmos_test_assert_menu_state(true, $initial_profile_url, $initial_register_url)) {
+    exit(1);
+}
+
+$override_profile_url = home_url('/profile/?menu-placeholder=override');
+$override_register_url = 'https://authentik.kosmos.local/if/flow/default-enrollment-flow/?menu-placeholder=override';
+$updated_map = $stored_map;
+$updated_map['#loginpress-profile#'] = $override_profile_url;
+$updated_map['#loginpress-register#'] = $override_register_url;
+update_option('kosmos_menu_placeholder_url_map', $updated_map, false);
+
+$effective_map = get_option('kosmos_menu_placeholder_url_map', []);
+if (!is_array($effective_map)
+    || esc_url_raw((string) ($effective_map['#loginpress-profile#'] ?? '')) !== $override_profile_url
+    || esc_url_raw((string) ($effective_map['#loginpress-register#'] ?? '')) !== $override_register_url) {
+    fwrite(STDERR, "menu placeholder url map override failed\n");
+    exit(1);
+}
+
+if (!kosmos_test_assert_menu_state(false, $override_profile_url, $override_register_url) || !kosmos_test_assert_menu_state(true, $override_profile_url, $override_register_url)) {
+    update_option('kosmos_menu_placeholder_url_map', $stored_map, false);
+    exit(1);
+}
+
+update_option('kosmos_menu_placeholder_url_map', $stored_map, false);
 PHP
 then
   echo "ERROR: E02-T18 failed (menu action rendering does not match Authentik/OIDC behavior)."

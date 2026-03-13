@@ -22,6 +22,8 @@ AUTHENTIK_BASE_URL="${AUTHENTIK_BASE_URL:-https://authentik.kosmos.local}"
 AUTHENTIK_WORDPRESS_APP_SLUG="${AUTHENTIK_WORDPRESS_APP_SLUG:-kosmos-wordpress}"
 AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL:-${AUTHENTIK_BASE_URL}/if/flow/default-enrollment-flow/}"
 PROFILE_PAGE_SLUG="${WORDPRESS_PROFILE_PAGE_SLUG:-profile}"
+WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL:-}"
+WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL:-${AUTHENTIK_REGISTRATION_URL}}"
 
 fail() {
   local reason="$1"
@@ -203,7 +205,7 @@ ensure_managed_navigation_menu_items() {
     fail "missing_menu_page_ids"
   fi
 
-  KOSMOS_SAMPLE_PAGE_ID="${sample_page_id}" KOSMOS_PLATFORM_PAGE_ID="${platform_id}" KOSMOS_PRICING_PAGE_ID="${pricing_id}" KOSMOS_SECURITY_PAGE_ID="${security_id}" KOSMOS_CONTACT_PAGE_ID="${contact_id}" KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL}" run_wp eval '
+  KOSMOS_SAMPLE_PAGE_ID="${sample_page_id}" KOSMOS_PLATFORM_PAGE_ID="${platform_id}" KOSMOS_PRICING_PAGE_ID="${pricing_id}" KOSMOS_SECURITY_PAGE_ID="${security_id}" KOSMOS_CONTACT_PAGE_ID="${contact_id}" KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" run_wp eval '
     $menu_name = "Primary Navigation";
     $menu = wp_get_nav_menu_object($menu_name);
     if (!$menu) {
@@ -268,9 +270,9 @@ ensure_managed_navigation_menu_items() {
       [
         "key" => "profile",
         "parent_key" => "account",
-        "kind" => "page",
+        "kind" => "custom",
         "title" => "Profile",
-        "object_id" => (int) getenv("KOSMOS_PROFILE_PAGE_ID"),
+        "url" => "#loginpress-profile#",
       ],
       [
         "key" => "login_logout",
@@ -284,7 +286,7 @@ ensure_managed_navigation_menu_items() {
         "parent_key" => "account",
         "kind" => "custom",
         "title" => "Register",
-        "url" => (string) getenv("KOSMOS_AUTHENTIK_REGISTRATION_URL"),
+        "url" => "#loginpress-register#",
       ],
     ];
 
@@ -398,6 +400,39 @@ ensure_managed_navigation_menu_items() {
         wp_delete_post($item_id, true);
       }
     }
+  '
+}
+
+configure_menu_placeholder_url_map() {
+  if [ -z "${profile_page_id:-}" ]; then
+    fail "missing_profile_page_id"
+  fi
+
+  KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL}" KOSMOS_WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL}" run_wp eval '
+    $profile_page_id = (int) getenv("KOSMOS_PROFILE_PAGE_ID");
+    $fallback_profile_url = $profile_page_id > 0 ? (string) get_permalink($profile_page_id) : home_url("/profile/");
+
+    $configured_profile_url = trim((string) getenv("KOSMOS_WORDPRESS_MENU_PROFILE_URL"));
+    if ($configured_profile_url === "") {
+      $configured_profile_url = $fallback_profile_url;
+    }
+    $profile_url = esc_url_raw($configured_profile_url);
+    if ($profile_url === "") {
+      fwrite(STDERR, "invalid_menu_profile_url\n");
+      exit(1);
+    }
+
+    $configured_register_url = trim((string) getenv("KOSMOS_WORDPRESS_MENU_REGISTER_URL"));
+    $register_url = esc_url_raw($configured_register_url);
+    if ($register_url === "") {
+      fwrite(STDERR, "invalid_menu_register_url\n");
+      exit(1);
+    }
+
+    update_option("kosmos_menu_placeholder_url_map", [
+      "#loginpress-profile#" => $profile_url,
+      "#loginpress-register#" => $register_url,
+    ], false);
   '
 }
 
@@ -856,6 +891,29 @@ function kosmos_authentik_profile_url() {
     return home_url('/profile/');
 }
 
+function kosmos_authentik_menu_placeholder_url_map() {
+    $defaults = [
+        '#loginpress-profile#' => kosmos_authentik_profile_url(),
+        '#loginpress-register#' => '',
+    ];
+
+    $stored = get_option('kosmos_menu_placeholder_url_map', []);
+    if (!is_array($stored)) {
+        $stored = [];
+    }
+
+    foreach ($defaults as $placeholder => $fallback) {
+        $candidate = trim((string) ($stored[$placeholder] ?? ''));
+        $sanitized = $candidate !== '' ? esc_url_raw($candidate) : '';
+        if ($sanitized === '' && $fallback !== '') {
+            $sanitized = esc_url_raw($fallback);
+        }
+        $stored[$placeholder] = $sanitized;
+    }
+
+    return $stored;
+}
+
 function kosmos_authentik_login_action_url() {
     return add_query_arg([kosmos_authentik_action_query_key() => 'login'], home_url('/'));
 }
@@ -931,12 +989,15 @@ add_filter('wp_nav_menu_objects', static function ($items) {
 
     $login_url = kosmos_authentik_login_action_url();
     $logout_url = wp_nonce_url(kosmos_authentik_logout_action_url(), 'kosmos_authentik_logout');
+    $placeholder_url_map = kosmos_authentik_menu_placeholder_url_map();
 
     foreach ($items as $item) {
         if (!is_object($item)) {
             continue;
         }
         $item_url = (string) ($item->url ?? '');
+        $item_id = (int) ($item->ID ?? 0);
+        $stored_item_url = $item_id > 0 ? (string) get_post_meta($item_id, '_menu_item_url', true) : '';
         if ($item_url === '#kosmos-login-logout#') {
             if (is_user_logged_in()) {
                 $item->title = 'Logout';
@@ -947,13 +1008,22 @@ add_filter('wp_nav_menu_objects', static function ($items) {
             }
             continue;
         }
-        if ($item_url === '#loginpress-profile#') {
-            $item->url = kosmos_authentik_profile_url();
+        $placeholder_key = '';
+        if (isset($placeholder_url_map[$item_url])) {
+            $placeholder_key = $item_url;
+        } elseif (isset($placeholder_url_map[$stored_item_url])) {
+            $placeholder_key = $stored_item_url;
+        }
+        if ($placeholder_key !== '') {
+            $resolved_url = (string) ($placeholder_url_map[$placeholder_key] ?? '');
+            if ($resolved_url !== '') {
+                $item->url = $resolved_url;
+            }
         }
     }
 
     return $items;
-}, 20);
+}, 999);
 
 add_filter('nav_menu_link_attributes', static function ($atts, $item) {
     if (!is_object($item)) {
@@ -1182,6 +1252,7 @@ main() {
   security_id="$(ensure_page_from_template "security" "${SEED_CONTENT_DIR}/security.json")"
   contact_id="$(ensure_page_from_template "contact" "${SEED_CONTENT_DIR}/contact.json")"
   profile_page_id="$(ensure_page "${PROFILE_PAGE_SLUG}" "Profile" "[kosmos_profile_form]")"
+  retry_step menu_placeholder_url_map configure_menu_placeholder_url_map
 
   retry_step permalink_structure run_wp option update permalink_structure '/%postname%/'
   retry_step permalink_flush run_wp rewrite flush --hard
