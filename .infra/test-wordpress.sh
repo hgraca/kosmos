@@ -350,6 +350,75 @@ for failure_class in invalid_credentials auth_backend_unavailable callback_proce
   fi
 done
 
+if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+<?php
+require '/var/www/html/wp-load.php';
+require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+require_once ABSPATH . 'wp-admin/includes/theme.php';
+require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+require_once ABSPATH . 'wp-admin/includes/file.php';
+require_once ABSPATH . 'wp-admin/includes/misc.php';
+require_once ABSPATH . 'wp-admin/includes/class-plugin-upgrader.php';
+require_once ABSPATH . 'wp-admin/includes/class-theme-upgrader.php';
+require_once ABSPATH . 'wp-admin/includes/plugin.php';
+
+$admin_login = (string) (getenv('KOSMOS_SSO_USER') ?: '');
+$admin_user = $admin_login !== '' ? get_user_by('login', $admin_login) : false;
+if (!$admin_user) {
+    fwrite(STDERR, "missing admin user\n");
+    exit(1);
+}
+wp_set_current_user((int) $admin_user->ID);
+
+$plugin_slug = 'classic-editor';
+$plugin_api = plugins_api('plugin_information', [
+    'slug' => $plugin_slug,
+    'fields' => ['sections' => false],
+]);
+if (is_wp_error($plugin_api)) {
+    fwrite(STDERR, "plugin metadata unavailable\n");
+    exit(1);
+}
+$plugin_upgrader = new Plugin_Upgrader(new Automatic_Upgrader_Skin());
+$plugin_install_result = $plugin_upgrader->install((string) $plugin_api->download_link);
+if (is_wp_error($plugin_install_result) || $plugin_install_result !== true) {
+    fwrite(STDERR, "plugin install failed\n");
+    exit(1);
+}
+if (!file_exists(WP_PLUGIN_DIR . '/classic-editor/classic-editor.php')) {
+    fwrite(STDERR, "plugin payload missing after install\n");
+    exit(1);
+}
+delete_plugins(['classic-editor/classic-editor.php']);
+
+$theme_slug = 'twentysixteen';
+$theme_api = themes_api('theme_information', ['slug' => $theme_slug]);
+if (is_wp_error($theme_api)) {
+    fwrite(STDERR, "theme metadata unavailable\n");
+    exit(1);
+}
+$theme_upgrader = new Theme_Upgrader(new Automatic_Upgrader_Skin());
+$theme_install_result = $theme_upgrader->install((string) $theme_api->download_link);
+if (is_wp_error($theme_install_result) || $theme_install_result !== true) {
+    fwrite(STDERR, "theme install failed\n");
+    exit(1);
+}
+if (!wp_get_theme($theme_slug)->exists()) {
+    fwrite(STDERR, "theme payload missing after install\n");
+    exit(1);
+}
+delete_theme($theme_slug);
+
+if (wp_get_theme()->get_stylesheet() !== 'unibiz') {
+    fwrite(STDERR, "active theme changed during installer validation\n");
+    exit(1);
+}
+PHP
+then
+  echo "ERROR: E02-T16 failed (wp-admin plugin/theme installer regression detected)."
+  exit 1
+fi
+
 nextcloud_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/")"
 if [[ "${nextcloud_effective_url}" != https://authentik.kosmos.local/* ]]; then
   echo "ERROR: E02-T05 failed (nextcloud auth policy regressed)."
@@ -397,4 +466,4 @@ if ! grep -qi 'compliance' README.md || ! grep -qi 'backup' README.md || ! grep 
   exit 1
 fi
 
-echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T15)."
+echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T16)."

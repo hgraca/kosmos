@@ -60,6 +60,7 @@ open:
 
 build:
 	$(MAKE) .init-folders
+	$(MAKE) .init-wordpress-permissions
 	$(MAKE) .init-openbao-runtime-env
 	$(MAKE) date
 	@set -euo pipefail; \
@@ -1013,10 +1014,15 @@ show-sso-user:
 .init-nextcloud-permissions:
 	docker run --rm -v $(STORAGE_PATH)/nextcloud:/nextcloud alpine:3.20.3 \
 		sh -c 'chown -R 33:33 /nextcloud/html /nextcloud/config /nextcloud/apps /nextcloud/data'
+	$(MAKE) .init-wordpress-permissions
 	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
-		sh -c 'chown -R 33:33 /wordpress/html && chown -R 999:999 /wordpress/db'
+		sh -c 'chown -R 999:999 /wordpress/db'
 	docker run --rm -v $(STORAGE_PATH)/mariadb:/mariadb alpine:3.20.3 \
 		sh -c 'chown -R 999:999 /mariadb'
+
+.init-wordpress-permissions:
+	docker run --rm -v $(STORAGE_PATH)/wordpress:/wordpress alpine:3.20.3 \
+		sh -c 'chown -R 33:33 /wordpress/html'
 
 .init-local-certificates:  ## Generate local certificates
 	if [ ! -f ${CERTIFICATES_LOCATION}/wildcard.local.pem ] || [ ! -f ${CERTIFICATES_LOCATION}/wildcard.local.key.pem ]; then \
