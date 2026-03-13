@@ -5,7 +5,7 @@ MAX_GATE_ATTEMPTS=30
 GATE_INTERVAL_SECONDS=5
 REQUIRED_CONSECUTIVE_SUCCESSES=2
 GLOBAL_TIMEOUT_SECONDS=600
-BOOTSTRAP_VERSION="${WORDPRESS_BOOTSTRAP_VERSION:-2}"
+BOOTSTRAP_VERSION="${WORDPRESS_BOOTSTRAP_VERSION:-4}"
 WP_CLI_VERSION="${WORDPRESS_WP_CLI_VERSION:-2.11.0}"
 WP_CLI_BIN="${WORDPRESS_WP_CLI_BIN:-/tmp/wp-${WP_CLI_VERSION}.phar}"
 WP_CLI_URL="https://github.com/wp-cli/wp-cli/releases/download/v${WP_CLI_VERSION}/wp-cli-${WP_CLI_VERSION}.phar"
@@ -190,6 +190,171 @@ ensure_default_navigation_menu() {
     if (!is_array($menus) || count($menus) === 0) {
       fwrite(STDERR, "default_nav_menu_missing\n");
       exit(1);
+    }
+  '
+}
+
+ensure_managed_navigation_menu_items() {
+  if [ -z "${sample_page_id:-}" ] || [ -z "${platform_id:-}" ] || [ -z "${pricing_id:-}" ] || [ -z "${security_id:-}" ] || [ -z "${contact_id:-}" ]; then
+    fail "missing_menu_page_ids"
+  fi
+
+  KOSMOS_SAMPLE_PAGE_ID="${sample_page_id}" KOSMOS_PLATFORM_PAGE_ID="${platform_id}" KOSMOS_PRICING_PAGE_ID="${pricing_id}" KOSMOS_SECURITY_PAGE_ID="${security_id}" KOSMOS_CONTACT_PAGE_ID="${contact_id}" run_wp eval '
+    $menu_name = "Primary Navigation";
+    $menu = wp_get_nav_menu_object($menu_name);
+    if (!$menu) {
+      $menu_id = wp_create_nav_menu($menu_name);
+      if (is_wp_error($menu_id) || (int) $menu_id <= 0) {
+        fwrite(STDERR, "managed_nav_menu_create_failed\n");
+        exit(1);
+      }
+      $menu = wp_get_nav_menu_object((int) $menu_id);
+    }
+
+    if (!$menu || (int) ($menu->term_id ?? 0) <= 0) {
+      fwrite(STDERR, "managed_nav_menu_missing\n");
+      exit(1);
+    }
+
+    $menu_id = (int) $menu->term_id;
+    $desired_items = [
+      [
+        "kind" => "page",
+        "title" => "Sample Page",
+        "object_id" => (int) getenv("KOSMOS_SAMPLE_PAGE_ID"),
+      ],
+      [
+        "kind" => "page",
+        "title" => "Platform",
+        "object_id" => (int) getenv("KOSMOS_PLATFORM_PAGE_ID"),
+      ],
+      [
+        "kind" => "page",
+        "title" => "Pricing",
+        "object_id" => (int) getenv("KOSMOS_PRICING_PAGE_ID"),
+      ],
+      [
+        "kind" => "page",
+        "title" => "Security",
+        "object_id" => (int) getenv("KOSMOS_SECURITY_PAGE_ID"),
+      ],
+      [
+        "kind" => "page",
+        "title" => "Contact",
+        "object_id" => (int) getenv("KOSMOS_CONTACT_PAGE_ID"),
+      ],
+      [
+        "kind" => "custom",
+        "title" => "Account",
+        "url" => "#",
+      ],
+      [
+        "kind" => "custom",
+        "title" => "User",
+        "url" => "#loginpress-username#",
+      ],
+      [
+        "kind" => "custom",
+        "title" => "Profile",
+        "url" => "#loginpress-profile#",
+      ],
+      [
+        "kind" => "custom",
+        "title" => "Login | Logout",
+        "url" => "#loginpress-loginlogout#",
+      ],
+      [
+        "kind" => "custom",
+        "title" => "Register",
+        "url" => "#loginpress-register#",
+      ],
+    ];
+
+    $existing_items = get_posts([
+      "post_type" => "nav_menu_item",
+      "post_status" => "publish",
+      "numberposts" => 100,
+      "tax_query" => [[
+        "taxonomy" => "nav_menu",
+        "field" => "term_id",
+        "terms" => [$menu_id],
+      ]],
+    ]);
+    if (!is_array($existing_items)) {
+      $existing_items = [];
+    }
+
+    $by_page = [];
+    $by_custom = [];
+    foreach ($existing_items as $item) {
+      $item_id = (int) ($item->ID ?? 0);
+      if ($item_id <= 0) {
+        continue;
+      }
+      $item_type = (string) get_post_meta($item_id, "_menu_item_type", true);
+      $item_object = (string) get_post_meta($item_id, "_menu_item_object", true);
+      if ($item_type === "post_type" && $item_object === "page") {
+        $by_page[(int) get_post_meta($item_id, "_menu_item_object_id", true)] = $item;
+        continue;
+      }
+      if ($item_type === "custom") {
+        $item_url = (string) get_post_meta($item_id, "_menu_item_url", true);
+        if ($item_url !== "") {
+          $by_custom[$item_url] = $item;
+        }
+      }
+    }
+
+    $keep_ids = [];
+    $position = 1;
+    foreach ($desired_items as $item_spec) {
+      if (($item_spec["kind"] ?? "") === "page") {
+        $object_id = (int) ($item_spec["object_id"] ?? 0);
+        if ($object_id <= 0) {
+          fwrite(STDERR, "managed_nav_menu_invalid_page_id\n");
+          exit(1);
+        }
+        $existing = $by_page[$object_id] ?? null;
+        $existing_id = (int) ($existing->ID ?? 0);
+        $menu_item_id = wp_update_nav_menu_item($menu_id, $existing_id, [
+          "menu-item-object-id" => $object_id,
+          "menu-item-object" => "page",
+          "menu-item-type" => "post_type",
+          "menu-item-status" => "publish",
+          "menu-item-title" => (string) $item_spec["title"],
+          "menu-item-position" => $position,
+        ]);
+      } else {
+        $title = (string) ($item_spec["title"] ?? "");
+        $url = (string) ($item_spec["url"] ?? "");
+        if ($title === "" || $url === "") {
+          fwrite(STDERR, "managed_nav_menu_invalid_custom_item\n");
+          exit(1);
+        }
+        $existing = $by_custom[$url] ?? null;
+        $existing_id = (int) ($existing->ID ?? 0);
+        $menu_item_id = wp_update_nav_menu_item($menu_id, $existing_id, [
+          "menu-item-title" => $title,
+          "menu-item-url" => $url,
+          "menu-item-type" => "custom",
+          "menu-item-status" => "publish",
+          "menu-item-position" => $position,
+        ]);
+      }
+
+      if (is_wp_error($menu_item_id) || (int) $menu_item_id <= 0) {
+        fwrite(STDERR, "managed_nav_menu_item_update_failed\n");
+        exit(1);
+      }
+      $keep_ids[(int) $menu_item_id] = true;
+      $position++;
+    }
+
+    foreach ($existing_items as $item) {
+      $item_id = (int) ($item->ID ?? 0);
+      if ($item_id > 0 && !isset($keep_ids[$item_id])) {
+        wp_delete_post($item_id, true);
+      }
     }
   '
 }
@@ -721,6 +886,7 @@ main() {
   retry_step sso_admin_user ensure_sso_admin_user
 
   home_id="$(ensure_page_from_template "home" "${SEED_CONTENT_DIR}/home.json")"
+  sample_page_id="$(ensure_page "sample-page" "Sample Page" "This is a sample page used by the primary navigation menu.")"
   platform_id="$(ensure_page_from_template "platform" "${SEED_CONTENT_DIR}/platform.json")"
   pricing_id="$(ensure_page_from_template "pricing" "${SEED_CONTENT_DIR}/pricing.json")"
   security_id="$(ensure_page_from_template "security" "${SEED_CONTENT_DIR}/security.json")"
@@ -729,6 +895,7 @@ main() {
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
   retry_step default_navigation_menu ensure_default_navigation_menu
+  retry_step managed_navigation_menu ensure_managed_navigation_menu_items
 
   retry_step sentinel run_wp option update kosmos_bootstrap_version "${BOOTSTRAP_VERSION}"
 

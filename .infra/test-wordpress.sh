@@ -6,7 +6,7 @@ compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
 capture_wordpress_state() {
   "${compose_cmd[@]}" exec -T wordpress php -r '
     require "/var/www/html/wp-load.php";
-    $required = ["home", "platform", "pricing", "security", "contact"];
+    $required = ["home", "sample-page", "platform", "pricing", "security", "contact"];
     $ids = [];
     foreach ($required as $slug) {
       $items = get_posts(["name" => $slug, "post_type" => "page", "post_status" => ["publish", "draft", "pending", "private"], "numberposts" => 50]);
@@ -40,7 +40,7 @@ capture_wordpress_state() {
       exit(1);
     }
 
-    if (get_option("kosmos_bootstrap_version") !== "3") {
+    if (get_option("kosmos_bootstrap_version") !== "4") {
       fwrite(STDERR, "sentinel mismatch\n");
       exit(1);
     }
@@ -64,12 +64,98 @@ capture_wordpress_state() {
       exit(1);
     }
 
+    $menu = wp_get_nav_menu_object("Primary Navigation");
+    if (!$menu || (int) ($menu->term_id ?? 0) <= 0) {
+      fwrite(STDERR, "primary navigation menu missing\n");
+      exit(1);
+    }
+
+    $menu_items = get_posts([
+      "post_type" => "nav_menu_item",
+      "post_status" => "publish",
+      "numberposts" => 50,
+      "orderby" => "menu_order",
+      "order" => "ASC",
+      "tax_query" => [[
+        "taxonomy" => "nav_menu",
+        "field" => "term_id",
+        "terms" => [(int) $menu->term_id],
+      ]],
+    ]);
+    if (!is_array($menu_items)) {
+      $menu_items = [];
+    }
+    $menu_items = array_values(array_filter($menu_items, static function ($item) {
+      return (int) get_post_meta((int) ($item->ID ?? 0), "_menu_item_menu_item_parent", true) === 0;
+    }));
+
+    $expected_menu = [
+      ["title" => "Sample Page", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["sample-page"]],
+      ["title" => "Platform", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["platform"]],
+      ["title" => "Pricing", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["pricing"]],
+      ["title" => "Security", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["security"]],
+      ["title" => "Contact", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["contact"]],
+      ["title" => "Account", "type" => "custom", "url" => "#"],
+      ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
+      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
+      ["title" => "Login | Logout", "type" => "custom", "url" => "#loginpress-loginlogout#"],
+      ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
+    ];
+
+    if (count($menu_items) !== count($expected_menu)) {
+      fwrite(STDERR, "primary navigation item count mismatch\n");
+      exit(1);
+    }
+
+    foreach ($expected_menu as $index => $expected) {
+      $item = $menu_items[$index] ?? null;
+      if (!$item) {
+        fwrite(STDERR, "primary navigation item missing\n");
+        exit(1);
+      }
+
+      $item_id = (int) ($item->ID ?? 0);
+      $item_type = (string) get_post_meta($item_id, "_menu_item_type", true);
+      if ($item_type !== (string) $expected["type"]) {
+        fwrite(STDERR, "primary navigation item order/title/type mismatch\n");
+        exit(1);
+      }
+
+      if ($expected["type"] === "post_type") {
+        $item_object = (string) get_post_meta($item_id, "_menu_item_object", true);
+        $item_object_id = (int) get_post_meta($item_id, "_menu_item_object_id", true);
+        $resolved_title = (string) get_the_title($item_object_id);
+        if ($item_object !== (string) ($expected["object"] ?? "") || $item_object_id !== (int) ($expected["object_id"] ?? 0) || $resolved_title !== (string) $expected["title"]) {
+          fwrite(STDERR, "primary navigation page item mismatch\n");
+          exit(1);
+        }
+      } else {
+        $item_title = (string) ($item->post_title ?? "");
+        $item_url = (string) get_post_meta($item_id, "_menu_item_url", true);
+        if ($item_title !== (string) $expected["title"] || $item_url !== (string) ($expected["url"] ?? "")) {
+          fwrite(STDERR, "primary navigation custom item mismatch\n");
+          exit(1);
+        }
+      }
+    }
+
     ksort($ids);
     echo json_encode([
       "sentinel" => get_option("kosmos_bootstrap_version"),
       "active_theme" => wp_get_theme()->get_stylesheet(),
       "managed_theme_version" => $theme->get("Version"),
       "nav_menu_count" => count($nav_menus),
+      "primary_navigation_menu" => array_map(static function ($item) {
+        $item_id = (int) ($item->ID ?? 0);
+        return [
+          "title" => (string) ($item->post_title ?? ""),
+          "type" => (string) get_post_meta($item_id, "_menu_item_type", true),
+          "object" => (string) get_post_meta($item_id, "_menu_item_object", true),
+          "object_id" => (int) get_post_meta($item_id, "_menu_item_object_id", true),
+          "url" => (string) get_post_meta($item_id, "_menu_item_url", true),
+          "order" => (int) ($item->menu_order ?? 0),
+        ];
+      }, $menu_items),
       "pages" => $ids,
       "active_plugins" => $active,
     ], JSON_UNESCAPED_SLASHES);
