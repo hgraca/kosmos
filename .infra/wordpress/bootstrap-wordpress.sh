@@ -19,6 +19,7 @@ THEME_ARTIFACT_PATH="/tmp/managed-theme.zip"
 SEED_CONTENT_DIR="${BOOTSTRAP_ROOT}/bootstrap/seed-content"
 MANAGED_PAGE_SLUGS="home,platform,pricing,security,contact"
 AUTHENTIK_BASE_URL="${AUTHENTIK_BASE_URL:-https://authentik.kosmos.local}"
+AUTHENTIK_DASHBOARD_URL="${AUTHENTIK_DASHBOARD_URL:-${AUTHENTIK_BASE_URL}/if/user/#/}"
 AUTHENTIK_WORDPRESS_APP_SLUG="${AUTHENTIK_WORDPRESS_APP_SLUG:-kosmos-wordpress}"
 AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL:-${AUTHENTIK_BASE_URL}/if/flow/default-enrollment-flow/}"
 PROFILE_PAGE_SLUG="${WORDPRESS_PROFILE_PAGE_SLUG:-profile}"
@@ -271,7 +272,7 @@ ensure_managed_navigation_menu_items() {
         "key" => "profile",
         "parent_key" => "account",
         "kind" => "custom",
-        "title" => "Profile",
+        "title" => "Dashboard",
         "url" => "#loginpress-profile#",
       ],
       [
@@ -408,9 +409,12 @@ configure_menu_placeholder_url_map() {
     fail "missing_profile_page_id"
   fi
 
-  KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL}" KOSMOS_WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL}" run_wp eval '
+  KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL}" KOSMOS_WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL}" KOSMOS_AUTHENTIK_DASHBOARD_URL="${AUTHENTIK_DASHBOARD_URL}" run_wp eval '
     $profile_page_id = (int) getenv("KOSMOS_PROFILE_PAGE_ID");
-    $fallback_profile_url = $profile_page_id > 0 ? (string) get_permalink($profile_page_id) : home_url("/profile/");
+    $fallback_user_url = $profile_page_id > 0 ? (string) get_permalink($profile_page_id) : home_url("/profile/");
+
+    $configured_dashboard_url = trim((string) getenv("KOSMOS_AUTHENTIK_DASHBOARD_URL"));
+    $fallback_profile_url = $configured_dashboard_url !== "" ? $configured_dashboard_url : home_url("/");
 
     $configured_profile_url = trim((string) getenv("KOSMOS_WORDPRESS_MENU_PROFILE_URL"));
     if ($configured_profile_url === "") {
@@ -430,6 +434,7 @@ configure_menu_placeholder_url_map() {
     }
 
     update_option("kosmos_menu_placeholder_url_map", [
+      "#loginpress-username#" => esc_url_raw($fallback_user_url),
       "#loginpress-profile#" => $profile_url,
       "#loginpress-register#" => $register_url,
     ], false);
@@ -891,9 +896,14 @@ function kosmos_authentik_profile_url() {
     return home_url('/profile/');
 }
 
+function kosmos_authentik_dashboard_url() {
+    return 'https://authentik.kosmos.local/if/user/#/';
+}
+
 function kosmos_authentik_menu_placeholder_url_map() {
     $defaults = [
-        '#loginpress-profile#' => kosmos_authentik_profile_url(),
+        '#loginpress-username#' => kosmos_authentik_profile_url(),
+        '#loginpress-profile#' => kosmos_authentik_dashboard_url(),
         '#loginpress-register#' => '',
     ];
 

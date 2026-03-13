@@ -155,7 +155,7 @@ capture_wordpress_state() {
 
     $expected_account_children = [
       ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
-      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
+      ["title" => "Dashboard", "type" => "custom", "url" => "#loginpress-profile#"],
       ["title" => "Login | Logout", "type" => "custom", "url" => "#kosmos-login-logout#"],
       ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
     ];
@@ -333,19 +333,31 @@ function kosmos_test_render_menu_state(bool $loggedIn): ?array {
         return null;
     }
 
-    $profile = kosmos_test_menu_link_by_text($xpath, 'Profile');
+    $dashboard = kosmos_test_menu_link_by_text($xpath, 'Dashboard');
     $register = kosmos_test_menu_link_by_text($xpath, 'Register');
+    $user_url = esc_url_raw((string) (get_option('kosmos_menu_placeholder_url_map', [])['#loginpress-username#'] ?? ''));
+    $user = null;
+    if ($user_url !== '') {
+        $user_nodes = $xpath->query(sprintf("//a[@href='%s']", $user_url));
+        if ($user_nodes && $user_nodes->length > 0) {
+            $candidate = $user_nodes->item(0);
+            if ($candidate instanceof DOMElement) {
+                $user = $candidate;
+            }
+        }
+    }
 
     return [
         'account_has_href' => $account->hasAttribute('href') && trim((string) $account->getAttribute('href')) !== '',
-        'profile_href' => $profile ? (string) $profile->getAttribute('href') : '',
+        'user_href' => $user ? (string) $user->getAttribute('href') : '',
+        'dashboard_href' => $dashboard ? (string) $dashboard->getAttribute('href') : '',
         'register_href' => $register ? (string) $register->getAttribute('href') : '',
         'login_href' => ($login = kosmos_test_menu_link_by_text($xpath, 'Login')) ? (string) $login->getAttribute('href') : '',
         'logout_href' => ($logout = kosmos_test_menu_link_by_text($xpath, 'Logout')) ? (string) $logout->getAttribute('href') : '',
     ];
 }
 
-function kosmos_test_assert_menu_state(bool $loggedIn, string $expectedProfileUrl, string $expectedRegisterUrl): bool {
+function kosmos_test_assert_menu_state(bool $loggedIn, string $expectedUserUrl, string $expectedDashboardUrl, string $expectedRegisterUrl): bool {
     $state = kosmos_test_render_menu_state($loggedIn);
     if (!is_array($state)) {
         return false;
@@ -357,8 +369,12 @@ function kosmos_test_assert_menu_state(bool $loggedIn, string $expectedProfileUr
     }
 
     if ($loggedIn) {
-        if ((string) ($state['profile_href'] ?? '') !== $expectedProfileUrl) {
-            fwrite(STDERR, "logged-in profile menu link mismatch\n");
+        if ((string) ($state['user_href'] ?? '') !== $expectedUserUrl) {
+            fwrite(STDERR, "logged-in user menu link mismatch\n");
+            return false;
+        }
+        if ((string) ($state['dashboard_href'] ?? '') !== $expectedDashboardUrl) {
+            fwrite(STDERR, "logged-in dashboard menu link mismatch\n");
             return false;
         }
         if ((string) ($state['register_href'] ?? '') !== '') {
@@ -377,8 +393,12 @@ function kosmos_test_assert_menu_state(bool $loggedIn, string $expectedProfileUr
         return true;
     }
 
-    if ((string) ($state['profile_href'] ?? '') !== '') {
-        fwrite(STDERR, "logged-out profile menu item should be hidden\n");
+    if ((string) ($state['user_href'] ?? '') !== '') {
+        fwrite(STDERR, "logged-out user menu item should be hidden\n");
+        return false;
+    }
+    if ((string) ($state['dashboard_href'] ?? '') !== '') {
+        fwrite(STDERR, "logged-out dashboard menu item should be hidden\n");
         return false;
     }
     if ((string) ($state['register_href'] ?? '') !== $expectedRegisterUrl) {
@@ -401,33 +421,37 @@ $stored_map = get_option('kosmos_menu_placeholder_url_map', []);
 if (!is_array($stored_map)) {
     $stored_map = [];
 }
+$initial_user_url = esc_url_raw((string) ($stored_map['#loginpress-username#'] ?? ''));
 $initial_profile_url = esc_url_raw((string) ($stored_map['#loginpress-profile#'] ?? ''));
 $initial_register_url = esc_url_raw((string) ($stored_map['#loginpress-register#'] ?? ''));
-if ($initial_profile_url === '' || $initial_register_url === '') {
+if ($initial_user_url === '' || $initial_profile_url === '' || $initial_register_url === '') {
     fwrite(STDERR, "menu placeholder url map missing\n");
     exit(1);
 }
 
-if (!kosmos_test_assert_menu_state(false, $initial_profile_url, $initial_register_url) || !kosmos_test_assert_menu_state(true, $initial_profile_url, $initial_register_url)) {
+if (!kosmos_test_assert_menu_state(false, $initial_user_url, $initial_profile_url, $initial_register_url) || !kosmos_test_assert_menu_state(true, $initial_user_url, $initial_profile_url, $initial_register_url)) {
     exit(1);
 }
 
+$override_user_url = home_url('/profile/?menu-placeholder=user-override');
 $override_profile_url = home_url('/profile/?menu-placeholder=override');
 $override_register_url = 'https://authentik.kosmos.local/if/flow/default-enrollment-flow/?menu-placeholder=override';
 $updated_map = $stored_map;
+$updated_map['#loginpress-username#'] = $override_user_url;
 $updated_map['#loginpress-profile#'] = $override_profile_url;
 $updated_map['#loginpress-register#'] = $override_register_url;
 update_option('kosmos_menu_placeholder_url_map', $updated_map, false);
 
 $effective_map = get_option('kosmos_menu_placeholder_url_map', []);
 if (!is_array($effective_map)
+    || esc_url_raw((string) ($effective_map['#loginpress-username#'] ?? '')) !== $override_user_url
     || esc_url_raw((string) ($effective_map['#loginpress-profile#'] ?? '')) !== $override_profile_url
     || esc_url_raw((string) ($effective_map['#loginpress-register#'] ?? '')) !== $override_register_url) {
     fwrite(STDERR, "menu placeholder url map override failed\n");
     exit(1);
 }
 
-if (!kosmos_test_assert_menu_state(false, $override_profile_url, $override_register_url) || !kosmos_test_assert_menu_state(true, $override_profile_url, $override_register_url)) {
+if (!kosmos_test_assert_menu_state(false, $override_user_url, $override_profile_url, $override_register_url) || !kosmos_test_assert_menu_state(true, $override_user_url, $override_profile_url, $override_register_url)) {
     update_option('kosmos_menu_placeholder_url_map', $stored_map, false);
     exit(1);
 }
