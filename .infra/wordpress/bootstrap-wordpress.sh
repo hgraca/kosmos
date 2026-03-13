@@ -219,51 +219,65 @@ ensure_managed_navigation_menu_items() {
     $menu_id = (int) $menu->term_id;
     $desired_items = [
       [
+        "key" => "sample_page",
         "kind" => "page",
         "title" => "Sample Page",
         "object_id" => (int) getenv("KOSMOS_SAMPLE_PAGE_ID"),
       ],
       [
+        "key" => "platform",
         "kind" => "page",
         "title" => "Platform",
         "object_id" => (int) getenv("KOSMOS_PLATFORM_PAGE_ID"),
       ],
       [
+        "key" => "pricing",
         "kind" => "page",
         "title" => "Pricing",
         "object_id" => (int) getenv("KOSMOS_PRICING_PAGE_ID"),
       ],
       [
+        "key" => "security",
         "kind" => "page",
         "title" => "Security",
         "object_id" => (int) getenv("KOSMOS_SECURITY_PAGE_ID"),
       ],
       [
+        "key" => "contact",
         "kind" => "page",
         "title" => "Contact",
         "object_id" => (int) getenv("KOSMOS_CONTACT_PAGE_ID"),
       ],
       [
+        "key" => "account",
         "kind" => "custom",
         "title" => "Account",
         "url" => "#",
       ],
       [
+        "key" => "user",
+        "parent_key" => "account",
         "kind" => "custom",
         "title" => "User",
         "url" => "#loginpress-username#",
       ],
       [
+        "key" => "profile",
+        "parent_key" => "account",
         "kind" => "custom",
         "title" => "Profile",
         "url" => "#loginpress-profile#",
       ],
       [
+        "key" => "login_logout",
+        "parent_key" => "account",
         "kind" => "custom",
         "title" => "Login | Logout",
         "url" => "#loginpress-loginlogout#",
       ],
       [
+        "key" => "register",
+        "parent_key" => "account",
         "kind" => "custom",
         "title" => "Register",
         "url" => "#loginpress-register#",
@@ -306,8 +320,19 @@ ensure_managed_navigation_menu_items() {
     }
 
     $keep_ids = [];
+    $menu_item_ids_by_key = [];
     $position = 1;
     foreach ($desired_items as $item_spec) {
+      $parent_id = 0;
+      $parent_key = (string) ($item_spec["parent_key"] ?? "");
+      if ($parent_key !== "") {
+        $parent_id = (int) ($menu_item_ids_by_key[$parent_key] ?? 0);
+        if ($parent_id <= 0) {
+          fwrite(STDERR, "managed_nav_menu_parent_missing\n");
+          exit(1);
+        }
+      }
+
       if (($item_spec["kind"] ?? "") === "page") {
         $object_id = (int) ($item_spec["object_id"] ?? 0);
         if ($object_id <= 0) {
@@ -323,6 +348,7 @@ ensure_managed_navigation_menu_items() {
           "menu-item-status" => "publish",
           "menu-item-title" => (string) $item_spec["title"],
           "menu-item-position" => $position,
+          "menu-item-parent-id" => $parent_id,
         ]);
       } else {
         $title = (string) ($item_spec["title"] ?? "");
@@ -339,6 +365,7 @@ ensure_managed_navigation_menu_items() {
           "menu-item-type" => "custom",
           "menu-item-status" => "publish",
           "menu-item-position" => $position,
+          "menu-item-parent-id" => $parent_id,
         ]);
       }
 
@@ -347,8 +374,19 @@ ensure_managed_navigation_menu_items() {
         exit(1);
       }
       $keep_ids[(int) $menu_item_id] = true;
+      $item_key = (string) ($item_spec["key"] ?? "");
+      if ($item_key !== "") {
+        $menu_item_ids_by_key[$item_key] = (int) $menu_item_id;
+      }
       $position++;
     }
+
+    $locations = get_theme_mod("nav_menu_locations");
+    if (!is_array($locations)) {
+      $locations = [];
+    }
+    $locations["primary"] = $menu_id;
+    set_theme_mod("nav_menu_locations", $locations);
 
     foreach ($existing_items as $item) {
       $item_id = (int) ($item->ID ?? 0);

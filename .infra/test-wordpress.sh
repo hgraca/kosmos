@@ -70,7 +70,14 @@ capture_wordpress_state() {
       exit(1);
     }
 
-    $menu_items = get_posts([
+    $locations = get_theme_mod("nav_menu_locations");
+    $primary_menu_id = (int) (is_array($locations) ? ($locations["primary"] ?? 0) : 0);
+    if ($primary_menu_id !== (int) $menu->term_id) {
+      fwrite(STDERR, "primary navigation location assignment mismatch\n");
+      exit(1);
+    }
+
+    $all_menu_items = get_posts([
       "post_type" => "nav_menu_item",
       "post_status" => "publish",
       "numberposts" => 50,
@@ -82,33 +89,29 @@ capture_wordpress_state() {
         "terms" => [(int) $menu->term_id],
       ]],
     ]);
-    if (!is_array($menu_items)) {
-      $menu_items = [];
+    if (!is_array($all_menu_items)) {
+      $all_menu_items = [];
     }
-    $menu_items = array_values(array_filter($menu_items, static function ($item) {
+    $top_level_menu_items = array_values(array_filter($all_menu_items, static function ($item) {
       return (int) get_post_meta((int) ($item->ID ?? 0), "_menu_item_menu_item_parent", true) === 0;
     }));
 
-    $expected_menu = [
+    $expected_top_level_menu = [
       ["title" => "Sample Page", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["sample-page"]],
       ["title" => "Platform", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["platform"]],
       ["title" => "Pricing", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["pricing"]],
       ["title" => "Security", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["security"]],
       ["title" => "Contact", "type" => "post_type", "object" => "page", "object_id" => (int) $ids["contact"]],
       ["title" => "Account", "type" => "custom", "url" => "#"],
-      ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
-      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
-      ["title" => "Login | Logout", "type" => "custom", "url" => "#loginpress-loginlogout#"],
-      ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
     ];
 
-    if (count($menu_items) !== count($expected_menu)) {
+    if (count($top_level_menu_items) !== count($expected_top_level_menu)) {
       fwrite(STDERR, "primary navigation item count mismatch\n");
       exit(1);
     }
 
-    foreach ($expected_menu as $index => $expected) {
-      $item = $menu_items[$index] ?? null;
+    foreach ($expected_top_level_menu as $index => $expected) {
+      $item = $top_level_menu_items[$index] ?? null;
       if (!$item) {
         fwrite(STDERR, "primary navigation item missing\n");
         exit(1);
@@ -139,12 +142,52 @@ capture_wordpress_state() {
       }
     }
 
+    $account_item = $top_level_menu_items[count($top_level_menu_items) - 1] ?? null;
+    $account_item_id = (int) ($account_item->ID ?? 0);
+    if ($account_item_id <= 0) {
+      fwrite(STDERR, "account menu item missing\n");
+      exit(1);
+    }
+
+    $account_children = array_values(array_filter($all_menu_items, static function ($item) use ($account_item_id) {
+      return (int) get_post_meta((int) ($item->ID ?? 0), "_menu_item_menu_item_parent", true) === $account_item_id;
+    }));
+
+    $expected_account_children = [
+      ["title" => "User", "type" => "custom", "url" => "#loginpress-username#"],
+      ["title" => "Profile", "type" => "custom", "url" => "#loginpress-profile#"],
+      ["title" => "Login | Logout", "type" => "custom", "url" => "#loginpress-loginlogout#"],
+      ["title" => "Register", "type" => "custom", "url" => "#loginpress-register#"],
+    ];
+
+    if (count($account_children) !== count($expected_account_children)) {
+      fwrite(STDERR, "account submenu item count mismatch\n");
+      exit(1);
+    }
+
+    foreach ($expected_account_children as $index => $expected) {
+      $item = $account_children[$index] ?? null;
+      if (!$item) {
+        fwrite(STDERR, "account submenu item missing\n");
+        exit(1);
+      }
+      $item_id = (int) ($item->ID ?? 0);
+      $item_title = (string) ($item->post_title ?? "");
+      $item_type = (string) get_post_meta($item_id, "_menu_item_type", true);
+      $item_url = (string) get_post_meta($item_id, "_menu_item_url", true);
+      if ($item_title !== (string) $expected["title"] || $item_type !== (string) $expected["type"] || $item_url !== (string) $expected["url"]) {
+        fwrite(STDERR, "account submenu item mismatch\n");
+        exit(1);
+      }
+    }
+
     ksort($ids);
     echo json_encode([
       "sentinel" => get_option("kosmos_bootstrap_version"),
       "active_theme" => wp_get_theme()->get_stylesheet(),
       "managed_theme_version" => $theme->get("Version"),
       "nav_menu_count" => count($nav_menus),
+      "primary_navigation_location_id" => $primary_menu_id,
       "primary_navigation_menu" => array_map(static function ($item) {
         $item_id = (int) ($item->ID ?? 0);
         return [
@@ -155,7 +198,16 @@ capture_wordpress_state() {
           "url" => (string) get_post_meta($item_id, "_menu_item_url", true),
           "order" => (int) ($item->menu_order ?? 0),
         ];
-      }, $menu_items),
+      }, $top_level_menu_items),
+      "primary_navigation_account_children" => array_map(static function ($item) {
+        $item_id = (int) ($item->ID ?? 0);
+        return [
+          "title" => (string) ($item->post_title ?? ""),
+          "type" => (string) get_post_meta($item_id, "_menu_item_type", true),
+          "url" => (string) get_post_meta($item_id, "_menu_item_url", true),
+          "order" => (int) ($item->menu_order ?? 0),
+        ];
+      }, $account_children),
       "pages" => $ids,
       "active_plugins" => $active,
     ], JSON_UNESCAPED_SLASHES);
