@@ -510,6 +510,18 @@ if ! printf '%s' "${profile_html}" | grep -q 'name="user_email"'; then
   echo "ERROR: E02-T19 failed (profile form fields missing)."
   exit 1
 fi
+if ! printf '%s' "${profile_html}" | grep -q 'id="kosmos-authentik-frontend-styles"'; then
+  echo "ERROR: E02-T19 failed (profile UX style bundle missing)."
+  exit 1
+fi
+if ! printf '%s' "${profile_html}" | grep -q 'class="kosmos-profile-card"'; then
+  echo "ERROR: E02-T19 failed (profile card container missing)."
+  exit 1
+fi
+if ! printf '%s' "${profile_html}" | grep -q '\.kosmos-profile-form input:focus-visible'; then
+  echo "ERROR: E02-T19 failed (deterministic keyboard focus styling missing)."
+  exit 1
+fi
 
 logout_failure_cookie_jar="$(mktemp)"
 logout_failure_html="$(curl --silent --show-error --insecure --location --cookie-jar "${logout_failure_cookie_jar}" "https://www.kosmos.local/?kosmos_authentik_action=logout&_wpnonce=invalid")"
@@ -522,6 +534,14 @@ fi
 logout_notice_html="$(curl --silent --show-error --insecure --cookie "kosmos_authentik_notice=logged-out" "https://www.kosmos.local/")"
 if ! printf '%s' "${logout_notice_html}" | grep -q 'signed out of WordPress and connected apps'; then
   echo "ERROR: E02-T21 failed (missing deterministic signed-out confirmation notice)."
+  exit 1
+fi
+if ! printf '%s' "${logout_notice_html}" | grep -q 'id="kosmos-authentik-frontend-styles"'; then
+  echo "ERROR: E02-T21 failed (notice styling bundle missing)."
+  exit 1
+fi
+if ! printf '%s' "${logout_notice_html}" | grep -q '\.kosmos-auth-notice p'; then
+  echo "ERROR: E02-T21 failed (notice readability styling missing)."
   exit 1
 fi
 

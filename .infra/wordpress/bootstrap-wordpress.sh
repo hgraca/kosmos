@@ -1031,6 +1031,41 @@ function kosmos_authentik_render_notice() {
     echo '<div class="kosmos-auth-notice" role="status" aria-live="polite"><p>' . esc_html($message) . '</p></div>';
 }
 
+function kosmos_authentik_render_frontend_styles() {
+    if (defined('WP_CLI') && WP_CLI) {
+        return;
+    }
+
+    if (!is_front_page() && !kosmos_authentik_is_profile_page_request()) {
+        return;
+    }
+
+    echo '<style id="kosmos-authentik-frontend-styles">'
+      . '.kosmos-auth-notice,.kosmos-profile-page{max-width:780px;margin:1.5rem auto;padding:0 1rem;}'
+      . '.kosmos-auth-notice p{margin:0;padding:.875rem 1rem;border:1px solid #85a4c3;border-radius:6px;background:#eaf3fb;color:#143a59;font-size:1rem;line-height:1.5;}'
+      . '.kosmos-profile-card{padding:1.5rem;border:1px solid #d7e4f0;border-radius:8px;background:#fff;box-shadow:0 8px 24px rgba(15,32,54,.08);}'
+      . '.kosmos-profile-title{margin:0 0 1rem;font-size:1.9rem;line-height:1.2;color:#0f2136;}'
+      . '.kosmos-profile-intro{margin:0 0 1.25rem;color:#3e4e5e;line-height:1.6;}'
+      . '.kosmos-form-notice{margin:0 0 1rem;padding:.75rem .9rem;border-radius:6px;border:1px solid transparent;font-size:1rem;line-height:1.5;}'
+      . '.kosmos-form-notice--success{border-color:#93d6ae;background:#edf9f2;color:#14522f;}'
+      . '.kosmos-form-notice--error{border-color:#e7a3a8;background:#fdf1f2;color:#7b1e28;}'
+      . '.kosmos-form-notice ul{margin:.25rem 0 0 1.2rem;}'
+      . '.kosmos-profile-form{display:grid;gap:.9rem;}'
+      . '.kosmos-profile-form-row{margin:0;}'
+      . '.kosmos-profile-form label{display:block;margin:0 0 .3rem;font-weight:600;color:#1b2734;}'
+      . '.kosmos-profile-form input{display:block;width:100%;padding:.6rem .7rem;border:1px solid #b8cbdf;border-radius:6px;background:#fff;color:#1b2734;line-height:1.4;}'
+      . '.kosmos-profile-form input[readonly]{background:#f6f9fc;color:#5b6c7d;}'
+      . '.kosmos-profile-form input:disabled{background:#eef3f8;color:#6d7f91;cursor:not-allowed;}'
+      . '.kosmos-profile-form input:focus-visible,.kosmos-profile-form button:focus-visible{outline:3px solid #0f6cbf;outline-offset:2px;border-color:#0f6cbf;}'
+      . '.kosmos-profile-form input[aria-invalid="true"]{border-color:#ca3b4a;background:#fff7f8;}'
+      . '.kosmos-profile-form__actions{margin:0;}'
+      . '.kosmos-profile-form button{display:inline-flex;align-items:center;justify-content:center;padding:.65rem 1.2rem;border:1px solid #0f6cbf;border-radius:6px;background:#0f6cbf;color:#fff;font-weight:600;line-height:1.2;cursor:pointer;}'
+      . '.kosmos-profile-form button:hover{background:#0d5ca3;border-color:#0d5ca3;}'
+      . '.kosmos-profile-form button:disabled{background:#9cb8d2;border-color:#9cb8d2;cursor:not-allowed;}'
+      . '@media (max-width: 640px){.kosmos-auth-notice,.kosmos-profile-page{padding:0 .85rem;}.kosmos-profile-card{padding:1rem;}.kosmos-profile-title{font-size:1.6rem;}}'
+      . '</style>';
+}
+
 add_action('init', static function () {
     if (defined('WP_CLI') && WP_CLI) {
         return;
@@ -1079,6 +1114,7 @@ add_action('init', static function () {
 }, 1);
 
 add_action('wp_body_open', 'kosmos_authentik_render_notice', 5);
+add_action('wp_head', 'kosmos_authentik_render_frontend_styles', 20);
 
 add_action('template_redirect', static function () {
     if (!kosmos_authentik_is_profile_page_request() || is_user_logged_in()) {
@@ -1230,32 +1266,38 @@ function kosmos_frontend_profile_shortcode() {
 
     ob_start();
     ?>
-    <div class="kosmos-profile-page">
-      <h2>Profile</h2>
+    <section class="kosmos-profile-page" aria-labelledby="kosmos-profile-title">
+      <div class="kosmos-profile-card">
+      <h2 id="kosmos-profile-title" class="kosmos-profile-title">Profile</h2>
+      <p class="kosmos-profile-intro">Update your account details and save your changes securely.</p>
       <?php if ($success_message !== '') : ?>
-        <p><?php echo esc_html($success_message); ?></p>
+        <p class="kosmos-form-notice kosmos-form-notice--success" role="status"><?php echo esc_html($success_message); ?></p>
       <?php endif; ?>
       <?php if (!empty($errors)) : ?>
-        <ul>
-          <?php foreach ($errors as $error) : ?>
-            <li><?php echo esc_html($error); ?></li>
-          <?php endforeach; ?>
-        </ul>
+        <div id="kosmos-profile-form-errors" class="kosmos-form-notice kosmos-form-notice--error" role="alert">
+          <strong>Please review the highlighted fields.</strong>
+          <ul>
+            <?php foreach ($errors as $error) : ?>
+              <li><?php echo esc_html($error); ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
       <?php endif; ?>
-      <form method="post" action="<?php echo esc_url(kosmos_authentik_profile_url()); ?>">
+      <form class="kosmos-profile-form" method="post" action="<?php echo esc_url(kosmos_authentik_profile_url()); ?>">
         <?php echo wp_nonce_field('kosmos_profile_update', 'kosmos_profile_nonce', true, false); ?>
         <input type="hidden" name="kosmos_profile_action" value="update_profile" />
-        <p><label for="profile_username">Username</label><br /><input id="profile_username" type="text" value="<?php echo esc_attr((string) $user->user_login); ?>" readonly /></p>
-        <p><label for="profile_email">Email</label><br /><input id="profile_email" name="user_email" type="email" value="<?php echo esc_attr((string) $user->user_email); ?>" required /></p>
-        <p><label for="profile_display_name">Display name</label><br /><input id="profile_display_name" name="display_name" type="text" value="<?php echo esc_attr((string) $user->display_name); ?>" required /></p>
-        <p><label for="profile_nickname">Nickname</label><br /><input id="profile_nickname" name="nickname" type="text" value="<?php echo esc_attr((string) $user->nickname); ?>" required /></p>
-        <p><label for="profile_first_name">First name</label><br /><input id="profile_first_name" name="first_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'first_name', true)); ?>" /></p>
-        <p><label for="profile_last_name">Last name</label><br /><input id="profile_last_name" name="last_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'last_name', true)); ?>" /></p>
-        <p><label for="profile_password">New password</label><br /><input id="profile_password" name="password" type="password" autocomplete="new-password" /></p>
-        <p><label for="profile_password_confirm">Confirm new password</label><br /><input id="profile_password_confirm" name="password_confirm" type="password" autocomplete="new-password" /></p>
-        <p><button type="submit">Save profile</button></p>
+        <p class="kosmos-profile-form-row"><label for="profile_username">Username</label><input id="profile_username" type="text" value="<?php echo esc_attr((string) $user->user_login); ?>" readonly /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_email">Email</label><input id="profile_email" name="user_email" type="email" value="<?php echo esc_attr((string) $user->user_email); ?>" required <?php echo !empty($errors) ? 'aria-invalid="true" aria-describedby="kosmos-profile-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_display_name">Display name</label><input id="profile_display_name" name="display_name" type="text" value="<?php echo esc_attr((string) $user->display_name); ?>" required <?php echo !empty($errors) ? 'aria-invalid="true" aria-describedby="kosmos-profile-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_nickname">Nickname</label><input id="profile_nickname" name="nickname" type="text" value="<?php echo esc_attr((string) $user->nickname); ?>" required <?php echo !empty($errors) ? 'aria-invalid="true" aria-describedby="kosmos-profile-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_first_name">First name</label><input id="profile_first_name" name="first_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'first_name', true)); ?>" /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_last_name">Last name</label><input id="profile_last_name" name="last_name" type="text" value="<?php echo esc_attr((string) get_user_meta($current_user_id, 'last_name', true)); ?>" /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_password">New password</label><input id="profile_password" name="password" type="password" autocomplete="new-password" <?php echo !empty($errors) ? 'aria-describedby="kosmos-profile-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="profile_password_confirm">Confirm new password</label><input id="profile_password_confirm" name="password_confirm" type="password" autocomplete="new-password" <?php echo !empty($errors) ? 'aria-describedby="kosmos-profile-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form__actions"><button type="submit">Save profile</button></p>
       </form>
-    </div>
+      </div>
+    </section>
     <?php
     return (string) ob_get_clean();
 }
