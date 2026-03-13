@@ -128,17 +128,17 @@ verify_foss_compliance() {
   . "${VENDOR_MANIFEST_PATH}"
   set +a
 
-  require_manifest_field UNIBIZ_VERSION
-  require_manifest_field UNIBIZ_SOURCE_URL
-  require_manifest_field UNIBIZ_ZIP_SHA256
-  require_manifest_field UNIBIZ_LICENSE_SPDX
+  require_manifest_field THEME_VERSION
+  require_manifest_field THEME_SOURCE_URL
+  require_manifest_field THEME_ZIP_SHA256
+  require_manifest_field THEME_LICENSE_SPDX
 
-  validate_component_record "${MANAGED_THEME_SLUG}" "${UNIBIZ_VERSION}" "${UNIBIZ_LICENSE_SPDX}" "${UNIBIZ_SOURCE_URL}"
+  validate_component_record "${MANAGED_THEME_SLUG}" "${THEME_VERSION}" "${THEME_LICENSE_SPDX}" "${THEME_SOURCE_URL}"
 
-  if ! curl -fsSL "${UNIBIZ_SOURCE_URL}" -o "${THEME_ARTIFACT_PATH}"; then
+  if ! curl -fsSL "${THEME_SOURCE_URL}" -o "${THEME_ARTIFACT_PATH}"; then
     fail "managed_theme_download_failed"
   fi
-  verify_checksum "${THEME_ARTIFACT_PATH}" "${UNIBIZ_ZIP_SHA256}"
+  verify_checksum "${THEME_ARTIFACT_PATH}" "${THEME_ZIP_SHA256}"
 
   local declared_plugins
   declared_plugins="${DECLARED_PLUGINS:-}"
@@ -170,9 +170,28 @@ ensure_managed_theme() {
 
   local installed_version
   installed_version="$(run_wp theme get "${MANAGED_THEME_SLUG}" --field=version)"
-  if [ "${installed_version}" != "${UNIBIZ_VERSION}" ]; then
+  if [ "${installed_version}" != "${THEME_VERSION}" ]; then
     fail "managed_theme_version_mismatch"
   fi
+}
+
+ensure_default_navigation_menu() {
+  run_wp eval '
+    $menus = wp_get_nav_menus();
+    if (!is_array($menus) || count($menus) === 0) {
+      $created_menu_id = wp_create_nav_menu("Primary Navigation");
+      if (is_wp_error($created_menu_id) || (int) $created_menu_id <= 0) {
+        fwrite(STDERR, "default_nav_menu_create_failed\n");
+        exit(1);
+      }
+      $menus = wp_get_nav_menus();
+    }
+
+    if (!is_array($menus) || count($menus) === 0) {
+      fwrite(STDERR, "default_nav_menu_missing\n");
+      exit(1);
+    }
+  '
 }
 
 ensure_required_plugins() {
@@ -709,6 +728,7 @@ main() {
 
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
+  retry_step default_navigation_menu ensure_default_navigation_menu
 
   retry_step sentinel run_wp option update kosmos_bootstrap_version "${BOOTSTRAP_VERSION}"
 
