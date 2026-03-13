@@ -888,6 +888,10 @@ function kosmos_authentik_action_query_key() {
     return 'kosmos_authentik_action';
 }
 
+function kosmos_authentik_notice_cookie_key() {
+    return 'kosmos_authentik_notice';
+}
+
 function kosmos_authentik_is_profile_page_request() {
     return function_exists('is_page') && is_page('profile');
 }
@@ -896,8 +900,60 @@ function kosmos_authentik_profile_url() {
     return home_url('/profile/');
 }
 
+function kosmos_authentik_frontpage_url() {
+    return 'https://www.kosmos.local';
+}
+
 function kosmos_authentik_dashboard_url() {
     return 'https://authentik.kosmos.local/if/user/#/';
+}
+
+function kosmos_authentik_notice_messages() {
+    return [
+        'logged-out' => 'You have been signed out of WordPress and connected apps.',
+        'auth-recovery' => 'We could not complete authentication. Please try again from the Account menu.',
+    ];
+}
+
+function kosmos_authentik_set_notice_cookie($notice_key) {
+    $messages = kosmos_authentik_notice_messages();
+    if (!is_string($notice_key) || !isset($messages[$notice_key])) {
+        return;
+    }
+
+    setcookie(kosmos_authentik_notice_cookie_key(), $notice_key, [
+        'expires' => time() + 180,
+        'path' => '/',
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    $_COOKIE[kosmos_authentik_notice_cookie_key()] = $notice_key;
+}
+
+function kosmos_authentik_clear_notice_cookie() {
+    setcookie(kosmos_authentik_notice_cookie_key(), '', [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'secure' => is_ssl(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    unset($_COOKIE[kosmos_authentik_notice_cookie_key()]);
+}
+
+function kosmos_authentik_notice_from_cookie() {
+    $raw_notice = sanitize_key((string) ($_COOKIE[kosmos_authentik_notice_cookie_key()] ?? ''));
+    if ($raw_notice === '') {
+        return '';
+    }
+
+    $messages = kosmos_authentik_notice_messages();
+    if (!isset($messages[$raw_notice])) {
+        return '';
+    }
+
+    return $raw_notice;
 }
 
 function kosmos_authentik_menu_placeholder_url_map() {
@@ -932,12 +988,13 @@ function kosmos_authentik_logout_action_url() {
     return add_query_arg([kosmos_authentik_action_query_key() => 'logout'], home_url('/'));
 }
 
-function kosmos_authentik_login_redirect_url($redirect_to = '') {
-    $target = $redirect_to !== '' ? $redirect_to : home_url('/');
-    return add_query_arg([
-        'action' => 'openid-connect-authorize',
-        'redirect_to' => $target,
-    ], admin_url('admin-ajax.php'));
+function kosmos_authentik_login_redirect_url() {
+    $target = esc_url_raw(kosmos_authentik_dashboard_url());
+    if ($target === '') {
+        return '';
+    }
+
+    return admin_url('admin-ajax.php?action=openid-connect-authorize') . '&redirect_to=' . rawurlencode($target);
 }
 
 function kosmos_authentik_logout_redirect_url() {
@@ -947,9 +1004,31 @@ function kosmos_authentik_logout_redirect_url() {
     }
     $end_session_url = (string) ($settings['endpoint_end_session'] ?? '');
     if ($end_session_url === '') {
-        return home_url('/');
+        return '';
     }
-    return add_query_arg('next', home_url('/'), $end_session_url);
+
+    $separator = str_contains($end_session_url, '?') ? '&' : '?';
+    return $end_session_url . $separator . 'next=' . rawurlencode(kosmos_authentik_frontpage_url());
+}
+
+function kosmos_authentik_render_notice() {
+    if (defined('WP_CLI') && WP_CLI) {
+        return;
+    }
+
+    $notice_key = kosmos_authentik_notice_from_cookie();
+    if ($notice_key === '') {
+        return;
+    }
+
+    $messages = kosmos_authentik_notice_messages();
+    $message = (string) ($messages[$notice_key] ?? '');
+    kosmos_authentik_clear_notice_cookie();
+    if ($message === '') {
+        return;
+    }
+
+    echo '<div class="kosmos-auth-notice" role="status" aria-live="polite"><p>' . esc_html($message) . '</p></div>';
 }
 
 add_action('init', static function () {
@@ -963,14 +1042,22 @@ add_action('init', static function () {
     }
 
     if ($action === 'login') {
-        wp_safe_redirect(kosmos_authentik_login_redirect_url());
+        $redirect_target = kosmos_authentik_login_redirect_url();
+        if ($redirect_target === '') {
+            kosmos_authentik_set_notice_cookie('auth-recovery');
+            wp_safe_redirect(kosmos_authentik_frontpage_url());
+            exit;
+        }
+
+        wp_safe_redirect($redirect_target);
         exit;
     }
 
     if ($action === 'logout') {
         $nonce = isset($_GET['_wpnonce']) ? sanitize_text_field(wp_unslash((string) $_GET['_wpnonce'])) : '';
         if (!wp_verify_nonce($nonce, 'kosmos_authentik_logout')) {
-            wp_safe_redirect(home_url('/'));
+            kosmos_authentik_set_notice_cookie('auth-recovery');
+            wp_safe_redirect(kosmos_authentik_frontpage_url());
             exit;
         }
 
@@ -978,10 +1065,20 @@ add_action('init', static function () {
             wp_logout();
         }
 
-        wp_redirect(kosmos_authentik_logout_redirect_url());
+        $logout_target = kosmos_authentik_logout_redirect_url();
+        if ($logout_target === '') {
+            kosmos_authentik_set_notice_cookie('auth-recovery');
+            wp_safe_redirect(kosmos_authentik_frontpage_url());
+            exit;
+        }
+
+        kosmos_authentik_set_notice_cookie('logged-out');
+        wp_redirect($logout_target);
         exit;
     }
 }, 1);
+
+add_action('wp_body_open', 'kosmos_authentik_render_notice', 5);
 
 add_action('template_redirect', static function () {
     if (!kosmos_authentik_is_profile_page_request() || is_user_logged_in()) {

@@ -263,6 +263,21 @@ if [[ "${wp_login_location}" != https://authentik.kosmos.local/* ]] && [ -z "${w
   exit 1
 fi
 
+login_action_headers="$(curl --silent --show-error --insecure --head "https://www.kosmos.local/?kosmos_authentik_action=login&redirect_to=https://example.invalid/" | tr -d '\r')"
+login_action_location="$(printf '%s\n' "${login_action_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
+if [[ "${login_action_location}" != https://www.kosmos.local/wp-admin/admin-ajax.php* ]]; then
+  echo "ERROR: E02-T20 failed (login action did not route through WordPress OIDC authorize bridge)."
+  exit 1
+fi
+if [[ "${login_action_location}" != *"redirect_to=https%3A%2F%2Fauthentik.kosmos.local%2Fif%2Fuser%2F%23%2F"* ]]; then
+  echo "ERROR: E02-T20 failed (login action redirect target is not fixed to Authentik dashboard)."
+  exit 1
+fi
+if [[ "${login_action_location}" == *"example.invalid"* ]]; then
+  echo "ERROR: E02-T20 failed (login action accepted arbitrary redirect override)."
+  exit 1
+fi
+
 home_html="$(curl --silent --show-error --insecure "https://www.kosmos.local/")"
 if printf '%s' "${home_html}" | grep -q 'kosmos-menu-login-widget'; then
   echo "ERROR: E02-T14 failed (legacy hardcoded login widget markup still rendered on frontpage)."
@@ -433,6 +448,18 @@ if (!kosmos_test_assert_menu_state(false, $initial_user_url, $initial_profile_ur
     exit(1);
 }
 
+$expected_login_redirect = 'https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize&redirect_to=https%3A%2F%2Fauthentik.kosmos.local%2Fif%2Fuser%2F%23%2F';
+if ((string) kosmos_authentik_login_redirect_url() !== $expected_login_redirect) {
+    fwrite(STDERR, "login redirect contract mismatch\n");
+    exit(1);
+}
+
+$expected_logout_redirect = 'https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/?next=https%3A%2F%2Fwww.kosmos.local';
+if ((string) kosmos_authentik_logout_redirect_url() !== $expected_logout_redirect) {
+    fwrite(STDERR, "logout redirect contract mismatch\n");
+    exit(1);
+}
+
 $override_user_url = home_url('/profile/?menu-placeholder=user-override');
 $override_profile_url = home_url('/profile/?menu-placeholder=override');
 $override_register_url = 'https://authentik.kosmos.local/if/flow/default-enrollment-flow/?menu-placeholder=override';
@@ -481,6 +508,20 @@ if ! printf '%s' "${profile_html}" | grep -q 'name="kosmos_profile_nonce"'; then
 fi
 if ! printf '%s' "${profile_html}" | grep -q 'name="user_email"'; then
   echo "ERROR: E02-T19 failed (profile form fields missing)."
+  exit 1
+fi
+
+logout_failure_cookie_jar="$(mktemp)"
+logout_failure_html="$(curl --silent --show-error --insecure --location --cookie-jar "${logout_failure_cookie_jar}" "https://www.kosmos.local/?kosmos_authentik_action=logout&_wpnonce=invalid")"
+rm -f "${logout_failure_cookie_jar}"
+if ! printf '%s' "${logout_failure_html}" | grep -q 'We could not complete authentication'; then
+  echo "ERROR: E02-T21 failed (missing deterministic recovery messaging for logout failure)."
+  exit 1
+fi
+
+logout_notice_html="$(curl --silent --show-error --insecure --cookie "kosmos_authentik_notice=logged-out" "https://www.kosmos.local/")"
+if ! printf '%s' "${logout_notice_html}" | grep -q 'signed out of WordPress and connected apps'; then
+  echo "ERROR: E02-T21 failed (missing deterministic signed-out confirmation notice)."
   exit 1
 fi
 
