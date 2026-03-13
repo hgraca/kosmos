@@ -164,7 +164,7 @@ entries:
     attrs:
       name: Kosmos WordPress
       provider: !KeyOf kosmos-wordpress-provider
-      meta_launch_url: https://www.kosmos.local/wp-login.php
+      meta_launch_url: https://www.kosmos.local
 
   - model: authentik_providers_proxy.proxyprovider
     id: kosmos-coolify-proxy-provider

@@ -129,6 +129,7 @@ async function openAuthentikAppTile(page, appName) {
   const directLaunchUrls = {
     'Kosmos Nextcloud': 'https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik',
     'Kosmos MinIO': 'https://minio.kosmos.local/sso-login',
+    'Kosmos WordPress': 'https://www.kosmos.local',
     'Kosmos WordPress Admin': 'https://www.kosmos.local/wp-admin/',
   };
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -186,6 +187,12 @@ async function expectWordpressAdminAuthenticated(page) {
   await expect(page.locator('body')).toContainText(/Dashboard/i);
 }
 
+async function expectWordpressFrontpage(page) {
+  await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/www\.kosmos\.local\/?$/);
+  await expect(page).not.toHaveURL(/\/wp-admin/);
+  await expect(page).not.toHaveURL(/\/wp-login\.php/);
+}
+
 async function logoutFromForgejo(page) {
   const logoutLink = page.locator('a[href*="/user/logout"]').first();
   if ((await logoutLink.count()) > 0) {
@@ -224,7 +231,19 @@ test.describe('SSO cross-app login', () => {
     await expectMinioAuthenticated(page);
   });
 
-  test('authentik WordPress tile signs in to WordPress admin directly', async ({ page }) => {
+  test('authentik WordPress tile opens WordPress frontpage', async ({ page }) => {
+    test.setTimeout(90_000);
+
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
+    await expect(page.url()).not.toContain('/default-authentication-flow/');
+    await expect.poll(() => page.url(), { timeout: 20_000 }).toContain('/if/user/#/');
+
+    await openAuthentikAppTile(page, 'Kosmos WordPress');
+
+    await expectWordpressFrontpage(page);
+  });
+
+  test('authentik WordPress Admin tile signs in to WordPress admin directly', async ({ page }) => {
     test.setTimeout(90_000);
 
     await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);

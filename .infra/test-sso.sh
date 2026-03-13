@@ -53,6 +53,16 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authent
   exit 1
 fi
 
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local' else 1)" >/dev/null; then
+  echo "ERROR: Authentik WordPress application launch URL is not the frontpage."
+  exit 1
+fi
+
+if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress-admin').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local/wp-admin/' else 1)" >/dev/null; then
+  echo "ERROR: Authentik WordPress Admin application launch URL changed unexpectedly."
+  exit 1
+fi
+
 if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.providers.oauth2.models import OAuth2Provider; import sys; provider=OAuth2Provider.objects.filter(name='kosmos-wordpress-provider').first(); expected='https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize'; uris=(provider.redirect_uris if provider else []); normalized=[(item.get('url') if isinstance(item, dict) else getattr(item, 'url', None)) for item in uris]; sys.exit(0 if provider and expected in normalized else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress OIDC provider redirect URI is missing or incorrect."
   exit 1
