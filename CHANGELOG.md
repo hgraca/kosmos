@@ -8,6 +8,10 @@
 - Hardened user-facing failure behavior with canonical generic messaging only, preventing credential/provider-detail leakage while preserving deterministic non-JS and server-rendered behavior.
 - Expanded deterministic validation coverage across widget states, keyboard/focus and responsive behavior, redirect paths, failure classes, and guardrails ensuring `https://www.kosmos.local` remains publicly reachable.
 
+### Epic menu - Primary navigation managed through WordPress menu data
+- Added deterministic bootstrap management for `Primary Navigation` menu data (not hardcoded front-end markup) with ordered items: Sample Page, Platform, Pricing, Security, Contact, Account (`#`), User, Profile, Login | Logout, Register.
+- Preserved admin-driven menu behavior while ensuring required baseline navigation is created idempotently and validated via automated checks.
+
 ## 2026-03-08
 
 ### Full platform backup and restore contract
