@@ -419,6 +419,20 @@ then
   exit 1
 fi
 
+if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+<?php
+$upload = (string) ini_get('upload_max_filesize');
+$post = (string) ini_get('post_max_size');
+if ($upload !== '64M' || $post !== '64M') {
+    fwrite(STDERR, "php upload/post limits not configured\n");
+    exit(1);
+}
+PHP
+then
+  echo "ERROR: E02-T17 failed (php upload limits for wp-admin installers are not applied)."
+  exit 1
+fi
+
 nextcloud_effective_url="$(curl --silent --show-error --insecure --location --output /dev/null --write-out "%{url_effective}" --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/")"
 if [[ "${nextcloud_effective_url}" != https://authentik.kosmos.local/* ]]; then
   echo "ERROR: E02-T05 failed (nextcloud auth policy regressed)."
@@ -466,4 +480,4 @@ if ! grep -qi 'compliance' README.md || ! grep -qi 'backup' README.md || ! grep 
   exit 1
 fi
 
-echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T16)."
+echo "OK: WordPress Epic 02 checks passed (E02-T01..T10b, E02-T13..T17)."

@@ -208,6 +208,10 @@ services:
         define('FS_METHOD', 'direct');
     volumes:
       - wordpress_html:/var/www/html
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/wordpress/php/kosmos.ini
+        target: /usr/local/etc/php/conf.d/kosmos.ini
+        read_only: true
     tmpfs:
       - /tmp
       - /var/run/apache2
@@ -298,6 +302,10 @@ services:
       - type: bind
         source: ${PROJECT_ROOT}/.infra/wordpress
         target: /bootstrap
+        read_only: true
+      - type: bind
+        source: ${PROJECT_ROOT}/.infra/wordpress/php/kosmos.ini
+        target: /usr/local/etc/php/conf.d/kosmos.ini
         read_only: true
     tmpfs:
       - /tmp

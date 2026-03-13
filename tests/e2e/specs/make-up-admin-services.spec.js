@@ -30,6 +30,7 @@ test('up/open targets expose required admin and marketing URLs', async () => {
 
   expect(openedUrls).toEqual([
     'https://kosmos.local',
+    'https://kosmos.local/wp-admin',
     'http://authentik.kosmos.local',
     'http://traefik.kosmos.local',
     'https://$${MAILPIT_UI_USER}:$${MAILPIT_UI_PASSWORD}@mailpit.kosmos.local',
