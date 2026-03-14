@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-03-14
+
+### Epic menu - account navigation, redirects, and registration lifecycle
+- Updated Authentik launch behavior so `Kosmos WordPress` opens the public WordPress frontpage while preserving protected wp-admin SSO access via the dedicated admin tile.
+- Finalized account-menu runtime behavior with placeholder-driven visibility: `User` resolves to front-end `/profile`, `Dashboard` resolves to Authentik dashboard, and `Account` remains non-clickable with stable submenu hierarchy.
+- Enforced deterministic auth redirect contracts: login success lands at `https://authentik.kosmos.local/if/user/#/`, frontpage logout performs Authentik end-session and returns to `https://www.kosmos.local`, with generic recovery messaging for failure paths.
+- Added theme-consistent profile UX refinements plus front-end registration flow with Authentik provisioning parity and post-registration auto-login to Authentik dashboard.
+- Expanded deterministic coverage across menu mapping, security/redirect guardrails, non-JS profile/registration flows, and cross-app logout invalidation checks.
+
 ## 2026-03-12
 
 ### Epic login-2 - Frontpage menu login widget
