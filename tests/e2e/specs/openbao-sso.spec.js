@@ -121,15 +121,27 @@ async function openAuthentikAppTile(page, appName) {
   await tile.click();
 }
 
+async function findVisibleAuthentikAppTile(page) {
+  const tileCandidates = [
+    page.locator(`a[href="${openbaoTileLaunchUrl}"]`).first(),
+    page.locator('a[href$="/sso-login"]').first(),
+    page.getByRole('link', { name: /kosmos openbao/i }).first(),
+    page.getByRole('button', { name: /kosmos openbao/i }).first(),
+    page.getByRole('link', { name: /openbao/i }).first(),
+    page.getByRole('button', { name: /openbao/i }).first(),
+  ];
+
+  for (const tile of tileCandidates) {
+    if (await tile.isVisible({ timeout: 1_500 }).catch(() => false)) {
+      return tile;
+    }
+  }
+
+  return null;
+}
+
 async function findAuthentikAppTile(page, appName) {
-  const selector = [
-    `a:has-text("${appName}")`,
-    `button:has-text("${appName}")`,
-    'a[href*="openbao.kosmos.local"]',
-    'a:has-text("OpenBao")',
-    'button:has-text("OpenBao")',
-  ].join(', ');
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
     await gotoWithRetry(page, authentikUserLibraryUrl);
     if (
       page.url().includes('/default-authentication-flow/')
@@ -141,10 +153,14 @@ async function findAuthentikAppTile(page, appName) {
     }
 
     await page.waitForLoadState('domcontentloaded');
-    const tile = page.locator(selector).first();
-    if (await tile.isVisible({ timeout: 10_000 }).catch(() => false)) {
-      return tile;
+    for (let waitAttempt = 1; waitAttempt <= 20; waitAttempt += 1) {
+      const tile = await findVisibleAuthentikAppTile(page);
+      if (tile) {
+        return tile;
+      }
+      await page.waitForTimeout(300);
     }
+
     await page.waitForTimeout(1_000 * attempt);
   }
 
