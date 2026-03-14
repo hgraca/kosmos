@@ -6,7 +6,7 @@ compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
 capture_wordpress_state() {
   "${compose_cmd[@]}" exec -T wordpress php -r '
     require "/var/www/html/wp-load.php";
-    $required = ["home", "sample-page", "platform", "pricing", "security", "contact", "profile"];
+    $required = ["home", "sample-page", "platform", "pricing", "security", "contact", "profile", "register"];
     $ids = [];
     foreach ($required as $slug) {
       $items = get_posts(["name" => $slug, "post_type" => "page", "post_status" => ["publish", "draft", "pending", "private"], "numberposts" => 50]);
@@ -443,6 +443,12 @@ if ($initial_user_url === '' || $initial_profile_url === '' || $initial_register
     fwrite(STDERR, "menu placeholder url map missing\n");
     exit(1);
 }
+$register_page = get_page_by_path('register', OBJECT, 'page');
+$expected_register_url = $register_page ? esc_url_raw((string) get_permalink((int) $register_page->ID)) : '';
+if ($expected_register_url === '' || $initial_register_url !== $expected_register_url) {
+    fwrite(STDERR, "default register entrypoint mismatch\n");
+    exit(1);
+}
 
 if (!kosmos_test_assert_menu_state(false, $initial_user_url, $initial_profile_url, $initial_register_url) || !kosmos_test_assert_menu_state(true, $initial_user_url, $initial_profile_url, $initial_register_url)) {
     exit(1);
@@ -520,6 +526,29 @@ if ! printf '%s' "${profile_html}" | grep -q 'class="kosmos-profile-card"'; then
 fi
 if ! printf '%s' "${profile_html}" | grep -q '\.kosmos-profile-form input:focus-visible'; then
   echo "ERROR: E02-T19 failed (deterministic keyboard focus styling missing)."
+  exit 1
+fi
+
+register_page_url="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $map=get_option("kosmos_menu_placeholder_url_map", []); echo esc_url_raw((string) ($map["#loginpress-register#"] ?? ""));')"
+if [ -z "${register_page_url}" ]; then
+  echo "ERROR: E02-T22 failed (registration page URL missing from placeholder map)."
+  exit 1
+fi
+register_html="$(curl --silent --show-error --insecure "${register_page_url}")"
+if ! printf '%s' "${register_html}" | grep -q 'name="kosmos_registration_nonce"'; then
+  echo "ERROR: E02-T22 failed (registration form nonce missing)."
+  exit 1
+fi
+if ! printf '%s' "${register_html}" | grep -q 'name="username"'; then
+  echo "ERROR: E02-T22 failed (registration form username field missing)."
+  exit 1
+fi
+if ! printf '%s' "${register_html}" | grep -q 'name="password_confirm"'; then
+  echo "ERROR: E02-T22 failed (registration form confirmation field missing)."
+  exit 1
+fi
+if ! printf '%s' "${register_html}" | grep -q 'id="kosmos-authentik-frontend-styles"'; then
+  echo "ERROR: E02-T22 failed (registration page missing shared frontend style bundle)."
   exit 1
 fi
 
@@ -625,6 +654,115 @@ if ($upload !== '64M' || $post !== '64M') {
 PHP
 then
   echo "ERROR: E02-T17 failed (php upload limits for wp-admin installers are not applied)."
+  exit 1
+fi
+
+if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+<?php
+require '/var/www/html/wp-load.php';
+
+if (!function_exists('kosmos_frontend_registration_shortcode') || !function_exists('kosmos_authentik_provision_registration')) {
+    fwrite(STDERR, "registration runtime missing\n");
+    exit(1);
+}
+
+$captured_payload = null;
+add_filter('kosmos_authentik_registration_provision_result', static function ($result, $payload) use (&$captured_payload) {
+    $captured_payload = $payload;
+    return ['status' => 'success'];
+}, 10, 2);
+
+$success_result = kosmos_authentik_provision_registration([
+    'username' => 'registration-contract-user',
+    'email' => 'registration-contract-user@users.kosmos.local',
+    'first_name' => 'Registration',
+    'last_name' => 'Contract',
+    'password' => 'ExamplePassword123!',
+    'entitlement_group_slug' => 'kosmos-users',
+]);
+
+if (($success_result['status'] ?? '') !== 'success') {
+    fwrite(STDERR, "registration success provisioning contract mismatch\n");
+    exit(1);
+}
+if (!is_array($captured_payload) || (string) ($captured_payload['entitlement_group_slug'] ?? '') !== 'kosmos-users') {
+    fwrite(STDERR, "registration entitlement payload mismatch\n");
+    exit(1);
+}
+remove_all_filters('kosmos_authentik_registration_provision_result');
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    'kosmos_registration_action' => 'register',
+    'kosmos_registration_nonce' => wp_create_nonce('kosmos_registration_submit'),
+    'username' => 'duplicate-user',
+    'email' => 'duplicate-user@users.kosmos.local',
+    'first_name' => 'Duplicate',
+    'last_name' => 'User',
+    'password' => 'ExamplePassword123!',
+    'password_confirm' => 'ExamplePassword123!',
+];
+add_filter('kosmos_authentik_registration_provision_result', static function ($result, $payload = []) {
+    return ['status' => 'duplicate'];
+}, 10, 2);
+$duplicate_html = kosmos_frontend_registration_shortcode();
+if (strpos($duplicate_html, 'If you already have an account, use Login from the Account menu.') === false) {
+    fwrite(STDERR, "registration duplicate recovery message mismatch\n");
+    exit(1);
+}
+if (strpos($duplicate_html, 'value="duplicate-user"') === false) {
+    fwrite(STDERR, "registration duplicate form retention mismatch\n");
+    exit(1);
+}
+if (strpos($duplicate_html, 'ExamplePassword123!') !== false) {
+    fwrite(STDERR, "registration form leaked sensitive value\n");
+    exit(1);
+}
+remove_all_filters('kosmos_authentik_registration_provision_result');
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    'kosmos_registration_action' => 'register',
+    'kosmos_registration_nonce' => wp_create_nonce('kosmos_registration_submit'),
+    'username' => 'temporary-user',
+    'email' => 'temporary-user@users.kosmos.local',
+    'first_name' => 'Temporary',
+    'last_name' => 'Failure',
+    'password' => 'ExamplePassword123!',
+    'password_confirm' => 'ExamplePassword123!',
+];
+add_filter('kosmos_authentik_registration_provision_result', static function ($result, $payload = []) {
+    return ['status' => 'temporary_failure'];
+}, 10, 2);
+$temporary_html = kosmos_frontend_registration_shortcode();
+if (strpos($temporary_html, 'Registration is temporarily unavailable. Please retry in a few minutes.') === false) {
+    fwrite(STDERR, "registration temporary failure message mismatch\n");
+    exit(1);
+}
+remove_all_filters('kosmos_authentik_registration_provision_result');
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    'kosmos_registration_action' => 'register',
+    'kosmos_registration_nonce' => 'invalid',
+    'username' => 'nonce-user',
+    'email' => 'nonce-user@users.kosmos.local',
+    'first_name' => 'Nonce',
+    'last_name' => 'Failure',
+    'password' => 'ExamplePassword123!',
+    'password_confirm' => 'ExamplePassword123!',
+];
+$nonce_html = kosmos_frontend_registration_shortcode();
+if (strpos($nonce_html, 'Security check failed. Please retry.') === false) {
+    fwrite(STDERR, "registration nonce validation mismatch\n");
+    exit(1);
+}
+
+$_POST = [];
+$_SERVER['REQUEST_METHOD'] = 'GET';
+PHP
+then
+  echo "ERROR: E02-T23 failed (registration provisioning contract checks failed)."
   exit 1
 fi
 

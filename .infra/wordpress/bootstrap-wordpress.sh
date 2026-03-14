@@ -23,8 +23,9 @@ AUTHENTIK_DASHBOARD_URL="${AUTHENTIK_DASHBOARD_URL:-${AUTHENTIK_BASE_URL}/if/use
 AUTHENTIK_WORDPRESS_APP_SLUG="${AUTHENTIK_WORDPRESS_APP_SLUG:-kosmos-wordpress}"
 AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL:-${AUTHENTIK_BASE_URL}/if/flow/default-enrollment-flow/}"
 PROFILE_PAGE_SLUG="${WORDPRESS_PROFILE_PAGE_SLUG:-profile}"
+REGISTER_PAGE_SLUG="${WORDPRESS_REGISTER_PAGE_SLUG:-register}"
 WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL:-}"
-WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL:-${AUTHENTIK_REGISTRATION_URL}}"
+WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL:-}"
 
 fail() {
   local reason="$1"
@@ -405,13 +406,15 @@ ensure_managed_navigation_menu_items() {
 }
 
 configure_menu_placeholder_url_map() {
-  if [ -z "${profile_page_id:-}" ]; then
-    fail "missing_profile_page_id"
+  if [ -z "${profile_page_id:-}" ] || [ -z "${register_page_id:-}" ]; then
+    fail "missing_menu_page_ids"
   fi
 
-  KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL}" KOSMOS_WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL}" KOSMOS_AUTHENTIK_DASHBOARD_URL="${AUTHENTIK_DASHBOARD_URL}" run_wp eval '
+  KOSMOS_PROFILE_PAGE_ID="${profile_page_id}" KOSMOS_REGISTER_PAGE_ID="${register_page_id}" KOSMOS_WORDPRESS_MENU_PROFILE_URL="${WORDPRESS_MENU_PROFILE_URL}" KOSMOS_WORDPRESS_MENU_REGISTER_URL="${WORDPRESS_MENU_REGISTER_URL}" KOSMOS_AUTHENTIK_REGISTRATION_URL="${AUTHENTIK_REGISTRATION_URL}" KOSMOS_AUTHENTIK_DASHBOARD_URL="${AUTHENTIK_DASHBOARD_URL}" run_wp eval '
     $profile_page_id = (int) getenv("KOSMOS_PROFILE_PAGE_ID");
     $fallback_user_url = $profile_page_id > 0 ? (string) get_permalink($profile_page_id) : home_url("/profile/");
+    $register_page_id = (int) getenv("KOSMOS_REGISTER_PAGE_ID");
+    $fallback_register_url = $register_page_id > 0 ? (string) get_permalink($register_page_id) : home_url("/register/");
 
     $configured_dashboard_url = trim((string) getenv("KOSMOS_AUTHENTIK_DASHBOARD_URL"));
     $fallback_profile_url = $configured_dashboard_url !== "" ? $configured_dashboard_url : home_url("/");
@@ -427,6 +430,13 @@ configure_menu_placeholder_url_map() {
     }
 
     $configured_register_url = trim((string) getenv("KOSMOS_WORDPRESS_MENU_REGISTER_URL"));
+    $legacy_registration_url = trim((string) getenv("KOSMOS_AUTHENTIK_REGISTRATION_URL"));
+    if ($configured_register_url !== "" && $legacy_registration_url !== "" && trailingslashit($configured_register_url) === trailingslashit($legacy_registration_url)) {
+      $configured_register_url = "";
+    }
+    if ($configured_register_url === "") {
+      $configured_register_url = $fallback_register_url;
+    }
     $register_url = esc_url_raw($configured_register_url);
     if ($register_url === "") {
       fwrite(STDERR, "invalid_menu_register_url\n");
@@ -896,8 +906,16 @@ function kosmos_authentik_is_profile_page_request() {
     return function_exists('is_page') && is_page('profile');
 }
 
+function kosmos_authentik_is_register_page_request() {
+    return function_exists('is_page') && is_page('register');
+}
+
 function kosmos_authentik_profile_url() {
     return home_url('/profile/');
+}
+
+function kosmos_authentik_register_url() {
+    return home_url('/register/');
 }
 
 function kosmos_authentik_frontpage_url() {
@@ -960,7 +978,7 @@ function kosmos_authentik_menu_placeholder_url_map() {
     $defaults = [
         '#loginpress-username#' => kosmos_authentik_profile_url(),
         '#loginpress-profile#' => kosmos_authentik_dashboard_url(),
-        '#loginpress-register#' => '',
+        '#loginpress-register#' => kosmos_authentik_register_url(),
     ];
 
     $stored = get_option('kosmos_menu_placeholder_url_map', []);
@@ -1036,7 +1054,7 @@ function kosmos_authentik_render_frontend_styles() {
         return;
     }
 
-    if (!is_front_page() && !kosmos_authentik_is_profile_page_request()) {
+    if (!is_front_page() && !kosmos_authentik_is_profile_page_request() && !kosmos_authentik_is_register_page_request()) {
         return;
     }
 
@@ -1302,7 +1320,283 @@ function kosmos_frontend_profile_shortcode() {
     return (string) ob_get_clean();
 }
 
+function kosmos_authentik_registration_result_query_key() {
+    return 'kosmos_registration';
+}
+
+function kosmos_authentik_registration_notice_messages() {
+    return [
+        'created' => 'Your account has been created. Continue with Login from the Account menu.',
+        'pending' => 'Your account was created. Access setup is still pending. Please try Login shortly.',
+    ];
+}
+
+function kosmos_authentik_registration_notice_from_query() {
+    $query_key = kosmos_authentik_registration_result_query_key();
+    $notice_key = isset($_GET[$query_key]) ? sanitize_key(wp_unslash((string) $_GET[$query_key])) : '';
+    $messages = kosmos_authentik_registration_notice_messages();
+    if ($notice_key === '' || !isset($messages[$notice_key])) {
+        return '';
+    }
+
+    return $notice_key;
+}
+
+function kosmos_authentik_registration_api_base_url() {
+    $configured = trim((string) (getenv('AUTHENTIK_REGISTRATION_API_BASE_URL') ?: 'https://authentik.kosmos.local'));
+    $sanitized = rtrim(esc_url_raw($configured), '/');
+    if ($sanitized === '') {
+        return '';
+    }
+
+    return $sanitized;
+}
+
+function kosmos_authentik_registration_api_token() {
+    return trim((string) (getenv('AUTHENTIK_REGISTRATION_API_TOKEN') ?: ''));
+}
+
+function kosmos_authentik_registration_group_slug() {
+    $slug = sanitize_key((string) (getenv('AUTHENTIK_REGISTRATION_GROUP_SLUG') ?: 'kosmos-users'));
+    if ($slug === '') {
+        return 'kosmos-users';
+    }
+
+    return $slug;
+}
+
+function kosmos_authentik_registration_request($method, $path, $payload = null, $attempt = 0) {
+    $base_url = kosmos_authentik_registration_api_base_url();
+    $token = kosmos_authentik_registration_api_token();
+    if ($base_url === '' || $token === '') {
+        return [
+            'ok' => false,
+            'status' => 0,
+            'body' => [],
+        ];
+    }
+
+    $request_args = [
+        'method' => strtoupper((string) $method),
+        'timeout' => 8,
+        'headers' => [
+            'Accept' => 'application/json',
+            'Authorization' => 'Bearer ' . $token,
+            'Content-Type' => 'application/json',
+        ],
+    ];
+    if (is_array($payload)) {
+        $request_args['body'] = wp_json_encode($payload);
+    }
+
+    $response = wp_remote_request($base_url . $path, $request_args);
+    if (is_wp_error($response)) {
+        if ($attempt < 1) {
+            return kosmos_authentik_registration_request($method, $path, $payload, $attempt + 1);
+        }
+        return [
+            'ok' => false,
+            'status' => 0,
+            'body' => [],
+        ];
+    }
+
+    $status = (int) wp_remote_retrieve_response_code($response);
+    if ($status >= 500 && $attempt < 1) {
+        return kosmos_authentik_registration_request($method, $path, $payload, $attempt + 1);
+    }
+
+    $body = json_decode((string) wp_remote_retrieve_body($response), true);
+    if (!is_array($body)) {
+        $body = [];
+    }
+
+    return [
+        'ok' => $status >= 200 && $status < 300,
+        'status' => $status,
+        'body' => $body,
+    ];
+}
+
+function kosmos_authentik_registration_pick_id(array $body) {
+    foreach (['pk', 'id', 'uuid'] as $key) {
+        $candidate = isset($body[$key]) ? trim((string) $body[$key]) : '';
+        if ($candidate !== '') {
+            return $candidate;
+        }
+    }
+
+    return '';
+}
+
+function kosmos_authentik_registration_pick_group_id(array $body) {
+    $results = $body['results'] ?? null;
+    if (!is_array($results) || !isset($results[0]) || !is_array($results[0])) {
+        return '';
+    }
+
+    return kosmos_authentik_registration_pick_id($results[0]);
+}
+
+function kosmos_authentik_provision_registration(array $registration_payload) {
+    $hooked = apply_filters('kosmos_authentik_registration_provision_result', null, $registration_payload);
+    if (is_array($hooked) && isset($hooked['status'])) {
+        return $hooked;
+    }
+
+    $create_response = kosmos_authentik_registration_request('POST', '/api/v3/core/users/', [
+        'username' => (string) ($registration_payload['username'] ?? ''),
+        'name' => trim((string) (($registration_payload['first_name'] ?? '') . ' ' . ($registration_payload['last_name'] ?? ''))),
+        'email' => (string) ($registration_payload['email'] ?? ''),
+        'is_active' => true,
+        'password' => (string) ($registration_payload['password'] ?? ''),
+    ]);
+    if (($create_response['status'] ?? 0) === 0 || (int) ($create_response['status'] ?? 0) >= 500) {
+        return ['status' => 'temporary_failure'];
+    }
+    if (in_array((int) ($create_response['status'] ?? 0), [400, 409], true)) {
+        return ['status' => 'duplicate'];
+    }
+    if (empty($create_response['ok'])) {
+        return ['status' => 'validation_failure'];
+    }
+
+    $user_id = kosmos_authentik_registration_pick_id((array) ($create_response['body'] ?? []));
+    if ($user_id === '') {
+        return ['status' => 'temporary_failure'];
+    }
+
+    $group_slug = kosmos_authentik_registration_group_slug();
+    $group_response = kosmos_authentik_registration_request('GET', '/api/v3/core/groups/?search=' . rawurlencode($group_slug) . '&page_size=1');
+    if (empty($group_response['ok'])) {
+        return ['status' => 'entitlement_pending'];
+    }
+
+    $group_id = kosmos_authentik_registration_pick_group_id((array) ($group_response['body'] ?? []));
+    if ($group_id === '') {
+        return ['status' => 'entitlement_pending'];
+    }
+
+    $assign_response = kosmos_authentik_registration_request('POST', '/api/v3/core/groups/' . rawurlencode($group_id) . '/add_user/', [
+        'pk' => $user_id,
+    ]);
+    if (!empty($assign_response['ok'])) {
+        return ['status' => 'success'];
+    }
+
+    return ['status' => 'entitlement_pending'];
+}
+
+function kosmos_frontend_registration_shortcode() {
+    if (is_user_logged_in()) {
+        return '<section class="kosmos-profile-page"><div class="kosmos-profile-card"><h2 class="kosmos-profile-title">Register</h2><p class="kosmos-profile-intro">You are already signed in.</p></div></section>';
+    }
+
+    $errors = [];
+    $field_values = [
+        'username' => '',
+        'email' => '',
+        'first_name' => '',
+        'last_name' => '',
+    ];
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kosmos_registration_action']) && wp_unslash((string) $_POST['kosmos_registration_action']) === 'register') {
+        $field_values['username'] = sanitize_user(wp_unslash((string) ($_POST['username'] ?? '')), true);
+        $field_values['email'] = sanitize_email(wp_unslash((string) ($_POST['email'] ?? '')));
+        $field_values['first_name'] = sanitize_text_field(wp_unslash((string) ($_POST['first_name'] ?? '')));
+        $field_values['last_name'] = sanitize_text_field(wp_unslash((string) ($_POST['last_name'] ?? '')));
+        $password = (string) wp_unslash((string) ($_POST['password'] ?? ''));
+        $password_confirm = (string) wp_unslash((string) ($_POST['password_confirm'] ?? ''));
+
+        $nonce = isset($_POST['kosmos_registration_nonce']) ? sanitize_text_field(wp_unslash((string) $_POST['kosmos_registration_nonce'])) : '';
+        if (!wp_verify_nonce($nonce, 'kosmos_registration_submit')) {
+            $errors[] = 'Security check failed. Please retry.';
+        }
+
+        if ($field_values['username'] === '' || strlen($field_values['username']) < 3) {
+            $errors[] = 'Please provide a valid username.';
+        }
+        if (!is_email($field_values['email'])) {
+            $errors[] = 'Please provide a valid email address.';
+        }
+        if ($password === '' || strlen($password) < 12) {
+            $errors[] = 'Please provide a password with at least 12 characters.';
+        }
+        if ($password !== $password_confirm) {
+            $errors[] = 'Password and confirmation must match.';
+        }
+
+        if (empty($errors)) {
+            $provision_result = kosmos_authentik_provision_registration([
+                'username' => $field_values['username'],
+                'email' => $field_values['email'],
+                'first_name' => $field_values['first_name'],
+                'last_name' => $field_values['last_name'],
+                'password' => $password,
+                'entitlement_group_slug' => kosmos_authentik_registration_group_slug(),
+            ]);
+
+            $status = sanitize_key((string) ($provision_result['status'] ?? 'temporary_failure'));
+            if ($status === 'success' || $status === 'entitlement_pending') {
+                $query_value = $status === 'success' ? 'created' : 'pending';
+                $redirect_url = add_query_arg([
+                    kosmos_authentik_registration_result_query_key() => $query_value,
+                ], kosmos_authentik_register_url());
+                wp_safe_redirect($redirect_url);
+                exit;
+            }
+
+            if ($status === 'duplicate') {
+                $errors[] = 'We could not complete registration. If you already have an account, use Login from the Account menu.';
+            } elseif ($status === 'temporary_failure') {
+                $errors[] = 'Registration is temporarily unavailable. Please retry in a few minutes.';
+            } else {
+                $errors[] = 'We could not complete registration with the submitted details. Please review your information and try again.';
+            }
+        }
+    }
+
+    $notice_key = kosmos_authentik_registration_notice_from_query();
+    $notice_messages = kosmos_authentik_registration_notice_messages();
+
+    ob_start();
+    ?>
+    <section class="kosmos-profile-page" aria-labelledby="kosmos-register-title">
+      <div class="kosmos-profile-card">
+      <h2 id="kosmos-register-title" class="kosmos-profile-title">Register</h2>
+      <p class="kosmos-profile-intro">Create your account and get started with the Kosmos workspace.</p>
+      <?php if ($notice_key !== '') : ?>
+        <p class="kosmos-form-notice kosmos-form-notice--success" role="status"><?php echo esc_html((string) $notice_messages[$notice_key]); ?></p>
+      <?php endif; ?>
+      <?php if (!empty($errors)) : ?>
+        <div id="kosmos-register-form-errors" class="kosmos-form-notice kosmos-form-notice--error" role="alert">
+          <strong>Please review the highlighted fields.</strong>
+          <ul>
+            <?php foreach ($errors as $error) : ?>
+              <li><?php echo esc_html($error); ?></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
+      <form class="kosmos-profile-form" method="post" action="<?php echo esc_url(kosmos_authentik_register_url()); ?>">
+        <?php echo wp_nonce_field('kosmos_registration_submit', 'kosmos_registration_nonce', true, false); ?>
+        <input type="hidden" name="kosmos_registration_action" value="register" />
+        <p class="kosmos-profile-form-row"><label for="register_username">Username</label><input id="register_username" name="username" type="text" value="<?php echo esc_attr($field_values['username']); ?>" required <?php echo !empty($errors) ? 'aria-invalid="true" aria-describedby="kosmos-register-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="register_email">Email</label><input id="register_email" name="email" type="email" value="<?php echo esc_attr($field_values['email']); ?>" required <?php echo !empty($errors) ? 'aria-invalid="true" aria-describedby="kosmos-register-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="register_first_name">First name</label><input id="register_first_name" name="first_name" type="text" value="<?php echo esc_attr($field_values['first_name']); ?>" /></p>
+        <p class="kosmos-profile-form-row"><label for="register_last_name">Last name</label><input id="register_last_name" name="last_name" type="text" value="<?php echo esc_attr($field_values['last_name']); ?>" /></p>
+        <p class="kosmos-profile-form-row"><label for="register_password">Password</label><input id="register_password" name="password" type="password" autocomplete="new-password" required <?php echo !empty($errors) ? 'aria-describedby="kosmos-register-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form-row"><label for="register_password_confirm">Confirm password</label><input id="register_password_confirm" name="password_confirm" type="password" autocomplete="new-password" required <?php echo !empty($errors) ? 'aria-describedby="kosmos-register-form-errors"' : ''; ?> /></p>
+        <p class="kosmos-profile-form__actions"><button type="submit">Create account</button></p>
+      </form>
+      </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
+
 add_shortcode('kosmos_profile_form', 'kosmos_frontend_profile_shortcode');
+add_shortcode('kosmos_registration_form', 'kosmos_frontend_registration_shortcode');
 PHP
   chmod 0644 "${plugin_path}"
 }
@@ -1401,10 +1695,11 @@ main() {
   security_id="$(ensure_page_from_template "security" "${SEED_CONTENT_DIR}/security.json")"
   contact_id="$(ensure_page_from_template "contact" "${SEED_CONTENT_DIR}/contact.json")"
   profile_page_id="$(ensure_page "${PROFILE_PAGE_SLUG}" "Profile" "[kosmos_profile_form]")"
-  retry_step menu_placeholder_url_map configure_menu_placeholder_url_map
+  register_page_id="$(ensure_page "${REGISTER_PAGE_SLUG}" "Register" "[kosmos_registration_form]")"
 
   retry_step permalink_structure run_wp option update permalink_structure '/%postname%/'
   retry_step permalink_flush run_wp rewrite flush --hard
+  retry_step menu_placeholder_url_map configure_menu_placeholder_url_map
 
   retry_step front_page run_wp option update show_on_front page
   retry_step front_page_id run_wp option update page_on_front "${home_id}"
