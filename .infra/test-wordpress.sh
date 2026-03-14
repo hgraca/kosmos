@@ -516,6 +516,14 @@ if ! printf '%s' "${profile_html}" | grep -q 'name="user_email"'; then
   echo "ERROR: E02-T19 failed (profile form fields missing)."
   exit 1
 fi
+if ! printf '%s' "${profile_html}" | grep -q '<label for="profile_email">Email</label>'; then
+  echo "ERROR: E02-T19 failed (profile form email label missing for keyboard/screen-reader navigation)."
+  exit 1
+fi
+if ! printf '%s' "${profile_html}" | grep -q '<label for="profile_display_name">Display name</label>'; then
+  echo "ERROR: E02-T19 failed (profile form display name label missing for keyboard/screen-reader navigation)."
+  exit 1
+fi
 if ! printf '%s' "${profile_html}" | grep -q 'id="kosmos-authentik-frontend-styles"'; then
   echo "ERROR: E02-T19 failed (profile UX style bundle missing)."
   exit 1
@@ -547,8 +555,62 @@ if ! printf '%s' "${register_html}" | grep -q 'name="password_confirm"'; then
   echo "ERROR: E02-T22 failed (registration form confirmation field missing)."
   exit 1
 fi
+if ! printf '%s' "${register_html}" | grep -q '<label for="register_username">Username</label>'; then
+  echo "ERROR: E02-T22 failed (registration form username label missing for keyboard/screen-reader navigation)."
+  exit 1
+fi
+if ! printf '%s' "${register_html}" | grep -q '<label for="register_password_confirm">Confirm password</label>'; then
+  echo "ERROR: E02-T22 failed (registration form confirm-password label missing for keyboard/screen-reader navigation)."
+  exit 1
+fi
 if ! printf '%s' "${register_html}" | grep -q 'id="kosmos-authentik-frontend-styles"'; then
   echo "ERROR: E02-T22 failed (registration page missing shared frontend style bundle)."
+  exit 1
+fi
+
+profile_update_nonce="$(printf '%s' "${profile_html}" | sed -n 's/.*name="kosmos_profile_nonce" value="\([^"]*\)".*/\1/p')"
+if [ -z "${profile_update_nonce}" ]; then
+  echo "ERROR: E02-T24 failed (profile update nonce extraction failed for non-JS submission test)."
+  exit 1
+fi
+profile_non_js_html="$(curl --silent --show-error --insecure --cookie "${logged_in_cookie}" --data-urlencode "kosmos_profile_action=update_profile" --data-urlencode "kosmos_profile_nonce=${profile_update_nonce}" --data-urlencode "user_email=invalid-email" --data-urlencode "display_name=Menu Contract User" --data-urlencode "nickname=Menu Contract User" --data-urlencode "first_name=Menu" --data-urlencode "last_name=Contract" --data-urlencode "password=" --data-urlencode "password_confirm=" "https://www.kosmos.local/profile/")"
+if ! printf '%s' "${profile_non_js_html}" | grep -q 'Please review the highlighted fields.'; then
+  echo "ERROR: E02-T24 failed (profile non-JS submit did not render deterministic validation summary)."
+  exit 1
+fi
+if ! printf '%s' "${profile_non_js_html}" | grep -q 'Email must be valid.'; then
+  echo "ERROR: E02-T24 failed (profile non-JS submit did not report deterministic email validation)."
+  exit 1
+fi
+if ! printf '%s' "${profile_non_js_html}" | grep -q 'aria-describedby="kosmos-profile-form-errors"'; then
+  echo "ERROR: E02-T24 failed (profile non-JS submit did not keep field-error associations)."
+  exit 1
+fi
+
+registration_nonce="$(printf '%s' "${register_html}" | sed -n 's/.*name="kosmos_registration_nonce" value="\([^"]*\)".*/\1/p')"
+if [ -z "${registration_nonce}" ]; then
+  echo "ERROR: E02-T24 failed (registration nonce extraction failed for non-JS submission test)."
+  exit 1
+fi
+register_non_js_html="$(curl --silent --show-error --insecure --data-urlencode "kosmos_registration_action=register" --data-urlencode "kosmos_registration_nonce=${registration_nonce}" --data-urlencode "username=ab" --data-urlencode "email=invalid-email" --data-urlencode "first_name=NonJs" --data-urlencode "last_name=Validation" --data-urlencode "password=short" --data-urlencode "password_confirm=shorter" "${register_page_url}")"
+if ! printf '%s' "${register_non_js_html}" | grep -q 'Please provide a valid username.'; then
+  echo "ERROR: E02-T24 failed (registration non-JS submit missing username validation)."
+  exit 1
+fi
+if ! printf '%s' "${register_non_js_html}" | grep -q 'Please provide a valid email address.'; then
+  echo "ERROR: E02-T24 failed (registration non-JS submit missing email validation)."
+  exit 1
+fi
+if ! printf '%s' "${register_non_js_html}" | grep -q 'Please provide a password with at least 12 characters.'; then
+  echo "ERROR: E02-T24 failed (registration non-JS submit missing password length validation)."
+  exit 1
+fi
+if ! printf '%s' "${register_non_js_html}" | grep -q 'Password and confirmation must match.'; then
+  echo "ERROR: E02-T24 failed (registration non-JS submit missing password match validation)."
+  exit 1
+fi
+if ! printf '%s' "${register_non_js_html}" | grep -q 'aria-describedby="kosmos-register-form-errors"'; then
+  echo "ERROR: E02-T24 failed (registration non-JS submit did not keep field-error associations)."
   exit 1
 fi
 
@@ -571,6 +633,22 @@ if ! printf '%s' "${logout_notice_html}" | grep -q 'id="kosmos-authentik-fronten
 fi
 if ! printf '%s' "${logout_notice_html}" | grep -q '\.kosmos-auth-notice p'; then
   echo "ERROR: E02-T21 failed (notice readability styling missing)."
+  exit 1
+fi
+
+logout_nonce="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; echo wp_create_nonce("kosmos_authentik_logout");')"
+logout_override_headers="$(curl --silent --show-error --insecure --head "https://www.kosmos.local/?kosmos_authentik_action=logout&_wpnonce=${logout_nonce}&next=https://example.invalid" | tr -d '\r')"
+logout_override_location="$(printf '%s\n' "${logout_override_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
+if [[ "${logout_override_location}" != https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/* ]]; then
+  echo "ERROR: E02-T20 failed (logout action did not route through Authentik end-session endpoint)."
+  exit 1
+fi
+if [[ "${logout_override_location}" != *"next=https%3A%2F%2Fwww.kosmos.local"* ]]; then
+  echo "ERROR: E02-T20 failed (logout action post-logout target is not fixed to the WordPress frontpage)."
+  exit 1
+fi
+if [[ "${logout_override_location}" == *"example.invalid"* ]]; then
+  echo "ERROR: E02-T20 failed (logout action accepted arbitrary redirect override)."
   exit 1
 fi
 

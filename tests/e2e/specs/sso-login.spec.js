@@ -302,4 +302,33 @@ test.describe('SSO cross-app login', () => {
       })
       .toBe(true);
   });
+
+  test('WordPress frontpage logout invalidates cross-app sessions and returns to frontpage', async ({ page }) => {
+    test.setTimeout(120_000);
+
+    await loginToAuthentikWithRetries(page, ssoUser, ssoPassword);
+    await expect(page.url()).not.toContain('/default-authentication-flow/');
+
+    await openAuthentikAppTile(page, 'Kosmos WordPress Admin');
+    await expectWordpressAdminAuthenticated(page);
+
+    await gotoWithRetry(page, 'https://www.kosmos.local/');
+    const logoutLink = page.locator('a[href*="kosmos_authentik_action=logout"]').first();
+    await expect.poll(() => logoutLink.count(), { timeout: 20_000 }).toBeGreaterThan(0);
+
+    const logoutUrl = await logoutLink.getAttribute('href');
+    expect(logoutUrl).toBeTruthy();
+    await gotoWithRetry(page, logoutUrl);
+
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/www\.kosmos\.local\/?$/);
+    await expect(page.locator('body')).toContainText(/signed out of WordPress and connected apps|You've logged out of Kosmos WordPress/i);
+
+    const globalLogoutControl = page.locator('a:has-text("Log out of authentik"), button:has-text("Log out of authentik")').first();
+    await expect.poll(() => globalLogoutControl.count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await globalLogoutControl.click({ force: true });
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+
+    await gotoWithRetry(page, 'https://nextcloud.kosmos.local/');
+    await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/authentik\.kosmos\.local\/if\/flow\/default-authentication-flow\//);
+  });
 });
