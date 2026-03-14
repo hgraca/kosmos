@@ -25,6 +25,23 @@ RESTORE_REQUIRE_BACKUP_DIR = :
 RESTORE_RESOLVE_BACKUP_DIR = if [ -n "$(BACKUP_DIR)" ]; then BACKUP_INPUT="$(BACKUP_DIR)"; else LATEST_BACKUP_NAME="$$(ls -1 "$(CURDIR)/$(BACKUP_ROOT)" 2>/dev/null | grep -E '^[0-9]{8}T[0-9]{6}Z$$' | sort | tail -n 1 || true)"; if [ -z "$$LATEST_BACKUP_NAME" ]; then echo "ERROR: No backup found under $(BACKUP_ROOT). Provide BACKUP_DIR=$(BACKUP_ROOT)/<timestamp>."; exit 1; fi; BACKUP_INPUT="$(BACKUP_ROOT)/$$LATEST_BACKUP_NAME"; echo "BACKUP_DIR not provided. Using latest backup: $$BACKUP_INPUT"; fi; if [[ "$$BACKUP_INPUT" = /* ]]; then BACKUP_PATH="$$BACKUP_INPUT"; else BACKUP_PATH="$(CURDIR)/$$BACKUP_INPUT"; fi; if [ ! -d "$$BACKUP_PATH" ]; then echo "ERROR: Backup directory does not exist: $$BACKUP_PATH"; exit 1; fi
 RESTORE_REQUIRE_ARTIFACT = if [ ! -f "$$ARTIFACT_PATH" ]; then echo "ERROR: Missing backup artifact: $$ARTIFACT_PATH"; exit 1; fi; if [ ! -s "$$ARTIFACT_PATH" ]; then echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; exit 1; fi; if ! gzip -t "$$ARTIFACT_PATH" >/dev/null 2>&1; then echo "ERROR: Backup artifact is not a readable gzip file: $$ARTIFACT_PATH"; exit 1; fi
 
+k3s-up:
+	sudo systemctl start k3s && echo "K3s is up"
+
+k3s-down:
+	sudo systemctl stop k3s && echo "K3s is down"
+
+## Make sure K3s is running first
+#sudo systemctl start k3s
+## Then the usual workflow — same as Terraform
+#tofu init
+#tofu plan
+#tofu apply
+## Verify
+#kubectl get all -n example
+## Tear down when done
+#tofu destroy
+
 night-agent:
 	opencode run --agent build " \
     You are working autonomously. Read TASKS.no-vcs.md and implement tasks in order. \
