@@ -1487,6 +1487,63 @@ function kosmos_authentik_provision_registration(array $registration_payload) {
     return ['status' => 'entitlement_pending'];
 }
 
+function kosmos_authentik_registration_sync_wordpress_user(array $registration_payload) {
+    $username = sanitize_user((string) ($registration_payload['username'] ?? ''), true);
+    $email = sanitize_email((string) ($registration_payload['email'] ?? ''));
+    if ($username === '' || !is_email($email)) {
+        return 0;
+    }
+
+    $wp_user = get_user_by('login', $username);
+    if (!$wp_user) {
+        $wp_user = get_user_by('email', $email);
+    }
+
+    if (!$wp_user) {
+        $created_user_id = wp_create_user($username, wp_generate_password(64, true, true), $email);
+        if (is_wp_error($created_user_id) || (int) $created_user_id <= 0) {
+            return 0;
+        }
+        $wp_user = get_user_by('id', (int) $created_user_id);
+    }
+
+    if (!$wp_user) {
+        return 0;
+    }
+
+    $display_name = trim((string) (($registration_payload['first_name'] ?? '') . ' ' . ($registration_payload['last_name'] ?? '')));
+    $update_payload = [
+        'ID' => (int) $wp_user->ID,
+        'user_email' => $email,
+    ];
+    if ($display_name !== '') {
+        $update_payload['display_name'] = sanitize_text_field($display_name);
+    }
+    wp_update_user($update_payload);
+
+    $roles = is_array($wp_user->roles ?? null) ? $wp_user->roles : [];
+    if (empty($roles)) {
+        $wp_user->set_role('subscriber');
+    }
+
+    return (int) $wp_user->ID;
+}
+
+function kosmos_authentik_registration_auto_login_redirect(array $registration_payload) {
+    $wp_user_id = kosmos_authentik_registration_sync_wordpress_user($registration_payload);
+    if ($wp_user_id > 0) {
+        wp_set_current_user($wp_user_id);
+        wp_set_auth_cookie($wp_user_id, true, is_ssl());
+    }
+
+    $redirect_target = kosmos_authentik_login_redirect_url();
+    if ($redirect_target !== '') {
+        return $redirect_target;
+    }
+
+    return kosmos_authentik_dashboard_url();
+}
+
 function kosmos_frontend_registration_shortcode() {
     if (is_user_logged_in()) {
         return '<section class="kosmos-profile-page"><div class="kosmos-profile-card"><h2 class="kosmos-profile-title">Register</h2><p class="kosmos-profile-intro">You are already signed in.</p></div></section>';
@@ -1537,10 +1594,20 @@ function kosmos_frontend_registration_shortcode() {
             ]);
 
             $status = sanitize_key((string) ($provision_result['status'] ?? 'temporary_failure'));
-            if ($status === 'success' || $status === 'entitlement_pending') {
-                $query_value = $status === 'success' ? 'created' : 'pending';
+            if ($status === 'success') {
+                $redirect_url = kosmos_authentik_registration_auto_login_redirect([
+                    'username' => $field_values['username'],
+                    'email' => $field_values['email'],
+                    'first_name' => $field_values['first_name'],
+                    'last_name' => $field_values['last_name'],
+                ]);
+                wp_safe_redirect($redirect_url);
+                exit;
+            }
+
+            if ($status === 'entitlement_pending') {
                 $redirect_url = add_query_arg([
-                    kosmos_authentik_registration_result_query_key() => $query_value,
+                    kosmos_authentik_registration_result_query_key() => 'pending',
                 ], kosmos_authentik_register_url());
                 wp_safe_redirect($redirect_url);
                 exit;

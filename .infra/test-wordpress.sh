@@ -661,7 +661,7 @@ if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
 <?php
 require '/var/www/html/wp-load.php';
 
-if (!function_exists('kosmos_frontend_registration_shortcode') || !function_exists('kosmos_authentik_provision_registration')) {
+if (!function_exists('kosmos_frontend_registration_shortcode') || !function_exists('kosmos_authentik_provision_registration') || !function_exists('kosmos_authentik_registration_auto_login_redirect')) {
     fwrite(STDERR, "registration runtime missing\n");
     exit(1);
 }
@@ -690,6 +690,27 @@ if (!is_array($captured_payload) || (string) ($captured_payload['entitlement_gro
     exit(1);
 }
 remove_all_filters('kosmos_authentik_registration_provision_result');
+
+$auto_login_username = sprintf('registration-auto-%s', strtolower(wp_generate_password(10, false, false)));
+$auto_login_email = sprintf('%s@users.kosmos.local', $auto_login_username);
+$expected_login_redirect = 'https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize&redirect_to=https%3A%2F%2Fauthentik.kosmos.local%2Fif%2Fuser%2F%23%2F';
+$auto_login_redirect = kosmos_authentik_registration_auto_login_redirect([
+    'username' => $auto_login_username,
+    'email' => $auto_login_email,
+    'first_name' => 'Auto',
+    'last_name' => 'Login',
+]);
+if ((string) $auto_login_redirect !== $expected_login_redirect) {
+    fwrite(STDERR, "registration auto-login redirect mismatch\n");
+    exit(1);
+}
+$auto_login_wp_user = get_user_by('login', $auto_login_username);
+if (!$auto_login_wp_user || (int) get_current_user_id() !== (int) $auto_login_wp_user->ID || !is_user_logged_in()) {
+    fwrite(STDERR, "registration auto-login wordpress session mismatch\n");
+    exit(1);
+}
+wp_set_current_user(0);
+wp_clear_auth_cookie();
 
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_POST = [
