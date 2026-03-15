@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coolify-patch
+  namespace: coolify
+data:
+  AuthenticateFromTrustedHeader.php: |
+    <?php
+
+    namespace App\Http\Middleware;
+
+    use App\Models\User;
+    use Closure;
+    use Illuminate\Http\Request;
+    use Illuminate\Support\Facades\Auth;
+    use Symfony\Component\HttpFoundation\Response;
+
+    class AuthenticateFromTrustedHeader
+    {
+        public function handle(Request $request, Closure $next): Response
+        {
+            if (! $this->isEnabled() || Auth::check()) {
+                return $next($request);
+            }
+
+            $email = $this->getHeader($request, 'x-authentik-email');
+
+            if (blank($email)) {
+                return $next($request);
+            }
+
+            $user = User::whereEmail(str($email)->lower()->value())->first();
+
+            if (! $user) {
+                return $next($request);
+            }
+
+            if (is_null($user->email_verified_at)) {
+                $user->email_verified_at = now();
+                $user->save();
+            }
+
+            Auth::login($user);
+
+            return $next($request);
+        }
+
+        private function isEnabled(): bool
+        {
+            $flag = env('TRUSTED_HEADER_AUTH_ENABLED', false);
+
+            if (is_bool($flag)) {
+                return $flag;
+            }
+
+            return filter_var($flag, FILTER_VALIDATE_BOOL) === true;
+        }
+
+        private function getHeader(Request $request, string $name): ?string
+        {
+            $value = $request->headers->get($name);
+
+            return is_string($value) ? trim($value) : null;
+        }
+    }
+  patch-kernel.sh: |
+    #!/bin/sh
+    set -e
+    KERNEL=/var/www/html/app/Http/Kernel.php
+    MIDDLEWARE=/var/www/html/app/Http/Middleware/AuthenticateFromTrustedHeader.php
+    cp /coolify-patch/AuthenticateFromTrustedHeader.php "${MIDDLEWARE}"
+    if ! grep -q 'AuthenticateFromTrustedHeader' "${KERNEL}"; then
+      sed -i 's|\\App\\Http\\Middleware\\VerifyCsrfToken::class,|\\App\\Http\\Middleware\\VerifyCsrfToken::class,\n            \\App\\Http\\Middleware\\AuthenticateFromTrustedHeader::class,|' "${KERNEL}"
+    fi
+    echo "Coolify patch applied."

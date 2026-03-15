@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coolify
+  namespace: coolify
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: coolify
+      role: app
+  template:
+    metadata:
+      labels:
+        app: coolify
+        role: app
+    spec:
+      hostAliases:
+        - ip: "127.0.0.1"
+          hostnames:
+            - "host.docker.internal"
+      containers:
+        - name: coolify
+          image: registry:5000/kosmos/coolify:4.0.0-beta.463
+          imagePullPolicy: IfNotPresent
+          workingDir: /var/www/html
+          command: ["sh", "-c", "sh /coolify-patch/patch-kernel.sh && exec docker-php-serversideup-entrypoint /init"]
+          envFrom:
+            - secretRef:
+                name: coolify-env
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "1024Mi"
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: ssh
+              mountPath: /var/www/html/storage/app/ssh
+            - name: applications
+              mountPath: /var/www/html/storage/app/applications
+            - name: databases
+              mountPath: /var/www/html/storage/app/databases
+            - name: services
+              mountPath: /var/www/html/storage/app/services
+            - name: backups
+              mountPath: /var/www/html/storage/app/backups
+            - name: patch
+              mountPath: /coolify-patch
+              readOnly: true
+      volumes:
+        - name: ssh
+          hostPath:
+            path: /storage/coolify/ssh
+            type: DirectoryOrCreate
+        - name: applications
+          hostPath:
+            path: /storage/coolify/applications
+            type: DirectoryOrCreate
+        - name: databases
+          hostPath:
+            path: /storage/coolify/databases
+            type: DirectoryOrCreate
+        - name: services
+          hostPath:
+            path: /storage/coolify/services
+            type: DirectoryOrCreate
+        - name: backups
+          hostPath:
+            path: /storage/coolify/backups
+            type: DirectoryOrCreate
+        - name: patch
+          configMap:
+            name: coolify-patch
+            defaultMode: 0755

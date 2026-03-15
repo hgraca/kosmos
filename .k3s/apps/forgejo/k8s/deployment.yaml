@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo
+  template:
+    metadata:
+      labels:
+        app: forgejo
+    spec:
+      containers:
+        - name: forgejo
+          image: registry:5000/kosmos/forgejo:14.0.2-rootless
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: forgejo-env
+          env:
+            - name: SSL_CERT_FILE
+              value: /etc/kosmos/certs/wildcard.local.pem
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "1024Mi"
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 40
+            periodSeconds: 20
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/gitea
+            - name: app-ini
+              mountPath: /var/lib/gitea/custom/conf
+            - name: config
+              mountPath: /etc/gitea
+            - name: certs
+              mountPath: /etc/kosmos/certs
+              readOnly: true
+      volumes:
+        - name: data
+          hostPath:
+            path: /storage/forgejo/data
+            type: DirectoryOrCreate
+        - name: app-ini
+          hostPath:
+            path: /storage/forgejo/app_ini
+            type: DirectoryOrCreate
+        - name: config
+          hostPath:
+            path: /storage/forgejo/config
+            type: DirectoryOrCreate
+        - name: certs
+          hostPath:
+            path: /certs
+            type: Directory

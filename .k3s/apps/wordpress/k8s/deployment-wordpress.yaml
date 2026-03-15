@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  namespace: wordpress
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wordpress
+  template:
+    metadata:
+      labels:
+        app: wordpress
+    spec:
+      securityContext:
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+      containers:
+        - name: wordpress
+          image: registry:5000/kosmos/wordpress:6.9.1-php8.4-apache
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: mariadb.wordpress.svc.cluster.local:3306
+            - name: WORDPRESS_DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: WORDPRESS_DB_NAME
+            - name: WORDPRESS_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: WORDPRESS_DB_USER
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: WORDPRESS_DB_PASSWORD
+            - name: KOSMOS_SSO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: KOSMOS_SSO_USER
+            - name: KOSMOS_SSO_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: KOSMOS_SSO_EMAIL
+            - name: AUTHENTIK_REGISTRATION_API_BASE_URL
+              value: https://authentik.kosmos.local
+            - name: AUTHENTIK_REGISTRATION_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-env
+                  key: AUTHENTIK_REGISTRATION_API_TOKEN
+                  optional: true
+            - name: AUTHENTIK_REGISTRATION_GROUP_SLUG
+              value: kosmos-users
+            - name: WORDPRESS_CONFIG_EXTRA
+              value: "define('FS_METHOD', 'direct');"
+            - name: SSL_CERT_FILE
+              value: /etc/kosmos/certs/wildcard.local.pem
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+          readinessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: html
+              mountPath: /var/www/html
+            - name: php-ini
+              mountPath: /usr/local/etc/php/conf.d/kosmos.ini
+              subPath: kosmos.ini
+              readOnly: true
+            - name: certs
+              mountPath: /etc/kosmos/certs
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: apache-run
+              mountPath: /var/run/apache2
+            - name: apache-lock
+              mountPath: /var/lock/apache2
+            - name: bootstrap
+              mountPath: /bootstrap
+              readOnly: true
+      volumes:
+        - name: html
+          hostPath:
+            path: /storage/wordpress/html
+            type: DirectoryOrCreate
+        - name: php-ini
+          configMap:
+            name: wordpress-php-ini
+        - name: certs
+          hostPath:
+            path: /certs
+            type: Directory
+        - name: tmp
+          emptyDir: {}
+        - name: apache-run
+          emptyDir: {}
+        - name: apache-lock
+          emptyDir: {}
+        - name: bootstrap
+          hostPath:
+            path: /bootstrap-wp
+            type: Directory

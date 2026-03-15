@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
 ENV_FILE="${ROOT_DIR}/.env"
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
 FORGEJO_CONFIG="/var/lib/gitea/custom/conf/app.ini"
 AUTH_SOURCE_NAME="authentik"
 DISCOVERY_URL="https://authentik.kosmos.local/application/o/kosmos-forgejo/.well-known/openid-configuration"
@@ -13,7 +13,6 @@ if [[ ! -f "${ENV_FILE}" ]]; then
   exit 1
 fi
 
-# shellcheck disable=SC1090
 set -a
 source "${ENV_FILE}"
 set +a
@@ -23,13 +22,24 @@ if [[ -z "${AUTHENTIK_FORGEJO_CLIENT_ID:-}" || -z "${AUTHENTIK_FORGEJO_CLIENT_SE
   exit 1
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d forgejo >/dev/null
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+
+k3s_kubectl() {
+  docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig "$@"
+}
+
+if ! k3s_kubectl -n forgejo get deployment forgejo >/dev/null 2>&1; then
+  echo "Forgejo k3s deployment is missing. Run make .init-k8s first." >&2
+  exit 1
+fi
+
+k3s_kubectl -n forgejo rollout status deployment/forgejo --timeout=180s >/dev/null
 
 ATTEMPTS=30
 SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
-  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T forgejo \
-      wget --spider -q http://127.0.0.1:3000/ >/dev/null 2>&1; then
+  if k3s_kubectl -n forgejo exec deploy/forgejo -- wget --spider -q http://127.0.0.1:3000/ >/dev/null 2>&1; then
     break
   fi
   sleep "${SLEEP_SECONDS}"
@@ -39,8 +49,10 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   fi
 done
 
+AUTHENTIK_FORGEJO_CLIENT_SECRET_RESOLVED="${KOSMOS_SECRET_AUTHENTIK_FORGEJO_CLIENT_SECRET:-${AUTHENTIK_FORGEJO_CLIENT_SECRET}}"
+
 source_ids="$(
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T forgejo \
+  k3s_kubectl -n forgejo exec deploy/forgejo -- \
     forgejo admin auth list --config "${FORGEJO_CONFIG}" \
   | awk -F'\t' -v target="${AUTH_SOURCE_NAME}" 'NR>1 && $2==target {print $1}'
 )"
@@ -48,18 +60,18 @@ source_ids="$(
 if [[ -n "${source_ids}" ]]; then
   while IFS= read -r source_id; do
     [[ -z "${source_id}" ]] && continue
-    docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T forgejo \
+    k3s_kubectl -n forgejo exec deploy/forgejo -- \
       forgejo admin auth delete --config "${FORGEJO_CONFIG}" --id "${source_id}" >/dev/null
   done <<< "${source_ids}"
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T forgejo \
+k3s_kubectl -n forgejo exec deploy/forgejo -- \
   forgejo admin auth add-oauth \
   --config "${FORGEJO_CONFIG}" \
   --name "${AUTH_SOURCE_NAME}" \
   --provider openidConnect \
   --key "${AUTHENTIK_FORGEJO_CLIENT_ID}" \
-  --secret "${AUTHENTIK_FORGEJO_CLIENT_SECRET}" \
+  --secret "${AUTHENTIK_FORGEJO_CLIENT_SECRET_RESOLVED}" \
   --auto-discover-url "${DISCOVERY_URL}" \
   --scopes openid \
   --scopes profile \

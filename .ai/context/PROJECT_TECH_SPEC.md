@@ -3,7 +3,7 @@
 ## ARCHITECTURAL PRINCIPLES
 
 1. Production by default.
-2. Single compose configuration.
+2. Migration from compose to k3s/OpenTofu, one service runtime authority at a time.
 3. Reverse proxy boundary enforced.
 4. Network isolation enforced.
 5. Named volumes only.
@@ -13,7 +13,9 @@
 
 ## ENVIRONMENT MODEL
 
-* Single docker-compose configuration.
+* Transition phase: compose + k3s/OpenTofu coexistence is allowed.
+* New k3s/OpenTofu assets must be under `.k3s`.
+* For `k3s-migration`, legacy compose runtime compatibility is not a required gate.
 * Production-grade only. No dev-mode stacks.
 * No profiles.
 * Local-only TLS exceptions allowed.
@@ -37,12 +39,13 @@
 │       ├── ADRs.md                   # architecture decision records
 │       ├── PDRs.md                   # product decision records
 │       └── LOCAL.md                  # local-only notes
+├── .k3s/                              # k3s/OpenTofu migration assets (modular per app)
 ├── tests/
 │   ├── policy.rego                   # policy-as-code rules
 │   ├── policy-validator.py           # policy validation runner
 │   └── e2e/                          # user-facing E2E scenarios
 └── .infra/
-    ├── docker-compose.yml            # single production compose stack
+    ├── docker-compose.yml            # compose stack for non-migrated services
     ├── test-*.sh                     # integration checks executed by make test
     ├── e2e/*.spec.ts                 # Playwright E2E checks in infra scope
     ├── traefik/

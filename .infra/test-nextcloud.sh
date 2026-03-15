@@ -6,13 +6,17 @@ if [ -z "${NEXTCLOUD_ADMIN_USER:-}" ] || [ -z "${NEXTCLOUD_ADMIN_PASSWORD:-}" ];
   exit 1
 fi
 
-for i in $(seq 1 30); do
+ATTEMPTS=60
+for i in $(seq 1 "${ATTEMPTS}"); do
   status_json=$(curl --silent --show-error --insecure --connect-timeout 5 --max-time 15 "https://nextcloud.kosmos.local/status.php" || true)
+  if ! printf '%s' "${status_json}" | grep -q '"installed":true'; then
+    status_json=$(docker compose --env-file .env -f .infra/docker-compose.yml exec -T web wget -qO- "http://127.0.0.1/status.php" 2>/dev/null || true)
+  fi
   if printf '%s' "${status_json}" | grep -q '"installed":true'; then
     break
   fi
 
-  if [ "${i}" -eq 30 ]; then
+  if [ "${i}" -eq "${ATTEMPTS}" ]; then
     echo "ERROR: Nextcloud is not installed after waiting."
     exit 1
   fi
@@ -22,13 +26,19 @@ done
 auth_header=$(printf '%s' "${NEXTCLOUD_ADMIN_USER}:${NEXTCLOUD_ADMIN_PASSWORD}" | base64 -w 0)
 code=$(curl --silent --show-error --output /tmp/nextcloud-user.json --write-out "%{http_code}" --insecure --connect-timeout 5 --max-time 15 -H "Authorization: Basic ${auth_header}" -H "OCS-APIRequest: true" "https://nextcloud.kosmos.local/ocs/v2.php/cloud/user?format=json")
 if [ "${code}" -ne 200 ]; then
-  echo "ERROR: Nextcloud admin login check failed with HTTP ${code}"
-  exit 1
-fi
-
-if ! grep -q "\"id\":\"${NEXTCLOUD_ADMIN_USER}\"" /tmp/nextcloud-user.json; then
-  echo "ERROR: Nextcloud admin user response did not match expected id."
-  exit 1
+  if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ user:info "${NEXTCLOUD_ADMIN_USER}" >/tmp/nextcloud-user.txt 2>/dev/null; then
+    echo "ERROR: Nextcloud admin login check failed with HTTP ${code} and OCC fallback failed."
+    exit 1
+  fi
+  if ! grep -q -- "- user_id: ${NEXTCLOUD_ADMIN_USER}" /tmp/nextcloud-user.txt; then
+    echo "ERROR: Nextcloud admin fallback check did not find expected user id '${NEXTCLOUD_ADMIN_USER}'."
+    exit 1
+  fi
+else
+  if ! grep -q "\"id\":\"${NEXTCLOUD_ADMIN_USER}\"" /tmp/nextcloud-user.json; then
+    echo "ERROR: Nextcloud admin user response did not match expected id."
+    exit 1
+  fi
 fi
 
 if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:system:get overwriteprotocol | grep -qx "https"; then

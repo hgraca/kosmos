@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
 ENV_FILE="${ROOT_DIR}/.env"
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
@@ -32,10 +32,22 @@ fi
 
 root_token="$(tr -d '\n' < "${token_file}")"
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d openbao >/dev/null
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+
+k3s_kubectl() {
+  docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig "$@"
+}
+
+if ! k3s_kubectl -n openbao get deployment openbao >/dev/null 2>&1; then
+  echo "OpenBao k3s deployment is missing. Run make .init-k8s first." >&2
+  exit 1
+fi
+
+k3s_kubectl -n openbao rollout status deployment/openbao --timeout=180s >/dev/null
 
 bao_cmd() {
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T openbao \
+  k3s_kubectl -n openbao exec deploy/openbao -- \
     env BAO_ADDR="http://127.0.0.1:8200" BAO_TOKEN="${root_token}" bao "$@"
 }
 

@@ -9,7 +9,8 @@
 * Preserve service names
 * Preserve networks
 * Preserve volumes
-* Preserve compose structure
+* Preserve compose structure for non-migrated services
+* Keep k3s/OpenTofu migration assets under `.k3s` with modular per-application boundaries
 * Preserve reverse proxy integration
 * Document manual setup steps  in the README.md
 * When possible, reuse existing docker compose services, for example if a postgres db is needed by a service, it should use the existing db service
@@ -32,14 +33,16 @@ Allowed commands:
 * `make down`
 * `make purge`
 * `make test`
+* During the k3s migration epic, `make` targets that manage `.k3s` plus `tofu`/`kubectl` when no equivalent Make target exists
 
-Never bypass the Makefile. Extend the Makefile if lifecycle changes are required.
+Never bypass the Makefile when an equivalent target exists. Extend the Makefile if lifecycle changes are required.
 
 ## VALIDATION LOOP
 
 After every modification:
 
 1. Run `make test`.
+   - For `k3s-migration`, run relevant tool-scoped e2e checks after each migrated tool and run full e2e suite at the end of the epic.
 2. Evaluate health.
 3. If failure:
    * Diagnose one failing component.

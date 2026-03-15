@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud-web
+  namespace: nextcloud
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: nextcloud
+      role: web
+  template:
+    metadata:
+      labels:
+        app: nextcloud
+        role: web
+    spec:
+      containers:
+        - name: nextcloud-app
+          image: registry:5000/kosmos/nextcloud:32-fpm
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: nextcloud-env
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "1024Mi"
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: html
+              mountPath: /var/www/html
+            - name: apps
+              mountPath: /var/www/html/custom_apps
+            - name: config
+              mountPath: /var/www/html/config
+            - name: data
+              mountPath: /var/www/html/data
+            - name: php-fpm-conf
+              mountPath: /usr/local/etc/php-fpm.d/www.conf
+              subPath: www.conf
+              readOnly: true
+        - name: nextcloud-nginx
+          image: registry:5000/kosmos/nginx-brotli:v1.28.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - name: html
+              mountPath: /var/www/html
+              readOnly: true
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+      volumes:
+        - name: html
+          hostPath:
+            path: /storage/nextcloud/html
+            type: DirectoryOrCreate
+        - name: apps
+          hostPath:
+            path: /storage/nextcloud/apps
+            type: DirectoryOrCreate
+        - name: config
+          hostPath:
+            path: /storage/nextcloud/config
+            type: DirectoryOrCreate
+        - name: data
+          hostPath:
+            path: /storage/nextcloud/data
+            type: DirectoryOrCreate
+        - name: php-fpm-conf
+          configMap:
+            name: nextcloud-php-fpm
+        - name: nginx-conf
+          configMap:
+            name: nextcloud-nginx

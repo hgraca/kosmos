@@ -6,6 +6,21 @@ Self-hosted cloud backed by nextcloud
 To test the project while developing, run `make test`
 This includes Playwright E2E smoke tests executed in Docker (`.test-e2e` target).
 
+## k3s migration workflow
+
+- Migration assets live only under `.k3s/`.
+- Shared assets for multiple apps go in `.k3s/platform/`.
+- App-scoped assets go in `.k3s/apps/<app>/` with `tofu/`, `k8s/`, and `migration/` subfolders.
+- Use `.k3s/apps/_template/` as the baseline when starting a new app migration folder.
+- Platform OpenTofu workflow: `make k3s-platform-tofu-init`, `make k3s-platform-tofu-plan`, `make k3s-platform-tofu-apply`, `make k3s-platform-tofu-destroy`.
+- App OpenTofu workflow: `make k3s-app-tofu-init K3S_APP=<app>`, `make k3s-app-tofu-plan K3S_APP=<app>`, `make k3s-app-tofu-apply K3S_APP=<app>`, `make k3s-app-tofu-destroy K3S_APP=<app>`.
+- App manifests workflow: `make k3s-app-k8s-apply K3S_APP=<app>` and `make k3s-app-k8s-delete K3S_APP=<app>`.
+- Vector migration (Task 4): Vector runtime is delivered from `.k3s/apps/vector/k8s/` and validated with `make .test-vector-k3s`.
+- OpenBao migration (Task 5): OpenBao runtime is delivered from `.k3s/apps/openbao/k8s/`; access routing remains on `openbao.kosmos.local` through Traefik and gate command is `make .test-openbao-k3s`.
+- MinIO migration (Task 6): MinIO runtime is delivered from `.k3s/apps/minio/k8s/`; gate command is `make .test-minio-k3s`.
+- Authentik migration (Task 7): Authentik runtime is delivered from `.k3s/apps/authentik/k8s/`; gate command is `make .test-authentik-k3s`.
+- Compose workflow remains authoritative for non-migrated services.
+
 ## Manual steps
 - Nextcloud base install is auto-configured from `.infra/nextcloud/autoconfig.php` and `.infra/nextcloud/kosmos.config.php` using `.env` values (`NEXTCLOUD_DB*`, `NEXTCLOUD_ADMIN_*`, proxy/mail settings).
 - Nextcloud user entrypoint is `https://nextcloud.kosmos.local`.

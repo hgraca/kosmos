@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud-scheduler
+  namespace: nextcloud
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nextcloud
+      role: scheduler
+  template:
+    metadata:
+      labels:
+        app: nextcloud
+        role: scheduler
+    spec:
+      containers:
+        - name: nextcloud-scheduler
+          image: registry:5000/kosmos/nextcloud:32-fpm
+          imagePullPolicy: IfNotPresent
+          command: ["/cron.sh"]
+          envFrom:
+            - secretRef:
+                name: nextcloud-env
+          resources:
+            limits:
+              cpu: "250m"
+              memory: "512Mi"
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "php -v >/dev/null 2>&1"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          volumeMounts:
+            - name: html
+              mountPath: /var/www/html
+            - name: apps
+              mountPath: /var/www/html/custom_apps
+            - name: config
+              mountPath: /var/www/html/config
+            - name: data
+              mountPath: /var/www/html/data
+            - name: php-fpm-conf
+              mountPath: /usr/local/etc/php-fpm.d/www.conf
+              subPath: www.conf
+              readOnly: true
+      volumes:
+        - name: html
+          hostPath:
+            path: /storage/nextcloud/html
+            type: DirectoryOrCreate
+        - name: apps
+          hostPath:
+            path: /storage/nextcloud/apps
+            type: DirectoryOrCreate
+        - name: config
+          hostPath:
+            path: /storage/nextcloud/config
+            type: DirectoryOrCreate
+        - name: data
+          hostPath:
+            path: /storage/nextcloud/data
+            type: DirectoryOrCreate
+        - name: php-fpm-conf
+          configMap:
+            name: nextcloud-php-fpm

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openbao-config
+  namespace: openbao
+data:
+  openbao.hcl: |
+    ui = true
+    disable_mlock = true
+
+    api_addr = "https://openbao.kosmos.local"
+    cluster_addr = "https://openbao:8201"
+
+    listener "tcp" {
+      address = "0.0.0.0:8200"
+      cluster_address = "0.0.0.0:8201"
+      tls_disable = true
+    }
+
+    storage "file" {
+      path = "/openbao/data"
+    }

@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck disable=SC1091
+source .env
+
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+
+authentik_exec() {
+  docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig -n authentik exec deploy/authentik-server -- "$@"
+}
+
 nextcloud_redirect_uri="https%3A%2F%2Fnextcloud.kosmos.local%2Fapps%2Fsociallogin%2Fcustom_oidc%2Fauthentik"
 forgejo_redirect_uri="https%3A%2F%2Fforgejo.kosmos.local%2Fuser%2Foauth2%2Fauthentik%2Fcallback"
 openbao_redirect_uri="https%3A%2F%2Fopenbao.kosmos.local%2Fsso-callback"
@@ -33,42 +44,42 @@ if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik default SSO user is missing."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-openbao').exists() else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-openbao').exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik OpenBao application is missing."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress-admin').exists() else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress-admin').exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress Admin application is missing."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress').exists() else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import Application; import sys; sys.exit(0 if Application.objects.filter(slug='kosmos-wordpress').exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress OIDC application is missing."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local' else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local' else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress application launch URL is not the frontpage."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress-admin').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local/wp-admin/' else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.core.models import Application; import sys; app=Application.objects.filter(slug='kosmos-wordpress-admin').first(); sys.exit(0 if app and app.meta_launch_url == 'https://www.kosmos.local/wp-admin/' else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress Admin application launch URL changed unexpectedly."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.providers.oauth2.models import OAuth2Provider; import sys; provider=OAuth2Provider.objects.filter(name='kosmos-wordpress-provider').first(); expected='https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize'; uris=(provider.redirect_uris if provider else []); normalized=[(item.get('url') if isinstance(item, dict) else getattr(item, 'url', None)) for item in uris]; sys.exit(0 if provider and expected in normalized else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.providers.oauth2.models import OAuth2Provider; import sys; provider=OAuth2Provider.objects.filter(name='kosmos-wordpress-provider').first(); expected='https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize'; uris=(provider.redirect_uris if provider else []); normalized=[(item.get('url') if isinstance(item, dict) else getattr(item, 'url', None)) for item in uris]; sys.exit(0 if provider and expected in normalized else 1)" >/dev/null; then
   echo "ERROR: Authentik WordPress OIDC provider redirect URI is missing or incorrect."
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik ak shell -c "from authentik.outposts.models import Outpost; import sys; outpost=Outpost.objects.get(name='authentik Embedded Outpost'); sys.exit(0 if outpost.providers.filter(name='kosmos-wordpress-admin-proxy-provider').exists() else 1)" >/dev/null; then
+if ! authentik_exec ak shell -c "from authentik.outposts.models import Outpost; import sys; outpost=Outpost.objects.get(name='authentik Embedded Outpost'); sys.exit(0 if outpost.providers.filter(name='kosmos-wordpress-admin-proxy-provider').exists() else 1)" >/dev/null; then
   echo "ERROR: Authentik embedded outpost is missing the WordPress proxy provider."
   exit 1
 fi
@@ -236,7 +247,7 @@ if grep -qi "missing, invalid, or mismatching redirection URI" "${minio_body}"; 
 fi
 rm -f "${minio_body}"
 
-minio_idp_resolution=$(docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik getent hosts minio.kosmos.local | awk 'NR==1{print $1}')
+minio_idp_resolution=$(authentik_exec getent hosts minio.kosmos.local | awk 'NR==1{print $1}')
 if [ -z "${minio_idp_resolution}" ]; then
   echo "ERROR: Authentik cannot resolve minio.kosmos.local."
   exit 1
@@ -245,7 +256,7 @@ if [ "${minio_idp_resolution}" = "127.0.0.2" ] || [ "${minio_idp_resolution}" = 
   echo "ERROR: Authentik resolves minio.kosmos.local to loopback (${minio_idp_resolution}), which breaks MinIO SSO callback delivery."
   exit 1
 fi
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T authentik python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); r=urllib.request.urlopen('https://minio.kosmos.local', timeout=5, context=ctx); raise SystemExit(0 if r.status in (200,302,307,308) else 1)"; then
+if ! authentik_exec python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); r=urllib.request.urlopen('https://minio.kosmos.local', timeout=5, context=ctx); raise SystemExit(0 if r.status in (200,302,307,308) else 1)"; then
   echo "ERROR: Authentik cannot reach https://minio.kosmos.local (MinIO SSO callback target)."
   exit 1
 fi

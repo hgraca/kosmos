@@ -2,5 +2,5 @@ http:
   middlewares:
     ip-reputation-filter:
       forwardAuth:
-        address: http://ip-reputation-filter:8080/
+        address: http://k3d-kosmos-local-server-0:32100/
         trustForwardHeader: true

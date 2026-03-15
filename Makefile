@@ -17,6 +17,13 @@ endif
 RUNTIME_ENV_FILE=$(STORAGE_PATH)/openbao/compose.runtime.env
 BACKUP_ROOT=backups
 BACKUP_ARTIFACT_EXTENSION=gz
+K3S_ROOT=.k3s
+K3S_PLATFORM_TOFU_DIR=$(K3S_ROOT)/platform/tofu
+K3S_PLATFORM_K8S_DIR=$(K3S_ROOT)/platform/k8s
+K3S_APP?=
+K3S_APP_DIR=$(K3S_ROOT)/apps/$(K3S_APP)
+K3S_APP_TOFU_DIR=$(K3S_APP_DIR)/tofu
+K3S_APP_K8S_DIR=$(K3S_APP_DIR)/k8s
 BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit nextcloud wordpress authentik forgejo coolify minio-sso-launcher
 RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
 
@@ -31,16 +38,59 @@ k3s-up:
 k3s-down:
 	sudo systemctl stop k3s && echo "K3s is down"
 
-## Make sure K3s is running first
-#sudo systemctl start k3s
-## Then the usual workflow — same as Terraform
-#tofu init
-#tofu plan
-#tofu apply
-## Verify
-#kubectl get all -n example
-## Tear down when done
-#tofu destroy
+k3s-platform-tofu-init:
+	@if [ ! -d "$(K3S_PLATFORM_TOFU_DIR)" ]; then echo "ERROR: Missing OpenTofu platform directory: $(K3S_PLATFORM_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_PLATFORM_TOFU_DIR)" init
+
+k3s-platform-tofu-plan:
+	@if [ ! -d "$(K3S_PLATFORM_TOFU_DIR)" ]; then echo "ERROR: Missing OpenTofu platform directory: $(K3S_PLATFORM_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_PLATFORM_TOFU_DIR)" plan
+
+k3s-platform-tofu-apply:
+	@if [ ! -d "$(K3S_PLATFORM_TOFU_DIR)" ]; then echo "ERROR: Missing OpenTofu platform directory: $(K3S_PLATFORM_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_PLATFORM_TOFU_DIR)" apply
+
+k3s-platform-tofu-destroy:
+	@if [ ! -d "$(K3S_PLATFORM_TOFU_DIR)" ]; then echo "ERROR: Missing OpenTofu platform directory: $(K3S_PLATFORM_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_PLATFORM_TOFU_DIR)" destroy
+
+k3s-platform-k8s-apply:
+	@if [ ! -d "$(K3S_PLATFORM_K8S_DIR)" ]; then echo "ERROR: Missing platform k8s directory: $(K3S_PLATFORM_K8S_DIR)"; exit 1; fi
+	kubectl apply -f "$(K3S_PLATFORM_K8S_DIR)"
+
+k3s-platform-k8s-delete:
+	@if [ ! -d "$(K3S_PLATFORM_K8S_DIR)" ]; then echo "ERROR: Missing platform k8s directory: $(K3S_PLATFORM_K8S_DIR)"; exit 1; fi
+	kubectl delete -f "$(K3S_PLATFORM_K8S_DIR)"
+
+k3s-app-tofu-init:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_TOFU_DIR)" ]; then echo "ERROR: Missing app OpenTofu directory: $(K3S_APP_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_APP_TOFU_DIR)" init
+
+k3s-app-tofu-plan:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_TOFU_DIR)" ]; then echo "ERROR: Missing app OpenTofu directory: $(K3S_APP_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_APP_TOFU_DIR)" plan
+
+k3s-app-tofu-apply:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_TOFU_DIR)" ]; then echo "ERROR: Missing app OpenTofu directory: $(K3S_APP_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_APP_TOFU_DIR)" apply
+
+k3s-app-tofu-destroy:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_TOFU_DIR)" ]; then echo "ERROR: Missing app OpenTofu directory: $(K3S_APP_TOFU_DIR)"; exit 1; fi
+	tofu -chdir="$(K3S_APP_TOFU_DIR)" destroy
+
+k3s-app-k8s-apply:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_K8S_DIR)" ]; then echo "ERROR: Missing app k8s directory: $(K3S_APP_K8S_DIR)"; exit 1; fi
+	kubectl apply -f "$(K3S_APP_K8S_DIR)"
+
+k3s-app-k8s-delete:
+	@if [ -z "$(K3S_APP)" ]; then echo "ERROR: Set K3S_APP=<app>."; exit 1; fi
+	@if [ ! -d "$(K3S_APP_K8S_DIR)" ]; then echo "ERROR: Missing app k8s directory: $(K3S_APP_K8S_DIR)"; exit 1; fi
+	kubectl delete -f "$(K3S_APP_K8S_DIR)"
 
 night-agent:
 	opencode run --agent build " \
@@ -81,12 +131,12 @@ build:
 		else \
 			env -u CROWDSEC_BOUNCER_API_KEY docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up -d --wait --scale wordpress-bootstrap=0; \
 		fi
+	$(MAKE) .init-k8s
 	$(MAKE) .init-sso
 	$(MAKE) .init-coolify-runtime-env
 	$(MAKE) .init-wordpress-bootstrap
 	$(MAKE) .init-coolify-user
 	$(MAKE) .patch-coolify
-	$(MAKE) .init-k8s
 	$(MAKE) .init-nextcloud-mail
 	$(MAKE) .init-nextcloud-calendar
 	$(MAKE) .init-nextcloud-office
@@ -1065,7 +1115,7 @@ show-sso-user:
 	bash .infra/k8s/bootstrap.sh
 
 .init-wordpress-bootstrap:
-	docker compose --env-file .env --env-file $(RUNTIME_ENV_FILE) -f .infra/docker-compose.yml up --no-deps wordpress-bootstrap
+	@bash .infra/wordpress/init-wordpress-bootstrap-k3s.sh
 
 .purge-k8s:
 	@docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b k3d cluster delete kosmos-local >/dev/null 2>&1 || true
@@ -1210,6 +1260,38 @@ show-sso-user:
 .test-k8s:
 	@echo "Checking local k3s and demo app..."
 	@bash .infra/test-k8s.sh
+
+.test-vector-k3s:
+	@echo "Checking Vector k3s migration contract..."
+	@bash .infra/test-vector-k3s.sh
+
+.test-openbao-k3s:
+	@echo "Checking OpenBao k3s migration contract..."
+	@bash .infra/test-openbao-k3s.sh
+
+.test-minio-k3s:
+	@echo "Checking MinIO k3s migration contract..."
+	@bash .infra/test-minio-k3s.sh
+
+.test-authentik-k3s:
+	@echo "Checking Authentik k3s migration contract..."
+	@bash .infra/test-authentik-k3s.sh
+
+.test-wordpress-k3s:
+	@echo "Checking WordPress k3s migration contract..."
+	@bash .infra/test-wordpress-k3s.sh
+
+.test-nextcloud-k3s:
+	@echo "Checking Nextcloud k3s migration contract..."
+	@bash .infra/test-nextcloud-k3s.sh
+
+.test-forgejo-k3s:
+	@echo "Checking Forgejo k3s migration contract..."
+	@bash .infra/test-forgejo-k3s.sh
+
+.test-coolify-k3s:
+	@echo "Checking Coolify k3s migration contract..."
+	@bash .infra/test-coolify-k3s.sh
 
 .test-backup-contract:
 	@echo "Checking backup contract coverage..."

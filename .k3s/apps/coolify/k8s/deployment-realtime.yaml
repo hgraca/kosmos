@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coolify-realtime
+  namespace: coolify
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: coolify
+      role: realtime
+  template:
+    metadata:
+      labels:
+        app: coolify
+        role: realtime
+    spec:
+      containers:
+        - name: coolify-realtime
+          image: registry:5000/kosmos/coolify-realtime:1.0.10
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: coolify-env
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 6001
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 6001
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: ssh
+              mountPath: /var/www/html/storage/app/ssh
+      volumes:
+        - name: ssh
+          hostPath:
+            path: /storage/coolify/ssh
+            type: DirectoryOrCreate

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "workspace": {
+    "name": "kosmos",
+    "createdAt": 1773604340047,
+    "preset": "starter"
+  },
+  "authorizedRoots": [
+    "/home/herberto/Development/hgraca/kosmos"
+  ]
+}

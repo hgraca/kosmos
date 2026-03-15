@@ -7,10 +7,10 @@ Follow it together with `.ai/context/*` (loaded first).
 
 1. Load every file in `.ai/context` before touching code.
 2. Never read or edit `no-vcs` paths unless explicitly asked.
-3. Use `make build` to bootstrap and `make test` as the final gate.
+3. Use `make build` to bootstrap and `make test` as the final gate, except in `k3s-migration` where tool-scoped e2e checks gate each migrated tool and full e2e is the final epic gate.
 4. For faster debugging, run one `make .test-*` target or one Playwright spec.
 5. Keep changes minimal, deterministic, and security-first.
-6. Preserve compose structure: service names, networks, volumes, proxy boundary.
+6. Preserve active runtime structure: compose for non-migrated services and `.k3s` modular boundaries for migrated services.
 
 ## 1) Mandatory Bootstrap
 
@@ -42,7 +42,7 @@ If these files are later added, treat them as additional mandatory inputs.
 
 ## 4) Repository Facts That Matter
 
-- Stack is orchestrated via one compose file: `.infra/docker-compose.yml`.
+- Stack is in migration from compose to k3s/OpenTofu; compose remains valid for non-migrated services and k3s/OpenTofu assets must live under `.k3s`.
 - Lifecycle authority is the root `Makefile`.
 - Core lifecycle commands: `make up`, `make down`, `make purge`, `make test`.
 - `make test` is the primary quality gate and runs policy/security/integration/e2e checks.
@@ -94,6 +94,7 @@ Use these for focused debugging when full `make test` is too slow.
 Notes:
 - There is no dedicated global `lint` target today; policy/compose/security checks are the lint-equivalent gates.
 - If you use a focused test command, finish by running `make test` before closing the task.
+- For `k3s-migration`, use tool-scoped e2e checks after each migrated tool and run full e2e suite at the end of the epic.
 
 ## 6) Code Style and Conventions
 
@@ -102,7 +103,7 @@ Follow existing style in each file; keep diffs minimal and local.
 ### General
 
 - Prefer small, targeted changes over broad refactors.
-- Preserve service names, network names, volume names, and compose structure.
+- Preserve service names, network names, and volume names; keep compose structure for non-migrated services.
 - Do not introduce speculative improvements unrelated to the task.
 - Avoid hardcoded secrets/credentials/tokens.
 - Keep deterministic behavior: fixed versions/tags, explicit config.
@@ -158,6 +159,7 @@ Follow existing style in each file; keep diffs minimal and local.
 ## 7) Validation and Completion Expectations
 
 - After modifications, run `make test`.
+- For `k3s-migration`, run relevant tool-scoped e2e checks after each migrated tool and treat full e2e suite pass as the final epic gate.
 - If tests fail, fix one failing component at a time and rerun.
 - Do not stop at partial validation unless blocked; report exact blocker.
 - Do not use destructive git operations unless explicitly requested.

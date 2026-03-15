@@ -29,8 +29,8 @@ x-app-common: &app-common
     PHP_UPLOAD_LIMIT: 10G
     # minio
     OBJECTSTORE_S3_BUCKET: nextcloud
-    OBJECTSTORE_S3_HOST: minio
-    OBJECTSTORE_S3_PORT: 9000
+    OBJECTSTORE_S3_HOST: k3d-kosmos-local-server-0
+    OBJECTSTORE_S3_PORT: 31400
     OBJECTSTORE_S3_KEY: ${MINIO_ROOT_USER}
     OBJECTSTORE_S3_SECRET: ${KOSMOS_SECRET_MINIO_ROOT_PASSWORD:-${MINIO_ROOT_PASSWORD}}
     OBJECTSTORE_S3_REGION: us-east-1
@@ -99,9 +99,151 @@ services:
       - "traefik.http.routers.kosmos-traefik.rule=Host(`traefik.kosmos.local`)"
       - "traefik.http.routers.kosmos-traefik.service=api@internal"
       - "traefik.http.routers.kosmos-traefik.tls=true"
+      - "traefik.http.routers.openbao.entrypoints=websecure"
+      - "traefik.http.routers.openbao.rule=Host(`openbao.kosmos.local`)"
+      - "traefik.http.routers.openbao.tls=true"
+      - "traefik.http.routers.openbao.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.openbao.service=openbao-k3s"
+      - "traefik.http.services.openbao-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31200"
+      - "traefik.http.routers.minio.entrypoints=websecure"
+      - "traefik.http.routers.minio.rule=Host(`minio.kosmos.local`)"
+      - "traefik.http.routers.minio.tls=true"
+      - "traefik.http.routers.minio.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.minio.service=minio-k3s"
+      - "traefik.http.routers.minio-login-redirect.entrypoints=websecure"
+      - "traefik.http.routers.minio-login-redirect.rule=Host(`minio.kosmos.local`) && Path(`/`)"
+      - "traefik.http.routers.minio-login-redirect.priority=250"
+      - "traefik.http.routers.minio-login-redirect.tls=true"
+      - "traefik.http.routers.minio-login-redirect.middlewares=minio-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.minio-login-redirect.service=minio-k3s"
+      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.regex=^https://minio\\.kosmos\\.local/?(\\?.*)?$"
+      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.replacement=https://minio.kosmos.local/sso-login$$1"
+      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.services.minio-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31401"
+      - "traefik.http.routers.minio-api.entrypoints=websecure"
+      - "traefik.http.routers.minio-api.rule=Host(`minio-api.kosmos.local`)"
+      - "traefik.http.routers.minio-api.tls=true"
+      - "traefik.http.routers.minio-api.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.minio-api.service=minio-api-k3s"
+      - "traefik.http.services.minio-api-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31400"
+      - "traefik.http.routers.authentik.entrypoints=websecure"
+      - "traefik.http.routers.authentik.rule=Host(`authentik.kosmos.local`)"
+      - "traefik.http.routers.authentik.tls=true"
+      - "traefik.http.routers.authentik.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.authentik.service=authentik-k3s"
+      - "traefik.http.services.authentik-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31500"
+      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.address=http://k3d-kosmos-local-server-0:31500/outpost.goauthentik.io/auth/traefik"
+      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.trustForwardHeader=true"
+      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeaders=X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
+      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeadersRegex=^X-authentik-.*"
+      - "traefik.http.routers.authentik-outpost-coolify.entrypoints=websecure"
+      - "traefik.http.routers.authentik-outpost-coolify.rule=Host(`coolify.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
+      - "traefik.http.routers.authentik-outpost-coolify.priority=300"
+      - "traefik.http.routers.authentik-outpost-coolify.tls=true"
+      - "traefik.http.routers.authentik-outpost-coolify.service=authentik-k3s"
+      - "traefik.http.routers.authentik-outpost-wordpress.entrypoints=websecure"
+      - "traefik.http.routers.authentik-outpost-wordpress.rule=Host(`www.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
+      - "traefik.http.routers.authentik-outpost-wordpress.priority=310"
+      - "traefik.http.routers.authentik-outpost-wordpress.tls=true"
+      - "traefik.http.routers.authentik-outpost-wordpress.service=authentik-k3s"
+      - "traefik.http.routers.wordpress-root-alias.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-root-alias.rule=Host(`kosmos.local`)"
+      - "traefik.http.routers.wordpress-root-alias.priority=110"
+      - "traefik.http.routers.wordpress-root-alias.tls=true"
+      - "traefik.http.routers.wordpress-root-alias.middlewares=wordpress-root-to-www,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-root-alias.service=wordpress-k3s"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.regex=^https://kosmos\\.local/?(.*)"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.replacement=https://www.kosmos.local/$$1"
+      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.permanent=true"
+      - "traefik.http.routers.wordpress-public.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-public.rule=Host(`www.kosmos.local`)"
+      - "traefik.http.routers.wordpress-public.priority=100"
+      - "traefik.http.routers.wordpress-public.tls=true"
+      - "traefik.http.routers.wordpress-public.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-public.service=wordpress-k3s"
+      - "traefik.http.routers.wordpress-admin.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-admin.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-admin`)"
+      - "traefik.http.routers.wordpress-admin.priority=300"
+      - "traefik.http.routers.wordpress-admin.tls=true"
+      - "traefik.http.routers.wordpress-admin.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-admin.service=wordpress-k3s"
+      - "traefik.http.routers.wordpress-login.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-login.rule=Host(`www.kosmos.local`) && Path(`/wp-login.php`)"
+      - "traefik.http.routers.wordpress-login.priority=290"
+      - "traefik.http.routers.wordpress-login.tls=true"
+      - "traefik.http.routers.wordpress-login.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-login.service=wordpress-k3s"
+      - "traefik.http.routers.wordpress-json.entrypoints=websecure"
+      - "traefik.http.routers.wordpress-json.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-json`)"
+      - "traefik.http.routers.wordpress-json.priority=280"
+      - "traefik.http.routers.wordpress-json.tls=true"
+      - "traefik.http.routers.wordpress-json.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.wordpress-json.service=wordpress-k3s"
+      - "traefik.http.middlewares.wordpress-authentik-admin-marker.headers.customrequestheaders.X-Kosmos-Authentik-Authenticated=true"
+      - "traefik.http.services.wordpress-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31600"
+      - "traefik.http.routers.nextcloud.entrypoints=websecure"
+      - "traefik.http.routers.nextcloud.rule=Host(`nextcloud.kosmos.local`)"
+      - "traefik.http.routers.nextcloud.tls=true"
+      - "traefik.http.routers.nextcloud.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.nextcloud.service=nextcloud-k3s"
+      - "traefik.http.routers.nextcloud-login-redirect.entrypoints=websecure"
+      - "traefik.http.routers.nextcloud-login-redirect.rule=Host(`nextcloud.kosmos.local`) && Path(`/login`)"
+      - "traefik.http.routers.nextcloud-login-redirect.priority=250"
+      - "traefik.http.routers.nextcloud-login-redirect.tls=true"
+      - "traefik.http.routers.nextcloud-login-redirect.middlewares=nextcloud-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.nextcloud-login-redirect.service=nextcloud-k3s"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.regex=^https://nextcloud\\.kosmos\\.local/login/?(\\?.*)?$"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.replacement=https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik$$1"
+      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.services.nextcloud-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31700"
+      - "traefik.http.routers.forgejo.entrypoints=websecure"
+      - "traefik.http.routers.forgejo.rule=Host(`forgejo.kosmos.local`)"
+      - "traefik.http.routers.forgejo.tls=true"
+      - "traefik.http.routers.forgejo.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.forgejo.service=forgejo-k3s"
+      - "traefik.http.routers.forgejo-login-redirect.entrypoints=websecure"
+      - "traefik.http.routers.forgejo-login-redirect.rule=Host(`forgejo.kosmos.local`) && Path(`/user/login`)"
+      - "traefik.http.routers.forgejo-login-redirect.priority=200"
+      - "traefik.http.routers.forgejo-login-redirect.tls=true"
+      - "traefik.http.routers.forgejo-login-redirect.middlewares=forgejo-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.forgejo-login-redirect.service=forgejo-k3s"
+      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/user/login/?(\\?.*)?$"
+      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.replacement=https://forgejo.kosmos.local/user/oauth2/authentik$$1"
+      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.routers.forgejo-logout-end-session.entrypoints=websecure"
+      - "traefik.http.routers.forgejo-logout-end-session.rule=Host(`forgejo.kosmos.local`) && Path(`/`) && HeaderRegexp(`Referer`, `^https://forgejo\\.kosmos\\.local/user/logout.*$$`)"
+      - "traefik.http.routers.forgejo-logout-end-session.priority=210"
+      - "traefik.http.routers.forgejo-logout-end-session.tls=true"
+      - "traefik.http.routers.forgejo-logout-end-session.middlewares=forgejo-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.forgejo-logout-end-session.service=forgejo-k3s"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/?$$"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-forgejo/end-session/"
+      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.services.forgejo-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31800"
+      - "traefik.http.routers.coolify.entrypoints=websecure"
+      - "traefik.http.routers.coolify.rule=Host(`coolify.kosmos.local`)"
+      - "traefik.http.routers.coolify.tls=true"
+      - "traefik.http.routers.coolify.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.coolify.service=coolify-k3s"
+      - "traefik.http.routers.coolify-api.entrypoints=websecure"
+      - "traefik.http.routers.coolify-api.rule=Host(`coolify.kosmos.local`) && Path(`/api/health`)"
+      - "traefik.http.routers.coolify-api.priority=280"
+      - "traefik.http.routers.coolify-api.tls=true"
+      - "traefik.http.routers.coolify-api.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.coolify-api.service=coolify-k3s"
+      - "traefik.http.routers.coolify-logout-end-session.entrypoints=websecure"
+      - "traefik.http.routers.coolify-logout-end-session.rule=Host(`coolify.kosmos.local`) && Path(`/logout`)"
+      - "traefik.http.routers.coolify-logout-end-session.priority=270"
+      - "traefik.http.routers.coolify-logout-end-session.tls=true"
+      - "traefik.http.routers.coolify-logout-end-session.middlewares=coolify-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
+      - "traefik.http.routers.coolify-logout-end-session.service=coolify-k3s"
+      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.regex=^https://coolify\\.kosmos\\.local/logout/?$$"
+      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-coolify/end-session/?next=/if/flow/default-authentication-flow/"
+      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.permanent=false"
+      - "traefik.http.services.coolify-k3s.loadbalancer.server.url=http://k3d-kosmos-local-server-0:31900"
       - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.enabled=true"
       - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.crowdsecMode=stream"
-      - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.crowdsecLapiHost=crowdsec:8080"
+      - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.crowdsecLapiHost=k3d-kosmos-local-server-0:32000"
       - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.crowdsecLapiScheme=http"
       - "traefik.http.middlewares.crowdsec-bouncer.plugin.bouncer.crowdsecLapiKey=${CROWDSEC_BOUNCER_API_KEY}"
     volumes:
@@ -121,254 +263,6 @@ services:
         limits:
           cpus: "0.50"
           memory: 256M
-
-  web:
-    image: fholzer/nginx-brotli:v1.28.0
-    container_name: web
-    restart: unless-stopped
-    networks:
-      - app_net
-    volumes:
-      - nextcloud_html:/var/www/html:ro
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/nginx/nginx.conf
-        target: /etc/nginx/conf.d/default.conf
-        read_only: true
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.web.entrypoints=websecure"
-      - "traefik.http.routers.web.rule=Host(`nextcloud.kosmos.local`)"
-      - "traefik.http.routers.web.tls=true"
-      - "traefik.http.routers.web.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.web-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.web-login-redirect.rule=Host(`nextcloud.kosmos.local`) && Path(`/login`)"
-      - "traefik.http.routers.web-login-redirect.priority=250"
-      - "traefik.http.routers.web-login-redirect.tls=true"
-      - "traefik.http.routers.web-login-redirect.middlewares=nextcloud-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.web-login-redirect.service=web"
-      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.regex=^https://nextcloud\\.kosmos\\.local/login/?(\\?.*)?$"
-      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.replacement=https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik$$1"
-      - "traefik.http.middlewares.nextcloud-login-to-authentik.redirectregex.permanent=false"
-      - "traefik.http.services.web.loadbalancer.server.port=80"
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 5s
-    depends_on:
-      app:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
-
-  app:
-    <<: *app-common
-    healthcheck:
-      test: ["CMD-SHELL", "php-fpm -t >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  scheduler:
-    <<: *app-common
-    container_name: scheduler
-    entrypoint: /cron.sh
-    healthcheck:
-      test: ["CMD-SHELL", "php -v >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  wordpress:
-    image: wordpress:6.9.1-php8.4-apache
-    container_name: wordpress
-    user: "33:33"
-    restart: unless-stopped
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    networks:
-      - app_net
-      - data_net
-    environment:
-      WORDPRESS_DB_HOST: mariadb:3306
-      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
-      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
-      WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
-      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
-      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
-      AUTHENTIK_REGISTRATION_API_BASE_URL: ${AUTHENTIK_REGISTRATION_API_BASE_URL:-https://authentik.kosmos.local}
-      AUTHENTIK_REGISTRATION_API_TOKEN: ${KOSMOS_SECRET_AUTHENTIK_REGISTRATION_API_TOKEN:-${AUTHENTIK_REGISTRATION_API_TOKEN:-}}
-      AUTHENTIK_REGISTRATION_GROUP_SLUG: ${AUTHENTIK_REGISTRATION_GROUP_SLUG:-kosmos-users}
-      WORDPRESS_CONFIG_EXTRA: |
-        define('FS_METHOD', 'direct');
-    volumes:
-      - wordpress_html:/var/www/html
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/wordpress/php/kosmos.ini
-        target: /usr/local/etc/php/conf.d/kosmos.ini
-        read_only: true
-    tmpfs:
-      - /tmp
-      - /var/run/apache2
-      - /var/lock/apache2
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.wordpress-root-alias.entrypoints=websecure"
-      - "traefik.http.routers.wordpress-root-alias.rule=Host(`kosmos.local`)"
-      - "traefik.http.routers.wordpress-root-alias.priority=110"
-      - "traefik.http.routers.wordpress-root-alias.tls=true"
-      - "traefik.http.routers.wordpress-root-alias.middlewares=wordpress-root-to-www,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.wordpress-root-alias.service=wordpress"
-      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.regex=^https://kosmos\\.local/?(.*)"
-      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.replacement=https://www.kosmos.local/$$1"
-      - "traefik.http.middlewares.wordpress-root-to-www.redirectregex.permanent=true"
-      - "traefik.http.routers.wordpress-public.entrypoints=websecure"
-      - "traefik.http.routers.wordpress-public.rule=Host(`www.kosmos.local`)"
-      - "traefik.http.routers.wordpress-public.priority=100"
-      - "traefik.http.routers.wordpress-public.tls=true"
-      - "traefik.http.routers.wordpress-public.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.wordpress-public.service=wordpress"
-      - "traefik.http.routers.wordpress-admin.entrypoints=websecure"
-      - "traefik.http.routers.wordpress-admin.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-admin`)"
-      - "traefik.http.routers.wordpress-admin.priority=300"
-      - "traefik.http.routers.wordpress-admin.tls=true"
-      - "traefik.http.routers.wordpress-admin.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.wordpress-admin.service=wordpress"
-      - "traefik.http.routers.wordpress-login.entrypoints=websecure"
-      - "traefik.http.routers.wordpress-login.rule=Host(`www.kosmos.local`) && Path(`/wp-login.php`)"
-      - "traefik.http.routers.wordpress-login.priority=290"
-      - "traefik.http.routers.wordpress-login.tls=true"
-      - "traefik.http.routers.wordpress-login.middlewares=authentik-forward-auth@docker,wordpress-authentik-admin-marker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.wordpress-login.service=wordpress"
-      - "traefik.http.routers.wordpress-json.entrypoints=websecure"
-      - "traefik.http.routers.wordpress-json.rule=Host(`www.kosmos.local`) && PathPrefix(`/wp-json`)"
-      - "traefik.http.routers.wordpress-json.priority=280"
-      - "traefik.http.routers.wordpress-json.tls=true"
-      - "traefik.http.routers.wordpress-json.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.wordpress-json.service=wordpress"
-      - "traefik.http.middlewares.wordpress-authentik-admin-marker.headers.customrequestheaders.X-Kosmos-Authentik-Authenticated=true"
-      - "traefik.http.services.wordpress.loadbalancer.server.port=80"
-    healthcheck:
-      test: ["CMD-SHELL", "php -r '$$socket=@fsockopen(\"127.0.0.1\",80); if(!$$socket){exit(1);} fclose($$socket);'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-    depends_on:
-      mariadb:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 512M
-
-  wordpress-bootstrap:
-    image: wordpress:6.9.1-php8.4-apache
-    container_name: wordpress-bootstrap
-    user: "33:33"
-    restart: "no"
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    networks:
-      - app_net
-      - data_net
-    environment:
-      WORDPRESS_DB_HOST: mariadb:3306
-      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
-      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
-      WORDPRESS_DB_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
-      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
-      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
-      WORDPRESS_SITE_URL: https://www.kosmos.local
-      WORDPRESS_SITE_TITLE: ${WORDPRESS_SITE_TITLE:-Kosmos}
-      WORDPRESS_ADMIN_USER: ${WORDPRESS_ADMIN_USER:-${KOSMOS_SSO_USER}}
-      WORDPRESS_ADMIN_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_ADMIN_PASSWORD:-${WORDPRESS_ADMIN_PASSWORD:-${KOSMOS_SSO_PASSWORD}}}
-      WORDPRESS_ADMIN_EMAIL: ${WORDPRESS_ADMIN_EMAIL:-${KOSMOS_SSO_EMAIL}}
-      AUTHENTIK_WORDPRESS_CLIENT_ID: ${AUTHENTIK_WORDPRESS_CLIENT_ID}
-      AUTHENTIK_WORDPRESS_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_WORDPRESS_CLIENT_SECRET:-${AUTHENTIK_WORDPRESS_CLIENT_SECRET}}
-      AUTHENTIK_REGISTRATION_URL: ${AUTHENTIK_REGISTRATION_URL:-https://authentik.kosmos.local/if/flow/default-enrollment-flow/}
-      WORDPRESS_MENU_PROFILE_URL: ${WORDPRESS_MENU_PROFILE_URL:-}
-      WORDPRESS_MENU_REGISTER_URL: ${WORDPRESS_MENU_REGISTER_URL:-}
-      WORDPRESS_REGISTER_PAGE_SLUG: ${WORDPRESS_REGISTER_PAGE_SLUG:-register}
-      AUTHENTIK_REGISTRATION_API_BASE_URL: ${AUTHENTIK_REGISTRATION_API_BASE_URL:-https://authentik.kosmos.local}
-      AUTHENTIK_REGISTRATION_API_TOKEN: ${KOSMOS_SECRET_AUTHENTIK_REGISTRATION_API_TOKEN:-${AUTHENTIK_REGISTRATION_API_TOKEN:-}}
-      AUTHENTIK_REGISTRATION_GROUP_SLUG: ${AUTHENTIK_REGISTRATION_GROUP_SLUG:-kosmos-users}
-      WORDPRESS_BOOTSTRAP_VERSION: "4"
-    volumes:
-      - wordpress_html:/var/www/html
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/wordpress
-        target: /bootstrap
-        read_only: true
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/wordpress/php/kosmos.ini
-        target: /usr/local/etc/php/conf.d/kosmos.ini
-        read_only: true
-    tmpfs:
-      - /tmp
-    command: ["bash", "/bootstrap/bootstrap-wordpress.sh"]
-    healthcheck:
-      test: ["CMD-SHELL", "php -v >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    depends_on:
-      mariadb:
-        condition: service_healthy
-      wordpress:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 256M
-
-  mariadb:
-    image: mariadb:12.2.2
-    container_name: mariadb
-    user: "999:999"
-    restart: unless-stopped
-    # Exception: DB requires write access to persist data.
-    read_only: false
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    networks:
-      data_net:
-        aliases:
-          - mariadb
-    environment:
-      MYSQL_DATABASE: ${WORDPRESS_DB_NAME:-wordpress}
-      MYSQL_USER: ${WORDPRESS_DB_USER:-wordpress}
-      MYSQL_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_PASSWORD:-${WORDPRESS_DB_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
-      MYSQL_ROOT_PASSWORD: ${KOSMOS_SECRET_WORDPRESS_DB_ROOT_PASSWORD:-${WORDPRESS_DB_ROOT_PASSWORD:-${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD}}}}
-    volumes:
-      - mariadb:/var/lib/mysql
-    healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$${MYSQL_ROOT_PASSWORD} mariadb-admin ping -h 127.0.0.1 -u root --silent"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 512M
 
   postgresql:
     image: postgres:18-alpine
@@ -431,65 +325,6 @@ services:
           cpus: "0.50"
           memory: 256M
 
-  minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z-cpuv1
-    container_name: minio
-    restart: unless-stopped
-    networks:
-      - app_net
-      - data_net
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${KOSMOS_SECRET_MINIO_ROOT_PASSWORD:-${MINIO_ROOT_PASSWORD}}
-      MINIO_BROWSER_REDIRECT_URL: https://minio.kosmos.local
-      MINIO_SERVER_URL: https://minio-api.kosmos.local
-      MINIO_IDENTITY_OPENID_CONFIG_URL_PRIMARY: https://authentik.kosmos.local/application/o/kosmos-minio/.well-known/openid-configuration
-      MINIO_IDENTITY_OPENID_CLIENT_ID_PRIMARY: ${AUTHENTIK_MINIO_CLIENT_ID}
-      MINIO_IDENTITY_OPENID_CLIENT_SECRET_PRIMARY: ${KOSMOS_SECRET_AUTHENTIK_MINIO_CLIENT_SECRET:-${AUTHENTIK_MINIO_CLIENT_SECRET}}
-      MINIO_IDENTITY_OPENID_DISPLAY_NAME_PRIMARY: Kosmos SSO
-      MINIO_IDENTITY_OPENID_SCOPES_PRIMARY: openid,profile,email
-      MINIO_IDENTITY_OPENID_REDIRECT_URI_DYNAMIC_PRIMARY: "on"
-      MINIO_IDENTITY_OPENID_ROLE_POLICY_PRIMARY: consoleAdmin
-      SSL_CERT_FILE: /etc/kosmos/certs/wildcard.local.pem
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.minio.entrypoints=websecure"
-      - "traefik.http.routers.minio.rule=Host(`minio.kosmos.local`)"
-      - "traefik.http.routers.minio.tls=true"
-      - "traefik.http.routers.minio.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.minio.service=minio"
-      - "traefik.http.routers.minio-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.minio-login-redirect.rule=Host(`minio.kosmos.local`) && Path(`/`)"
-      - "traefik.http.routers.minio-login-redirect.priority=250"
-      - "traefik.http.routers.minio-login-redirect.tls=true"
-      - "traefik.http.routers.minio-login-redirect.middlewares=minio-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.minio-login-redirect.service=minio"
-      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.regex=^https://minio\\.kosmos\\.local/?(\\?.*)?$"
-      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.replacement=https://minio.kosmos.local/sso-login$$1"
-      - "traefik.http.middlewares.minio-login-to-authentik.redirectregex.permanent=false"
-      - "traefik.http.services.minio.loadbalancer.server.port=9001"
-      - "traefik.http.routers.minio-api.entrypoints=websecure"
-      - "traefik.http.routers.minio-api.rule=Host(`minio-api.kosmos.local`)"
-      - "traefik.http.routers.minio-api.tls=true"
-      - "traefik.http.routers.minio-api.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.minio-api.service=minio-api"
-      - "traefik.http.services.minio-api.loadbalancer.server.port=9000"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    volumes:
-      - minio:/data
-      - traefik_certs:/etc/kosmos/certs:ro
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 512M
-
   minio-sso-launcher:
     image: python:3.12-alpine
     container_name: minio-sso-launcher
@@ -513,7 +348,7 @@ services:
         target: /app/minio-sso-launcher.py
         read_only: true
     depends_on:
-      minio:
+      k3s:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
@@ -525,90 +360,6 @@ services:
         limits:
           cpus: "0.25"
           memory: 128M
-
-  ip-reputation-filter:
-    image: python:3.12-alpine
-    container_name: ip-reputation-filter
-    restart: unless-stopped
-    networks:
-      - app_net
-    environment:
-      BLOCKLIST_URLS: "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset,https://feodotracker.abuse.ch/downloads/ipblocklist.txt"
-      GEOIP_BLOCK_COUNTRIES: "ru,by,ir,hu,sk,cn"
-      BLOCKLIST_REFRESH_SECONDS: "3600"
-      BLOCKLIST_PORT: "8080"
-    volumes:
-      - blocklist_dir:/app:ro
-    command: ["python", "/app/blocklist.py"]
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
-
-  crowdsec:
-    image: crowdsecurity/crowdsec@sha256:59d77a57d600d5887c20ce138c08c97cac41804dc297bc572b50d00004b271b6
-    container_name: crowdsec
-    restart: unless-stopped
-    networks:
-      - app_net
-    environment:
-      COLLECTIONS: "crowdsecurity/traefik"
-    volumes:
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
-        read_only: true
-      - logs:/logs:ro
-      - crowdsec_data:/var/lib/crowdsec/data
-      - crowdsec_config:/etc/crowdsec
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/crowdsec/acquis.yml
-        target: /etc/crowdsec/acquis.yaml
-        read_only: true
-    healthcheck:
-      test: ["CMD-SHELL", "test -d /etc/crowdsec"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
-
-  vector:
-    image: timberio/vector:0.38.0-alpine
-    container_name: vector
-    restart: unless-stopped
-    networks:
-      - app_net
-    command: ["-c", "/etc/vector/vector.toml"]
-    labels:
-      - "ofelia.job-exec.vector-log-prune.schedule=@daily"
-      - "ofelia.job-exec.vector-log-prune.command=/bin/sh -c 'find /logs -type f -name \"*.log\" -mtime +7 -delete'"
-    volumes:
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
-        read_only: true
-      - logs:/logs
-      - vector_config:/etc/vector:ro
-    healthcheck:
-      test: ["CMD-SHELL", "vector --version >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
 
   ofelia:
     image: mcuadros/ofelia:0.3.20
@@ -636,156 +387,6 @@ services:
           cpus: "0.25"
           memory: 128M
 
-  authentik:
-    image: authentik/server:2025.12.3
-    container_name: authentik
-    restart: unless-stopped
-    networks:
-      - app_net
-      - data_net
-    environment:
-      AUTHENTIK_REDIS__HOST: cache
-      AUTHENTIK_POSTGRESQL__HOST: postgresql
-      AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_DB}
-      AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER}
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD:-${AUTHENTIK_DB_PASSWORD}}
-      AUTHENTIK_SECRET_KEY: ${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}
-      AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
-      AUTHENTIK_BOOTSTRAP_PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_BOOTSTRAP_PASSWORD:-${AUTHENTIK_BOOTSTRAP_PASSWORD}}
-      KOSMOS_SSO_USER: ${KOSMOS_SSO_USER}
-      KOSMOS_SSO_EMAIL: ${KOSMOS_SSO_EMAIL}
-      KOSMOS_SSO_PASSWORD: ${KOSMOS_SECRET_KOSMOS_SSO_PASSWORD:-${KOSMOS_SSO_PASSWORD}}
-      AUTHENTIK_FORGEJO_CLIENT_ID: ${AUTHENTIK_FORGEJO_CLIENT_ID}
-      AUTHENTIK_FORGEJO_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_FORGEJO_CLIENT_SECRET:-${AUTHENTIK_FORGEJO_CLIENT_SECRET}}
-      AUTHENTIK_NEXTCLOUD_CLIENT_ID: ${AUTHENTIK_NEXTCLOUD_CLIENT_ID}
-      AUTHENTIK_NEXTCLOUD_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_NEXTCLOUD_CLIENT_SECRET:-${AUTHENTIK_NEXTCLOUD_CLIENT_SECRET}}
-      AUTHENTIK_MINIO_CLIENT_ID: ${AUTHENTIK_MINIO_CLIENT_ID}
-      AUTHENTIK_MINIO_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_MINIO_CLIENT_SECRET:-${AUTHENTIK_MINIO_CLIENT_SECRET}}
-      AUTHENTIK_OPENBAO_CLIENT_ID: ${AUTHENTIK_OPENBAO_CLIENT_ID:-kosmos-openbao-client}
-      AUTHENTIK_OPENBAO_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_OPENBAO_CLIENT_SECRET:-${AUTHENTIK_OPENBAO_CLIENT_SECRET:-change-me-authentik-openbao-client-secret}}
-      AUTHENTIK_WORDPRESS_CLIENT_ID: ${AUTHENTIK_WORDPRESS_CLIENT_ID}
-      AUTHENTIK_WORDPRESS_CLIENT_SECRET: ${KOSMOS_SECRET_AUTHENTIK_WORDPRESS_CLIENT_SECRET:-${AUTHENTIK_WORDPRESS_CLIENT_SECRET}}
-      AUTHENTIK_HOST: https://authentik.kosmos.local
-      AUTHENTIK_HOST_BROWSER: https://authentik.kosmos.local
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.authentik.entrypoints=websecure"
-      - "traefik.http.routers.authentik.rule=Host(`authentik.kosmos.local`)"
-      - "traefik.http.routers.authentik.tls=true"
-      - "traefik.http.routers.authentik.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.authentik.loadbalancer.server.port=9000"
-      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.address=http://authentik:9000/outpost.goauthentik.io/auth/traefik"
-      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.trustForwardHeader=true"
-      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeaders=X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid"
-      - "traefik.http.middlewares.authentik-forward-auth.forwardauth.authResponseHeadersRegex=^X-authentik-.*"
-      - "traefik.http.routers.authentik-outpost-coolify.entrypoints=websecure"
-      - "traefik.http.routers.authentik-outpost-coolify.rule=Host(`coolify.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
-      - "traefik.http.routers.authentik-outpost-coolify.priority=300"
-      - "traefik.http.routers.authentik-outpost-coolify.tls=true"
-      - "traefik.http.routers.authentik-outpost-coolify.service=authentik"
-      - "traefik.http.routers.authentik-outpost-wordpress.entrypoints=websecure"
-      - "traefik.http.routers.authentik-outpost-wordpress.rule=Host(`www.kosmos.local`) && PathPrefix(`/outpost.goauthentik.io/`)"
-      - "traefik.http.routers.authentik-outpost-wordpress.priority=310"
-      - "traefik.http.routers.authentik-outpost-wordpress.tls=true"
-      - "traefik.http.routers.authentik-outpost-wordpress.service=authentik"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
-    command: ["server"]
-    volumes:
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/authentik/kosmos-sso-blueprint.yaml
-        target: /blueprints/custom/kosmos-sso-blueprint.yaml
-        read_only: true
-    healthcheck:
-      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:9000/-/health/live/\")' >/dev/null 2>&1"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 120s
-    deploy:
-      resources:
-        limits:
-          cpus: "1.00"
-          memory: 512M
-
-  authentik-worker:
-    image: authentik/server:2025.12.3
-    container_name: authentik-worker
-    restart: unless-stopped
-    networks:
-      - app_net
-      - data_net
-    environment:
-      AUTHENTIK_REDIS__HOST: cache
-      AUTHENTIK_POSTGRESQL__HOST: postgresql
-      AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_DB}
-      AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER}
-      AUTHENTIK_POSTGRESQL__PASSWORD: ${KOSMOS_SECRET_AUTHENTIK_DB_PASSWORD:-${AUTHENTIK_DB_PASSWORD}}
-      AUTHENTIK_SECRET_KEY: ${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}
-      AUTHENTIK_HOST: https://authentik.kosmos.local
-      AUTHENTIK_HOST_BROWSER: https://authentik.kosmos.local
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
-    command: ["worker"]
-    healthcheck:
-      test: ["CMD-SHELL", "true"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
-
-  openbao:
-    image: openbao/openbao:2.5.0
-    container_name: openbao
-    restart: unless-stopped
-    networks:
-      - app_net
-      - data_net
-    environment:
-      BAO_API_ADDR: https://openbao.kosmos.local
-      BAO_ADDR: http://127.0.0.1:8200
-      BAO_PG_CONNECTION_URL: postgresql://${OPENBAO_DB_USER:-openbao}:${KOSMOS_SECRET_OPENBAO_DB_PASSWORD:-${OPENBAO_DB_PASSWORD:-change-me-openbao-db-password}}@postgresql:5432/${OPENBAO_DB:-openbao}?sslmode=disable
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.openbao.entrypoints=websecure"
-      - "traefik.http.routers.openbao.rule=Host(`openbao.kosmos.local`)"
-      - "traefik.http.routers.openbao.tls=true"
-      - "traefik.http.routers.openbao.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.openbao.loadbalancer.server.port=8200"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-    command: ["server", "-config=/openbao/config/openbao.hcl"]
-    volumes:
-      - openbao_data:/openbao/data
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/openbao/openbao.hcl
-        target: /openbao/config/openbao.hcl
-        read_only: true
-    healthcheck:
-      test: ["CMD-SHELL", "status=$$(bao status -address=http://127.0.0.1:8200 -format=json 2>/dev/null || true); [ -n \"$$status\" ]"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          cpus: "1.00"
-          memory: 1024M
-
   openbao-sso-launcher:
     image: python:3.12-alpine
     container_name: openbao-sso-launcher
@@ -809,7 +410,7 @@ services:
         target: /app/openbao-sso-launcher.py
         read_only: true
     depends_on:
-      openbao:
+      k3s:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
@@ -821,202 +422,6 @@ services:
         limits:
           cpus: "0.25"
           memory: 128M
-
-  forgejo:
-    image: codeberg.org/forgejo/forgejo:14.0.2-rootless
-    container_name: forgejo
-    user: "${UID:-1000}:${GID:-1000}"
-    restart: unless-stopped
-    networks:
-      - app_net
-      - data_net
-    environment:
-      USER_UID: "${UID:-1000}"
-      USER_GID: "${GID:-1000}"
-      FORGEJO__database__DB_TYPE: postgres
-      FORGEJO__database__HOST: postgresql:5432
-      FORGEJO__database__NAME: ${FORGEJO_DB}
-      FORGEJO__database__USER: ${FORGEJO_DB_USER}
-      FORGEJO__database__PASSWD: ${KOSMOS_SECRET_FORGEJO_DB_PASSWORD:-${FORGEJO_DB_PASSWORD}}
-      FORGEJO__server__DOMAIN: ${FORGEJO_DOMAIN}
-      FORGEJO__server__ROOT_URL: ${FORGEJO_ROOT_URL}
-      FORGEJO__server__PROTOCOL: http
-      FORGEJO__server__HTTP_PORT: "3000"
-      FORGEJO__server__LANDING_PAGE: login
-      FORGEJO__server__DISABLE_SSH: "true"
-      FORGEJO__service__ENABLE_NOTIFY_MAIL: "true"
-      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
-      FORGEJO__service__DISABLE_LOCAL_LOGIN: "true"
-      FORGEJO__service__REQUIRE_EXTERNAL_REGISTRATION_PASSWORD: "false"
-      FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
-      FORGEJO__oauth2_client__REGISTER_EMAIL_CONFIRM: "false"
-      FORGEJO__mailer__ENABLED: "true"
-      FORGEJO__mailer__FROM: ${FORGEJO_MAILER_FROM}
-      FORGEJO__mailer__PROTOCOL: smtp
-      FORGEJO__mailer__SMTP_ADDR: mailpit
-      FORGEJO__mailer__SMTP_PORT: "1025"
-      FORGEJO__mailer__USER: ${MAILPIT_SMTP_USER}
-      FORGEJO__mailer__PASSWD: ${KOSMOS_SECRET_MAILPIT_SMTP_PASSWORD:-${MAILPIT_SMTP_PASSWORD}}
-      FORGEJO__security__SECRET_KEY: ${KOSMOS_SECRET_FORGEJO_SECRET_KEY:-${FORGEJO_SECRET_KEY}}
-      FORGEJO__security__INSTALL_LOCK: "true"
-      SSL_CERT_FILE: /etc/kosmos/certs/wildcard.local.pem
-    volumes:
-      - forgejo_data:/var/lib/gitea
-      - forgejo_app_ini:/var/lib/gitea/custom/conf
-      - forgejo_config:/etc/gitea
-      - traefik_certs:/etc/kosmos/certs:ro
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.forgejo.entrypoints=websecure"
-      - "traefik.http.routers.forgejo.rule=Host(`forgejo.kosmos.local`)"
-      - "traefik.http.routers.forgejo.tls=true"
-      - "traefik.http.routers.forgejo.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.forgejo.loadbalancer.server.port=3000"
-      - "traefik.http.routers.forgejo-login-redirect.entrypoints=websecure"
-      - "traefik.http.routers.forgejo-login-redirect.rule=Host(`forgejo.kosmos.local`) && Path(`/user/login`)"
-      - "traefik.http.routers.forgejo-login-redirect.priority=200"
-      - "traefik.http.routers.forgejo-login-redirect.tls=true"
-      - "traefik.http.routers.forgejo-login-redirect.middlewares=forgejo-login-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.forgejo-login-redirect.service=forgejo"
-      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/user/login/?(\\?.*)?$"
-      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.replacement=https://forgejo.kosmos.local/user/oauth2/authentik$$1"
-      - "traefik.http.middlewares.forgejo-login-to-authentik.redirectregex.permanent=false"
-      - "traefik.http.routers.forgejo-logout-end-session.entrypoints=websecure"
-      - "traefik.http.routers.forgejo-logout-end-session.rule=Host(`forgejo.kosmos.local`) && Path(`/`) && HeaderRegexp(`Referer`, `^https://forgejo\\.kosmos\\.local/user/logout.*$`)"
-      - "traefik.http.routers.forgejo-logout-end-session.priority=210"
-      - "traefik.http.routers.forgejo-logout-end-session.tls=true"
-      - "traefik.http.routers.forgejo-logout-end-session.middlewares=forgejo-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.forgejo-logout-end-session.service=forgejo"
-      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.regex=^https://forgejo\\.kosmos\\.local/?$"
-      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-forgejo/end-session/"
-      - "traefik.http.middlewares.forgejo-logout-to-authentik.redirectregex.permanent=false"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      mailpit:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --spider -q http://127.0.0.1:3000/ || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    deploy:
-      resources:
-        limits:
-          cpus: "1.00"
-          memory: 1024M
-
-  coolify:
-    image: ghcr.io/coollabsio/coolify:4.0.0-beta.463
-    container_name: coolify
-    restart: unless-stopped
-    working_dir: /var/www/html
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    networks:
-      - app_net
-      - data_net
-    environment:
-      APP_ID: ${COOLIFY_APP_ID:-coolify}
-      APP_NAME: Coolify
-      APP_KEY: ${KOSMOS_SECRET_COOLIFY_APP_KEY:-${COOLIFY_APP_KEY:-${KOSMOS_SECRET_AUTHENTIK_SECRET_KEY:-${AUTHENTIK_SECRET_KEY}}}}
-      APP_ENV: production
-      DB_HOST: postgresql
-      DB_PORT: 5432
-      DB_DATABASE: ${COOLIFY_DB:-coolify}
-      DB_USERNAME: ${COOLIFY_DB_USER:-coolify}
-      DB_PASSWORD: ${KOSMOS_SECRET_COOLIFY_DB_PASSWORD:-${COOLIFY_DB_PASSWORD:-${POSTGRES_PASSWORD}}}
-      REDIS_HOST: cache
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}
-      PUSHER_APP_ID: ${COOLIFY_PUSHER_APP_ID:-coolify}
-      PUSHER_APP_KEY: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_KEY:-${COOLIFY_PUSHER_APP_KEY:-coolify-key}}
-      PUSHER_APP_SECRET: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_SECRET:-${COOLIFY_PUSHER_APP_SECRET:-coolify-secret}}
-      TRUSTED_HEADER_AUTH_ENABLED: ${COOLIFY_TRUSTED_HEADER_AUTH_ENABLED:-false}
-      ROOT_USERNAME: ${COOLIFY_ROOT_USERNAME:-}
-      ROOT_USER_EMAIL: ${COOLIFY_ROOT_USER_EMAIL:-}
-      ROOT_USER_PASSWORD: ${KOSMOS_SECRET_COOLIFY_ROOT_USER_PASSWORD:-${COOLIFY_ROOT_USER_PASSWORD:-}}
-    volumes:
-      - coolify_ssh:/var/www/html/storage/app/ssh
-      - coolify_applications:/var/www/html/storage/app/applications
-      - coolify_databases:/var/www/html/storage/app/databases
-      - coolify_services:/var/www/html/storage/app/services
-      - coolify_backups:/var/www/html/storage/app/backups
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.coolify.entrypoints=websecure"
-      - "traefik.http.routers.coolify.rule=Host(`coolify.kosmos.local`)"
-      - "traefik.http.routers.coolify.tls=true"
-      - "traefik.http.routers.coolify.middlewares=authentik-forward-auth@docker,secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.services.coolify.loadbalancer.server.port=8080"
-      - "traefik.http.routers.coolify-api.entrypoints=websecure"
-      - "traefik.http.routers.coolify-api.rule=Host(`coolify.kosmos.local`) && Path(`/api/health`)"
-      - "traefik.http.routers.coolify-api.priority=280"
-      - "traefik.http.routers.coolify-api.tls=true"
-      - "traefik.http.routers.coolify-api.middlewares=secure-headers@file,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.coolify-api.service=coolify"
-      - "traefik.http.routers.coolify-logout-end-session.entrypoints=websecure"
-      - "traefik.http.routers.coolify-logout-end-session.rule=Host(`coolify.kosmos.local`) && Path(`/logout`)"
-      - "traefik.http.routers.coolify-logout-end-session.priority=270"
-      - "traefik.http.routers.coolify-logout-end-session.tls=true"
-      - "traefik.http.routers.coolify-logout-end-session.middlewares=coolify-logout-to-authentik,ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.coolify-logout-end-session.service=coolify"
-      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.regex=^https://coolify\\.kosmos\\.local/logout/?$"
-      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.replacement=https://authentik.kosmos.local/application/o/kosmos-coolify/end-session/?next=/if/flow/default-authentication-flow/"
-      - "traefik.http.middlewares.coolify-logout-to-authentik.redirectregex.permanent=false"
-    depends_on:
-      postgresql:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
-      coolify-realtime:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:8080/api/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    deploy:
-      resources:
-        limits:
-          cpus: "1.00"
-          memory: 1024M
-
-  coolify-realtime:
-    image: ghcr.io/coollabsio/coolify-realtime:1.0.10
-    container_name: coolify-realtime
-    restart: unless-stopped
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    networks:
-      - app_net
-    environment:
-      APP_NAME: Coolify
-      SOKETI_DEBUG: "false"
-      SOKETI_DEFAULT_APP_ID: ${COOLIFY_PUSHER_APP_ID:-coolify}
-      SOKETI_DEFAULT_APP_KEY: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_KEY:-${COOLIFY_PUSHER_APP_KEY:-coolify-key}}
-      SOKETI_DEFAULT_APP_SECRET: ${KOSMOS_SECRET_COOLIFY_PUSHER_APP_SECRET:-${COOLIFY_PUSHER_APP_SECRET:-coolify-secret}}
-    volumes:
-      - coolify_ssh:/var/www/html/storage/app/ssh
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6001/ready && wget -qO- http://127.0.0.1:6002/ready || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
 
   registry:
     image: registry:3.0.0
@@ -1106,42 +511,6 @@ services:
           memory: 128M
 
 volumes:
-  nextcloud_html:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/nextcloud/html
-  nextcloud_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/nextcloud/data
-  nextcloud_apps:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/nextcloud/apps
-  nextcloud_config:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/nextcloud/config
-  wordpress_html:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/wordpress/html
-  mariadb:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/mariadb
   postgres:
     driver: local
     driver_opts:
@@ -1154,36 +523,6 @@ volumes:
       type: none
       o: bind
       device: ${STORAGE_PATH}/redis
-  minio:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/minio
-  openbao_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/openbao/data
-  crowdsec_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/crowdsec/data
-  crowdsec_config:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/crowdsec/config
-  logs:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/logs
   traefik_certs:
     driver: local
     driver_opts:
@@ -1196,66 +535,6 @@ volumes:
       type: none
       o: bind
       device: ${PROJECT_ROOT}/.infra/traefik
-  blocklist_dir:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${PROJECT_ROOT}/.infra/blocklist
-  vector_config:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${PROJECT_ROOT}/.infra/vector
-  forgejo_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/forgejo/data
-  forgejo_app_ini:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/forgejo/app_ini
-  forgejo_config:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/forgejo/config
-  coolify_ssh:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/coolify/ssh
-  coolify_applications:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/coolify/applications
-  coolify_databases:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/coolify/databases
-  coolify_services:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/coolify/services
-  coolify_backups:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/coolify/backups
   registry_data:
     driver: local
     driver_opts:
