@@ -1,96 +1,6 @@
 name: kosmos
 
-x-app-common: &app-common
-  image: nextcloud:32-fpm
-  container_name: app
-  restart: unless-stopped
-  networks:
-    - app_net
-    - data_net
-  environment:
-    POSTGRES_HOST: postgresql
-    POSTGRES_DB: ${NEXTCLOUD_DB}
-    POSTGRES_USER: ${NEXTCLOUD_DB_USER}
-    POSTGRES_PASSWORD: ${KOSMOS_SECRET_NEXTCLOUD_DB_PASSWORD:-${NEXTCLOUD_DB_PASSWORD}}
-    REDIS_HOST: cache
-    REDIS_HOST_PASSWORD: ${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}
-    NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER}
-    NEXTCLOUD_ADMIN_PASSWORD: ${KOSMOS_SECRET_NEXTCLOUD_ADMIN_PASSWORD:-${NEXTCLOUD_ADMIN_PASSWORD}}
-    NEXTCLOUD_TRUSTED_DOMAINS: ${NEXTCLOUD_TRUSTED_DOMAINS:-${NEXTCLOUD_TRUSTED_DOMAIN:-nextcloud.kosmos.local} nextcloud.kosmos.local}
-    NEXTCLOUD_OVERWRITE_CLI_URL: ${NEXTCLOUD_OVERWRITE_CLI_URL:-https://nextcloud.kosmos.local}
-    NEXTCLOUD_TRUSTED_PROXIES: ${NEXTCLOUD_TRUSTED_PROXIES:-web,traefik}
-    NEXTCLOUD_MAIL_FROM_ADDRESS: ${NEXTCLOUD_MAIL_FROM_ADDRESS:-nextcloud}
-    NEXTCLOUD_MAIL_DOMAIN: ${NEXTCLOUD_MAIL_DOMAIN:-kosmos.local}
-    NEXTCLOUD_MAIL_SMTP_HOST: ${NEXTCLOUD_MAIL_SMTP_HOST:-mailpit}
-    NEXTCLOUD_MAIL_SMTP_PORT: ${NEXTCLOUD_MAIL_SMTP_PORT:-1025}
-    MAILPIT_SMTP_USER: ${MAILPIT_SMTP_USER}
-    MAILPIT_SMTP_PASSWORD: ${KOSMOS_SECRET_MAILPIT_SMTP_PASSWORD:-${MAILPIT_SMTP_PASSWORD}}
-    PHP_MEMORY_LIMIT: 1024M
-    PHP_UPLOAD_LIMIT: 10G
-    # minio
-    OBJECTSTORE_S3_BUCKET: nextcloud
-    OBJECTSTORE_S3_HOST: k3d-kosmos-local-server-0
-    OBJECTSTORE_S3_PORT: 31400
-    OBJECTSTORE_S3_KEY: ${MINIO_ROOT_USER}
-    OBJECTSTORE_S3_SECRET: ${KOSMOS_SECRET_MINIO_ROOT_PASSWORD:-${MINIO_ROOT_PASSWORD}}
-    OBJECTSTORE_S3_REGION: us-east-1
-    OBJECTSTORE_S3_USEPATH_STYLE: "true"
-    OBJECTSTORE_S3_SSL: "false"
-  volumes:
-    - nextcloud_html:/var/www/html
-    - nextcloud_apps:/var/www/html/custom_apps
-    - nextcloud_config:/var/www/html/config
-    - nextcloud_data:/var/www/html/data
-    - type: bind
-      source: ${PROJECT_ROOT}/.infra/php-fpm/www.conf
-      target: /usr/local/etc/php-fpm.d/www.conf
-      read_only: true
-  depends_on:
-    cache:
-      condition: service_healthy
-  deploy:
-    resources:
-      limits:
-        cpus: "1.00"
-        memory: 2048M
-
 services:
-
-  cache:
-    image: redis:8-alpine
-    container_name: cache
-    restart: unless-stopped
-    networks:
-      data_net:
-        aliases:
-          - redis
-    volumes:
-      - redis:/data
-    # maxmemory         Prevents OOM
-    # --maxmemory-policy allkeys-lru    Evicts safely under pressure
-    # --maxmemory-policy noeviction    Optimized for file locking (nextcloud optimization)
-    # tcp-backlog    Handles connection spikes
-    # keepalive      Stable connections
-    command: >
-      redis-server
-      --requirepass ${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}
-      --appendonly yes
-      --appendfsync everysec
-      --maxmemory 512mb
-      --maxmemory-policy noeviction
-      --tcp-backlog 511
-      --timeout 0
-      --tcp-keepalive 300
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD}}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 256M
 
   minio-sso-launcher:
     image: python:3.12-alpine
@@ -278,12 +188,6 @@ services:
           memory: 128M
 
 volumes:
-  redis:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${STORAGE_PATH}/redis
   registry_data:
     driver: local
     driver_opts:
@@ -300,6 +204,3 @@ volumes:
 networks:
   app_net:
     driver: bridge
-  data_net:
-    driver: bridge
-    internal: true

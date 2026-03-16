@@ -1295,6 +1295,10 @@ show-sso-user:
 	@echo "Checking PostgreSQL k3s migration contract..."
 	@bash .infra/test-postgresql-k3s.sh
 
+.test-cache-k3s:
+	@echo "Checking Redis (cache) k3s migration contract..."
+	@bash .infra/test-cache-k3s.sh
+
 .test-backup-contract:
 	@echo "Checking backup contract coverage..."
 	@bash .infra/test-backup-contract.sh

@@ -250,6 +250,39 @@ EOF" >/dev/null
   done
 fi
 
+if [[ -d "${ROOT_DIR}/.k3s/apps/cache/k8s" ]]; then
+  redis_password="${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}"
+  if [[ -z "${redis_password}" ]]; then
+    echo "REDIS_PASSWORD must be set in .env/runtime env" >&2
+    exit 1
+  fi
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/cache/k8s:/cache-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /cache-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    "${K3D_IMAGE}" sh -lc "cat <<'EOF' | kubectl --kubeconfig /kubeconfig apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cache-env
+  namespace: cache
+type: Opaque
+data:
+  REDIS_PASSWORD: $(b64 "${redis_password}")
+EOF" >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/cache/k8s:/cache-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /cache-manifests/statefulset.yaml \
+      -f /cache-manifests/service.yaml >/dev/null
+fi
+
 if [[ -d "${ROOT_DIR}/.k3s/apps/vector/k8s" ]]; then
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
