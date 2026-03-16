@@ -1,0 +1,131 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: secure-headers
+  namespace: traefik
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    stsPreload: true
+    forceSTSHeader: true
+    contentTypeNosniff: true
+    referrerPolicy: "no-referrer"
+    frameDeny: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ip-reputation-filter
+  namespace: traefik
+spec:
+  forwardAuth:
+    address: http://k3d-kosmos-local-server-0:32100/
+    trustForwardHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: crowdsec-bouncer
+  namespace: traefik
+spec:
+  plugin:
+    bouncer:
+      enabled: "true"
+      crowdsecMode: stream
+      crowdsecLapiHost: k3d-kosmos-local-server-0:32000
+      crowdsecLapiScheme: http
+      crowdsecLapiKey: CROWDSEC_BOUNCER_API_KEY_PLACEHOLDER
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: authentik-forward-auth
+  namespace: traefik
+spec:
+  forwardAuth:
+    address: http://k3d-kosmos-local-server-0:31500/outpost.goauthentik.io/auth/traefik
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-authentik-username
+      - X-authentik-groups
+      - X-authentik-email
+      - X-authentik-name
+      - X-authentik-uid
+    authResponseHeadersRegex: "^X-authentik-.*"
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-web-to-www
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://kosmos\\.local/?(.*)"
+    replacement: "https://www.kosmos.local/${1}"
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: nextcloud-login-to-authentik
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://nextcloud\\.kosmos\\.local/login/?(\\?.*)?$"
+    replacement: "https://nextcloud.kosmos.local/apps/sociallogin/custom_oidc/authentik${1}"
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: minio-login-to-authentik
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://minio\\.kosmos\\.local/?(\\?.*)?$"
+    replacement: "https://minio.kosmos.local/sso-login${1}"
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forgejo-login-to-authentik
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://forgejo\\.kosmos\\.local/user/login/?(\\?.*)?$"
+    replacement: "https://forgejo.kosmos.local/user/oauth2/authentik${1}"
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forgejo-logout-to-authentik
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://forgejo\\.kosmos\\.local/?$"
+    replacement: "https://authentik.kosmos.local/application/o/kosmos-forgejo/end-session/"
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: coolify-logout-to-authentik
+  namespace: traefik
+spec:
+  redirectRegex:
+    regex: "^https://coolify\\.kosmos\\.local/logout/?$"
+    replacement: "https://authentik.kosmos.local/application/o/kosmos-coolify/end-session/?next=/if/flow/default-authentication-flow/"
+    permanent: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: wordpress-authentik-admin-marker
+  namespace: traefik
+spec:
+  headers:
+    customRequestHeaders:
+      X-Kosmos-Authentik-Authenticated: "true"

@@ -2,62 +2,67 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
 ENV_FILE="${ROOT_DIR}/.env"
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
   exit 1
 fi
 
-# shellcheck disable=SC1090
 set -a
 source "${ENV_FILE}"
 set +a
 
+RUNTIME_ENV_FILE="${STORAGE_PATH}/openbao/compose.runtime.env"
+if [[ -f "${RUNTIME_ENV_FILE}" ]]; then
+  set -a
+  source "${RUNTIME_ENV_FILE}"
+  set +a
+fi
+
 openbao_db="${OPENBAO_DB:-openbao}"
 openbao_db_user="${OPENBAO_DB_USER:-openbao}"
-openbao_db_password="${OPENBAO_DB_PASSWORD:-change-me-openbao-db-password}"
+openbao_db_password="${KOSMOS_SECRET_OPENBAO_DB_PASSWORD:-${OPENBAO_DB_PASSWORD:-}}"
 
 if [[ -z "${POSTGRES_USER:-}" || -z "${POSTGRES_DB:-}" ]]; then
   echo "POSTGRES_USER/POSTGRES_DB must be set in .env" >&2
   exit 1
 fi
+if [[ -z "${openbao_db_password}" ]]; then
+  echo "ERROR: OPENBAO_DB_PASSWORD must be set in .env/runtime env" >&2
+  exit 1
+fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d postgresql >/dev/null
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+KUBECTL="docker run --rm --network host --add-host localhost2:127.0.0.1 -v ${KUBECONFIG_PATH}:/kubeconfig:ro ${K3D_IMAGE} kubectl --kubeconfig /kubeconfig"
 
 ATTEMPTS=30
-SLEEP_SECONDS=2
 for ((i=1; i<=ATTEMPTS; i++)); do
-  if docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
+  PG_POD="$(${KUBECTL} get pod -n postgresql -l app=postgresql -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+  if [[ -n "${PG_POD}" ]] && ${KUBECTL} exec -n postgresql "${PG_POD}" -- pg_isready -U "${POSTGRES_USER}" >/dev/null 2>&1; then
     break
   fi
-  sleep "${SLEEP_SECONDS}"
+  sleep 2
   if [[ $i -eq ${ATTEMPTS} ]]; then
-    echo "Postgres not ready after ${ATTEMPTS} attempts" >&2
+    echo "ERROR: PostgreSQL pod not ready after ${ATTEMPTS} attempts" >&2
     exit 1
   fi
 done
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
-  psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 <<SQL_EOF
-DO \$\$
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '${openbao_db_user}') THEN
-    CREATE ROLE "${openbao_db_user}" LOGIN PASSWORD '${openbao_db_password}';
-  END IF;
-END\$\$;
-SQL_EOF
+${KUBECTL} exec -n postgresql "${PG_POD}" -- \
+  psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
+  -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '${openbao_db_user}') THEN CREATE ROLE \"${openbao_db_user}\" LOGIN PASSWORD '${openbao_db_password}'; END IF; END\$\$;"
 
-DB_EXISTS="$(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
+DB_EXISTS="$(${KUBECTL} exec -n postgresql "${PG_POD}" -- \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT 1 FROM pg_database WHERE datname='${openbao_db}'")"
 
 if [[ "${DB_EXISTS}" != "1" ]]; then
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
+  ${KUBECTL} exec -n postgresql "${PG_POD}" -- \
     createdb -U "${POSTGRES_USER}" -O "${openbao_db_user}" "${openbao_db}"
 fi
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgresql \
+${KUBECTL} exec -n postgresql "${PG_POD}" -- \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v ON_ERROR_STOP=1 \
   -c "ALTER DATABASE \"${openbao_db}\" OWNER TO \"${openbao_db_user}\";" \
   -c "GRANT ALL PRIVILEGES ON DATABASE \"${openbao_db}\" TO \"${openbao_db_user}\";"

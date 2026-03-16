@@ -1184,18 +1184,8 @@ show-sso-user:
 	' .infra/docker-compose.yml
 
 	@echo "Checking zero-trust network segmentation..."
-	@if ! grep -q 'proxy_net' .infra/docker-compose.yml; then \
-		echo "ERROR: proxy_net missing."; \
-		exit 1; \
-	fi
-
 	@if ! grep -q 'app_net' .infra/docker-compose.yml; then \
 		echo "ERROR: app_net missing."; \
-		exit 1; \
-	fi
-
-	@if ! grep -q 'data_net' .infra/docker-compose.yml; then \
-		echo "ERROR: data_net missing."; \
 		exit 1; \
 	fi
 
@@ -1253,6 +1243,10 @@ show-sso-user:
 		--add-host openbao.kosmos.local:127.0.0.2 \
 		--add-host forgejo.kosmos.local:127.0.0.2 \
 		--add-host minio.kosmos.local:127.0.0.2 \
+		--add-host minio-api.kosmos.local:127.0.0.2 \
+		--add-host coolify.kosmos.local:127.0.0.2 \
+		--add-host traefik.kosmos.local:127.0.0.2 \
+		--add-host mailpit.kosmos.local:127.0.0.2 \
 		-e CI=1 \
 		mcr.microsoft.com/playwright:v1.50.1-jammy \
 		sh -lc "cd /repo/tests/e2e && npm ci --no-audit --no-fund && npx playwright test --config=playwright.config.js"
@@ -1292,6 +1286,14 @@ show-sso-user:
 .test-coolify-k3s:
 	@echo "Checking Coolify k3s migration contract..."
 	@bash .infra/test-coolify-k3s.sh
+
+.test-traefik-k3s:
+	@echo "Checking Traefik k3s migration contract..."
+	@bash .infra/test-traefik-k3s.sh
+
+.test-postgresql-k3s:
+	@echo "Checking PostgreSQL k3s migration contract..."
+	@bash .infra/test-postgresql-k3s.sh
 
 .test-backup-contract:
 	@echo "Checking backup contract coverage..."

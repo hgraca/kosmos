@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-static
+  namespace: traefik
+data:
+  traefik.yml: |
+    global:
+      checkNewVersion: false
+      sendAnonymousUsage: false
+
+    log:
+      level: INFO
+
+    accessLog: {}
+
+    api:
+      dashboard: true
+
+    ping:
+      entryPoint: "ping"
+
+    entryPoints:
+      ping:
+        address: ":8080"
+      web:
+        address: ":80"
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+        forwardedHeaders:
+          trustedIPs: ["127.0.0.1/32", "::1/128"]
+      websecure:
+        address: ":443"
+        forwardedHeaders:
+          trustedIPs: ["127.0.0.1/32", "::1/128"]
+
+    experimental:
+      plugins:
+        bouncer:
+          moduleName: "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
+          version: "v1.4.5"

@@ -1,0 +1,142 @@
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: authentik-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: authentik
+        namespace: authentik
+        port: 9000
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: openbao-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: openbao
+        namespace: openbao
+        port: 8200
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: openbao-sso-launcher-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: openbao-sso-launcher
+        namespace: openbao-sso-launcher
+        port: 8080
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: minio-console-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: minio
+        namespace: minio
+        port: 9001
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: minio-api-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: minio
+        namespace: minio
+        port: 9000
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: minio-sso-launcher-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: minio-sso-launcher
+        namespace: minio-sso-launcher
+        port: 8080
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: nextcloud-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: nextcloud
+        namespace: nextcloud
+        port: 80
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: forgejo-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: forgejo
+        namespace: forgejo
+        port: 3000
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: coolify-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: coolify
+        namespace: coolify
+        port: 8080
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: wordpress-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: wordpress
+        namespace: wordpress
+        port: 80
+        weight: 1
+---
+apiVersion: traefik.io/v1alpha1
+kind: TraefikService
+metadata:
+  name: mailpit-backend
+  namespace: traefik
+spec:
+  weighted:
+    services:
+      - name: mailpit
+        namespace: mailpit
+        port: 8025
+        weight: 1

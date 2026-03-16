@@ -46,3 +46,18 @@
 - Consequences:
   - Planning and workflow artifacts for this epic must prioritize k3s/OpenTofu execution and tool-scoped e2e validation.
   - Compose-era checks may be skipped for migration step acceptance when they do not reflect k3s/OpenTofu runtime health.
+
+## PDR-004 - k3s-migration-2 proceeds directly to implementation without per-task approval
+
+- Status: Accepted
+- Date: 2026-03-15
+- Context:
+  - k3s-migration-2 epic completes the full migration from Docker Compose to k3s/OpenTofu.
+  - Stakeholder approved autonomous implementation following the same pattern as k3s-migration-1.
+- Decision:
+  - Implementation proceeds task-by-task without requiring stakeholder approval between tasks.
+  - Tool-scoped e2e gates after each task remain required.
+  - Final epic gate is full e2e suite pass with Docker Compose completely removed.
+- Consequences:
+  - Developer proceeds autonomously through all 10 tasks.
+  - PO reports completion with a summary when all tasks are done.

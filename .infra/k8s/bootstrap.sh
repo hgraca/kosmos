@@ -38,6 +38,12 @@ PYTHON_IMAGE_LOCAL="docker-daemon:python:3.12-alpine"
 PYTHON_IMAGE_TARGET="docker://registry:5000/kosmos/python:3.12-alpine"
 AUTHENTIK_IMAGE_LOCAL="docker-daemon:authentik/server:2025.12.3"
 AUTHENTIK_IMAGE_TARGET="docker://registry:5000/kosmos/authentik-server:2025.12.3"
+TRAEFIK_IMAGE_LOCAL="docker-daemon:traefik:v3.6.7"
+TRAEFIK_IMAGE_TARGET="docker://registry:5000/kosmos/traefik:v3.6.7"
+POSTGRESQL_IMAGE_LOCAL="docker-daemon:postgres:18-alpine"
+POSTGRESQL_IMAGE_TARGET="docker://registry:5000/kosmos/postgresql:18-alpine"
+REDIS_IMAGE_LOCAL="docker-daemon:redis:8-alpine"
+REDIS_IMAGE_TARGET="docker://registry:5000/kosmos/redis:8-alpine"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
@@ -77,6 +83,8 @@ mkdir -p "${STORAGE_PATH}/coolify/services"
 mkdir -p "${STORAGE_PATH}/coolify/backups"
 mkdir -p "${STORAGE_PATH}/crowdsec/data"
 mkdir -p "${STORAGE_PATH}/crowdsec/config"
+mkdir -p "${STORAGE_PATH}/postgres"
+mkdir -p "${STORAGE_PATH}/redis"
 
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d k3s registry >/dev/null
 
@@ -119,6 +127,9 @@ seed_image_from_daemon "${COOLIFY_REALTIME_IMAGE_LOCAL}" "${COOLIFY_REALTIME_IMA
 seed_image_from_daemon "${CROWDSEC_IMAGE_LOCAL}" "${CROWDSEC_IMAGE_TARGET}"
 seed_image_from_daemon "${PYTHON_IMAGE_LOCAL}" "${PYTHON_IMAGE_TARGET}"
 seed_image_from_daemon "${AUTHENTIK_IMAGE_LOCAL}" "${AUTHENTIK_IMAGE_TARGET}"
+seed_image_from_daemon "${TRAEFIK_IMAGE_LOCAL}" "${TRAEFIK_IMAGE_TARGET}"
+seed_image_from_daemon "${POSTGRESQL_IMAGE_LOCAL}" "${POSTGRESQL_IMAGE_TARGET}"
+seed_image_from_daemon "${REDIS_IMAGE_LOCAL}" "${REDIS_IMAGE_TARGET}"
 
 if docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock "${K3D_IMAGE}" k3d cluster list | grep -q "${K3D_CLUSTER_NAME}"; then
   docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock \
@@ -138,6 +149,8 @@ docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock \
   --wait \
   --agents 1 \
   --network kosmos_app_net \
+  --port "127.0.0.2:80:30080@server:0" \
+  --port "127.0.0.2:443:30443@server:0" \
   --volume "/var/run/docker.sock:/var/run/docker.sock@all" \
   --volume "${STORAGE_PATH}/logs:/logs@all" \
   --volume "${STORAGE_PATH}:/storage@all" \
@@ -173,6 +186,10 @@ for ((i=1; i<=ATTEMPTS; i++)); do
   sleep "${SLEEP_SECONDS}"
 done
 
+b64() {
+  printf '%s' "$1" | base64 -w 0
+}
+
 docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
   -v "${ROOT_DIR}/.infra/k8s:/manifests:ro" \
@@ -182,6 +199,56 @@ docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
   -v "${ROOT_DIR}/.infra/k8s:/manifests:ro" \
   "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /manifests/apps/demo/deployment.yaml -f /manifests/apps/demo/service.yaml >/dev/null
+
+if [[ -d "${ROOT_DIR}/.k3s/apps/postgresql/k8s" ]]; then
+  postgres_password="${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:-}}"
+  if [[ -z "${POSTGRES_DB:-}" || -z "${POSTGRES_USER:-}" || -z "${postgres_password}" ]]; then
+    echo "POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD must be set in .env/runtime env" >&2
+    exit 1
+  fi
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/postgresql/k8s:/postgresql-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /postgresql-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    "${K3D_IMAGE}" sh -lc "cat <<'EOF' | kubectl --kubeconfig /kubeconfig apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgresql-env
+  namespace: postgresql
+type: Opaque
+data:
+  POSTGRES_DB: $(b64 "${POSTGRES_DB}")
+  POSTGRES_USER: $(b64 "${POSTGRES_USER}")
+  POSTGRES_PASSWORD: $(b64 "${postgres_password}")
+EOF" >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/postgresql/k8s:/postgresql-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /postgresql-manifests/statefulset.yaml \
+      -f /postgresql-manifests/service.yaml >/dev/null
+
+  # Wait for PostgreSQL to be ready before dependent services start
+  for ((i=1; i<=60; i++)); do
+    if docker run --rm --network host --add-host localhost2:127.0.0.1 \
+      -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+      "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig -n postgresql \
+        rollout status statefulset/postgresql --timeout=5s >/dev/null 2>&1; then
+      break
+    fi
+    if [[ "$i" -eq 60 ]]; then
+      echo "ERROR: PostgreSQL StatefulSet not ready after 60 attempts" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+fi
 
 if [[ -d "${ROOT_DIR}/.k3s/apps/vector/k8s" ]]; then
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
@@ -293,16 +360,8 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/authentik/k8s" ]]; then
     exit 1
   fi
 
-  authentik_postgres_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' postgresql 2>/dev/null || true)"
-  authentik_redis_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' cache 2>/dev/null || true)"
-  if [[ -z "${authentik_postgres_host}" || -z "${authentik_redis_host}" ]]; then
-    echo "Could not resolve postgresql/cache IPs on kosmos_data_net for Authentik." >&2
-    exit 1
-  fi
-
-  b64() {
-    printf '%s' "$1" | base64 -w 0
-  }
+  authentik_postgres_host="postgresql.postgresql.svc.cluster.local"
+  authentik_redis_host="cache.cache.svc.cluster.local"
 
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
@@ -405,12 +464,8 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/nextcloud/k8s" ]]; then
     exit 1
   fi
 
-  nextcloud_postgres_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' postgresql 2>/dev/null || true)"
-  nextcloud_redis_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' cache 2>/dev/null || true)"
-  if [[ -z "${nextcloud_postgres_host}" || -z "${nextcloud_redis_host}" ]]; then
-    echo "Could not resolve postgresql/cache IPs on kosmos_data_net for Nextcloud." >&2
-    exit 1
-  fi
+  nextcloud_postgres_host="postgresql.postgresql.svc.cluster.local"
+  nextcloud_redis_host="cache.cache.svc.cluster.local"
 
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
@@ -477,12 +532,8 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/forgejo/k8s" ]]; then
     exit 1
   fi
 
-  forgejo_postgres_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' postgresql 2>/dev/null || true)"
-  mailpit_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_app_net.IPAddress }}' mailpit 2>/dev/null || true)"
-  if [[ -z "${forgejo_postgres_host}" ]]; then
-    echo "Could not resolve postgresql IP on kosmos_data_net for Forgejo." >&2
-    exit 1
-  fi
+  forgejo_postgres_host="postgresql.postgresql.svc.cluster.local"
+  mailpit_host="mailpit.mailpit.svc.cluster.local"
 
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
@@ -545,12 +596,8 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/coolify/k8s" ]]; then
   redis_password="${KOSMOS_SECRET_REDIS_PASSWORD:-${REDIS_PASSWORD:-}}"
   coolify_root_password="${KOSMOS_SECRET_COOLIFY_ROOT_USER_PASSWORD:-${COOLIFY_ROOT_USER_PASSWORD:-}}"
 
-  coolify_postgres_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' postgresql 2>/dev/null || true)"
-  coolify_redis_host="$(docker inspect -f '{{ .NetworkSettings.Networks.kosmos_data_net.IPAddress }}' cache 2>/dev/null || true)"
-  if [[ -z "${coolify_postgres_host}" || -z "${coolify_redis_host}" ]]; then
-    echo "Could not resolve postgresql/cache IPs on kosmos_data_net for Coolify." >&2
-    exit 1
-  fi
+  coolify_postgres_host="postgresql.postgresql.svc.cluster.local"
+  coolify_redis_host="cache.cache.svc.cluster.local"
 
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
@@ -628,6 +675,68 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/blocklist/k8s" ]]; then
     "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
       -f /blocklist-manifests/deployment.yaml \
       -f /blocklist-manifests/service.yaml >/dev/null
+fi
+
+if [[ -d "${ROOT_DIR}/.k3s/apps/traefik/k8s" ]]; then
+  if [[ -z "${CROWDSEC_BOUNCER_API_KEY:-}" ]]; then
+    echo "CROWDSEC_BOUNCER_API_KEY must be set in .env" >&2
+    exit 1
+  fi
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /traefik-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /traefik-manifests/crds.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /traefik-manifests/rbac.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /traefik-manifests/configmap-static.yaml \
+      -f /traefik-manifests/configmap-dynamic.yaml >/dev/null
+
+  CROWDSEC_KEY_B64="$(printf '%s' "${CROWDSEC_BOUNCER_API_KEY}" | base64 -w 0)"
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    "${K3D_IMAGE}" sh -lc "cat <<'EOF' | kubectl --kubeconfig /kubeconfig apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: traefik-crowdsec
+  namespace: traefik
+type: Opaque
+data:
+  CROWDSEC_BOUNCER_API_KEY: ${CROWDSEC_KEY_B64}
+EOF" >/dev/null
+
+  middlewares_content="$(sed "s|CROWDSEC_BOUNCER_API_KEY_PLACEHOLDER|${CROWDSEC_BOUNCER_API_KEY}|g" "${ROOT_DIR}/.k3s/apps/traefik/k8s/middlewares.yaml")"
+  echo "${middlewares_content}" | docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -i "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f - >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /traefik-manifests/deployment.yaml \
+      -f /traefik-manifests/service.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/traefik/k8s:/traefik-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /traefik-manifests/traefik-services.yaml \
+      -f /traefik-manifests/ingressroutes.yaml >/dev/null
 fi
 
 echo "k3d bootstrap complete."
