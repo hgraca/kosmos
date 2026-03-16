@@ -252,6 +252,41 @@ docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${ROOT_DIR}/.infra/k8s:/manifests:ro" \
   "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /manifests/apps/demo/deployment.yaml -f /manifests/apps/demo/service.yaml >/dev/null
 
+if [[ -d "${ROOT_DIR}/.k3s/apps/mailpit/k8s" ]]; then
+  mailpit_ui_password="${KOSMOS_SECRET_MAILPIT_UI_PASSWORD:-${MAILPIT_UI_PASSWORD:-}}"
+  mailpit_smtp_password="${KOSMOS_SECRET_MAILPIT_SMTP_PASSWORD:-${MAILPIT_SMTP_PASSWORD:-}}"
+  if [[ -z "${MAILPIT_UI_USER:-}" || -z "${mailpit_ui_password}" || -z "${MAILPIT_SMTP_USER:-}" || -z "${mailpit_smtp_password}" ]]; then
+    echo "MAILPIT_UI_USER, MAILPIT_UI_PASSWORD, MAILPIT_SMTP_USER, MAILPIT_SMTP_PASSWORD must be set in .env/runtime env" >&2
+    exit 1
+  fi
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/mailpit/k8s:/mailpit-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /mailpit-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    "${K3D_IMAGE}" sh -lc "cat <<'EOF' | kubectl --kubeconfig /kubeconfig apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mailpit-env
+  namespace: mailpit
+type: Opaque
+data:
+  MP_UI_AUTH: $(b64 "${MAILPIT_UI_USER}:${mailpit_ui_password}")
+  MP_SMTP_AUTH: $(b64 "${MAILPIT_SMTP_USER}:${mailpit_smtp_password}")
+EOF" >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/mailpit/k8s:/mailpit-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /mailpit-manifests/deployment.yaml \
+      -f /mailpit-manifests/service.yaml >/dev/null
+fi
+
 if [[ -d "${ROOT_DIR}/.k3s/apps/postgresql/k8s" ]]; then
   postgres_password="${KOSMOS_SECRET_POSTGRES_PASSWORD:-${POSTGRES_PASSWORD:-}}"
   if [[ -z "${POSTGRES_DB:-}" || -z "${POSTGRES_USER:-}" || -z "${postgres_password}" ]]; then
@@ -610,7 +645,7 @@ data:
   NEXTCLOUD_TRUSTED_PROXIES: $(b64 "traefik")
   NEXTCLOUD_MAIL_FROM_ADDRESS: $(b64 "${NEXTCLOUD_MAIL_FROM_ADDRESS:-nextcloud}")
   NEXTCLOUD_MAIL_DOMAIN: $(b64 "${NEXTCLOUD_MAIL_DOMAIN:-kosmos.local}")
-  NEXTCLOUD_MAIL_SMTP_HOST: $(b64 "mailpit")
+  NEXTCLOUD_MAIL_SMTP_HOST: $(b64 "mailpit.mailpit.svc.cluster.local")
   NEXTCLOUD_MAIL_SMTP_PORT: $(b64 "1025")
   MAILPIT_SMTP_USER: $(b64 "${MAILPIT_SMTP_USER}")
   MAILPIT_SMTP_PASSWORD: $(b64 "${mailpit_smtp_password}")
