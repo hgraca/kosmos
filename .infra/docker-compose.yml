@@ -2,42 +2,6 @@ name: kosmos
 
 services:
 
-  openbao-sso-launcher:
-    image: python:3.12-alpine
-    container_name: openbao-sso-launcher
-    restart: unless-stopped
-    networks:
-      - app_net
-    command: ["python", "/app/openbao-sso-launcher.py"]
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.openbao-sso-launcher.entrypoints=websecure"
-      - "traefik.http.routers.openbao-sso-launcher.rule=Host(`openbao.kosmos.local`) && (Path(`/sso-login`) || Path(`/sso-callback`))"
-      - "traefik.http.routers.openbao-sso-launcher.priority=250"
-      - "traefik.http.routers.openbao-sso-launcher.tls=true"
-      - "traefik.http.routers.openbao-sso-launcher.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.openbao-sso-launcher.service=openbao-sso-launcher"
-      - "traefik.http.services.openbao-sso-launcher.loadbalancer.server.port=8080"
-    volumes:
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/openbao/openbao-sso-launcher.py
-        target: /app/openbao-sso-launcher.py
-        read_only: true
-    depends_on:
-      k3s:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
-
   registry:
     image: registry:3.0.0
     container_name: registry

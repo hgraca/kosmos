@@ -286,6 +286,21 @@ EOF" >/dev/null
       -f /cache-manifests/service.yaml >/dev/null
 fi
 
+if [[ -d "${ROOT_DIR}/.k3s/apps/openbao-sso-launcher/k8s" ]]; then
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/openbao-sso-launcher/k8s:/openbao-sso-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /openbao-sso-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/openbao-sso-launcher/k8s:/openbao-sso-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /openbao-sso-manifests/configmap.yaml \
+      -f /openbao-sso-manifests/deployment.yaml \
+      -f /openbao-sso-manifests/service.yaml >/dev/null
+fi
+
 if [[ -d "${ROOT_DIR}/.k3s/apps/minio-sso-launcher/k8s" ]]; then
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
