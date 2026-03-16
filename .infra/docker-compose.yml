@@ -2,42 +2,6 @@ name: kosmos
 
 services:
 
-  minio-sso-launcher:
-    image: python:3.12-alpine
-    container_name: minio-sso-launcher
-    restart: unless-stopped
-    networks:
-      - app_net
-    command: ["python", "/app/minio-sso-launcher.py"]
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=kosmos_app_net"
-      - "traefik.http.routers.minio-sso-launcher.entrypoints=websecure"
-      - "traefik.http.routers.minio-sso-launcher.rule=Host(`minio.kosmos.local`) && Path(`/sso-login`)"
-      - "traefik.http.routers.minio-sso-launcher.priority=200"
-      - "traefik.http.routers.minio-sso-launcher.tls=true"
-      - "traefik.http.routers.minio-sso-launcher.middlewares=ip-reputation-filter@file,crowdsec-bouncer@docker"
-      - "traefik.http.routers.minio-sso-launcher.service=minio-sso-launcher"
-      - "traefik.http.services.minio-sso-launcher.loadbalancer.server.port=8080"
-    volumes:
-      - type: bind
-        source: ${PROJECT_ROOT}/.infra/minio/minio-sso-launcher.py
-        target: /app/minio-sso-launcher.py
-        read_only: true
-    depends_on:
-      k3s:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
-
   ofelia:
     image: mcuadros/ofelia:0.3.20
     container_name: ofelia
