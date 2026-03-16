@@ -2,7 +2,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${ROOT_DIR}/.infra/docker-compose.yml"
 ENV_FILE="${ROOT_DIR}/.env"
 K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
 K3D_CLUSTER_NAME="kosmos-local"
@@ -46,6 +45,10 @@ REDIS_IMAGE_LOCAL="docker-daemon:redis:8-alpine"
 REDIS_IMAGE_TARGET="docker://registry:5000/kosmos/redis:8-alpine"
 ALPINE_IMAGE_LOCAL="docker-daemon:alpine:3.20.3"
 ALPINE_IMAGE_TARGET="docker://registry:5000/kosmos/alpine:3.20.3"
+REGISTRY_IMAGE_LOCAL="docker-daemon:registry:3.0.0"
+REGISTRY_IMAGE_TARGET="docker://registry:5000/kosmos/registry:3.0.0"
+MAILPIT_IMAGE_LOCAL="docker-daemon:axllent/mailpit:v1.28.2"
+MAILPIT_IMAGE_TARGET="docker://registry:5000/kosmos/mailpit:v1.28.2"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
@@ -87,8 +90,21 @@ mkdir -p "${STORAGE_PATH}/crowdsec/data"
 mkdir -p "${STORAGE_PATH}/crowdsec/config"
 mkdir -p "${STORAGE_PATH}/postgres"
 mkdir -p "${STORAGE_PATH}/redis"
+mkdir -p "${STORAGE_PATH}/registry"
+mkdir -p "${STORAGE_PATH}/mailpit"
+mkdir -p "${STORAGE_PATH}/k3s/kubeconfig"
 
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d k3s registry >/dev/null
+docker network create kosmos_app_net 2>/dev/null || true
+
+if ! docker ps -q --filter "name=^registry$" | grep -q .; then
+  docker rm -f registry 2>/dev/null || true
+  docker run -d --name registry \
+    --network kosmos_app_net \
+    --restart unless-stopped \
+    -e REGISTRY_STORAGE_DELETE_ENABLED=true \
+    -v "${STORAGE_PATH}/registry:/var/lib/registry" \
+    registry:3.0.0 >/dev/null
+fi
 
 for ((i=1; i<=30; i++)); do
   if docker run --rm --network kosmos_app_net curlimages/curl:8.14.1 -fsS http://registry:5000/v2/ >/dev/null 2>&1; then
@@ -133,6 +149,8 @@ seed_image_from_daemon "${TRAEFIK_IMAGE_LOCAL}" "${TRAEFIK_IMAGE_TARGET}"
 seed_image_from_daemon "${POSTGRESQL_IMAGE_LOCAL}" "${POSTGRESQL_IMAGE_TARGET}"
 seed_image_from_daemon "${REDIS_IMAGE_LOCAL}" "${REDIS_IMAGE_TARGET}"
 seed_image_from_daemon "${ALPINE_IMAGE_LOCAL}" "${ALPINE_IMAGE_TARGET}"
+seed_image_from_daemon "${REGISTRY_IMAGE_LOCAL}" "${REGISTRY_IMAGE_TARGET}"
+seed_image_from_daemon "${MAILPIT_IMAGE_LOCAL}" "${MAILPIT_IMAGE_TARGET}"
 
 if docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock "${K3D_IMAGE}" k3d cluster list | grep -q "${K3D_CLUSTER_NAME}"; then
   docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock \
@@ -192,6 +210,37 @@ done
 b64() {
   printf '%s' "$1" | base64 -w 0
 }
+
+if [[ -d "${ROOT_DIR}/.k3s/apps/registry/k8s" ]]; then
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/registry/k8s:/registry-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /registry-manifests/namespace.yaml >/dev/null
+
+  docker run --rm --network host --add-host localhost2:127.0.0.1 \
+    -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+    -v "${ROOT_DIR}/.k3s/apps/registry/k8s:/registry-manifests:ro" \
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply \
+      -f /registry-manifests/deployment.yaml \
+      -f /registry-manifests/service.yaml >/dev/null
+
+  for ((i=1; i<=60; i++)); do
+    if docker run --rm --network host --add-host localhost2:127.0.0.1 \
+      -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
+      "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig -n registry \
+        rollout status deployment/registry --timeout=5s >/dev/null 2>&1; then
+      break
+    fi
+    if [[ "$i" -eq 60 ]]; then
+      echo "ERROR: Registry Deployment not ready after 60 attempts" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+
+  docker stop registry 2>/dev/null || true
+  docker rm registry 2>/dev/null || true
+fi
 
 docker run --rm --network host --add-host localhost2:127.0.0.1 \
   -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \

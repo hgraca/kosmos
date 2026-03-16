@@ -1,4 +1,5 @@
 mirrors:
   "registry:5000":
     endpoint:
+      - "http://k3d-kosmos-local-server-0:31500"
       - "http://registry:5000"
