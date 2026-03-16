@@ -2,32 +2,6 @@ name: kosmos
 
 services:
 
-  ofelia:
-    image: mcuadros/ofelia:0.3.20
-    container_name: ofelia
-    restart: unless-stopped
-    networks:
-      - app_net
-    command: ["daemon", "--docker"]
-    labels:
-      - "ofelia.job-local.keepalive.schedule=@hourly"
-      - "ofelia.job-local.keepalive.command=/bin/true"
-    volumes:
-      - type: bind
-        source: /var/run/docker.sock
-        target: /var/run/docker.sock
-        read_only: true
-    healthcheck:
-      test: ["CMD-SHELL", "true"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
-
   openbao-sso-launcher:
     image: python:3.12-alpine
     container_name: openbao-sso-launcher

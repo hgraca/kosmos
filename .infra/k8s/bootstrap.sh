@@ -44,6 +44,8 @@ POSTGRESQL_IMAGE_LOCAL="docker-daemon:postgres:18-alpine"
 POSTGRESQL_IMAGE_TARGET="docker://registry:5000/kosmos/postgresql:18-alpine"
 REDIS_IMAGE_LOCAL="docker-daemon:redis:8-alpine"
 REDIS_IMAGE_TARGET="docker://registry:5000/kosmos/redis:8-alpine"
+ALPINE_IMAGE_LOCAL="docker-daemon:alpine:3.20.3"
+ALPINE_IMAGE_TARGET="docker://registry:5000/kosmos/alpine:3.20.3"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Missing .env at ${ENV_FILE}" >&2
@@ -130,6 +132,7 @@ seed_image_from_daemon "${AUTHENTIK_IMAGE_LOCAL}" "${AUTHENTIK_IMAGE_TARGET}"
 seed_image_from_daemon "${TRAEFIK_IMAGE_LOCAL}" "${TRAEFIK_IMAGE_TARGET}"
 seed_image_from_daemon "${POSTGRESQL_IMAGE_LOCAL}" "${POSTGRESQL_IMAGE_TARGET}"
 seed_image_from_daemon "${REDIS_IMAGE_LOCAL}" "${REDIS_IMAGE_TARGET}"
+seed_image_from_daemon "${ALPINE_IMAGE_LOCAL}" "${ALPINE_IMAGE_TARGET}"
 
 if docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock -v /var/run/docker.sock:/var/run/docker.sock "${K3D_IMAGE}" k3d cluster list | grep -q "${K3D_CLUSTER_NAME}"; then
   docker run --rm -e DOCKER_HOST=unix:///var/run/docker.sock \
@@ -307,7 +310,7 @@ if [[ -d "${ROOT_DIR}/.k3s/apps/vector/k8s" ]]; then
   docker run --rm --network host --add-host localhost2:127.0.0.1 \
     -v "${KUBECONFIG_PATH}:/kubeconfig:ro" \
     -v "${ROOT_DIR}/.k3s/apps/vector/k8s:/vector-manifests:ro" \
-    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /vector-manifests/rbac.yaml -f /vector-manifests/configmap.yaml -f /vector-manifests/deployment.yaml >/dev/null
+    "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig apply -f /vector-manifests/rbac.yaml -f /vector-manifests/configmap.yaml -f /vector-manifests/deployment.yaml -f /vector-manifests/cronjob-log-prune.yaml >/dev/null
 fi
 
 if [[ -d "${ROOT_DIR}/.k3s/apps/openbao/k8s" ]]; then

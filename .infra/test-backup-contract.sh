@@ -11,7 +11,6 @@ expected_tools=(
   traefik
   crowdsec
   vector
-  ofelia
   openbao
   openbao-sso-launcher
   ip-reputation-filter

@@ -24,8 +24,8 @@ K3S_APP?=
 K3S_APP_DIR=$(K3S_ROOT)/apps/$(K3S_APP)
 K3S_APP_TOFU_DIR=$(K3S_APP_DIR)/tofu
 K3S_APP_K8S_DIR=$(K3S_APP_DIR)/k8s
-BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit nextcloud wordpress authentik forgejo coolify minio-sso-launcher
-RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector ofelia openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
+BACKUP_ALL_TOOLS=mariadb postgresql redis minio registry k3s traefik crowdsec vector openbao openbao-sso-launcher ip-reputation-filter mailpit nextcloud wordpress authentik forgejo coolify minio-sso-launcher
+RESTORE_ALL_TOOLS=postgresql mariadb redis minio registry k3s crowdsec vector openbao openbao-sso-launcher ip-reputation-filter mailpit traefik authentik nextcloud wordpress forgejo coolify minio-sso-launcher
 
 BACKUP_PREPARE = BACKUP_RUN_TIMESTAMP="$${BACKUP_TIMESTAMP:-$$(date -u +%Y%m%dT%H%M%SZ)}"; BACKUP_TARGET_DIR="$(CURDIR)/$(BACKUP_ROOT)/$$BACKUP_RUN_TIMESTAMP"; mkdir -p "$$BACKUP_TARGET_DIR"
 RESTORE_REQUIRE_BACKUP_DIR = :
@@ -592,32 +592,6 @@ restore-vector:
 		echo "Restoring Vector config from $$ARTIFACT_PATH..."; \
 		docker run --rm -v "$$BACKUP_PATH:/backup:ro" -v "$(CURDIR)/.infra:/infra" alpine:3.20.3 sh -c 'rm -rf /infra/vector/* /infra/vector/.[!.]* /infra/vector/..?* && tar -xzf /backup/vector.$(BACKUP_ARTIFACT_EXTENSION) -C /infra --strip-components=1 vector'; \
 		echo "Vector restore completed from: $$BACKUP_PATH"
-
-backup-ofelia:
-	@set -euo pipefail; \
-		$(BACKUP_PREPARE); \
-		METADATA_PATH="$$BACKUP_TARGET_DIR/ofelia.txt"; \
-		ARTIFACT_PATH="$$BACKUP_TARGET_DIR/ofelia.$(BACKUP_ARTIFACT_EXTENSION)"; \
-		printf 'service=ofelia\nstate=stateless\n' > "$$METADATA_PATH"; \
-		docker run --rm -v "$$BACKUP_TARGET_DIR:/backup" alpine:3.20.3 sh -c 'tar -C /backup -czf /backup/ofelia.$(BACKUP_ARTIFACT_EXTENSION) ofelia.txt'; \
-		rm -f "$$METADATA_PATH"; \
-		if [ ! -s "$$ARTIFACT_PATH" ]; then \
-			echo "ERROR: Backup artifact is empty: $$ARTIFACT_PATH"; \
-			exit 1; \
-		fi; \
-		echo "Ofelia backup created: $$ARTIFACT_PATH"
-
-restore-ofelia:
-	@set -euo pipefail; \
-		$(RESTORE_REQUIRE_BACKUP_DIR); \
-		$(RESTORE_RESOLVE_BACKUP_DIR); \
-		ARTIFACT_PATH="$$BACKUP_PATH/ofelia.$(BACKUP_ARTIFACT_EXTENSION)"; \
-		$(RESTORE_REQUIRE_ARTIFACT); \
-		if ! tar -tzf "$$ARTIFACT_PATH" ofelia.txt >/dev/null 2>&1; then \
-			echo "ERROR: Missing ofelia metadata inside artifact: $$ARTIFACT_PATH"; \
-			exit 1; \
-		fi; \
-		echo "Ofelia restore validation completed from: $$BACKUP_PATH"
 
 backup-openbao:
 	@set -euo pipefail; \
