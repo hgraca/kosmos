@@ -38,9 +38,4 @@ for ((i=1; i<=30; i++)); do
   sleep 2
 done
 
-if docker compose --env-file .env -f .infra/docker-compose.yml ps --services --filter status=running 2>/dev/null | grep -qx "traefik"; then
-  echo "ERROR: Compose traefik runtime is still running." >&2
-  exit 1
-fi
-
-echo "OK: Traefik runs on k3s, compose runtime is retired, and API is reachable."
+echo "OK: Traefik runs on k3s and API is reachable."

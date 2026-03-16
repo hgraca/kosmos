@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
+source .env
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+WP_POD="$(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  kubectl --kubeconfig /kubeconfig get pod -n wordpress -l app=wordpress -o jsonpath='{.items[0].metadata.name}')"
+compose_cmd=(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig exec -n wordpress "${WP_POD}" --)
 traefik_alias_file=".infra/traefik/zz-migration-www-nextcloud-alias.yml"
 
 cleanup() {
@@ -70,7 +75,7 @@ disable_www_nextcloud_alias() {
   wait_for_alias_state disabled
 }
 
-r02_before="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $page=get_page_by_path("home", OBJECT, "page"); if (!$page) { exit(1);} echo get_option("kosmos_bootstrap_version")."|".$page->ID;' || true)"
+r02_before="$(${compose_cmd[@]} php -r 'require "/var/www/html/wp-load.php"; $page=get_page_by_path("home", OBJECT, "page"); if (!$page) { exit(1);} echo get_option("kosmos_bootstrap_version")."|".$page->ID;' || true)"
 if [ -z "${r02_before}" ]; then
   echo "ERROR: R-02 setup failed: could not read WordPress baseline data before rollback simulation."
   exit 1
@@ -114,7 +119,7 @@ assert_redirects_to_authentik "R-01" "https://www.kosmos.local/"
 
 # R-02: rollback preserves data, and data remains when routers are re-enabled
 disable_www_nextcloud_alias
-r02_after="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $page=get_page_by_path("home", OBJECT, "page"); if (!$page) { exit(1);} echo get_option("kosmos_bootstrap_version")."|".$page->ID;' || true)"
+r02_after="$(${compose_cmd[@]} php -r 'require "/var/www/html/wp-load.php"; $page=get_page_by_path("home", OBJECT, "page"); if (!$page) { exit(1);} echo get_option("kosmos_bootstrap_version")."|".$page->ID;' || true)"
 if [ "${r02_before}" != "${r02_after}" ]; then
   echo "ERROR: R-02 failed: WordPress baseline data changed across rollback simulation."
   echo "Before: ${r02_before}"

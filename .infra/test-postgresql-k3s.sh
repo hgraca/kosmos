@@ -36,9 +36,4 @@ fi
 docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
   kubectl --kubeconfig /kubeconfig exec -n postgresql "${PG_POD}" -- pg_isready -U "${POSTGRES_USER}" >/dev/null
 
-if docker compose --env-file .env -f .infra/docker-compose.yml ps --services --filter status=running 2>/dev/null | grep -qx "postgresql"; then
-  echo "ERROR: Compose postgresql runtime is still running." >&2
-  exit 1
-fi
-
-echo "OK: PostgreSQL runs on k3s, compose runtime is retired, and pg_isready passes."
+echo "OK: PostgreSQL runs on k3s and pg_isready passes."

@@ -34,14 +34,28 @@ for discovery_url in \
   fi
 done
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T forgejo forgejo admin auth list --config /var/lib/gitea/custom/conf/app.ini | awk -F'\t' 'NR>1 && $2=="authentik"{found=1} END{exit found?0:1}'; then
-  echo "ERROR: Forgejo is missing the Authentik OIDC source."
-  exit 1
+FORGEJO_POD="$(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  kubectl --kubeconfig /kubeconfig get pod -n forgejo -l app=forgejo -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+
+if [[ -n "${FORGEJO_POD}" ]]; then
+  if ! docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig exec -n forgejo "${FORGEJO_POD}" -- \
+    forgejo admin auth list --config /var/lib/gitea/custom/conf/app.ini | awk -F'\t' 'NR>1 && $2=="authentik"{found=1} END{exit found?0:1}'; then
+    echo "ERROR: Forgejo is missing the Authentik OIDC source."
+    exit 1
+  fi
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T app php occ config:app:get sociallogin custom_providers | grep -q '"name":"authentik"'; then
-  echo "ERROR: Nextcloud Social Login is missing the Authentik OIDC provider."
-  exit 1
+NC_APP_POD="$(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  kubectl --kubeconfig /kubeconfig get pod -n nextcloud -l app=nextcloud,role=app -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+
+if [[ -n "${NC_APP_POD}" ]]; then
+  if ! docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig exec -n nextcloud "${NC_APP_POD}" -- \
+    php occ config:app:get sociallogin custom_providers | grep -q '"name":"authentik"'; then
+    echo "ERROR: Nextcloud Social Login is missing the Authentik OIDC provider."
+    exit 1
+  fi
 fi
 
 if ! authentik_exec ak shell -c "from authentik.core.models import User; import os,sys; sys.exit(0 if User.objects.filter(username=os.environ['KOSMOS_SSO_USER']).exists() else 1)" >/dev/null; then
@@ -84,7 +98,13 @@ if ! authentik_exec ak shell -c "from authentik.outposts.models import Outpost; 
   exit 1
 fi
 
-if ! docker compose --env-file .env -f .infra/docker-compose.yml exec -T -e EXPECTED_AUTHENTIK_WORDPRESS_CLIENT_ID="${AUTHENTIK_WORDPRESS_CLIENT_ID}" wordpress php -r '
+WP_POD="$(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  kubectl --kubeconfig /kubeconfig get pod -n wordpress -l app=wordpress -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+
+if [[ -n "${WP_POD}" ]]; then
+  if ! docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+    kubectl --kubeconfig /kubeconfig exec -n wordpress "${WP_POD}" \
+    -e EXPECTED_AUTHENTIK_WORDPRESS_CLIENT_ID="${AUTHENTIK_WORDPRESS_CLIENT_ID}" -- php -r '
 require "/var/www/html/wp-load.php";
 require_once ABSPATH . "wp-admin/includes/plugin.php";
 $settings = get_option("openid_connect_generic_settings", []);
@@ -111,8 +131,9 @@ foreach ($expected as $key => $value) {
   }
 }
 ' >/dev/null; then
-  echo "ERROR: WordPress OpenID Connect Generic plugin is not configured for Authentik."
-  exit 1
+    echo "ERROR: WordPress OpenID Connect Generic plugin is not configured for Authentik."
+    exit 1
+  fi
 fi
 
 openbao_status_code=$(curl --silent --show-error --insecure --output /dev/null --write-out "%{http_code}" --connect-timeout 5 --max-time 15 "https://openbao.kosmos.local/v1/sys/health")

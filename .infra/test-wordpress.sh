@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-compose_cmd=(docker compose --env-file .env -f .infra/docker-compose.yml)
+source .env
+
+K3D_IMAGE="ghcr.io/k3d-io/k3d@sha256:1b65ac8f10952b43643f795a13a41be8222f465d1b7108e2594c57bdd514c09b"
+KUBECONFIG_PATH="${STORAGE_PATH}/k3s/kubeconfig/config.yaml"
+WP_POD="$(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" \
+  kubectl --kubeconfig /kubeconfig get pod -n wordpress -l app=wordpress -o jsonpath='{.items[0].metadata.name}')"
+
+compose_cmd=(docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_PATH}:/kubeconfig:ro" "${K3D_IMAGE}" kubectl --kubeconfig /kubeconfig exec -n wordpress "${WP_POD}" --)
 
 capture_wordpress_state() {
-  "${compose_cmd[@]}" exec -T wordpress php -r '
+  "${compose_cmd[@]}" php -r '
     require "/var/www/html/wp-load.php";
     $required = ["home", "sample-page", "platform", "pricing", "security", "contact", "profile", "register"];
     $ids = [];
@@ -287,17 +294,17 @@ if printf '%s' "${home_html}" | grep -q 'kosmos_menu_login=1'; then
   echo "ERROR: E02-T14 failed (legacy hardcoded login endpoint still referenced on frontpage)."
   exit 1
 fi
-if ! "${compose_cmd[@]}" exec -T wordpress sh -lc 'test ! -f /var/www/html/wp-content/mu-plugins/kosmos-menu-login-widget.php'; then
+if ! "${compose_cmd[@]}" sh -lc 'test ! -f /var/www/html/wp-content/mu-plugins/kosmos-menu-login-widget.php'; then
   echo "ERROR: E02-T15 failed (legacy hardcoded login/menu MU plugin is still present)."
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php -r "exit(strpos(file_get_contents('/var/www/html/wp-content/mu-plugins/kosmos-authentik-sso.php'), \"wp_validate_auth_cookie('', 'logged_in')\") !== false ? 0 : 1);"; then
+if ! "${compose_cmd[@]}" php -r "exit(strpos(file_get_contents('/var/www/html/wp-content/mu-plugins/kosmos-authentik-sso.php'), \"wp_validate_auth_cookie('', 'logged_in')\") !== false ? 0 : 1);"; then
   echo "ERROR: E02-T15 failed (admin SSO bridge must not rotate auth cookies on every admin request)."
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+if ! "${compose_cmd[@]}" php <<'PHP'
 <?php
 require '/var/www/html/wp-load.php';
 
@@ -502,7 +509,7 @@ if [[ "${profile_effective_url}" != https://authentik.kosmos.local/* ]]; then
   exit 1
 fi
 
-logged_in_cookie="$("${compose_cmd[@]}" exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $login=(string)(getenv("KOSMOS_SSO_USER")?:""); $user=$login!==""?get_user_by("login",$login):false; if(!$user){fwrite(STDERR,"missing sso user\n"); exit(1);} echo "wordpress_logged_in_" . COOKIEHASH . "=" . wp_generate_auth_cookie((int)$user->ID, time()+600, "logged_in");')" || {
+logged_in_cookie="$("${compose_cmd[@]}" php -r 'require "/var/www/html/wp-load.php"; $login=(string)(getenv("KOSMOS_SSO_USER")?:""); $user=$login!==""?get_user_by("login",$login):false; if(!$user){fwrite(STDERR,"missing sso user\n"); exit(1);} echo "wordpress_logged_in_" . COOKIEHASH . "=" . wp_generate_auth_cookie((int)$user->ID, time()+600, "logged_in");')" || {
   echo "ERROR: E02-T19 failed (unable to create logged-in cookie for profile assertions)."
   exit 1
 }
@@ -537,7 +544,7 @@ if ! printf '%s' "${profile_html}" | grep -q '\.kosmos-profile-form input:focus-
   exit 1
 fi
 
-register_page_url="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; $map=get_option("kosmos_menu_placeholder_url_map", []); echo esc_url_raw((string) ($map["#loginpress-register#"] ?? ""));')"
+register_page_url="$(${compose_cmd[@]} php -r 'require "/var/www/html/wp-load.php"; $map=get_option("kosmos_menu_placeholder_url_map", []); echo esc_url_raw((string) ($map["#loginpress-register#"] ?? ""));')"
 if [ -z "${register_page_url}" ]; then
   echo "ERROR: E02-T22 failed (registration page URL missing from placeholder map)."
   exit 1
@@ -636,7 +643,7 @@ if ! printf '%s' "${logout_notice_html}" | grep -q '\.kosmos-auth-notice p'; the
   exit 1
 fi
 
-logout_nonce="$(${compose_cmd[@]} exec -T wordpress php -r 'require "/var/www/html/wp-load.php"; echo wp_create_nonce("kosmos_authentik_logout");')"
+logout_nonce="$(${compose_cmd[@]} php -r 'require "/var/www/html/wp-load.php"; echo wp_create_nonce("kosmos_authentik_logout");')"
 logout_override_headers="$(curl --silent --show-error --insecure --head "https://www.kosmos.local/?kosmos_authentik_action=logout&_wpnonce=${logout_nonce}&next=https://example.invalid" | tr -d '\r')"
 logout_override_location="$(printf '%s\n' "${logout_override_headers}" | awk 'tolower($1)=="location:"{print $2; exit}')"
 if [[ "${logout_override_location}" != https://authentik.kosmos.local/application/o/kosmos-wordpress/end-session/* ]]; then
@@ -652,7 +659,7 @@ if [[ "${logout_override_location}" == *"example.invalid"* ]]; then
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+if ! "${compose_cmd[@]}" php <<'PHP'
 <?php
 require '/var/www/html/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
@@ -721,7 +728,7 @@ then
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+if ! "${compose_cmd[@]}" php <<'PHP'
 <?php
 $upload = (string) ini_get('upload_max_filesize');
 $post = (string) ini_get('post_max_size');
@@ -735,7 +742,7 @@ then
   exit 1
 fi
 
-if ! "${compose_cmd[@]}" exec -T wordpress php <<'PHP'
+if ! "${compose_cmd[@]}" php <<'PHP'
 <?php
 require '/var/www/html/wp-load.php';
 

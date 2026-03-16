@@ -38,9 +38,4 @@ docker run --rm --network host --add-host localhost2:127.0.0.1 -v "${KUBECONFIG_
   kubectl --kubeconfig /kubeconfig exec -n cache "${CACHE_POD}" -- \
   redis-cli -a "${redis_password}" ping | grep -q PONG
 
-if docker compose --env-file .env -f .infra/docker-compose.yml ps --services --filter status=running 2>/dev/null | grep -qx "cache"; then
-  echo "ERROR: Compose cache runtime is still running." >&2
-  exit 1
-fi
-
-echo "OK: Redis runs on k3s, compose runtime is retired, and ping passes."
+echo "OK: Redis runs on k3s and ping passes."

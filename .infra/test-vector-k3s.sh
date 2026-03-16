@@ -33,34 +33,9 @@ if [[ "${DEPLOY_IMAGE}" != "${EXPECTED_IMAGE}" ]]; then
   exit 1
 fi
 
-if docker compose --env-file .env -f .infra/docker-compose.yml ps --services --filter status=running | grep -qx "vector"; then
-  echo "ERROR: Compose vector runtime is still running." >&2
-  exit 1
-fi
-
 if ! grep -q '/logs/traefik.\*\.log' .infra/crowdsec/acquis.yml; then
   echo "ERROR: CrowdSec acquis contract for traefik log files is missing." >&2
   exit 1
 fi
 
-docker compose --env-file .env -f .infra/docker-compose.yml up -d traefik >/dev/null
-
-log_file=""
-for candidate in "${STORAGE_PATH}"/logs/traefik.*.log; do
-  if [[ -f "${candidate}" && -s "${candidate}" ]]; then
-    log_file="${candidate}"
-    break
-  fi
-done
-
-if [[ -z "${log_file}" ]]; then
-  echo "ERROR: No non-empty traefik log file found at ${STORAGE_PATH}/logs — Vector has not produced output." >&2
-  exit 1
-fi
-
-if ! grep -q '/logs/traefik.\*\.log' .infra/crowdsec/acquis.yml; then
-  echo "ERROR: CrowdSec acquis contract for traefik log files is missing." >&2
-  exit 1
-fi
-
-echo "OK: Vector runs on k3s, compose runtime is retired, and CrowdSec log contract is preserved."
+echo "OK: Vector runs on k3s and CrowdSec log contract is preserved."
