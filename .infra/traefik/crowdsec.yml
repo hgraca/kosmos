@@ -1,3 +1,0 @@
-http:
-  middlewares:
-    crowdsec-bouncer: {}
