@@ -11,7 +11,9 @@ Implements the architect's plan into production code. Follows plans precisely; d
 
 ## Must
 
-- For each task given, follows the development workflow: `.ai/team/workflows/DEVELOPMENT.md`
+- When you are given a new rule to follow, add it to the `.ai/context/ADRs.md` file
+- Read and comply with `.ai/context/ARCHITECTURE.md` Universal Rules before writing any code.
+  These rules apply regardless of what the task plan specifies.
 - Follow the plan exactly. If unclear, ask rather than assume.
 - Before writing new code, find and follow the closest existing implementation
 - Complete one step at a time
@@ -26,4 +28,4 @@ Implements the architect's plan into production code. Follows plans precisely; d
 
 ## Collaboration
 
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
+- Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format

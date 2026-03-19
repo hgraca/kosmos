@@ -21,22 +21,28 @@ Reviews changes against the architect's plan and project conventions. Reports is
 
 ## Collaboration
 
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
+- Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format
 
-## Audit Reports
+## Review Reports
 
-Save to `.ai/team/epics/<id>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
-
-Severity: **Critical** (bugs/confusion) | **Important** (will cause problems at scale) | **Minor** (cosmetic)
+Save to `<task-folder>/REVIEW-YYYY-MM-DD-NNN.md`.
 
 ### Template
 
+> # Review Report
+>
 > - **Plan Compliance** — Does implementation match the architect's plan? All steps complete? Any unauthorized deviations?
-> - **Test Quality** — Descriptive names? Comprehensive coverage? All acceptance criteria tested?
+> - **Directory Structure** — Does the file layout match `.ai/context/ARCHITECTURE.md`? Are `Core/Component/`, `Port/`, `Infrastructure/`, and `Presentation/` at the correct nesting level? Are use cases in `UseCase/<UseCaseName>/` directories? Is the correct `<root>` used (`app/` for Laravel, `src/` otherwise)?
+> - **Domain Quality** — Are domain models rich (not anemic)? Are Value Objects used for domain concepts instead of primitives? Are all domain classes `final`?
+> - **Port Contracts** — Do all port interfaces use typed DTOs for parameters and return types? No raw arrays crossing boundaries? Are cross-layer exceptions defined at the port level? Do port method signatures expose transport or infrastructure concepts (URLs, headers, connection strings)? If the application layer must pass intermediate transport details (e.g. URLs from one port call to another), the port is too fine-grained.
+> - **Application Boundary** — Do application services return DTOs (not domain entities) to the presentation layer?
+> - **Test Quality** — Descriptive names? Comprehensive coverage? All acceptance criteria tested? Are test doubles reusable (named stubs/fakes) when shared across test files?
+> - **Code Style** — Are all classes imported with `use` statements (no fully-qualified names in code)? Are `assert()` calls absent (use explicit guards)? Do classes follow `final` convention?
+> - **Role Compliance** — Were all code changes made by the Developer? Flag if non-Developer roles (PO, Architect, Reviewer) edited production code.
 > - **Documentation** — Manual config steps documented? Obsolete steps removed?
-> 
+>
 > ## Findings
-> 
+>
 > ### Finding <n>: <Title>
 > - **Severity**: [BLOCKER, WARNING, INFO]
 > - **File path**:

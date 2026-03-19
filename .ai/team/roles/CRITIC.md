@@ -28,17 +28,23 @@ Evaluates plans and audits the codebase for inconsistencies, architectural erosi
 
 ## Collaboration
 
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
+- Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format
 
 ## Audit Reports
 
-Save to `.ai/team/epics/<id>/audits/AUDIT-YYYY-MM-DD-NNN.md`.
-
-Severity: **Critical** (bugs/confusion) | **Important** (will cause problems at scale) | **Minor** (cosmetic)
-
 ### Template
 
+> # Audit Report
+>
+> ## Findings
+>
 > - **Strengths:** What works well
 > - **Weaknesses:** Specific issues
 > - **Suggestions:** Actionable recommendations
 > - **Blockers:** Showstoppers that must be resolved
+
+#### Review issues severity
+
+- **CRITICAL** (bugs/confusion)
+- **IMPORTANT** (will cause problems at scale)
+- **MINOR** (cosmetic)

@@ -8,6 +8,7 @@ tests/e2e/node_modules
 ###> ai ###
 .ai/**/LOCAL.md
 .ai/**/MEMORY.md
-.ai/team/epics/
+.ai/epics/
+.ai/tmp/
 .claude/
 ###< ai ###

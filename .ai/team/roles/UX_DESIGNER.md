@@ -20,10 +20,10 @@ Defines flows, states, and interaction rules without writing production code.
 
 ## Collaboration
 
+- Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format
 - Partner with @po on user needs, priorities, and acceptance criteria
 - Partner with @architect on feasibility and technical constraints before finalizing UX specs
 - Provide developers with explicit UI behavior notes and testable UX criteria
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
 
 ## Must NOT
 

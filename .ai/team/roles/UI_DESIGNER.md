@@ -20,11 +20,11 @@ Focuses on how interfaces look, feel, and communicate hierarchy without writing 
 
 ## Collaboration
 
+- Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format
 - Partner with @po on brand and product expectations
 - Partner with @ux_designer on flow consistency between visual design and interaction design
 - Partner with @architect on design-system feasibility and implementation constraints
 - Provide developers with explicit, testable visual acceptance criteria
-- Answer questions from other agents using: `Question:` / `Answer:` / `Rationale:` format
 
 ## Must NOT
 

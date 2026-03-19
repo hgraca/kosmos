@@ -1,7 +1,9 @@
-# GENERAL
+# PRODUCT
 
 Project: a FOSS, containerized, self-hosted Google Workspace alternative.
 All configuration is production-grade by default.
+
+We are setting up all containers in k3s.
 
 ## FOSS ENFORCEMENT
 
@@ -19,7 +21,7 @@ If license unclear, do not introduce.
 There are services with a UI exposed to the users as part of the product (product services),
 and there are services exposed but only as part of the administration stack (admin services).
 
-When we run `make up`, at the end, it must open all admin services and the public marketing entrypoint (`https://kosmos.local`)
+When we run `make kup`, at the end, it must open all admin services and the public marketing entrypoint (`https://kosmos.local`)
 
 ### Product services
 

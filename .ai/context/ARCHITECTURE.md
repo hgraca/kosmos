@@ -1,5 +1,7 @@
 # ARCHITECTURE
 
+Architecture: Explicit Architecture (DDD + Hexagonal + CQRS), modular monolith
+
 ## PRIORITY ORDER
 
 1. Stability
