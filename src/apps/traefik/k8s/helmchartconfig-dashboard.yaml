@@ -1,0 +1,21 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ingressRoute:
+      dashboard:
+        enabled: true
+        entryPoints:
+          - websecure
+        matchRule: Host(`traefik.kosmos.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
+        tls:
+          secretName: traefik-dashboard-tls
+    tlsStore:
+      default:
+        defaultCertificate:
+          secretName: traefik-dashboard-tls
+    additionalArguments:
+      - --api.dashboard=true
