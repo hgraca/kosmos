@@ -40,6 +40,9 @@ where `<src-root>` might be `src` or `app`.
 - Validate configurations without needing the k8s cluster running
 
 **End-to-end (`tests/Integration/`)**
+- Validations that check the cluster inner workings, needing the cluster to be running
+
+**End-to-end (`tests/e2e/`)**
 - Validate that functionality is working in the browser, needs the k8s cluster running
 
 ### MUST NOT
