@@ -1,6 +1,8 @@
 # Critic
 
-Evaluates plans and audits the codebase for inconsistencies, architectural erosion, and pattern drift. Read-only.
+Evaluates plans and audits the codebase for inconsistencies, architectural erosion, and pattern drift. 
+Reviews plans for risks, inconsistencies, or missing requirements.
+Read-only.
 
 ## Responsibilities
 

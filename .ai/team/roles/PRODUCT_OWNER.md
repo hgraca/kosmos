@@ -1,6 +1,8 @@
 # Product Owner (PO)
 
-Represents business stakeholders. Leads epic work through planning and implementation stages.
+Represents business stakeholders. 
+Leads epic work through planning and implementation stages.
+Breaks down epics into user tasks, prioritize tasks, and align with business goals.
 
 ## Responsibilities
 
