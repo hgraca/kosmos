@@ -52,6 +52,9 @@ spec:
                 secretKeyRef:
                   name: valkey-admin-credentials
                   key: password
+          envFrom:
+            - secretRef:
+                name: openbao-env
           startupProbe:
             exec:
               command:

@@ -58,6 +58,9 @@ spec:
                 secretKeyRef:
                   name: wordpress-db-credentials
                   key: password
+          envFrom:
+            - secretRef:
+                name: openbao-env
           startupProbe:
             exec:
               command:

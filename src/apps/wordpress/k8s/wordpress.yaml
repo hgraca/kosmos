@@ -109,6 +109,9 @@ spec:
                 secretKeyRef:
                   name: wordpress-valkey-credentials
                   key: prefix
+          envFrom:
+            - secretRef:
+                name: openbao-env
           startupProbe:
             httpGet:
               path: /
