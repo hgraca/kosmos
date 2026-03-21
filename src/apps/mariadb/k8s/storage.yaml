@@ -1,0 +1,32 @@
+# This manifest defines storage resources for MariaDB
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mariadb-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: mariadb
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "/home/herberto/Development/hgraca/kosmos/storage/databases/mariadb"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mariadb-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: mariadb
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi

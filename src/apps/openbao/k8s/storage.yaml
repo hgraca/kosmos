@@ -1,0 +1,32 @@
+# This manifest defines storage resources for OpenBao
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: openbao-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: openbao
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "/home/herberto/Development/hgraca/kosmos/storage/databases/openbao"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openbao-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: openbao
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

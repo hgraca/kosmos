@@ -104,12 +104,7 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/mysql
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        resources:
-          requests:
-            storage: 20Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mariadb-data-pvc

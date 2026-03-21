@@ -116,12 +116,6 @@ spec:
         - name: config
           configMap:
             name: openbao-config
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        resources:
-          requests:
-            storage: 10Gi
+        - name: data
+          persistentVolumeClaim:
+            claimName: openbao-data-pvc

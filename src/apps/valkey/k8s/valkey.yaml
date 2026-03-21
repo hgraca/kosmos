@@ -92,13 +92,9 @@ spec:
               cpu: 500m
               memory: 512Mi
           securityContext:
-            runAsNonRoot: true
-            runAsUser: 10001
-            runAsGroup: 10001
+            runAsUser: 0
+            runAsGroup: 0
             allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
           volumeMounts:
             - name: data
               mountPath: /data
@@ -116,15 +112,9 @@ spec:
         - name: valkey-acl
           secret:
             secretName: valkey-acl
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes:
-          - ReadWriteOnce
-        resources:
-          requests:
-            storage: 5Gi
+        - name: data
+          persistentVolumeClaim:
+            claimName: valkey-data-pvc
 ---
 apiVersion: v1
 kind: ConfigMap

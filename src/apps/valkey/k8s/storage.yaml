@@ -1,0 +1,32 @@
+# This manifest defines storage resources for Valkey
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: valkey-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: valkey
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "/home/herberto/Development/hgraca/kosmos/storage/databases/valkey"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: valkey-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
