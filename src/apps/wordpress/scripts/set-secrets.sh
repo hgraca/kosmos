@@ -14,6 +14,5 @@ if [[ "${WORDPRESS_ADMIN_EMAIL}" != *@*.* ]]; then
     exit 1
 fi
 
-src/apps/wordpress/scripts/set-php-config.sh
 kubectl --kubeconfig ".kube/config" create secret generic wordpress-db-credentials --from-literal=database="${WORDPRESS_DB_NAME}" --from-literal=username="${WORDPRESS_DB_USER}" --from-literal=password="${WORDPRESS_DB_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 echo "Added WordPress DB credentials as a secret"

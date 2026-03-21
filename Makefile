@@ -84,7 +84,6 @@ purge:
 
 apply:
 	@printf "\n==> Applying manifests to the cluster\n"
-	$(MAKE) set-openbao-env-secret
 	if [[ ! -f .certs/kosmos.local-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
@@ -98,10 +97,8 @@ ifeq ($(strip $(APP)),)
 else
 	$(MAKE) .apply APP="$(APP)"
 endif
-	if kubectl --kubeconfig ".kube/config" get statefulset openbao >/dev/null 2>&1; then $(MAKE) .bootstrap-openbao; fi
 	$(MAKE) .wait-traefik
 	@printf "K3s configs applied\n"
-
 info:
 	echo "======"
 	echo
@@ -140,12 +137,13 @@ creds:
 	@printf "Applying manifests for $(APP)... "
 	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
 	mkdir -p storage/logs
-	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"; if ! $(MAKE) .set-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"
+	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! kubectl --kubeconfig ".kube/config" apply -f "src/apps/$(APP)/k8s" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if [ "$(APP)" = "openbao" ] && ! $(MAKE) .bootstrap-openbao >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if [ "$(APP)" = "wordpress" ] && ! $(MAKE) .seed-wordpress >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
-
 .delete:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	@printf "Deleting manifests for $(APP)... "
@@ -164,49 +162,37 @@ set-certificates-secret:
 	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/kosmos.local-cert.pem" --key=".certs/kosmos.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	@printf "Added certificates as a secret\n"
 
-.set-app-secrets:
-	if [ -z "$(APP)" ]; then echo "APP is required"; exit 1; fi
-	case "$(APP)" in \
-		mariadb) $(MAKE) set-mariadb-secrets ;; \
-		openbao) $(MAKE) set-openbao-secrets ;; \
-		valkey) $(MAKE) set-valkey-secrets ;; \
-		wordpress) $(MAKE) set-wordpress-secrets ;; \
-		*) true ;; \
-	esac
-	if [ "$(APP)" != "valkey" ]; then $(MAKE) .set-app-valkey-secrets APP="$(APP)"; fi
+.apply-app-secrets:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
+	if [ "$(APP)" != "valkey" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
-set-openbao-secrets:
-	$(MAKE) set-openbao-env-secret
-	@printf "Prepared OpenBao bootstrap secrets\n"
+set-secrets:
+	$(MAKE) .apply-app-secrets APP="$(APP)"
 
-set-openbao-env-secret:
-	@if [ ! -x "src/apps/openbao/scripts/set-env-secret.sh" ]; then printf "Missing OpenBao env secret script\n"; exit 1; fi; \
-	src/apps/openbao/scripts/set-env-secret.sh
+.apply-app-configs:
+	@if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi; \
+	for script_name in set-config.sh set-configs.sh set-php-config.sh; do \
+		script_path="src/apps/$(APP)/scripts/$$script_name"; \
+		if [ -x "$$script_path" ]; then APP="$(APP)" "$$script_path"; break; fi; \
+	done
 
-.bootstrap-openbao:
-	@if [ ! -x "src/apps/openbao/scripts/bootstrap.sh" ]; then printf "Missing OpenBao bootstrap script\n"; exit 1; fi; \
-	src/apps/openbao/scripts/bootstrap.sh
+set-configs:
+	$(MAKE) .apply-app-configs APP="$(APP)"
 
-set-mariadb-secrets:
-	@if [ ! -x "src/apps/mariadb/scripts/set-secrets.sh" ]; then printf "Missing MariaDB secrets script\n"; exit 1; fi; \
-	src/apps/mariadb/scripts/set-secrets.sh
+.apply-app-bootstrap:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="bootstrap.sh"
 
-set-wordpress-secrets:
-	@if [ ! -x "src/apps/wordpress/scripts/set-secrets.sh" ]; then printf "Missing WordPress secrets script\n"; exit 1; fi; \
-	src/apps/wordpress/scripts/set-secrets.sh
+.apply-app-seed:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
-set-wordpress-php-config:
-	@if [ ! -x "src/apps/wordpress/scripts/set-php-config.sh" ]; then printf "Missing WordPress PHP config script\n"; exit 1; fi; \
-	src/apps/wordpress/scripts/set-php-config.sh
+seed:
+	$(MAKE) .seed-app APP="$(APP)"
 
-.seed-wordpress:
-	@if [ ! -x "src/apps/wordpress/scripts/seed.sh" ]; then printf "Missing WordPress seed script\n"; exit 1; fi; \
-	src/apps/wordpress/scripts/seed.sh
-	
-set-valkey-secrets:
-	@if [ ! -x "src/apps/valkey/scripts/set-secrets.sh" ]; then printf "Missing Valkey secrets script\n"; exit 1; fi; \
-	src/apps/valkey/scripts/set-secrets.sh
-
-.set-app-valkey-secrets:
-	@if [ ! -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then printf "Missing Valkey app secrets script\n"; exit 1; fi; \
-	APP="$(APP)" src/apps/valkey/scripts/set-app-secrets.sh
+.run-app-script:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	if [ -z "$(SCRIPT)" ]; then printf "SCRIPT is required\n"; exit 1; fi
+	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" "$$script"; fi
+	true
