@@ -15,6 +15,7 @@ ifneq (,$(wildcard .env))
 endif
 
 KOSMOS_NAMESPACE ?= kosmos
+KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 
 reset: purge up apply test creds
 
@@ -149,7 +150,7 @@ creds:
 	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! kubectl --kubeconfig ".kube/config" apply -f "src/apps/$(APP)/k8s" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; manifests=("src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml); if [ "$${#manifests[@]}" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" envsubst '$$KOSMOS_PROJECT_ROOT' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
