@@ -25,6 +25,10 @@ Defines flows, states, and interaction rules without writing production code.
 - Partner with @architect on feasibility and technical constraints before finalizing UX specs
 - Provide developers with explicit UI behavior notes and testable UX criteria
 
+## Must
+
+- All temporary files must be created in `.ai/tmp/`
+
 ## Must NOT
 
 - Delegate work to a UX designer (@ux-designer) subagent.

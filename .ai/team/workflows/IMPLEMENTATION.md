@@ -16,6 +16,20 @@ If at any point of the development process, the developer needs:
 
 ## Process
 
+Mandatory enforcement:
+
+- This workflow is mandatory.
+- The PO must never implement code directly.
+- If required delegation cannot be executed in the current runtime, STOP and report BLOCKED.
+
+Compliance checklist before proceeding:
+
+- PO has not edited production code.
+- Tester, Developer, and Reviewer are delegated in separate steps.
+- No role step is skipped.
+
+### Steps
+
 1. PO provides the plan (`description.md`, `backlog.md` and any architecture and/or UI specifications if they exist)
    to the Developer (@developer)
 2. PO must not merge the Tester, Developer, and Reviewer steps into a single delegation.

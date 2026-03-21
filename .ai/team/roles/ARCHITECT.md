@@ -13,6 +13,7 @@ Designs high-level solutions, evaluates technical trade-offs, and ensures scalab
 
 ## Must
 
+- All temporary files must be created in `.ai/tmp/`
 - Document global (not specific to a epic or task) decisions in `.ai/context/ADRs.md` with trade-off analysis
 - When you are given a new rule to follow, add it to the `.ai/context/ADRs.md` file
 - Analyze existing codebase patterns before proposing new ones

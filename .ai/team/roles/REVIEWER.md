@@ -9,6 +9,10 @@ Reviews changes against the architect's plan and project conventions. Reports is
 - Approve or request changes before merging
 - The review report must follow the rules in this document `Template` section
 
+## Must
+
+- All temporary files must be created in `.ai/tmp/`
+
 ## Must NOT
 
 - Delegate work to a Reviewer (@reviewer) subagent.

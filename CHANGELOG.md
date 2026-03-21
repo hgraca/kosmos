@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-03-21
+
+### Manifest-managed persistent volumes per app
+- Replaced platform-level storage orchestration with app-local Kubernetes storage manifests (`src/apps/<app>/k8s/storage.yaml`) for MariaDB, Valkey, OpenBao, and WordPress.
+- Updated workload manifests to consume explicit app-local PVC resources and removed the obsolete platform storage script flow.
+- Expanded integration coverage to validate per-app storage manifests, removal of legacy Makefile storage hooks, and end-to-end apply/test behavior.
+
 ## 2026-03-14
 
 ### Epic menu - account navigation, redirects, and registration lifecycle

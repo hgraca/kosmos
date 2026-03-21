@@ -24,6 +24,10 @@ Validates implementation against requirements. Tests are first-class code: clear
 
 - Answer questions from other agents/stakeholders using: `Question:` / `Answer:` / `Rationale:` format
 
+## Must
+
+- All temporary files must be created in `.ai/tmp/`
+
 ## Must NOT
 
 - Delegate work to a Tester (@tester) subagent.

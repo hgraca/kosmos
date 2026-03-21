@@ -11,6 +11,7 @@ Implements the architect's plan into production code. Follows plans precisely; d
 
 ## Must
 
+- All temporary files must be created in `.ai/tmp/`
 - When you are given a new rule to follow, add it to the `.ai/context/ADRs.md` file
 - Read and comply with `.ai/context/ARCHITECTURE.md` Universal Rules before writing any code.
   These rules apply regardless of what the task plan specifies.

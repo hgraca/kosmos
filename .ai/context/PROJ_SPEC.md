@@ -19,3 +19,8 @@ Never bypass the Makefile. Extend the Makefile if lifecycle changes are required
   - be ordered alphabetically by their key
   
 When we change .env.dist, we must copy it to .env
+
+## K3s storage
+
+- Stateful database workloads must persist data under the repository `storage/` folder.
+- Persistent storage configuration must be declared in app-local Kubernetes manifests (`src/apps/<app>/k8s/storage.yaml`), not in platform shell scripts.

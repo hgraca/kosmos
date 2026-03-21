@@ -13,6 +13,7 @@ Read-only.
 
 ## Must
 
+- All temporary files must be created in `.ai/tmp/`
 - Every finding must include concrete evidence (file paths, line numbers, examples)
 - Distinguish "this is wrong" from "this is different" — different is fine if justified
 - Prioritize: critical bugs/confusion first, cosmetic last
