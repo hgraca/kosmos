@@ -60,7 +60,13 @@ test: integration
 
 integration:
 	@printf "\n==> Running integration tests\n"
-	shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script"; done
+ifeq ($(strip $(FILE)),)
+	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script"; done
+else
+	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
+	@printf -- "- %s\n" "$(FILE)"
+	@bash "$(FILE)"
+endif
 
 down:
 	@printf "\n==> Bringing cluster down\n"

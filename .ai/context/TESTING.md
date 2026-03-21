@@ -6,9 +6,10 @@
 
 All the following make commands are triggered from the host, but run inside the `app` container:
 
-- `make test`: Runs both e2e and unit tests.
-- `make e2e`: Runs all integration tests. It does not boot up the cluster, it assumes the cluster is already up and running.
-- `make e2e APP=<app-name>`: Runs a specific application integration tests.
+- `make test`: Runs all integration tests.
+- `make test FILE=<path>`: Runs a specific integration test script.
+- `make integration`: Runs all integration tests.
+- `make integration FILE=<path>`: Runs a specific integration test script.
 - `make unit`: Runs all unit tests.
 - `make unit APP=<app-name>`: Runs a specific application unit tests.
 
