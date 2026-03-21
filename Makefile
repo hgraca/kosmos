@@ -132,21 +132,8 @@ info:
 	echo "======"
 
 creds:
-	@mkdir -p storage/logs
-	@output_file="storage/logs/wordpress-credentials.txt"; \
-	db_name="$$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.database}' 2>/dev/null | base64 -d || true)"; \
-	db_user="$$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"; \
-	db_password="$$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"; \
-	valkey_username="$$(kubectl --kubeconfig ".kube/config" get secret wordpress-valkey-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"; \
-	valkey_password="$$(kubectl --kubeconfig ".kube/config" get secret wordpress-valkey-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"; \
-	if [ -z "$$db_name" ]; then db_name="$${WORDPRESS_DB_NAME:-}"; fi; \
-	if [ -z "$$db_user" ]; then db_user="$${WORDPRESS_DB_USER:-}"; fi; \
-	if [ -z "$$db_password" ]; then db_password="$${WORDPRESS_DB_PASSWORD:-}"; fi; \
-	if [ -z "$$valkey_username" ]; then valkey_username="$${WORDPRESS_VALKEY_USERNAME:-}"; fi; \
-	if [ -z "$$valkey_password" ]; then valkey_password="$${WORDPRESS_VALKEY_PASSWORD:-}"; fi; \
-	printf "WordPress URL: https://www.kosmos.local\nWordPress Admin User: %s\nWordPress Admin Email: %s\nWordPress Admin Password: %s\nWordPress DB Name: %s\nWordPress DB User: %s\nWordPress DB Password: %s\nWordPress Valkey Username: %s\nWordPress Valkey Password: %s\n" "$${WORDPRESS_ADMIN_USER:-}" "$${WORDPRESS_ADMIN_EMAIL:-}" "$${WORDPRESS_ADMIN_PASSWORD:-}" "$$db_name" "$$db_user" "$$db_password" "$$valkey_username" "$$valkey_password" > "$$output_file"; \
-	printf "\n\nCredentials:\n"; \
-	cat "$$output_file";
+	@if [ ! -x "src/apps/wordpress/scripts/show-credentials.sh" ]; then printf "Missing WordPress credentials script\n"; exit 1; fi; \
+	src/apps/wordpress/scripts/show-credentials.sh
 
 .apply:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
@@ -193,102 +180,33 @@ set-openbao-secrets:
 	@printf "Prepared OpenBao bootstrap secrets\n"
 
 set-openbao-env-secret:
-	if [ ! -f ".env" ]; then printf "Missing .env file\n"; exit 1; fi
-	kubectl --kubeconfig ".kube/config" create secret generic openbao-env --from-env-file=".env" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	@printf "Added .env as OpenBao injection secret\n"
+	@if [ ! -x "src/apps/openbao/scripts/set-env-secret.sh" ]; then printf "Missing OpenBao env secret script\n"; exit 1; fi; \
+	src/apps/openbao/scripts/set-env-secret.sh
 
 .bootstrap-openbao:
-	@set -euo pipefail; \
-	kubectl --kubeconfig ".kube/config" delete pod openbao-0 --ignore-not-found=true >/dev/null; \
-	kubectl --kubeconfig ".kube/config" rollout status statefulset/openbao --timeout=300s >/dev/null; \
-	pod_name=""; \
-	for i in {1..120}; do \
-		pod_names="$$(kubectl --kubeconfig ".kube/config" get pods -l app.kubernetes.io/name=openbao --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}')"; \
-		pod_name="$${pod_names%% *}"; \
-		if [ -n "$$pod_name" ]; then break; fi; \
-		sleep 2; \
-	done; \
-	if [ -z "$$pod_name" ]; then printf "OpenBao running pod not found\n"; exit 1; fi; \
-	status_json="$$(kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- sh -lc 'BAO_ADDR=http://127.0.0.1:8200 bao status -format=json 2>/dev/null || true')"; \
-	if printf '%s' "$$status_json" | grep -Eq '"initialized"[[:space:]]*:[[:space:]]*false'; then \
-		init_json="$$(kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- sh -lc 'BAO_ADDR=http://127.0.0.1:8200 bao operator init -key-shares=1 -key-threshold=1 -format=json')"; \
-		unseal_key="$$(INIT_JSON="$$init_json" python -c 'import json,os;print(json.loads(os.environ["INIT_JSON"])["unseal_keys_b64"][0])')"; \
-		root_token="$$(INIT_JSON="$$init_json" python -c 'import json,os;print(json.loads(os.environ["INIT_JSON"])["root_token"])')"; \
-		kubectl --kubeconfig ".kube/config" create secret generic openbao-bootstrap --from-literal=unseal-key="$$unseal_key" --from-literal=root-token="$$root_token" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null; \
-		status_json='{"sealed":true}'; \
-	fi; \
-	unseal_key="$$(kubectl --kubeconfig ".kube/config" get secret openbao-bootstrap -o jsonpath='{.data.unseal-key}' 2>/dev/null | base64 -d || true)"; \
-	root_token="$$(kubectl --kubeconfig ".kube/config" get secret openbao-bootstrap -o jsonpath='{.data.root-token}' 2>/dev/null | base64 -d || true)"; \
-	if [ -z "$$unseal_key" ] || [ -z "$$root_token" ]; then printf "Missing OpenBao bootstrap credentials\n"; exit 1; fi; \
-	if printf '%s' "$$status_json" | grep -Eq '"sealed"[[:space:]]*:[[:space:]]*true'; then \
-		kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- sh -lc "BAO_ADDR=http://127.0.0.1:8200 bao operator unseal '$$unseal_key' >/dev/null"; \
-	fi; \
-	kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- sh -lc "BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN='$$root_token' bao secrets list -format=json | grep -q '\"kv/\"' || BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN='$$root_token' bao secrets enable -path=kv kv-v2 >/dev/null"; \
-	kubectl --kubeconfig ".kube/config" cp ".env" "$$pod_name:/tmp/kosmos-openbao.env" >/dev/null; \
-	kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$$root_token" sh -lc 'set -euo pipefail; while IFS= read -r line; do case "$$line" in ""|\#*) continue ;; esac; key="$${line%%=*}"; value="$${line#*=}"; bao kv put "kv/kosmos/env/$$key" value="$$value" >/dev/null; done < /tmp/kosmos-openbao.env'; \
-	existing_keys_json="$$(kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$$root_token" sh -lc 'bao kv list -format=json kv/kosmos/env 2>/dev/null || printf "[]"')"; \
-	desired_keys_json="$$(python -c 'import json; keys=[]; f=open(".env", encoding="utf-8"); [keys.append((line.strip().split("=", 1)[0])) for line in f if line.strip() and not line.strip().startswith("#") and "=" in line]; print(json.dumps(keys))')"; \
-	stale_keys="$$(EXISTING_KEYS_JSON="$$existing_keys_json" DESIRED_KEYS_JSON="$$desired_keys_json" python -c 'import json, os; existing=set(json.loads(os.environ.get("EXISTING_KEYS_JSON", "[]") or "[]")); desired=set(json.loads(os.environ.get("DESIRED_KEYS_JSON", "[]") or "[]")); print("\\n".join(sorted(existing-desired)))')"; \
-	if [ -n "$$stale_keys" ]; then \
-		while IFS= read -r stale_key; do \
-			[ -n "$$stale_key" ] || continue; \
-			kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$$root_token" bao kv metadata delete "kv/kosmos/env/$$stale_key" >/dev/null || true; \
-		done <<< "$$stale_keys"; \
-	fi; \
-	printf "Loaded .env variables into OpenBao and synced service injection secret\n"
+	@if [ ! -x "src/apps/openbao/scripts/bootstrap.sh" ]; then printf "Missing OpenBao bootstrap script\n"; exit 1; fi; \
+	src/apps/openbao/scripts/bootstrap.sh
 
 set-mariadb-secrets:
-	root_password="$${MARIADB_ROOT_PASSWORD:-$${WORDPRESS_DB_ROOT_PASSWORD:-}}"; if [ -z "$$root_password" ]; then printf "MARIADB_ROOT_PASSWORD (or WORDPRESS_DB_ROOT_PASSWORD) must be set in .env\n"; exit 1; fi; kubectl --kubeconfig ".kube/config" create secret generic mariadb-root-credentials --from-literal=root-password="$$root_password" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	@printf "Added MariaDB root credentials as a secret\n"
+	@if [ ! -x "src/apps/mariadb/scripts/set-secrets.sh" ]; then printf "Missing MariaDB secrets script\n"; exit 1; fi; \
+	src/apps/mariadb/scripts/set-secrets.sh
 
 set-wordpress-secrets:
-	if [ -z "$${WORDPRESS_DB_NAME}" ] || [ -z "$${WORDPRESS_DB_USER}" ] || [ -z "$${WORDPRESS_DB_PASSWORD}" ]; then printf "WORDPRESS_DB_NAME, WORDPRESS_DB_USER and WORDPRESS_DB_PASSWORD must be set in .env\n"; exit 1; fi
-	if [ -z "$${WORDPRESS_ADMIN_USER}" ] || [ -z "$${WORDPRESS_ADMIN_PASSWORD}" ] || [ -z "$${WORDPRESS_ADMIN_EMAIL}" ]; then printf "WORDPRESS_ADMIN_USER, WORDPRESS_ADMIN_PASSWORD and WORDPRESS_ADMIN_EMAIL must be set in .env\n"; exit 1; fi
-	if [[ "$${WORDPRESS_ADMIN_EMAIL}" != *@*.* ]]; then printf "WORDPRESS_ADMIN_EMAIL must be a valid email address\n"; exit 1; fi
-	$(MAKE) set-wordpress-php-config
-	kubectl --kubeconfig ".kube/config" create secret generic wordpress-db-credentials --from-literal=database="$${WORDPRESS_DB_NAME}" --from-literal=username="$${WORDPRESS_DB_USER}" --from-literal=password="$${WORDPRESS_DB_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	@printf "Added WordPress DB credentials as a secret\n"
+	@if [ ! -x "src/apps/wordpress/scripts/set-secrets.sh" ]; then printf "Missing WordPress secrets script\n"; exit 1; fi; \
+	src/apps/wordpress/scripts/set-secrets.sh
 
 set-wordpress-php-config:
-	if [ ! -f ".ai/tmp/wordpress/php/kosmos.ini" ]; then printf "Missing WordPress PHP settings file at .ai/tmp/wordpress/php/kosmos.ini\n"; exit 1; fi
-	kubectl --kubeconfig ".kube/config" create configmap wordpress-php-config --from-file=kosmos.ini=".ai/tmp/wordpress/php/kosmos.ini" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	@printf "Added WordPress PHP settings as a configmap\n"
+	@if [ ! -x "src/apps/wordpress/scripts/set-php-config.sh" ]; then printf "Missing WordPress PHP config script\n"; exit 1; fi; \
+	src/apps/wordpress/scripts/set-php-config.sh
 
 .seed-wordpress:
-	if [ ! -f "src/apps/wordpress/bootstrap/seed-wordpress.php" ]; then printf "Missing WordPress seed script at src/apps/wordpress/bootstrap/seed-wordpress.php\n"; exit 1; fi
-	if [ ! -f "src/apps/wordpress/bootstrap/repair-db.php" ]; then printf "Missing WordPress DB repair script at src/apps/wordpress/bootstrap/repair-db.php\n"; exit 1; fi
-	if [ ! -d ".ai/tmp/wordpress/bootstrap/seed-content" ]; then printf "Missing WordPress seed content at .ai/tmp/wordpress/bootstrap/seed-content\n"; exit 1; fi
-	kubectl --kubeconfig ".kube/config" rollout status statefulset/mariadb --timeout=300s >/dev/null
-	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready pod/mariadb-0 --timeout=180s >/dev/null
-	pod_name=""; for i in {1..120}; do pod_names="$$(kubectl --kubeconfig ".kube/config" get pods -l app.kubernetes.io/name=wordpress --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}')"; pod_name="$${pod_names%% *}"; if [ -n "$$pod_name" ]; then break; fi; sleep 2; done; if [ -z "$$pod_name" ]; then printf "WordPress running pod not found for seeding\n"; exit 1; fi; kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- mkdir -p /tmp/kosmos-seed && kubectl --kubeconfig ".kube/config" cp "src/apps/wordpress/bootstrap/seed-wordpress.php" "$$pod_name:/tmp/kosmos-seed/seed-wordpress.php" && kubectl --kubeconfig ".kube/config" cp "src/apps/wordpress/bootstrap/repair-db.php" "$$pod_name:/tmp/kosmos-seed/repair-db.php" && kubectl --kubeconfig ".kube/config" cp ".ai/tmp/wordpress/bootstrap/seed-content" "$$pod_name:/tmp/kosmos-seed/seed-content" && kubectl --kubeconfig ".kube/config" exec "$$pod_name" -- env WORDPRESS_ADMIN_EMAIL="$${WORDPRESS_ADMIN_EMAIL}" WORDPRESS_ADMIN_PASSWORD="$${WORDPRESS_ADMIN_PASSWORD}" WORDPRESS_ADMIN_USER="$${WORDPRESS_ADMIN_USER}" WORDPRESS_DB_HOST="mariadb:3306" WORDPRESS_DB_NAME="$${WORDPRESS_DB_NAME}" WORDPRESS_DB_PASSWORD="$${WORDPRESS_DB_PASSWORD}" WORDPRESS_DB_USER="$${WORDPRESS_DB_USER}" WORDPRESS_SITE_TITLE="$${WORDPRESS_SITE_TITLE:-Kosmos}" WORDPRESS_SITE_URL="https://www.kosmos.local" bash -lc 'set -euo pipefail; wp_cli=/tmp/kosmos-seed/wp; if [ ! -x "$$wp_cli" ]; then curl -fsSL "https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar" -o "$$wp_cli"; chmod +x "$$wp_cli"; fi; wp_cmd() { php "$$wp_cli" --allow-root --path=/var/www/html "$$@"; }; if ! wp_cmd core is-installed >/dev/null 2>&1; then php /tmp/kosmos-seed/repair-db.php; wp_cmd core install --url="$${WORDPRESS_SITE_URL}" --title="$${WORDPRESS_SITE_TITLE}" --admin_user="$${WORDPRESS_ADMIN_USER}" --admin_password="$${WORDPRESS_ADMIN_PASSWORD}" --admin_email="$${WORDPRESS_ADMIN_EMAIL}" --skip-email; fi; php /tmp/kosmos-seed/seed-wordpress.php'
-	kubectl --kubeconfig ".kube/config" rollout status deployment/wordpress --timeout=300s >/dev/null
-
+	@if [ ! -x "src/apps/wordpress/scripts/seed.sh" ]; then printf "Missing WordPress seed script\n"; exit 1; fi; \
+	src/apps/wordpress/scripts/seed.sh
+	
 set-valkey-secrets:
-	if [ -z "$${VALKEY_ADMIN_PASSWORD}" ]; then printf "VALKEY_ADMIN_PASSWORD must be set in .env\n"; exit 1; fi
-	acl_content="user default off"$$'\n'; \
-	acl_content+="user admin on >$${VALKEY_ADMIN_PASSWORD} ~* &* +@all"$$'\n'; \
-	for app_k8s_dir in src/apps/*/k8s; do \
-		[ -d "$$app_k8s_dir" ] || continue; \
-		app="$${app_k8s_dir#src/apps/}"; \
-		app="$${app%/k8s}"; \
-		if [ "$$app" = "_template" ] || [ "$$app" = "valkey" ]; then continue; fi; \
-		app_upper="$$app"; \
-		app_upper="$${app_upper^^}"; \
-		app_upper="$${app_upper//-/_}"; \
-		username_var="$${app_upper}_VALKEY_USERNAME"; \
-		password_var="$${app_upper}_VALKEY_PASSWORD"; \
-		prefix_var="$${app_upper}_VALKEY_PREFIX"; \
-		username="$${!username_var:-$$app}"; \
-		password="$${!password_var:-}"; \
-		prefix="$${!prefix_var:-$$app:}"; \
-		if [ -z "$$password" ]; then continue; fi; \
-		acl_content+="user $$username on >$$password ~$$prefix* &* +@all"$$'\n'; \
-	done; \
-	kubectl --kubeconfig ".kube/config" create secret generic valkey-acl --from-literal=users.acl="$$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	kubectl --kubeconfig ".kube/config" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="$${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	@printf "Added Valkey ACL and admin credentials as secrets\n"
+	@if [ ! -x "src/apps/valkey/scripts/set-secrets.sh" ]; then printf "Missing Valkey secrets script\n"; exit 1; fi; \
+	src/apps/valkey/scripts/set-secrets.sh
 
 .set-app-valkey-secrets:
-	if [ -z "$(APP)" ]; then echo "APP is required"; exit 1; fi
-	app_upper="$(APP)"; app_upper="$${app_upper^^}"; app_upper="$${app_upper//-/_}"; username_var="$${app_upper}_VALKEY_USERNAME"; password_var="$${app_upper}_VALKEY_PASSWORD"; database_var="$${app_upper}_VALKEY_DATABASE"; prefix_var="$${app_upper}_VALKEY_PREFIX"; username="$${!username_var:-$(APP)}"; password="$${!password_var:-}"; database="$${!database_var:-0}"; prefix="$${!prefix_var:-$(APP):}"; if [ -z "$$password" ]; then if [ "$(APP)" = "wordpress" ]; then echo "WORDPRESS_VALKEY_PASSWORD must be set in .env"; exit 1; fi; exit 0; fi; kubectl --kubeconfig ".kube/config" create secret generic "$(APP)-valkey-credentials" --from-literal=host="valkey" --from-literal=port="6379" --from-literal=username="$$username" --from-literal=password="$$password" --from-literal=database="$$database" --from-literal=prefix="$$prefix" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	echo "Added $(APP) Valkey credentials as a secret"
+	@if [ ! -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then printf "Missing Valkey app secrets script\n"; exit 1; fi; \
+	APP="$(APP)" src/apps/valkey/scripts/set-app-secrets.sh
