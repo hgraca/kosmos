@@ -14,6 +14,8 @@ ifneq (,$(wildcard .env))
 	export
 endif
 
+KOSMOS_NAMESPACE ?= kosmos
+
 reset: purge up apply test creds
 
 up:
@@ -136,6 +138,7 @@ creds:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	@printf "Applying manifests for $(APP)... "
 	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
+	$(MAKE) .ensure-kosmos-namespace
 	mkdir -p storage/logs
 	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
@@ -162,10 +165,13 @@ set-certificates-secret:
 	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/kosmos.local-cert.pem" --key=".certs/kosmos.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	@printf "Added certificates as a secret\n"
 
+.ensure-kosmos-namespace:
+	kubectl --kubeconfig ".kube/config" create namespace "$(KOSMOS_NAMESPACE)" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
+
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
-	if [ "$(APP)" != "valkey" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" src/apps/valkey/scripts/set-app-secrets.sh; fi
+	if [ "$(APP)" != "valkey" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
 set-secrets:
 	$(MAKE) .apply-app-secrets APP="$(APP)"
@@ -174,7 +180,7 @@ set-secrets:
 	@if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi; \
 	for script_name in set-config.sh set-configs.sh set-php-config.sh; do \
 		script_path="src/apps/$(APP)/scripts/$$script_name"; \
-		if [ -x "$$script_path" ]; then APP="$(APP)" "$$script_path"; break; fi; \
+		if [ -x "$$script_path" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" "$$script_path"; break; fi; \
 	done
 
 set-configs:
@@ -189,10 +195,10 @@ set-configs:
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
 seed:
-	$(MAKE) .seed-app APP="$(APP)"
+	$(MAKE) .apply-app-seed APP="$(APP)"
 
 .run-app-script:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	if [ -z "$(SCRIPT)" ]; then printf "SCRIPT is required\n"; exit 1; fi
-	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" "$$script"; fi
+	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" "$$script"; fi
 	true

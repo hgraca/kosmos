@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+
 mkdir -p storage/logs
 output_file="storage/logs/wordpress-credentials.txt"
 
-db_name="$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.database}' 2>/dev/null | base64 -d || true)"
-db_user="$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"
-db_password="$(kubectl --kubeconfig ".kube/config" get secret wordpress-db-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
-valkey_username="$(kubectl --kubeconfig ".kube/config" get secret wordpress-valkey-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"
-valkey_password="$(kubectl --kubeconfig ".kube/config" get secret wordpress-valkey-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
+db_name="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret wordpress-db-credentials -o jsonpath='{.data.database}' 2>/dev/null | base64 -d || true)"
+db_user="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret wordpress-db-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"
+db_password="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret wordpress-db-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
+valkey_username="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret wordpress-valkey-credentials -o jsonpath='{.data.username}' 2>/dev/null | base64 -d || true)"
+valkey_password="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret wordpress-valkey-credentials -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
 
 if [ -z "$db_name" ]; then db_name="${WORDPRESS_DB_NAME:-}"; fi
 if [ -z "$db_user" ]; then db_user="${WORDPRESS_DB_USER:-}"; fi

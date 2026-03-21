@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+
 if [ -z "${VALKEY_ADMIN_PASSWORD:-}" ]; then
     echo "VALKEY_ADMIN_PASSWORD must be set in .env" >&2
     exit 1
@@ -32,6 +34,6 @@ for app_k8s_dir in src/apps/*/k8s; do
     acl_content+="user $username on >$password ~$prefix* &* +@all"$'\n'
 done
 
-kubectl --kubeconfig ".kube/config" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-kubectl --kubeconfig ".kube/config" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 echo "Added Valkey ACL and admin credentials as secrets"
