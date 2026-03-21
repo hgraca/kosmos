@@ -1,8 +1,12 @@
 # Implementation Workflow
 
-The primary goal is to implement the plan
+The primary goal is to implement a human stakeholder request.
 
-Starts only after the human stakeholder approves the plan from the planning stage.
+It might start after the planning stage, approved by the human stakeholder, 
+or directly after a human stakeholder request.
+
+If there is no epic/task folder, the PO creates one in `.ai/epics/<task-slug>`, and adds a `description.md` ,
+describing the initial request of the user.
 
 Temporary collaboration artifacts go in the epic description folder, and are not to be commited to git.
 
@@ -12,8 +16,8 @@ If at any point of the development process, the developer needs:
 
 ## Process
 
-1. PO provides the plan (`backlog.md` and any architecture and/or UI specifications if they exist)
-  to the Developer (@developer)
+1. PO provides the plan (`description.md`, `backlog.md` and any architecture and/or UI specifications if they exist)
+   to the Developer (@developer)
 2. PO must not merge the Tester, Developer, and Reviewer steps into a single delegation.
    Each role must be invoked as a separate subagent.
 3. PO must limit each developer delegation to at most 3 tasks. Larger batches increase the probability of session stalls.
