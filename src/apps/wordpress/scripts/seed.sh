@@ -3,6 +3,10 @@ set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 
+if [ -x "src/apps/wordpress/scripts/refresh-artifacts.sh" ]; then
+    FORCE=0 src/apps/wordpress/scripts/refresh-artifacts.sh
+fi
+
 if [ ! -f "src/apps/wordpress/bootstrap/seed-wordpress.php" ]; then
     echo "Missing WordPress seed script at src/apps/wordpress/bootstrap/seed-wordpress.php" >&2
     exit 1
@@ -13,6 +17,22 @@ if [ ! -f "src/apps/wordpress/bootstrap/repair-db.php" ]; then
 fi
 if [ ! -d ".ai/tmp/wordpress/bootstrap/seed-content" ]; then
     echo "Missing WordPress seed content at .ai/tmp/wordpress/bootstrap/seed-content" >&2
+    exit 1
+fi
+if [ ! -f "src/apps/wordpress/artifacts/wp-cli.phar" ]; then
+    echo "Missing WordPress artifact at src/apps/wordpress/artifacts/wp-cli.phar" >&2
+    exit 1
+fi
+if [ ! -f "src/apps/wordpress/artifacts/saas-software-technology.0.8.8.zip" ]; then
+    echo "Missing WordPress artifact at src/apps/wordpress/artifacts/saas-software-technology.0.8.8.zip" >&2
+    exit 1
+fi
+if [ ! -f "src/apps/wordpress/artifacts/login-logout-menu.1.5.2.zip" ]; then
+    echo "Missing WordPress artifact at src/apps/wordpress/artifacts/login-logout-menu.1.5.2.zip" >&2
+    exit 1
+fi
+if [ ! -f "src/apps/wordpress/artifacts/daggerhart-openid-connect-generic.3.11.3.zip" ]; then
+    echo "Missing WordPress artifact at src/apps/wordpress/artifacts/daggerhart-openid-connect-generic.3.11.3.zip" >&2
     exit 1
 fi
 
@@ -37,6 +57,7 @@ kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- m
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/bootstrap/seed-wordpress.php" "$pod_name:/tmp/kosmos-seed/seed-wordpress.php"
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/bootstrap/repair-db.php" "$pod_name:/tmp/kosmos-seed/repair-db.php"
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp ".ai/tmp/wordpress/bootstrap/seed-content" "$pod_name:/tmp/kosmos-seed/seed-content"
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- env     WORDPRESS_ADMIN_EMAIL="${WORDPRESS_ADMIN_EMAIL}"     WORDPRESS_ADMIN_PASSWORD="${WORDPRESS_ADMIN_PASSWORD}"     WORDPRESS_ADMIN_USER="${WORDPRESS_ADMIN_USER}"     WORDPRESS_DB_HOST="mariadb:3306"     WORDPRESS_DB_NAME="${WORDPRESS_DB_NAME}"     WORDPRESS_DB_PASSWORD="${WORDPRESS_DB_PASSWORD}"     WORDPRESS_DB_USER="${WORDPRESS_DB_USER}"     WORDPRESS_SITE_TITLE="${WORDPRESS_SITE_TITLE:-Kosmos}"     WORDPRESS_SITE_URL="https://www.kosmos.local"     bash -lc 'set -euo pipefail; wp_cli=/tmp/kosmos-seed/wp; if [ ! -x "$wp_cli" ]; then curl -fsSL "https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar" -o "$wp_cli"; chmod +x "$wp_cli"; fi; wp_cmd() { php "$wp_cli" --allow-root --path=/var/www/html "$@"; }; if ! wp_cmd core is-installed >/dev/null 2>&1; then php /tmp/kosmos-seed/repair-db.php; wp_cmd core install --url="${WORDPRESS_SITE_URL}" --title="${WORDPRESS_SITE_TITLE}" --admin_user="${WORDPRESS_ADMIN_USER}" --admin_password="${WORDPRESS_ADMIN_PASSWORD}" --admin_email="${WORDPRESS_ADMIN_EMAIL}" --skip-email; fi; php /tmp/kosmos-seed/seed-wordpress.php'
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/artifacts" "$pod_name:/tmp/kosmos-seed/artifacts"
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- env     WORDPRESS_ADMIN_EMAIL="${WORDPRESS_ADMIN_EMAIL}"     WORDPRESS_ADMIN_PASSWORD="${WORDPRESS_ADMIN_PASSWORD}"     WORDPRESS_ADMIN_USER="${WORDPRESS_ADMIN_USER}"     WORDPRESS_DB_HOST="mariadb:3306"     WORDPRESS_DB_NAME="${WORDPRESS_DB_NAME}"     WORDPRESS_DB_PASSWORD="${WORDPRESS_DB_PASSWORD}"     WORDPRESS_DB_USER="${WORDPRESS_DB_USER}"     WORDPRESS_SITE_TITLE="${WORDPRESS_SITE_TITLE:-Kosmos}"     WORDPRESS_SITE_URL="https://www.kosmos.local"     bash -lc 'set -euo pipefail; wp_cli=/tmp/kosmos-seed/artifacts/wp-cli.phar; if [ ! -f "$wp_cli" ]; then printf "Missing WordPress CLI artifact at %s\n" "$wp_cli" >&2; exit 1; fi; chmod +x "$wp_cli"; wp_cmd() { php "$wp_cli" --allow-root --path=/var/www/html "$@"; }; if ! wp_cmd core is-installed >/dev/null 2>&1; then php /tmp/kosmos-seed/repair-db.php; wp_cmd core install --url="${WORDPRESS_SITE_URL}" --title="${WORDPRESS_SITE_TITLE}" --admin_user="${WORDPRESS_ADMIN_USER}" --admin_password="${WORDPRESS_ADMIN_PASSWORD}" --admin_email="${WORDPRESS_ADMIN_EMAIL}" --skip-email; fi; php /tmp/kosmos-seed/seed-wordpress.php'
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status deployment/wordpress --timeout=300s >/dev/null

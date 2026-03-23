@@ -122,13 +122,14 @@ require_once ABSPATH . 'wp-admin/includes/theme.php';
 
 const MANAGED_THEME_SLUG = 'saas-software-technology';
 const MANAGED_THEME_VERSION = '0.8.8';
-const MANAGED_THEME_ZIP_URL = 'https://downloads.wordpress.org/theme/saas-software-technology.0.8.8.zip';
+const MANAGED_THEME_ZIP_FILE = 'saas-software-technology.0.8.8.zip';
 const MANAGED_PLUGIN_SLUG = 'login-logout-menu';
 const MANAGED_PLUGIN_VERSION = '1.5.2';
-const MANAGED_PLUGIN_ZIP_URL = 'https://downloads.wordpress.org/plugin/login-logout-menu.1.5.2.zip';
+const MANAGED_PLUGIN_ZIP_FILE = 'login-logout-menu.1.5.2.zip';
 const OIDC_PLUGIN_DIR = 'daggerhart-openid-connect-generic';
 const OIDC_PLUGIN_VERSION = '3.11.3';
-const OIDC_PLUGIN_ZIP_URL = 'https://downloads.wordpress.org/plugin/daggerhart-openid-connect-generic.3.11.3.zip';
+const OIDC_PLUGIN_ZIP_FILE = 'daggerhart-openid-connect-generic.3.11.3.zip';
+const ARTIFACTS_DIR = '/tmp/kosmos-seed/artifacts';
 
 function fail_seed(string $reason): void
 {
@@ -211,11 +212,16 @@ function copy_tree(string $source, string $target): void
     }
 }
 
-function install_zip_package(string $zipUrl, string $destinationRoot, string $expectedDirName, string $reasonPrefix): void
+function install_zip_package_from_artifact(string $zipFileName, string $destinationRoot, string $expectedDirName, string $reasonPrefix): void
 {
-    $zipPath = download_url($zipUrl, 60);
-    if (is_wp_error($zipPath) || !is_string($zipPath)) {
-        fail_seed($reasonPrefix . '_download_failed');
+    $artifactZipPath = ARTIFACTS_DIR . '/' . $zipFileName;
+    if (!is_file($artifactZipPath)) {
+        fail_seed($reasonPrefix . '_artifact_missing');
+    }
+
+    $zipPath = sys_get_temp_dir() . '/kosmos-seed-artifact-' . wp_generate_password(16, false, false) . '.zip';
+    if (!copy($artifactZipPath, $zipPath)) {
+        fail_seed($reasonPrefix . '_artifact_copy_failed');
     }
 
     $extractRoot = sys_get_temp_dir() . '/kosmos-seed-' . wp_generate_password(12, false, false);
@@ -282,7 +288,7 @@ function ensure_managed_theme(): void
     $installedVersion = $installedTheme->exists() ? trim((string) $installedTheme->get('Version')) : '';
 
     if ($installedVersion !== MANAGED_THEME_VERSION) {
-        install_zip_package(MANAGED_THEME_ZIP_URL, WP_CONTENT_DIR . '/themes', MANAGED_THEME_SLUG, 'theme');
+        install_zip_package_from_artifact(MANAGED_THEME_ZIP_FILE, WP_CONTENT_DIR . '/themes', MANAGED_THEME_SLUG, 'theme');
     }
 
     switch_theme(MANAGED_THEME_SLUG);
@@ -320,7 +326,7 @@ function ensure_managed_plugin(): void
             deactivate_plugins($pluginFile, true);
         }
 
-        install_zip_package(MANAGED_PLUGIN_ZIP_URL, WP_PLUGIN_DIR, MANAGED_PLUGIN_SLUG, 'plugin');
+        install_zip_package_from_artifact(MANAGED_PLUGIN_ZIP_FILE, WP_PLUGIN_DIR, MANAGED_PLUGIN_SLUG, 'plugin');
         wp_clean_plugins_cache(true);
     }
 
@@ -365,7 +371,7 @@ function ensure_oidc_plugin(): void
             deactivate_plugins($pluginFile, true);
         }
 
-        install_zip_package(OIDC_PLUGIN_ZIP_URL, WP_PLUGIN_DIR, OIDC_PLUGIN_DIR, 'oidc_plugin');
+        install_zip_package_from_artifact(OIDC_PLUGIN_ZIP_FILE, WP_PLUGIN_DIR, OIDC_PLUGIN_DIR, 'oidc_plugin');
         wp_clean_plugins_cache(true);
     }
 

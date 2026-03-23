@@ -56,6 +56,36 @@ wait-ready:
 
 test: integration
 
+artifacts:
+ifeq ($(strip $(APP)),)
+	for app_artifacts_dir in src/apps/*/artifacts; do \
+		[ -d "$$app_artifacts_dir" ] || continue; \
+		app="$${app_artifacts_dir#src/apps/}"; \
+		app="$${app%/artifacts}"; \
+		if [ "$$app" = "_template" ]; then continue; fi; \
+		$(MAKE) .refresh-app-artifacts APP="$$app"; \
+	done
+else
+	$(MAKE) .refresh-app-artifacts APP="$(APP)"
+endif
+
+refresh-artifacts:
+ifeq ($(strip $(APP)),)
+	for app_artifacts_dir in src/apps/*/artifacts; do \
+		[ -d "$$app_artifacts_dir" ] || continue; \
+		app="$${app_artifacts_dir#src/apps/}"; \
+		app="$${app%/artifacts}"; \
+		if [ "$$app" = "_template" ]; then continue; fi; \
+		$(MAKE) .refresh-app-artifacts APP="$$app" FORCE=1; \
+	done
+else
+	$(MAKE) .refresh-app-artifacts APP="$(APP)" FORCE=1
+endif
+
+.refresh-app-artifacts:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	script="src/apps/$(APP)/scripts/refresh-artifacts.sh"; if [ -x "$$script" ]; then APP="$(APP)" FORCE="$(FORCE)" "$$script"; fi
+
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
 
