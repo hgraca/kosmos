@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-03-23
+
+### Authentik app onboarding and admin ingress hardening
+- Added app-scoped Authentik module scaffolding under `src/apps/authentik/` with local manifests, script hook wiring, deny-by-default network policies, and baseline documentation.
+- Added Authentik admin ingress at `authentik.kosmos.local` with TLS/websecure routing and internal-only service exposure (`ClusterIP`).
+- Added integration coverage under `tests/Integration/src/apps/authentik/` for scaffold guardrails, ingress/routing contracts, and manifest hardening checks (including host-level exposure guards).
+
 ## 2026-03-21
 
 ### Manifest-managed persistent volumes per app
