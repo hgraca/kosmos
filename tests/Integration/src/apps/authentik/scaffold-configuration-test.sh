@@ -64,6 +64,10 @@ if grep -R --include="*.yaml" --include="*.yml" -Eq 'hostNetwork:[[:space:]]*tru
   fail "Found forbidden hostNetwork: true in authentik manifests"
 fi
 
+if grep -R --include="*.yaml" --include="*.yml" -Eq 'hostPort:[[:space:]]*[0-9]+' "$AUTHENTIK_K8S_DIR"; then
+  fail "Found forbidden hostPort exposure in authentik manifests"
+fi
+
 if grep -R --include="*.yaml" --include="*.yml" -Eq 'privileged:[[:space:]]*true([[:space:]]|$)' "$AUTHENTIK_K8S_DIR"; then
   fail "Found forbidden privileged: true in authentik manifests"
 fi
