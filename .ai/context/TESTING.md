@@ -6,12 +6,14 @@
 
 All the following make commands are triggered from the host, but run inside the `app` container:
 
-- `make test`: Runs all integration tests.
-- `make test FILE=<path>`: Runs a specific integration test script.
+- `make test`: Runs all tests.
+- `make test FILE=<path>`: Runs a specific test script.
 - `make integration`: Runs all integration tests.
 - `make integration FILE=<path>`: Runs a specific integration test script.
 - `make unit`: Runs all unit tests.
-- `make unit APP=<app-name>`: Runs a specific application unit tests.
+- `make unit APP=<app-name>`: Runs a specific unit test.
+
+`make test` cluster-state validation is scoped to the `kosmos` namespace services/workloads.
 
 ### Test naming
 
