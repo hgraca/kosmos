@@ -31,6 +31,10 @@ spec:
       labels:
         app.kubernetes.io/name: authentik
     spec:
+      restartPolicy: Always
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: authentik
           image: ghcr.io/goauthentik/server:2025.8.0
@@ -74,13 +78,14 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 3
+          # resources: limits:
           resources:
-            requests:
-              cpu: 250m
-              memory: 512Mi
             limits:
               cpu: "1"
               memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
