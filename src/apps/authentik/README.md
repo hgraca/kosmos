@@ -25,6 +25,13 @@ Lifecycle commands use the project-standard flow:
 - `make down`
 - `make up` keeps the admin-service endpoint contract intact, including Authentik at `https://authentik.kosmos.local`.
 
+Operational checks:
+
+- `kubectl -n kosmos get deploy authentik` should show `AVAILABLE` replicas after `make apply APP=authentik`.
+- `kubectl -n kosmos get ingress authentik` should list host `authentik.kosmos.local`.
+- `kubectl -n kosmos get svc authentik -o yaml` should confirm `type: ClusterIP`.
+- `kubectl -n kosmos get pods -l app.kubernetes.io/name=authentik` should report `Ready` pods with no probe failures.
+
 Admin service classification:
 
 - Authentik is part of the administration stack and is exposed publicly via Traefik without an additional auth layer in front.

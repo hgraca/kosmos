@@ -39,6 +39,14 @@ if grep -R --include="*.yaml" --include="*.yml" -Eq 'type:[[:space:]]*(NodePort|
   fail "Found forbidden Service type NodePort/LoadBalancer for authentik"
 fi
 
+if grep -R --include="*.yaml" --include="*.yml" -Eq 'externalIPs:[[:space:]]*|externalName:[[:space:]]*' "$AUTHENTIK_K8S_DIR"; then
+  fail "Found forbidden external Service exposure for authentik"
+fi
+
+if grep -R --include="*.yaml" --include="*.yml" -Eq 'hostPort:[[:space:]]*[0-9]+' "$AUTHENTIK_K8S_DIR"; then
+  fail "Found forbidden hostPort exposure for authentik"
+fi
+
 echo "      - checking ingress TLS configuration is present"
 if ! grep -R --include="*.yaml" --include="*.yml" -Eq 'kind:[[:space:]]*(Ingress|IngressRoute)([[:space:]]|$)' "$AUTHENTIK_K8S_DIR"; then
   fail "No Ingress/IngressRoute manifest found under $AUTHENTIK_K8S_DIR"
@@ -87,11 +95,15 @@ if [ ! -x "$AUTHENTIK_ROOT/scripts/set-secrets.sh" ]; then
 fi
 
 echo "      - checking hardening baseline"
-if ! grep -R --include="*.yaml" --include="*.yml" -Eq 'startupProbe:|readinessProbe:|livenessProbe:' "$AUTHENTIK_K8S_DIR"; then
+if ! grep -R --include="*.yaml" --include="*.yml" -Eq '^[[:space:]]*(startupProbe|readinessProbe|livenessProbe):' "$AUTHENTIK_K8S_DIR"; then
   fail "No health probes found in authentik workload manifests"
 fi
 
-if ! grep -R --include="*.yaml" --include="*.yml" -Eq 'resources:[[:space:]]*(\n|\r\n)?[[:space:]]*limits:' "$AUTHENTIK_K8S_DIR"; then
+if ! grep -R --include="*.yaml" --include="*.yml" -Eq '^[[:space:]]*resources:' "$AUTHENTIK_K8S_DIR"; then
+  fail "No resources section found in authentik workload manifests"
+fi
+
+if ! grep -R --include="*.yaml" --include="*.yml" -Eq '^[[:space:]]*limits:' "$AUTHENTIK_K8S_DIR"; then
   fail "No resource limits found in authentik workload manifests"
 fi
 
@@ -112,7 +124,15 @@ if grep -R --include="*.yaml" --include="*.yml" -Eq 'capabilities:[[:space:]]*(\
 fi
 
 if [ "$has_non_root" = "false" ] || [ "$has_read_only_root_fs" = "false" ] || [ "$has_cap_drop" = "false" ]; then
-  if ! grep -Eq 'least-privilege|least privilege|image compatibility|incompatible|runtime failure|upstream' "$AUTHENTIK_README"; then
+  if ! grep -Eq 'runAsNonRoot|readOnlyRootFilesystem|capabilities' "$AUTHENTIK_README"; then
+    fail "Least-privilege exception docs must name missing controls in $AUTHENTIK_README"
+  fi
+
+  if ! grep -Eq 'https://docs\.goauthentik\.io/compose\.yml|upstream' "$AUTHENTIK_README"; then
+    fail "Least-privilege exception docs must include upstream evidence in $AUTHENTIK_README"
+  fi
+
+  if ! grep -Eq 'image compatibility|incompatible|runtime failure|uncertainty' "$AUTHENTIK_README"; then
     fail "Least-privilege controls are incomplete and no documented exception evidence exists in $AUTHENTIK_README"
   fi
 fi
