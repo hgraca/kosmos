@@ -6,8 +6,8 @@ Stack: PHP 8.4, Laravel, MariaDB, MongoDB
 
 Lifecycle commands:
 
-- `make kup`: Boots up the whole development environment, meaning all docker containers necessary to run the application in development
-- `make kdn`: Shuts down the development environment, meaning all docker containers necessary to run the application in development (it leaves running the containers that might be in use by other projects)
+- `make up`: Boots up the whole development environment, meaning all docker containers necessary to run the application in development
+- `make down`: Shuts down the development environment, meaning all docker containers necessary to run the application in development (it leaves running the containers that might be in use by other projects)
 
 Never bypass the Makefile. Extend the Makefile if lifecycle changes are required.
 
