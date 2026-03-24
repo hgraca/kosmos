@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-03-24
+
+### Authentik ingress discovery and apply env hardening
+- Restored Authentik route discovery in Traefik by explicitly wiring ingress class in `src/apps/authentik/k8s/ingress.yaml`, preventing default Traefik 404 behavior for `https://authentik.kosmos.local`.
+- Added Authentik env-template safeguards by introducing required `AUTHENTIK_BOOTSTRAP_TOKEN` and `AUTHENTIK_SECRET_KEY` entries in `.env.dist` (synced into `.env`) plus integration coverage to prevent future `make apply` failures from missing secret keys.
+
 ## 2026-03-23
 
 ### Authentik app onboarding and admin ingress hardening
