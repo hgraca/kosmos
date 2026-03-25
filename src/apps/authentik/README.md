@@ -2,7 +2,7 @@
 
 This module scaffolds the Authentik identity provider as an app-scoped admin service.
 
-- `k8s/`: Authentik workload, internal ClusterIP service, ingress, and app-local network policies.
+- `k8s/`: Authentik workload, app-local PostgreSQL backend + storage, internal ClusterIP services, ingress, and app-local network policies.
 - `scripts/`: app hooks used by `make apply`.
 - `artifacts/`: reserved for app-scoped downloaded artifacts.
 - `migration/`: reserved for migration and rollback notes.
@@ -18,6 +18,9 @@ Required environment variables:
 
 - `AUTHENTIK_SECRET_KEY`: Authentik Django secret key.
 - `AUTHENTIK_BOOTSTRAP_TOKEN`: Bootstrap API token for initial setup.
+- `AUTHENTIK_POSTGRESQL_DATABASE`: Authentik PostgreSQL database name.
+- `AUTHENTIK_POSTGRESQL_USERNAME`: Authentik PostgreSQL username.
+- `AUTHENTIK_POSTGRESQL_PASSWORD`: Authentik PostgreSQL password.
 
 Lifecycle commands use the project-standard flow:
 

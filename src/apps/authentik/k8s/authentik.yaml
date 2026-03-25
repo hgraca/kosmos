@@ -55,6 +55,41 @@ spec:
                 secretKeyRef:
                   name: authentik-secrets
                   key: bootstrap-token
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: authentik-postgresql
+            - name: AUTHENTIK_POSTGRESQL__PORT
+              value: "5432"
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-postgresql-credentials
+                  key: database
+            - name: AUTHENTIK_POSTGRESQL__USER
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-postgresql-credentials
+                  key: username
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-postgresql-credentials
+                  key: password
+            - name: AUTHENTIK_REDIS__HOST
+              value: valkey
+            - name: AUTHENTIK_REDIS__PORT
+              value: "6379"
+            - name: AUTHENTIK_REDIS__USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-admin-credentials
+                  key: username
+            - name: AUTHENTIK_REDIS__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-admin-credentials
+                  key: password
+            - name: AUTHENTIK_REDIS__DB
+              value: "0"
             - name: AUTHENTIK_ERROR_REPORTING__ENABLED
               value: "false"
           startupProbe:
