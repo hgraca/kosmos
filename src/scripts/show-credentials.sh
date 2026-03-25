@@ -49,6 +49,9 @@ valkey_admin_password="$(value_or_fallback "$(get_secret_value "valkey-admin-cre
 authentik_postgresql_username="$(value_or_fallback "$(get_secret_value "authentik-postgresql-credentials" "username")" "${AUTHENTIK_POSTGRESQL_USERNAME:-}")"
 authentik_postgresql_password="$(value_or_fallback "$(get_secret_value "authentik-postgresql-credentials" "password")" "${AUTHENTIK_POSTGRESQL_PASSWORD:-}")"
 
+authentik_bootstrap_email="$(value_or_fallback "$(get_secret_value "authentik-bootstrap-credentials" "email")" "${AUTHENTIK_BOOTSTRAP_EMAIL:-}")"
+authentik_bootstrap_password="$(value_or_fallback "$(get_secret_value "authentik-bootstrap-credentials" "password")" "${AUTHENTIK_BOOTSTRAP_PASSWORD:-}")"
+
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
 
@@ -58,3 +61,4 @@ print_row "WordPress" "Valkey" "$wordpress_valkey_username" "$wordpress_valkey_p
 print_row "MariaDB" "root" "$mariadb_root_username" "$mariadb_root_password"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"
+print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"

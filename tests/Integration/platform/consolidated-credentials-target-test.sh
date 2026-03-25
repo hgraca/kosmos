@@ -55,6 +55,7 @@ required_secret_tokens=(
   'mariadb-root-credentials'
   'valkey-admin-credentials'
   'authentik-postgresql-credentials'
+  'authentik-bootstrap-credentials'
 )
 
 for token in "${required_secret_tokens[@]}"; do
@@ -74,6 +75,8 @@ required_env_fallback_keys=(
   'VALKEY_ADMIN_PASSWORD'
   'AUTHENTIK_POSTGRESQL_USERNAME'
   'AUTHENTIK_POSTGRESQL_PASSWORD'
+  'AUTHENTIK_BOOTSTRAP_EMAIL'
+  'AUTHENTIK_BOOTSTRAP_PASSWORD'
 )
 
 for key in "${required_env_fallback_keys[@]}"; do
@@ -106,6 +109,8 @@ script_output="$({
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
   AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user-fallback" \
   AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass-fallback" \
+  AUTHENTIK_BOOTSTRAP_EMAIL="authentik-bootstrap-email-fallback" \
+  AUTHENTIK_BOOTSTRAP_PASSWORD="authentik-bootstrap-pass-fallback" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -136,6 +141,7 @@ required_row_labels=(
   'MariaDB.*root'
   'Valkey.*admin'
   'Authentik.*PostgreSQL'
+  'Authentik.*Bootstrap'
 )
 
 for row_pattern in "${required_row_labels[@]}"; do
@@ -155,6 +161,8 @@ required_fallback_values=(
   'valkey-admin-pass-fallback'
   'authentik-pg-user-fallback'
   'authentik-pg-pass-fallback'
+  'authentik-bootstrap-email-fallback'
+  'authentik-bootstrap-pass-fallback'
 )
 
 for value in "${required_fallback_values[@]}"; do
