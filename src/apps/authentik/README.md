@@ -35,6 +35,11 @@ Operational checks:
 - `kubectl -n kosmos get svc authentik -o yaml` should confirm `type: ClusterIP`.
 - `kubectl -n kosmos get pods -l app.kubernetes.io/name=authentik` should report both server and worker pods as `Ready` with no restarts.
 
+Credentials reporting note:
+
+- `make creds` reports Authentik `Bootstrap` credentials as initial/bootstrap-only values, not guaranteed current login credentials after initialization.
+- If `authentik-bootstrap-credentials` is not present in the cluster (or fallback values are placeholders like `CHANGE_ME*`), the bootstrap row is intentionally shown as non-operational (`<set in secret>`).
+
 Admin service classification:
 
 - Authentik is part of the administration stack and is exposed publicly via Traefik without an additional auth layer in front.

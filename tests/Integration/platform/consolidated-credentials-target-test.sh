@@ -109,8 +109,8 @@ script_output="$({
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
   AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user-fallback" \
   AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass-fallback" \
-  AUTHENTIK_BOOTSTRAP_EMAIL="authentik-bootstrap-email-fallback" \
-  AUTHENTIK_BOOTSTRAP_PASSWORD="authentik-bootstrap-pass-fallback" \
+  AUTHENTIK_BOOTSTRAP_EMAIL="admin@authentik.local" \
+  AUTHENTIK_BOOTSTRAP_PASSWORD="CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -161,8 +161,6 @@ required_fallback_values=(
   'valkey-admin-pass-fallback'
   'authentik-pg-user-fallback'
   'authentik-pg-pass-fallback'
-  'authentik-bootstrap-email-fallback'
-  'authentik-bootstrap-pass-fallback'
 )
 
 for value in "${required_fallback_values[@]}"; do
@@ -170,6 +168,14 @@ for value in "${required_fallback_values[@]}"; do
     fail "Consolidated output is missing fallback value from environment: $value"
   fi
 done
+
+if grep -Fq 'CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD' <<<"$script_output"; then
+  fail "Authentik bootstrap row must not expose placeholder fallback password"
+fi
+
+if ! grep -Eiq 'Authentik.*Bootstrap.*<set in secret>.*<set in secret>' <<<"$script_output"; then
+  fail "Authentik bootstrap row must be explicitly marked non-operational when secret is missing"
+fi
 
 echo "      - checking legacy wordpress helper remains executable"
 if [ ! -x "$WORDPRESS_HELPER_SCRIPT" ]; then

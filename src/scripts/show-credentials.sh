@@ -10,6 +10,12 @@ get_secret_value() {
   printf '%s' "$secret_value"
 }
 
+secret_exists() {
+  local secret_name="$1"
+
+  kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}" get secret "$secret_name" >/dev/null 2>&1
+}
+
 value_or_fallback() {
   local preferred_value="$1"
   local fallback_value="$2"
@@ -20,6 +26,12 @@ value_or_fallback() {
   fi
 
   printf '%s' "$fallback_value"
+}
+
+is_placeholder_value() {
+  local value="$1"
+
+  [[ "$value" == CHANGE_ME* ]]
 }
 
 print_row() {
@@ -49,8 +61,32 @@ valkey_admin_password="$(value_or_fallback "$(get_secret_value "valkey-admin-cre
 authentik_postgresql_username="$(value_or_fallback "$(get_secret_value "authentik-postgresql-credentials" "username")" "${AUTHENTIK_POSTGRESQL_USERNAME:-}")"
 authentik_postgresql_password="$(value_or_fallback "$(get_secret_value "authentik-postgresql-credentials" "password")" "${AUTHENTIK_POSTGRESQL_PASSWORD:-}")"
 
-authentik_bootstrap_email="$(value_or_fallback "$(get_secret_value "authentik-bootstrap-credentials" "email")" "${AUTHENTIK_BOOTSTRAP_EMAIL:-}")"
-authentik_bootstrap_password="$(value_or_fallback "$(get_secret_value "authentik-bootstrap-credentials" "password")" "${AUTHENTIK_BOOTSTRAP_PASSWORD:-}")"
+authentik_bootstrap_secret_name="authentik-bootstrap-credentials"
+authentik_bootstrap_secret_exists="false"
+if secret_exists "$authentik_bootstrap_secret_name"; then
+  authentik_bootstrap_secret_exists="true"
+fi
+
+authentik_bootstrap_email_secret="$(get_secret_value "$authentik_bootstrap_secret_name" "email")"
+authentik_bootstrap_password_secret="$(get_secret_value "$authentik_bootstrap_secret_name" "password")"
+authentik_bootstrap_email_fallback="${AUTHENTIK_BOOTSTRAP_EMAIL:-}"
+authentik_bootstrap_password_fallback="${AUTHENTIK_BOOTSTRAP_PASSWORD:-}"
+
+if [ -n "$authentik_bootstrap_email_secret" ]; then
+  authentik_bootstrap_email="$authentik_bootstrap_email_secret"
+elif [ "$authentik_bootstrap_secret_exists" != "true" ] || is_placeholder_value "$authentik_bootstrap_email_fallback"; then
+  authentik_bootstrap_email="<set in secret>"
+else
+  authentik_bootstrap_email="$authentik_bootstrap_email_fallback"
+fi
+
+if [ -n "$authentik_bootstrap_password_secret" ]; then
+  authentik_bootstrap_password="$authentik_bootstrap_password_secret"
+elif [ "$authentik_bootstrap_secret_exists" != "true" ] || is_placeholder_value "$authentik_bootstrap_password_fallback"; then
+  authentik_bootstrap_password="<set in secret>"
+else
+  authentik_bootstrap_password="$authentik_bootstrap_password_fallback"
+fi
 
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
