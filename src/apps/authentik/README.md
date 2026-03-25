@@ -30,10 +30,10 @@ Lifecycle commands use the project-standard flow:
 
 Operational checks:
 
-- `kubectl -n kosmos get deploy authentik` should show `AVAILABLE` replicas after `make apply APP=authentik`.
+- `kubectl -n kosmos get deploy authentik authentik-worker` should show `AVAILABLE` replicas after `make apply APP=authentik`.
 - `kubectl -n kosmos get ingress authentik` should list host `authentik.kosmos.local`.
 - `kubectl -n kosmos get svc authentik -o yaml` should confirm `type: ClusterIP`.
-- `kubectl -n kosmos get pods -l app.kubernetes.io/name=authentik` should report `Ready` pods with no probe failures.
+- `kubectl -n kosmos get pods -l app.kubernetes.io/name=authentik` should report both server and worker pods as `Ready` with no restarts.
 
 Admin service classification:
 
