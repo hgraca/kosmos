@@ -168,8 +168,8 @@ info:
 	echo "======"
 
 creds:
-	@if [ ! -x "src/apps/wordpress/scripts/show-credentials.sh" ]; then printf "Missing WordPress credentials script\n"; exit 1; fi; \
-	src/apps/wordpress/scripts/show-credentials.sh
+	@if [ ! -x "src/scripts/show-credentials.sh" ]; then printf "Missing consolidated credentials script\n"; exit 1; fi; \
+	src/scripts/show-credentials.sh
 
 mcps:
 	@if [ ! -x ".ai/scripts/start_mcp_servers.sh" ]; then printf "Missing MCP startup script at .ai/scripts/start_mcp_servers.sh\n"; exit 1; fi
