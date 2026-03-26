@@ -31,3 +31,10 @@ When we change .env.dist, we must copy it to .env
 - Artifact download logic must reuse existing files and only download when the artifact is missing.
 - The Makefile must provide a refresh target that force re-downloads artifacts when explicitly requested.
 - Downloaded artifacts are part of the repository state and must be committed to git.
+
+## Credentials reporting policy
+
+- Every app added to the stack must have its operational credentials represented in `make creds` output.
+- `make creds` must remain wired to the platform script `src/scripts/show-credentials.sh`.
+- For each new app credential set, the consolidated script must implement secret-first with env-fallback reporting.
+- Any new app onboarding that introduces credentials must extend `tests/Integration/platform/consolidated-credentials-target-test.sh` with coverage for the new credential rows.
