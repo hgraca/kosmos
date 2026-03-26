@@ -37,8 +37,18 @@ Operational checks:
 
 Credentials reporting note:
 
-- `make creds` reports Authentik `Bootstrap` credentials as initial/bootstrap-only values, not guaranteed current login credentials after initialization.
-- If `authentik-bootstrap-credentials` is not present in the cluster (or fallback values are placeholders like `CHANGE_ME*`), the bootstrap row is intentionally shown as non-operational (`<set in secret>`).
+- `make creds` reports Authentik `Bootstrap` credentials from `authentik-bootstrap-credentials` (secret-first, env fallback only when the secret is absent).
+- Placeholder values (`CHANGE_ME*`) are non-operational and must be rotated before recovery.
+
+Deterministic admin-login recovery:
+
+- Run `make recover-authentik-login` to deterministically reset Authentik admin login to the `authentik-bootstrap-credentials` values.
+- Equivalent direct script command: `src/apps/authentik/scripts/recover-admin-login.sh`.
+- Recovery applies immediately against the running Authentik runtime (no rollout restart required).
+- Source-of-truth order is strict:
+  1. Use Kubernetes secret `authentik-bootstrap-credentials` keys `email` and `password` when present.
+  2. Only if the secret is missing, fallback to `AUTHENTIK_BOOTSTRAP_EMAIL` / `AUTHENTIK_BOOTSTRAP_PASSWORD` and persist those values back into the secret.
+- Recovery fails fast when required values are missing or still using placeholders (`CHANGE_ME*`).
 
 Admin service classification:
 
