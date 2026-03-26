@@ -1,10 +1,23 @@
 # Changelog
 
+## 2026-03-25
+
+### Consolidated credentials output target
+- Rewired `make creds` to a single platform-level script (`src/scripts/show-credentials.sh`) that prints a consolidated credentials table for all app modules.
+- Added secret-first with env-fallback credential reporting for WordPress admin/DB/Valkey, MariaDB root, Valkey admin, and Authentik PostgreSQL credentials.
+- Added platform integration coverage (`tests/Integration/platform/consolidated-credentials-target-test.sh`) to lock Makefile wiring and output contract.
+- Hardened Authentik bootstrap credential reporting to avoid exposing placeholder fallback (`CHANGE_ME*`) as usable login values; output now marks non-operational bootstrap credentials explicitly when not set in secret.
+
+### Authentik login redirect-flow 404 fix
+- Restored Authentik login entry behavior by deploying required worker runtime alongside the server workload in `src/apps/authentik/k8s/authentik.yaml`, preventing `/flows/-/default/authentication/?next=/` from returning 404.
+- Added integration safeguards for runtime flow availability and worker manifest requirements under `tests/Integration/src/apps/authentik/`.
+
 ## 2026-03-24
 
 ### Authentik ingress discovery and apply env hardening
 - Restored Authentik route discovery in Traefik by explicitly wiring ingress class in `src/apps/authentik/k8s/ingress.yaml`, preventing default Traefik 404 behavior for `https://authentik.kosmos.local`.
 - Added Authentik env-template safeguards by introducing required `AUTHENTIK_BOOTSTRAP_TOKEN` and `AUTHENTIK_SECRET_KEY` entries in `.env.dist` (synced into `.env`) plus integration coverage to prevent future `make apply` failures from missing secret keys.
+- Restored Authentik runtime availability by adding app-local PostgreSQL manifests (`src/apps/authentik/k8s/postgresql.yml` + `storage.yaml`), wiring explicit Authentik backend hosts for PostgreSQL/Redis, and tightening Authentik network policy egress so `https://authentik.kosmos.local` no longer returns Traefik `no available server`.
 
 ## 2026-03-23
 
