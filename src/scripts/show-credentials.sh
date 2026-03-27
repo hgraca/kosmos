@@ -52,6 +52,10 @@ wordpress_db_password="$(value_or_fallback "$(get_secret_value "wordpress-db-cre
 wordpress_valkey_username="$(value_or_fallback "$(get_secret_value "wordpress-valkey-credentials" "username")" "${WORDPRESS_VALKEY_USERNAME:-}")"
 wordpress_valkey_password="$(value_or_fallback "$(get_secret_value "wordpress-valkey-credentials" "password")" "${WORDPRESS_VALKEY_PASSWORD:-}")"
 
+wordpress_oidc_issuer="$(value_or_fallback "$(get_secret_value "wordpress-oidc-credentials" "issuer")" "${WORDPRESS_OIDC_ISSUER:-}")"
+wordpress_oidc_client_id="$(value_or_fallback "$(get_secret_value "wordpress-oidc-credentials" "clientId")" "${WORDPRESS_OIDC_CLIENT_ID:-}")"
+wordpress_oidc_client_secret="$(value_or_fallback "$(get_secret_value "wordpress-oidc-credentials" "clientSecret")" "${WORDPRESS_OIDC_CLIENT_SECRET:-}")"
+
 mariadb_root_username="root"
 mariadb_root_password="$(value_or_fallback "$(get_secret_value "mariadb-root-credentials" "root-password")" "${MARIADB_ROOT_PASSWORD:-}")"
 
@@ -94,6 +98,9 @@ printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "-------------------
 print_row "WordPress" "Admin" "$wordpress_admin_user" "$wordpress_admin_password"
 print_row "WordPress" "DB" "$wordpress_db_username" "$wordpress_db_password"
 print_row "WordPress" "Valkey" "$wordpress_valkey_username" "$wordpress_valkey_password"
+print_row "WordPress" "OIDC Issuer" "$wordpress_oidc_issuer" "<set in secret>"
+print_row "WordPress" "OIDC Client ID" "$wordpress_oidc_client_id" "<set in secret>"
+print_row "WordPress" "OIDC Client Secret" "<set in secret>" "$wordpress_oidc_client_secret"
 print_row "MariaDB" "root" "$mariadb_root_username" "$mariadb_root_password"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"

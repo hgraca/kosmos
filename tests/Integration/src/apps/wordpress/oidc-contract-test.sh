@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-.kube/config}"
+KUBECTL=(kubectl --kubeconfig "$KUBECONFIG_PATH")
+
+fail() {
+  echo "WORDPRESS OIDC CONTRACT TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating WordPress OIDC authentication contract"
+
+# Test 1: OIDC environment variables exist in manifest
+echo "      - checking WordPress OIDC runtime configuration"
+if [ ! -f "src/apps/wordpress/k8s/wordpress.yaml" ]; then
+  fail "WordPress manifest does not exist at src/apps/wordpress/k8s/wordpress.yaml"
+fi
+
+# Check for OIDC env vars in manifest
+wp_manifest=$(cat src/apps/wordpress/k8s/wordpress.yaml)
+
+# Required OIDC settings: issuer/authority, client ID, client secret, post-auth redirect
+required_oidc_envs=(
+  "WORDPRESS_OIDC_ISSUER"
+  "WORDPRESS_OIDC_CLIENT_ID"
+  "WORDPRESS_OIDC_CLIENT_SECRET"
+  "WORDPRESS_OIDC_REDIRECT_URL"
+)
+
+for oidc_env in "${required_oidc_envs[@]}"; do
+  if ! grep -q "$oidc_env" <<< "$wp_manifest"; then
+    fail "Missing required OIDC environment variable in WordPress manifest: $oidc_env"
+  fi
+done
+
+# Test 2: OIDC settings sourced from secrets (not hardcoded)
+echo "      - checking OIDC settings are secret-backed"
+# OIDC settings should reference secrets, not hardcoded values
+if grep -q "WORDPRESS_OIDC_CLIENT_SECRET.*value:" <<< "$wp_manifest"; then
+  fail "OIDC client secret appears to be hardcoded in manifest, should use secretRef"
+fi
+
+# Must have secretRef for sensitive OIDC settings
+if ! grep -q "secretRef.*wordpress-oidc-credentials" <<< "$wp_manifest"; then
+  fail "OIDC credentials are not sourced from secret (wordpress-oidc-credentials)"
+fi
+
+# Test 3: OIDC validation - initContainer or startup validation
+echo "      - checking OIDC validation mechanism exists"
+# Check for initContainer that validates OIDC settings
+if ! grep -q "initContainer" <<< "$wp_manifest"; then
+  fail "WordPress manifest is missing initContainer for OIDC validation"
+fi
+
+# Verify the initContainer validates required OIDC settings
+if ! grep -q "WORDPRESS_OIDC_ISSUER" <<< "$wp_manifest"; then
+  fail "OIDC validation initContainer should check WORDPRESS_OIDC_ISSUER"
+fi
+
+# Test 4: Non-root user (UID 33 for www-data)
+echo "      - checking non-root user configuration"
+if ! grep -q "runAsUser: 33" <<< "$wp_manifest"; then
+  fail "WordPress container must run as non-root user (UID 33)"
+fi
+
+# Test 5: Capabilities dropped and security hardening
+echo "      - checking security hardening (capabilities, read-only)"
+if ! grep -q "drop:" <<< "$wp_manifest"; then
+  fail "WordPress container must drop capabilities"
+fi
+
+# Check read-only root filesystem where possible
+if ! grep -q "readOnlyRootFilesystem:" <<< "$wp_manifest"; then
+  fail "WordPress container should use readOnlyRootFilesystem where possible"
+fi
+
+# Test 6: Resource limits and healthchecks (should already exist)
+echo "      - checking resource limits and healthchecks"
+if ! grep -q "resources:" <<< "$wp_manifest"; then
+  fail "WordPress deployment must define resource limits"
+fi
+if ! grep -q "livenessProbe:" <<< "$wp_manifest"; then
+  fail "WordPress deployment must define livenessProbe"
+fi
+if ! grep -q "readinessProbe:" <<< "$wp_manifest"; then
+  fail "WordPress deployment must define readinessProbe"
+fi
+if ! grep -q "startupProbe:" <<< "$wp_manifest"; then
+  fail "WordPress deployment must define startupProbe"
+fi
+
+# Test 7: NetworkPolicy for deny-by-default
+echo "      - checking NetworkPolicy enforcement"
+network_policy_file="src/apps/wordpress/k8s/network-policy.yaml"
+if [ ! -f "$network_policy_file" ]; then
+  fail "WordPress NetworkPolicy does not exist at $network_policy_file"
+fi
+
+wp_network_policy=$(cat "$network_policy_file")
+
+# Check for deny-all policy
+if ! grep -q "default-deny" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must include a default-deny rule"
+fi
+
+# Check for ingress from Traefik (app_net) on port 80
+if ! grep -q "ingress" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must define ingress rules"
+fi
+
+# Check for egress to MariaDB (data_net:3306)
+if ! grep -q "3306" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must allow egress to MariaDB on port 3306"
+fi
+
+# Check for egress to Valkey (data_net:6379)
+if ! grep -q "6379" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must allow egress to Valkey on port 6379"
+fi
+
+# Check for egress to Authentik (app_net:443)
+if ! grep -q "443" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must allow egress to Authentik on port 443"
+fi
+
+# Check for DNS (port 53)
+if ! grep -q "53" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must allow DNS egress on port 53"
+fi
+
+# Test 8: OIDC credentials in make creds output
+echo "      - checking OIDC credentials in consolidated creds"
+consolidated_script="src/scripts/show-credentials.sh"
+if [ ! -f "$consolidated_script" ]; then
+  fail "Consolidated credentials script does not exist"
+fi
+
+creds_content=$(cat "$consolidated_script")
+
+# Check for OIDC secret reference
+if ! grep -q "wordpress-oidc-credentials" <<< "$creds_content"; then
+  fail "Consolidated creds script must reference wordpress-oidc-credentials"
+fi
+
+# Check for OIDC env fallback variables
+oidc_fallback_vars=(
+  "WORDPRESS_OIDC_ISSUER"
+  "WORDPRESS_OIDC_CLIENT_ID"
+  "WORDPRESS_OIDC_CLIENT_SECRET"
+)
+
+for var in "${oidc_fallback_vars[@]}"; do
+  if ! grep -q "$var" <<< "$creds_content"; then
+    fail "Consolidated creds script must include env fallback for: $var"
+  fi
+done
+
+# Test 9: OIDC plugin artifact management
+echo "      - checking OIDC plugin artifact"
+oidc_artifact="src/apps/wordpress/artifacts/daggerhart-openid-connect-generic.3.11.3.zip"
+if [ ! -f "$oidc_artifact" ]; then
+  fail "OIDC plugin artifact does not exist at $oidc_artifact"
+fi
+
+# Check refresh script handles OIDC plugin
+refresh_script="src/apps/wordpress/scripts/refresh-artifacts.sh"
+if [ -f "$refresh_script" ]; then
+  refresh_content=$(cat "$refresh_script")
+  if ! grep -q "openid-connect-generic" <<< "$refresh_content"; then
+    fail "Refresh script must handle OIDC plugin artifact"
+  fi
+fi
+
+# Test 10: WordPress bootstrap behavior preserved
+echo "      - checking WordPress bootstrap behavior"
+bootstrap_script="src/apps/wordpress/bootstrap/seed-wordpress.php"
+if [ -f "$bootstrap_script" ]; then
+  bootstrap_content=$(cat "$bootstrap_script")
+  # Should still use local artifacts
+  if ! grep -q "ARTIFACTS_DIR" <<< "$bootstrap_content"; then
+    fail "WordPress bootstrap should reference ARTIFACTS_DIR for local artifacts"
+  fi
+fi
+
+# Test 11: Verify OIDC secret creation in set-secrets.sh
+echo "      - checking OIDC secret creation"
+set_secrets_script="src/apps/wordpress/scripts/set-secrets.sh"
+if [ -f "$set_secrets_script" ]; then
+  secrets_content=$(cat "$set_secrets_script")
+  if ! grep -q "wordpress-oidc-credentials" <<< "$secrets_content"; then
+    fail "set-secrets.sh must create wordpress-oidc-credentials secret"
+  fi
+fi
+
+# Test 12: OIDC PHP constants bridge in WORDPRESS_CONFIG_EXTRA
+echo "      - checking OIDC PHP constants bridge in WORDPRESS_CONFIG_EXTRA"
+# The WORDPRESS_CONFIG_EXTRA block must define PHP constants that the
+# daggerhart-openid-connect-generic plugin reads at runtime.
+# Without these define() calls the plugin has no IdP config at all.
+manifest_file="src/apps/wordpress/k8s/wordpress.yaml"
+manifest_for_oidc=$(cat "$manifest_file")
+
+oidc_php_constants=(
+  "OIDC_CLIENT_ID"
+  "OIDC_ENDPOINT_LOGIN_URL"
+  "OIDC_ENDPOINT_TOKEN_URL"
+  "OIDC_ENDPOINT_USERINFO_URL"
+  "OIDC_CLIENT_SCOPE"
+)
+
+for constant in "${oidc_php_constants[@]}"; do
+  if ! grep -q "define('${constant}'" <<< "$manifest_for_oidc"; then
+    fail "WORDPRESS_CONFIG_EXTRA in wordpress.yaml is missing PHP constant definition: define('${constant}', ...)"
+  fi
+done
+
+echo "        - All required OIDC PHP constants are defined in WORDPRESS_CONFIG_EXTRA"
+
+# Test 13: OIDC endpoint URLs use Authentik-specific pattern /application/o/
+echo "      - checking OIDC endpoint URLs use Authentik-specific pattern"
+# Authentik uses /application/o/ paths; Keycloak uses /protocol/openid-connect/
+# The endpoints must NOT use Keycloak patterns
+if grep -q "protocol/openid-connect" <<< "$manifest_for_oidc"; then
+  fail "OIDC endpoint URLs use Keycloak pattern (/protocol/openid-connect/). Must use Authentik pattern (/application/o/)"
+fi
+
+# All three endpoint URLs (login, token, userinfo) must reference the Authentik path pattern
+if ! grep -q "/application/o/" <<< "$manifest_for_oidc"; then
+  fail "OIDC endpoint URLs must use Authentik-specific pattern (/application/o/)"
+fi
+
+echo "        - OIDC endpoint URLs use Authentik-specific pattern (/application/o/)"
+
+echo "    - WordPress OIDC authentication contract is valid"

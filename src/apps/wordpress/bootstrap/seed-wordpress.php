@@ -899,16 +899,16 @@ add_filter('wp_nav_menu_objects', static function ($items) {
             continue;
         }
 
-        $url = (string) ($item->url ?? '');
-        if ($url === '#loginpress-login-logout#' || $url === '#kosmos-login-logout#') {
-            if (is_user_logged_in()) {
-                $item->title = 'Logout';
-                $item->url = wp_logout_url(home_url('/'));
-            } else {
-                $item->title = 'Login';
-                $item->url = wp_login_url(kosmos_profile_url());
-            }
-        } elseif (
+         $url = (string) ($item->url ?? '');
+         if ($url === '#loginpress-login-logout#' || $url === '#kosmos-login-logout#') {
+             if (is_user_logged_in()) {
+                 $item->title = 'Logout';
+                 $item->url = wp_logout_url(home_url('/'));
+             } else {
+                 $item->title = 'Login';
+                 $item->url = admin_url('admin-ajax.php?action=openid_connect_authorize');
+             }
+         } elseif (
             $url === '#loginpress-username#'
             || $url === '#loginpress-profile#'
             || str_contains($url, '/wp-admin/profile.php')
