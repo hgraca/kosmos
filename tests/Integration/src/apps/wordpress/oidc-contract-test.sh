@@ -120,9 +120,9 @@ if ! grep -q "6379" <<< "$wp_network_policy"; then
   fail "WordPress NetworkPolicy must allow egress to Valkey on port 6379"
 fi
 
-# Check for egress to Authentik (app_net:443)
-if ! grep -q "443" <<< "$wp_network_policy"; then
-  fail "WordPress NetworkPolicy must allow egress to Authentik on port 443"
+# Check for egress to Traefik (kube-system:8443) for OIDC token exchange (post-DNAT port)
+if ! grep -q "8443" <<< "$wp_network_policy"; then
+  fail "WordPress NetworkPolicy must allow egress to Traefik on port 8443 (post-DNAT HTTPS port via kube-system)"
 fi
 
 # Check for DNS (port 53)

@@ -225,12 +225,12 @@ network_policy="src/apps/wordpress/k8s/network-policy.yaml"
 if [ -f "$network_policy" ]; then
   policy_content=$(cat "$network_policy")
   
-  # Check for egress to Authentik on port 443
+  # Check for egress to Authentik on port 8443 (post-DNAT HTTPS port via Traefik in kube-system)
   if grep -q "authentik" <<< "$policy_content"; then
-    if grep -q "443" <<< "$policy_content"; then
-      echo "        - Network policy allows WordPress to reach Authentik on port 443"
+    if grep -q "8443" <<< "$policy_content"; then
+      echo "        - Network policy allows WordPress to reach Authentik on port 8443 (via Traefik post-DNAT)"
     else
-      fail "Network policy must allow egress to Authentik on port 443"
+      fail "Network policy must allow egress to Authentik on port 8443 (post-DNAT HTTPS port via kube-system Traefik)"
     fi
   else
     fail "Network policy must allow egress to Authentik"

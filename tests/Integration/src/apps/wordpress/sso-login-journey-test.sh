@@ -80,16 +80,19 @@ fi
 
 policy_content=$(cat "$network_policy")
 
-# Check for egress to Authentik on port 443
-if ! grep -q "authentik" <<< "$policy_content"; then
-  fail "NetworkPolicy must allow egress to Authentik"
+# Check for egress to Authentik via Traefik on port 8443
+# Port 8443 is Traefik's actual HTTPS listening port (targetPort websecure).
+# k3s kube-router evaluates NetworkPolicy port matching on the post-DNAT
+# destination port (8443), not the Service port (443).
+if ! grep -q "kube-system" <<< "$policy_content"; then
+  fail "NetworkPolicy must allow egress to kube-system (Traefik) for OIDC token exchange"
 fi
 
-if ! grep -q "443" <<< "$policy_content"; then
-  fail "NetworkPolicy must allow egress to Authentik on port 443"
+if ! grep -q "8443" <<< "$policy_content"; then
+  fail "NetworkPolicy must allow egress to Traefik on port 8443 (post-DNAT port for OIDC token exchange)"
 fi
 
-echo "        - NetworkPolicy allows WordPress to reach Authentik on port 443"
+echo "        - NetworkPolicy allows WordPress to reach Authentik via Traefik on port 8443"
 
 # ============================================================================
 # ACCEPTANCE CRITERIA 2: Integration test coverage validates final successful
