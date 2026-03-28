@@ -906,7 +906,7 @@ add_filter('wp_nav_menu_objects', static function ($items) {
                  $item->url = wp_logout_url(home_url('/'));
              } else {
                  $item->title = 'Login';
-                 $item->url = admin_url('admin-ajax.php?action=openid_connect_authorize');
+                 $item->url = oidcg_get_authentication_url();
              }
          } elseif (
             $url === '#loginpress-username#'

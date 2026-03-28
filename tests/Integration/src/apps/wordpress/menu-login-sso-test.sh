@@ -36,12 +36,13 @@ echo "      - checking Login menu points to OIDC endpoint"
 login_handler_section=$(grep -A 10 "#kosmos-login-logout#" <<< "$seed_content" || true)
 
 if [ -n "$login_handler_section" ]; then
-  # Check if it uses wp_login_url (local credential form) - THIS IS WRONG for SSO
-  if grep -qE "wp_login_url\(" <<< "$login_handler_section"; then
-    # Check if there's also OIDC/authorize endpoint handling - if only wp_login_url, FAIL
-    if ! grep -qE "admin-ajax.*action=.*openid|openid.*authorize" <<< "$login_handler_section"; then
-      fail "Login menu uses wp_login_url() pointing to local wp-login.php. Must use OIDC login endpoint (e.g., admin-ajax.php?action=openid_connect_authorize) to redirect to Authentik."
-    fi
+  # The seed file must use the plugin's public API oidcg_get_authentication_url()
+  # to build the full IdP authorization URL.
+  # Using admin_url('admin-ajax.php?action=openid_connect_authorize') is wrong:
+  # the plugin registers the AJAX action with hyphens (openid-connect-authorize),
+  # so admin-ajax returns 0. The public API function is the correct approach.
+  if ! grep -q "oidcg_get_authentication_url" <<< "$login_handler_section"; then
+    fail "Login menu must use oidcg_get_authentication_url() (the plugin's public API). Using admin-ajax.php?action=openid_connect_authorize causes admin-ajax to return 0 due to hyphen/underscore mismatch."
   fi
 else
   fail "Missing handler for #kosmos-login-logout# marker in menu filter"

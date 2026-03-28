@@ -115,8 +115,13 @@ echo "      - checking deterministic post-login destination configuration"
 # (not dynamically determined at runtime without explicit configuration)
 
 # Check that redirect URL comes from secret (deterministic source)
-if ! grep -q "secretKeyRef" <<< "$redirect_url_check"; then
-  fail "OIDC redirect URL should be sourced from secret for deterministic configuration"
+# The manifest must wire WORDPRESS_OIDC_REDIRECT_URL via secretKeyRef,
+# not a plain value: or value: field.
+# We check $manifest_content (already loaded) for secretKeyRef within
+# a few lines of the WORDPRESS_OIDC_REDIRECT_URL env block.
+redirect_url_secret_block=$(grep -A 5 "WORDPRESS_OIDC_REDIRECT_URL" <<< "$manifest_content" || true)
+if ! grep -q "secretKeyRef" <<< "$redirect_url_secret_block"; then
+  fail "WORDPRESS_OIDC_REDIRECT_URL in wordpress.yaml must use secretKeyRef for deterministic configuration"
 fi
 
 echo "        - Post-login destination is sourced from secret (deterministic)"
