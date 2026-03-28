@@ -138,6 +138,7 @@ else
 endif
 	$(MAKE) .wait-traefik
 	@printf "K3s configs applied\n"
+	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh; fi
 	$(MAKE) creds
 
 info:

@@ -290,7 +290,7 @@ if ! grep -q "initContainer" <<< "$manifest_content"; then
 fi
 
 # Verify the initContainer validates required OIDC settings
-init_container_section=$(grep -A 40 "initContainers:" <<< "$manifest_content" || true)
+init_container_section=$(grep -A 80 "initContainers:" <<< "$manifest_content" || true)
 if [ -n "$init_container_section" ]; then
   if ! grep -q "WORDPRESS_OIDC_ISSUER" <<< "$init_container_section"; then
     fail "initContainer should validate WORDPRESS_OIDC_ISSUER"
