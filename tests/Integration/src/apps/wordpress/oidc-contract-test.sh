@@ -3,6 +3,7 @@
 set -euo pipefail
 
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-.kube/config}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig "$KUBECONFIG_PATH")
 
 fail() {
@@ -320,5 +321,61 @@ fi
 
 echo "        - Backend OIDC endpoints (token, userinfo) use http://authentik (internal HTTP)"
 echo "        - Browser-facing OIDC endpoints (login, logout) use HTTPS via authentik.kosmos.local"
+
+# Test 19: allow_internal_idp is set via seed script (SSRF bypass for internal OIDC token exchange)
+# ============================================================================
+# Rationale (cluster-dns-resolution epic, Task 5):
+#   WordPress's wp_safe_remote_post() blocks requests to internal/private IPs
+#   and bare hostnames, which prevents the openid-connect-generic plugin from
+#   reaching http://authentik for token exchange.
+#
+#   add_filter() is NOT available during wp-config.php load (WordPress core
+#   functions are not yet initialized at that point), so the fix cannot be
+#   done in WORDPRESS_CONFIG_EXTRA. Instead, the seed script sets
+#   allow_internal_idp = 1 in the openid_connect_generic_settings WordPress
+#   option via update_option(), which causes the plugin to use wp_remote_post()
+#   (no SSRF protection) instead of wp_safe_remote_post() for the token endpoint.
+# ============================================================================
+echo "      - checking allow_internal_idp SSRF bypass is set in seed script"
+
+seed_script="src/apps/wordpress/bootstrap/seed-wordpress.php"
+
+if [ ! -f "$seed_script" ]; then
+  fail "Seed script not found at $seed_script"
+fi
+
+if ! grep -q "\$oidcSettings\['allow_internal_idp'\]" "$seed_script"; then
+  fail "$seed_script must set allow_internal_idp = 1 in openid_connect_generic_settings to bypass WordPress SSRF protection for internal OIDC token exchange"
+fi
+
+if ! grep -q "update_option.*openid_connect_generic_settings" "$seed_script"; then
+  fail "$seed_script must call update_option('openid_connect_generic_settings', ...) to persist allow_internal_idp = 1 for the OIDC plugin"
+fi
+
+echo "        - allow_internal_idp SSRF bypass is configured via seed script update_option()"
+
+# Test 19b: allow_internal_idp is actually set to 1 in the live cluster
+echo "      - checking allow_internal_idp is set to 1 in the live WordPress cluster"
+
+wp_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods \
+  -l app.kubernetes.io/name=wordpress \
+  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
+
+if [ -z "$wp_pod" ]; then
+  fail "No WordPress pod found in namespace $KOSMOS_NAMESPACE"
+fi
+
+allow_internal_idp_value="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" \
+  exec "$wp_pod" -- php -r "
+require '/var/www/html/wp-load.php';
+\$s = (array) get_option('openid_connect_generic_settings', []);
+echo isset(\$s['allow_internal_idp']) ? (int)\$s['allow_internal_idp'] : '0';
+" 2>/dev/null || echo "error")"
+
+if [ "$allow_internal_idp_value" != "1" ]; then
+  fail "openid_connect_generic_settings.allow_internal_idp must be 1 in the live cluster (got: '$allow_internal_idp_value') — without it wp_safe_remote_post() blocks http://authentik token exchange"
+fi
+
+echo "        - allow_internal_idp = 1 confirmed in live WordPress cluster"
 
 echo "    - WordPress OIDC authentication contract is valid"

@@ -388,6 +388,13 @@ function ensure_oidc_plugin(): void
     if (!is_plugin_active($pluginFile)) {
         fail_seed('oidc_plugin_not_active');
     }
+
+    // Enable allow_internal_idp so wp_remote_post() (not wp_safe_remote_post()) is used
+    // for the token endpoint — required because the internal hostname `authentik` has no TLD
+    // and resolves to a private cluster IP, which wp_safe_remote_post() blocks by default.
+    $oidcSettings = (array) get_option('openid_connect_generic_settings', []);
+    $oidcSettings['allow_internal_idp'] = 1;
+    update_option('openid_connect_generic_settings', $oidcSettings);
 }
 
 function wordpress_core_installed(): bool
