@@ -255,4 +255,43 @@ if [ -n "$secret_ref_check" ]; then
   fi
 fi
 
+# ============================================================================
+# Test 11: Validate .env.dist has a clarifying comment for WORDPRESS_OIDC_REDIRECT_URL
+#          The variable name is confusing — it is the POST-LOGOUT destination,
+#          NOT the OAuth redirect_uri callback. A comment in .env.dist prevents
+#          future maintainers from misinterpreting the purpose of this variable.
+#          See ARCH-2026-03-28-001 §B and backlog Task 1 acceptance criteria.
+# ============================================================================
+echo "      - checking .env.dist has a clarifying comment for WORDPRESS_OIDC_REDIRECT_URL"
+
+env_dist_file=".env.dist"
+if [ ! -f "$env_dist_file" ]; then
+  fail ".env.dist file does not exist: $env_dist_file"
+fi
+
+# The comment must appear on the same line or on the line immediately above
+# WORDPRESS_OIDC_REDIRECT_URL and must clarify it is the post-logout destination
+# (not the OAuth redirect_uri / callback URL).
+#
+# Acceptable patterns:
+#   # Post-logout destination (NOT the OAuth redirect_uri callback)
+#   WORDPRESS_OIDC_REDIRECT_URL=...
+#   OR:
+#   WORDPRESS_OIDC_REDIRECT_URL=...  # post-logout destination
+
+# Extract up to 2 lines before and including the WORDPRESS_OIDC_REDIRECT_URL line
+redirect_url_context=$(grep -B1 "WORDPRESS_OIDC_REDIRECT_URL" "$env_dist_file" || true)
+
+if [ -z "$redirect_url_context" ]; then
+  fail "WORDPRESS_OIDC_REDIRECT_URL is not present in $env_dist_file"
+fi
+
+# The context (line before + the line itself) must contain a comment explaining
+# this is the post-logout destination, not the OAuth redirect_uri callback
+if ! echo "$redirect_url_context" | grep -qiE "#.*post.?logout|#.*logout.*destination|#.*not.*oauth|#.*not.*redirect.?uri|#.*post.?login.*destination"; then
+  fail ".env.dist must have a comment above or inline with WORDPRESS_OIDC_REDIRECT_URL clarifying it is the post-logout destination, NOT the OAuth redirect_uri callback. Example: '# Post-logout destination (NOT the OAuth redirect_uri callback)'. See ARCH-2026-03-28-001 §B."
+fi
+
+echo "        - .env.dist has a clarifying comment for WORDPRESS_OIDC_REDIRECT_URL"
+
 echo "    - WordPress post-login destination to Authentik dashboard is valid"

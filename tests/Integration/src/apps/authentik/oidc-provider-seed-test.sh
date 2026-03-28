@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  echo "AUTHENTIK OIDC PROVIDER SEED TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating authentik OIDC provider seed script"
+
+SEED_SCRIPT="src/apps/authentik/scripts/seed.sh"
+ENV_DIST_FILE=".env.dist"
+
+# ============================================================================
+# (a) Script exists and is executable
+# ============================================================================
+echo "      - (a) checking seed script exists and is executable"
+if [ ! -f "$SEED_SCRIPT" ]; then
+  fail "Authentik seed script does not exist: $SEED_SCRIPT"
+fi
+
+if [ ! -x "$SEED_SCRIPT" ]; then
+  fail "Authentik seed script is not executable: $SEED_SCRIPT"
+fi
+
+seed_content=$(cat "$SEED_SCRIPT")
+
+# ============================================================================
+# (b) References correct API endpoints
+# ============================================================================
+echo "      - (b) checking seed script references correct Authentik API endpoints"
+
+if ! grep -q "/api/v3/providers/oauth2/" <<< "$seed_content"; then
+  fail "Seed script must reference the OAuth2 providers API endpoint: /api/v3/providers/oauth2/"
+fi
+
+if ! grep -q "/api/v3/core/applications/" <<< "$seed_content"; then
+  fail "Seed script must reference the core applications API endpoint: /api/v3/core/applications/"
+fi
+
+if ! grep -q "/api/v3/flows/instances/" <<< "$seed_content"; then
+  fail "Seed script must reference the flows instances API endpoint: /api/v3/flows/instances/"
+fi
+
+if ! grep -q "/api/v3/propertymappings/" <<< "$seed_content"; then
+  fail "Seed script must reference the property mappings API endpoint: /api/v3/propertymappings/"
+fi
+
+# ============================================================================
+# (c) Uses AUTHENTIK_BOOTSTRAP_TOKEN for auth
+# ============================================================================
+echo "      - (c) checking seed script uses AUTHENTIK_BOOTSTRAP_TOKEN for API authentication"
+
+if ! grep -q "AUTHENTIK_BOOTSTRAP_TOKEN" <<< "$seed_content"; then
+  fail "Seed script must use AUTHENTIK_BOOTSTRAP_TOKEN for Authentik API authentication"
+fi
+
+# Ensure token is used in Authorization header (Bearer token pattern)
+if ! grep -q "Authorization.*Bearer.*AUTHENTIK_BOOTSTRAP_TOKEN\|Authorization.*AUTHENTIK_BOOTSTRAP_TOKEN\|AUTHENTIK_BOOTSTRAP_TOKEN.*Authorization" <<< "$seed_content"; then
+  fail "Seed script must pass AUTHENTIK_BOOTSTRAP_TOKEN as a Bearer token in the Authorization header"
+fi
+
+# ============================================================================
+# (d) Idempotency — checks for existing provider/application before creating
+#     Must use exact match filters: ?name=wordpress and ?slug=wordpress
+#     NOT ?search= (broad text search causes false positives)
+# ============================================================================
+echo "      - (d) checking idempotency guards use exact-match filters (?name= and ?slug=)"
+
+if ! grep -q "?name=wordpress\|?name=wordpress" <<< "$seed_content"; then
+  fail "Seed script must check for existing OAuth2 Provider using exact name filter: ?name=wordpress (NOT ?search=)"
+fi
+
+if ! grep -q "?slug=wordpress\|?slug=wordpress" <<< "$seed_content"; then
+  fail "Seed script must check for existing Application using exact slug filter: ?slug=wordpress (NOT ?search=)"
+fi
+
+# Guard against using broad ?search= parameter (would cause false positives)
+if grep -q "?search=wordpress\|search=wordpress" <<< "$seed_content"; then
+  fail "Seed script must NOT use ?search=wordpress — this is a broad text search that may return false positives (e.g., wordpress-staging). Use ?name=wordpress for the provider and ?slug=wordpress for the application."
+fi
+
+# ============================================================================
+# (e) Reads WORDPRESS_OIDC_CLIENT_ID and WORDPRESS_OIDC_CLIENT_SECRET from env
+# ============================================================================
+echo "      - (e) checking seed script reads OIDC credentials from environment variables"
+
+if ! grep -q "WORDPRESS_OIDC_CLIENT_ID" <<< "$seed_content"; then
+  fail "Seed script must read WORDPRESS_OIDC_CLIENT_ID from environment"
+fi
+
+if ! grep -q "WORDPRESS_OIDC_CLIENT_SECRET" <<< "$seed_content"; then
+  fail "Seed script must read WORDPRESS_OIDC_CLIENT_SECRET from environment"
+fi
+
+# ============================================================================
+# (f) Uses application slug 'wordpress'
+# ============================================================================
+echo "      - (f) checking seed script uses application slug 'wordpress'"
+
+if ! grep -q '"slug".*"wordpress"\|slug.*wordpress\|wordpress.*slug' <<< "$seed_content"; then
+  fail "Seed script must use the application slug 'wordpress' when creating the Authentik Application"
+fi
+
+# ============================================================================
+# (g) Waits for both deployment/authentik AND deployment/authentik-worker rollout
+# ============================================================================
+echo "      - (g) checking seed script waits for both authentik and authentik-worker rollout"
+
+if ! grep -q "rollout status.*deployment/authentik\|deployment/authentik.*rollout status" <<< "$seed_content"; then
+  fail "Seed script must wait for deployment/authentik rollout status before calling the API"
+fi
+
+if ! grep -q "rollout status.*deployment/authentik-worker\|deployment/authentik-worker.*rollout status" <<< "$seed_content"; then
+  fail "Seed script must wait for deployment/authentik-worker rollout status — server-only readiness can leave flow processing incomplete (MEMORY: 2026-03-25)"
+fi
+
+# ============================================================================
+# (h) Includes both redirect URIs: kosmos.local AND www.kosmos.local
+#     Both are required because WordPress siteurl is www.kosmos.local but both
+#     hostnames are valid ingress targets (ARCH-2026-03-28-001 §Q4)
+# ============================================================================
+echo "      - (h) checking seed script includes both redirect URIs (kosmos.local and www.kosmos.local)"
+
+if ! grep -q "kosmos.local/wp-admin/admin-ajax.php" <<< "$seed_content"; then
+  fail "Seed script must include the OIDC redirect URI for kosmos.local: https://kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"
+fi
+
+if ! grep -q "www.kosmos.local/wp-admin/admin-ajax.php" <<< "$seed_content"; then
+  fail "Seed script must include the OIDC redirect URI for www.kosmos.local: https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize — WordPress siteurl is set to www.kosmos.local and the OIDC plugin derives redirect_uri from admin_url()"
+fi
+
+# The redirect URI action name must use hyphens, not underscores
+# (MEMORY: 2026-03-28 — the openid-connect-generic plugin registers the AJAX action with hyphens)
+if grep -q "action=openid_connect_authorize" <<< "$seed_content"; then
+  fail "Redirect URI action name must use hyphens: action=openid-connect-authorize (NOT underscores: action=openid_connect_authorize). The openid-connect-generic plugin registers its AJAX handler with hyphens."
+fi
+
+if ! grep -q "action=openid-connect-authorize" <<< "$seed_content"; then
+  fail "Redirect URI must use the correct action name with hyphens: action=openid-connect-authorize"
+fi
+
+# ============================================================================
+# (i) Does NOT use curl -k or --insecure
+#     TLS validation must not be suppressed — mkcert CA is in host trust store
+# ============================================================================
+echo "      - (i) checking seed script does NOT use curl -k or --insecure"
+
+if grep -q "curl -k \|curl.*--insecure\| -k " <<< "$seed_content"; then
+  fail "Seed script must NOT use 'curl -k' or '--insecure'. TLS certificate errors must surface as real configuration failures (missing mkcert CA, stale CA, DNS issue). See ARCH-2026-03-28-001 §Q1."
+fi
+
+# ============================================================================
+# (j) Guards for jq and curl availability
+# ============================================================================
+echo "      - (j) checking seed script guards for jq and curl availability"
+
+if ! grep -q "command -v jq\|which jq\|type jq" <<< "$seed_content"; then
+  fail "Seed script must guard for 'jq' availability at the top, failing with a clear error if missing"
+fi
+
+if ! grep -q "command -v curl\|which curl\|type curl" <<< "$seed_content"; then
+  fail "Seed script must guard for 'curl' availability at the top, failing with a clear error if missing"
+fi
+
+# ============================================================================
+# Additional: set -euo pipefail safety
+# ============================================================================
+echo "      - checking seed script uses set -euo pipefail"
+
+if ! grep -q "set -euo pipefail" <<< "$seed_content"; then
+  fail "Seed script must use 'set -euo pipefail' for safety"
+fi
+
+# ============================================================================
+# Additional: Uses property mappings (scope lookup)
+#             Without property_mappings the OIDC token contains only 'sub'
+# ============================================================================
+echo "      - checking seed script includes property_mappings (scope lookup)"
+
+if ! grep -q "scope_name\|property_mappings\|openid.*email.*profile\|scope.*openid" <<< "$seed_content"; then
+  fail "Seed script must look up and include OIDC property mappings (scope_name: openid, email, profile). Omitting property_mappings creates a Provider with no claims beyond 'sub'. See ARCH-2026-03-28-001 §Q3."
+fi
+
+# ============================================================================
+# Additional: Handles the optional invalidation flow gracefully (does not fail)
+# ============================================================================
+echo "      - checking seed script handles optional invalidation flow"
+
+if ! grep -q "invalidation-flow\|invalidation_flow\|provider-invalidation" <<< "$seed_content"; then
+  fail "Seed script must look up 'default-provider-invalidation-flow' and handle the case where it does not exist (log warning and proceed). See backlog Task 1 step 2."
+fi
+
+# ============================================================================
+# Additional: Verifies DNS resolution before polling health endpoint
+# ============================================================================
+echo "      - checking seed script includes DNS resolution check"
+
+if ! grep -q "getent hosts\|host authentik\|nslookup\|dig " <<< "$seed_content"; then
+  fail "Seed script must verify 'authentik.kosmos.local' resolves before polling the health endpoint. See ARCH-2026-03-28-001 §Q1."
+fi
+
+# ============================================================================
+# Additional: Polls Authentik health endpoint through ingress
+# ============================================================================
+echo "      - checking seed script polls Authentik health endpoint through ingress"
+
+if ! grep -q "health/ready\|/-/health/" <<< "$seed_content"; then
+  fail "Seed script must poll https://authentik.kosmos.local/-/health/ready/ through the ingress after rollout completes. See ARCH-2026-03-28-001 §Q2."
+fi
+
+echo "    - authentik OIDC provider seed script is valid"

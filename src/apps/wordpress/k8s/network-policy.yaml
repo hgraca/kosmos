@@ -63,10 +63,12 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
+    # OIDC token exchange to authentik goes through Traefik (kube-system:443),
+    # not directly to the authentik pod (which listens on port 9000/80, not 443).
     - to:
-        - podSelector:
+        - namespaceSelector:
             matchLabels:
-              app.kubernetes.io/name: authentik
+              kubernetes.io/metadata.name: kube-system
       ports:
         - protocol: TCP
           port: 443
