@@ -138,38 +138,36 @@ authentik_api() {
 # ============================================================================
 # Step 1: Get authorization flow UUID
 # ============================================================================
-echo "  [authentik/seed] Step 1: Looking up default-authorization-flow..."
-auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-authorization-flow")
+echo "  [authentik/seed] Step 1: Looking up default-provider-authorization-implicit-consent..."
+auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent")
 auth_flow_pk=$(echo "$auth_flow_response" | jq -r '.results[0].pk // empty')
 
 if [ -z "$auth_flow_pk" ]; then
-  fail "Could not find authorization flow with slug 'default-authorization-flow'. Response: $auth_flow_response"
+  fail "Could not find authorization flow with slug 'default-provider-authorization-implicit-consent'. Response: $auth_flow_response"
 fi
 
 echo "  [authentik/seed] Authorization flow PK: $auth_flow_pk"
 
 # ============================================================================
-# Step 2: Get invalidation flow UUID (optional)
+# Step 2: Get invalidation flow UUID (required by Authentik 2025.x API)
 # ============================================================================
 echo "  [authentik/seed] Step 2: Looking up default-provider-invalidation-flow..."
 invalidation_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-invalidation-flow")
-invalidation_flow_count=$(echo "$invalidation_flow_response" | jq '.results | length')
-invalidation_flow_pk=""
+invalidation_flow_pk=$(echo "$invalidation_flow_response" | jq -r '.results[0].pk // empty')
 
-if [ "$invalidation_flow_count" -eq 0 ]; then
-  echo "  [authentik/seed] WARNING: default-provider-invalidation-flow not found, proceeding without invalidation_flow"
-else
-  invalidation_flow_pk=$(echo "$invalidation_flow_response" | jq -r '.results[0].pk')
-  echo "  [authentik/seed] Invalidation flow PK: $invalidation_flow_pk"
+if [ -z "$invalidation_flow_pk" ]; then
+  fail "Could not find invalidation flow with slug 'default-provider-invalidation-flow'. Response: $invalidation_flow_response"
 fi
+
+echo "  [authentik/seed] Invalidation flow PK: $invalidation_flow_pk"
 
 # ============================================================================
 # Step 3: Get OIDC scope property_mappings (openid, email, profile)
-#         Endpoint: /api/v3/propertymappings/scope/
+#         Endpoint: /api/v3/propertymappings/provider/scope/
 #         Filter by scope_name to retrieve UUIDs for token claims
 # ============================================================================
 echo "  [authentik/seed] Step 3: Looking up OIDC scope property mappings..."
-scope_response=$(authentik_api GET "/api/v3/propertymappings/scope/?scope_name__in=openid,email,profile")
+scope_response=$(authentik_api GET "/api/v3/propertymappings/provider/scope/?scope_name__in=openid,email,profile")
 scope_count=$(echo "$scope_response" | jq '.results | length')
 
 if [ "$scope_count" -lt 3 ]; then
@@ -197,52 +195,34 @@ else
   # ============================================================================
   echo "  [authentik/seed] Step 5: Creating OAuth2 Provider 'wordpress'..."
 
+  # redirect_uris must be an array of {matching_mode, url} objects (Authentik 2025.x API).
   # Both redirect URIs are required: kosmos.local for direct access and
   # www.kosmos.local because WordPress siteurl is www.kosmos.local and the
   # openid-connect-generic plugin derives redirect_uri from admin_url().
   # The action name uses hyphens (openid-connect-authorize) as registered
   # by the openid-connect-generic plugin's AJAX handler — NOT underscores.
-  redirect_uris=$'https://kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize\nhttps://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize'
-
-  if [ -n "$invalidation_flow_pk" ]; then
-    provider_payload=$(jq -n \
-      --arg name "wordpress" \
-      --arg auth_flow "$auth_flow_pk" \
-      --arg inv_flow "$invalidation_flow_pk" \
-      --arg client_type "confidential" \
-      --arg client_id "$WORDPRESS_OIDC_CLIENT_ID" \
-      --arg client_secret "$WORDPRESS_OIDC_CLIENT_SECRET" \
-      --arg redirect_uris "$redirect_uris" \
-      --argjson property_mappings "$scope_uuids" \
-      '{
-        name: $name,
-        authorization_flow: $auth_flow,
-        invalidation_flow: $inv_flow,
-        client_type: $client_type,
-        client_id: $client_id,
-        client_secret: $client_secret,
-        redirect_uris: $redirect_uris,
-        property_mappings: $property_mappings
-      }')
-  else
-    provider_payload=$(jq -n \
-      --arg name "wordpress" \
-      --arg auth_flow "$auth_flow_pk" \
-      --arg client_type "confidential" \
-      --arg client_id "$WORDPRESS_OIDC_CLIENT_ID" \
-      --arg client_secret "$WORDPRESS_OIDC_CLIENT_SECRET" \
-      --arg redirect_uris "$redirect_uris" \
-      --argjson property_mappings "$scope_uuids" \
-      '{
-        name: $name,
-        authorization_flow: $auth_flow,
-        client_type: $client_type,
-        client_id: $client_id,
-        client_secret: $client_secret,
-        redirect_uris: $redirect_uris,
-        property_mappings: $property_mappings
-      }')
-  fi
+  # invalidation_flow is required (not optional) in Authentik 2025.x API.
+  provider_payload=$(jq -n \
+    --arg name "wordpress" \
+    --arg auth_flow "$auth_flow_pk" \
+    --arg inv_flow "$invalidation_flow_pk" \
+    --arg client_type "confidential" \
+    --arg client_id "$WORDPRESS_OIDC_CLIENT_ID" \
+    --arg client_secret "$WORDPRESS_OIDC_CLIENT_SECRET" \
+    --argjson property_mappings "$scope_uuids" \
+    '{
+      name: $name,
+      authorization_flow: $auth_flow,
+      invalidation_flow: $inv_flow,
+      client_type: $client_type,
+      client_id: $client_id,
+      client_secret: $client_secret,
+      redirect_uris: [
+        {matching_mode: "strict", url: "https://kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"},
+        {matching_mode: "strict", url: "https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"}
+      ],
+      property_mappings: $property_mappings
+    }')
 
   create_provider_response=$(authentik_api POST "/api/v3/providers/oauth2/" "$provider_payload")
   provider_pk=$(echo "$create_provider_response" | jq -r '.pk // empty')
