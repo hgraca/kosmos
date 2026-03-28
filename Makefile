@@ -177,6 +177,10 @@ recover-authentik-login:
 	@if [ ! -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then printf "Missing Authentik login recovery script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh
 
+reset-credentials:
+	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/reset-credentials.sh
+
 mcps:
 	@if [ ! -x ".ai/scripts/start_mcp_servers.sh" ]; then printf "Missing MCP startup script at .ai/scripts/start_mcp_servers.sh\n"; exit 1; fi
 	@.ai/scripts/start_mcp_servers.sh
