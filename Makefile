@@ -54,7 +54,7 @@ wait-ready:
 	$(MAKE) .cluster-health-check || true; \
 	exit 1
 
-test: integration
+test: integration e2e
 
 artifacts:
 ifeq ($(strip $(APP)),)
@@ -97,6 +97,16 @@ else
 	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
 	@printf -- "- %s\n" "$(FILE)"
 	@bash "$(FILE)"
+endif
+
+e2e:
+	@printf "\n==> Running e2e tests\n"
+	@cd tests/e2e && npx playwright install chromium --with-deps 2>/dev/null || true
+ifeq ($(strip $(FILE)),)
+	@cd tests/e2e && npx playwright test
+else
+	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
+	@cd tests/e2e && npx playwright test $(FILE)
 endif
 
 down:

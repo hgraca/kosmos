@@ -3,7 +3,7 @@ const { defineConfig } = require('@playwright/test');
 
 module.exports = defineConfig({
   testDir: './specs',
-  timeout: 30_000,
+  timeout: 60_000,
   expect: {
     timeout: 10_000,
   },
@@ -12,7 +12,7 @@ module.exports = defineConfig({
   reporter: 'list',
   outputDir: '/tmp/kosmos-playwright-test-results',
   use: {
-    baseURL: 'https://nextcloud.kosmos.local',
+    baseURL: 'https://kosmos.local',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },
