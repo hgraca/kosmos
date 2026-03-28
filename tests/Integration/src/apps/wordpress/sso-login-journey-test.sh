@@ -80,22 +80,24 @@ fi
 
 policy_content=$(cat "$network_policy")
 
-# Check for egress to Authentik directly on port 80 (internal HTTP).
+# Check for egress to Authentik directly on port 9000 (post-DNAT container port).
 # Backend OIDC calls (token, userinfo) now use http://authentik (kosmos namespace)
 # instead of routing through Traefik HTTPS — this avoids the mkcert CA trust problem.
-# Use awk to inspect only the egress section, so the ingress port 80 rule does not
+# The Authentik Service maps port 80 → targetPort 9000; k3s kube-router evaluates
+# NetworkPolicy egress on the post-DNAT destination port (9000), not the Service port (80).
+# Use awk to inspect only the egress section, so WordPress's own ingress port 80 does not
 # produce a false positive.
 if ! awk '
-  BEGIN { in_egress=0; found_authentik=0; found_80=0 }
+  BEGIN { in_egress=0; found_authentik=0; found_9000=0 }
   /^[[:space:]]*egress:/ { in_egress=1 }
   in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
-  in_egress && /port:[[:space:]]*80/ { found_80=1 }
-  END { exit !(found_authentik && found_80) }
+  in_egress && /port:[[:space:]]*9000/ { found_9000=1 }
+  END { exit !(found_authentik && found_9000) }
 ' "$network_policy"; then
-  fail "NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 80 (internal HTTP — backend OIDC token exchange uses http://authentik, bypassing Traefik)"
+  fail "NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 9000 (post-DNAT container port — Authentik Service maps 80 → 9000, and k3s kube-router evaluates egress on the post-DNAT port)"
 fi
 
-echo "        - NetworkPolicy allows WordPress to reach Authentik directly on port 80 (internal HTTP)"
+echo "        - NetworkPolicy allows WordPress to reach Authentik directly on port 9000 (post-DNAT container port, Service maps 80 → 9000)"
 
 # ============================================================================
 # ACCEPTANCE CRITERIA 2: Integration test coverage validates final successful

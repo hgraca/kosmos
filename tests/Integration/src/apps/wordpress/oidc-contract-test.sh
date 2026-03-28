@@ -120,17 +120,19 @@ if ! grep -q "6379" <<< "$wp_network_policy"; then
   fail "WordPress NetworkPolicy must allow egress to Valkey on port 6379"
 fi
 
-# Check for egress to Authentik pod on port 80 for OIDC token exchange (internal HTTP).
-# Use awk to inspect only the egress section so the ingress port-80 rule does not
-# produce a false positive — the Traefik → WordPress ingress also uses port 80.
+# Check for egress to Authentik pod on port 9000 (post-DNAT) for OIDC token exchange (internal HTTP).
+# The Authentik Service maps port 80 → targetPort 9000 (container port). K3s kube-router
+# evaluates NetworkPolicy egress on the post-DNAT destination port (9000), not the Service
+# port (80). Use awk to inspect only the egress section so WordPress's own ingress port 80
+# does not produce a false positive.
 if ! awk '
-  BEGIN { in_egress=0; found_authentik=0; found_80=0 }
+  BEGIN { in_egress=0; found_authentik=0; found_9000=0 }
   /^[[:space:]]*egress:/ { in_egress=1 }
   in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
-  in_egress && /port:[[:space:]]*80/ { found_80=1 }
-  END { exit !(found_authentik && found_80) }
+  in_egress && /port:[[:space:]]*9000/ { found_9000=1 }
+  END { exit !(found_authentik && found_9000) }
 ' "$network_policy_file"; then
-  fail "WordPress NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 80 for internal OIDC token exchange (http://authentik). Backend OIDC calls (token, userinfo) bypass Traefik."
+  fail "WordPress NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 9000 (post-DNAT container port) for internal OIDC token exchange (http://authentik). The Authentik Service maps 80 → 9000; k3s kube-router evaluates egress on the post-DNAT port, so port 80 is silently ignored."
 fi
 
 # Check for DNS (port 53)
@@ -279,10 +281,11 @@ fi
 # ============================================================================
 # Rationale (cluster-dns-resolution epic, Task 3):
 #   WordPress server-side OIDC calls (token, userinfo) must use internal
-#   Kubernetes service DNS http://authentik (port 80, kosmos namespace) to
-#   avoid the mkcert CA trust problem. Browser-facing calls (authorize, logout)
-#   stay on https://authentik.kosmos.local because those redirects are handled
-#   by the user's browser, which already trusts the mkcert CA.
+#   Kubernetes service DNS http://authentik (container port 9000, kosmos
+#   namespace — Service maps 80→9000, post-DNAT matching) to avoid the mkcert
+#   CA trust problem. Browser-facing calls (authorize, logout) stay on
+#   https://authentik.kosmos.local because those redirects are handled by the
+#   user's browser, which already trusts the mkcert CA.
 # ============================================================================
 echo "      - checking OIDC endpoint URL split: backend=internal HTTP, browser=HTTPS"
 

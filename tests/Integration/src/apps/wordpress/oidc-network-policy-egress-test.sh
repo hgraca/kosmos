@@ -19,38 +19,43 @@ np_content=$(cat "$NETWORK_POLICY_FILE")
 
 # ============================================================================
 # Test 1: The OIDC token exchange egress rule targets the Authentik pod
-#         directly in the kosmos namespace on port 80 (internal HTTP).
+#         directly in the kosmos namespace on port 9000 (post-DNAT container port).
 #
-# Rationale (cluster-dns-resolution epic, Task 3):
-#   WordPress backend server-to-server OIDC calls (token, userinfo) now use
-#   internal Kubernetes service DNS: http://authentik (port 80, same namespace).
+# Rationale (cluster-dns-resolution epic, Task 4):
+#   WordPress backend server-to-server OIDC calls (token, userinfo) use
+#   internal Kubernetes service DNS: http://authentik (kosmos namespace).
 #   This bypasses Traefik and the mkcert TLS trust problem entirely.
 #
-#   WHY port 80 and not 8443:
-#   The Authentik service in the kosmos namespace exposes port 80, which maps
-#   to the Authentik container's listening port (9000). There is no TLS
-#   termination needed for in-cluster pod-to-pod communication. The OIDC
-#   token exchange (POST /application/o/token/) goes:
-#     WordPress pod → Authentik Service (kosmos:80) → Authentik pod (9000)
+#   WHY port 9000 and not port 80:
+#   K3s kube-router evaluates NetworkPolicy egress port matching on the
+#   **post-DNAT destination port**, not the Kubernetes Service port.
+#   The Authentik Service maps port 80 → targetPort 9000 (the container's
+#   actual listening port). After DNAT, the packet's destination port is 9000,
+#   so the egress rule must allow port 9000 — allowing port 80 is silently
+#   ignored by kube-router.
+#
+#   The OIDC token exchange (POST /application/o/token/) goes:
+#     WordPress pod → Authentik Service (kosmos:80) --DNAT--> Authentik pod (:9000)
 #
 #   Browser-facing calls (authorize, logout) still go through
 #   https://authentik.kosmos.local (Traefik), but those are handled by the
 #   user's browser — not by WordPress server-side code.
 # ============================================================================
-echo "      - checking egress rule targets Authentik pod (kosmos namespace) on port 80 for OIDC token exchange"
+echo "      - checking egress rule targets Authentik pod (kosmos namespace) on port 9000 (post-DNAT) for OIDC token exchange"
 
-# The policy must allow egress to the Authentik pod on port 80
+# The policy must allow egress to the Authentik pod on port 9000 (post-DNAT container port).
+# The Authentik Service maps 80 → 9000; kube-router matches on post-DNAT port 9000.
 if ! awk '
-  BEGIN { in_egress=0; found_authentik=0; found_80=0 }
+  BEGIN { in_egress=0; found_authentik=0; found_9000=0 }
   /^[[:space:]]*egress:/ { in_egress=1 }
   in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
-  in_egress && /port:[[:space:]]*80/ { found_80=1 }
-  END { exit !(found_authentik && found_80) }
+  in_egress && /port:[[:space:]]*9000/ { found_9000=1 }
+  END { exit !(found_authentik && found_9000) }
 ' "$NETWORK_POLICY_FILE"; then
-  fail "WordPress network policy must have an egress rule targeting app.kubernetes.io/name: authentik on port 80. The OIDC token exchange (POST /application/o/token/) goes directly to the Authentik Service in the kosmos namespace via internal HTTP — not through Traefik. Port 80 is the Authentik Service port (maps to container port 9000)."
+  fail "WordPress network policy must have an egress rule targeting app.kubernetes.io/name: authentik on port 9000 (post-DNAT). The OIDC token exchange (POST /application/o/token/) goes directly to the Authentik pod in the kosmos namespace. The Authentik Service maps port 80 → targetPort 9000; k3s kube-router evaluates egress on the post-DNAT port (9000), so port 80 is silently ignored."
 fi
 
-echo "        - egress rule for Authentik pod on port 80 is present"
+echo "        - egress rule for Authentik pod on port 9000 (post-DNAT container port) is present"
 
 # ============================================================================
 # Test 2: The egress rule for OIDC must NOT target kube-system:8443.
@@ -106,7 +111,7 @@ if awk '
     exit !found_bad_rule
   }
 ' "$NETWORK_POLICY_FILE"; then
-  fail "WordPress network policy still has an egress rule targeting kube-system on port 8443. This rule was required for OIDC token exchange via Traefik HTTPS, but has been superseded: backend OIDC calls now use http://authentik (port 80, kosmos namespace) directly. Remove the kube-system:8443 egress rule."
+  fail "WordPress network policy still has an egress rule targeting kube-system on port 8443. This rule was required for OIDC token exchange via Traefik HTTPS, but has been superseded: backend OIDC calls now use http://authentik (container port 9000 via Service port 80, kosmos namespace) directly. Remove the kube-system:8443 egress rule."
 fi
 
 echo "        - no egress rule targeting kube-system on port 8443 (old HTTPS path correctly removed)"

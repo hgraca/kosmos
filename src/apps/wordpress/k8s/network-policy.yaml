@@ -64,15 +64,18 @@ spec:
         - protocol: TCP
           port: 6379
     # OIDC token exchange (token + userinfo) goes directly to the Authentik
-    # pod via internal HTTP (http://authentik:80), bypassing Traefik.
+    # pod via internal HTTP (http://authentik), bypassing Traefik.
     # This avoids TLS certificate trust issues inside the container.
+    # The Authentik Service maps port 80 → targetPort 9000 (container port).
+    # k3s kube-router evaluates egress on the post-DNAT destination port,
+    # so we must allow port 9000 (the actual container port), not port 80.
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: authentik
       ports:
         - protocol: TCP
-          port: 80
+          port: 9000
     - to:
         - namespaceSelector:
             matchLabels:
