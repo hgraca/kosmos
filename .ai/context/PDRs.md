@@ -7,3 +7,7 @@
 ## 2026-03-25
 
 - Any app added to the stack that introduces credentials must be represented in consolidated `make creds` output, implemented via `src/scripts/show-credentials.sh` with secret-first and env-fallback behavior, and covered by `tests/Integration/platform/consolidated-credentials-target-test.sh`.
+
+## 2026-03-28
+
+- Before declaring any implementation task finished, `make apply` must be run and must complete without errors. Manifest-level test passes alone are insufficient — the runtime deployment must succeed.
