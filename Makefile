@@ -138,6 +138,8 @@ else
 endif
 	$(MAKE) .wait-traefik
 	@printf "K3s configs applied\n"
+	$(MAKE) creds
+
 info:
 	echo "======"
 	echo

@@ -92,6 +92,11 @@ else
   authentik_bootstrap_password="$authentik_bootstrap_password_fallback"
 fi
 
+printf 'Service URLs:\n'
+printf '  WordPress:         https://kosmos.local\n'
+printf '  Authentik:         https://authentik.kosmos.local\n'
+printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
+printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
 
