@@ -120,9 +120,17 @@ if ! grep -q "6379" <<< "$wp_network_policy"; then
   fail "WordPress NetworkPolicy must allow egress to Valkey on port 6379"
 fi
 
-# Check for egress to Traefik (kube-system:8443) for OIDC token exchange (post-DNAT port)
-if ! grep -q "8443" <<< "$wp_network_policy"; then
-  fail "WordPress NetworkPolicy must allow egress to Traefik on port 8443 (post-DNAT HTTPS port via kube-system)"
+# Check for egress to Authentik pod on port 80 for OIDC token exchange (internal HTTP).
+# Use awk to inspect only the egress section so the ingress port-80 rule does not
+# produce a false positive — the Traefik → WordPress ingress also uses port 80.
+if ! awk '
+  BEGIN { in_egress=0; found_authentik=0; found_80=0 }
+  /^[[:space:]]*egress:/ { in_egress=1 }
+  in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
+  in_egress && /port:[[:space:]]*80/ { found_80=1 }
+  END { exit !(found_authentik && found_80) }
+' "$network_policy_file"; then
+  fail "WordPress NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 80 for internal OIDC token exchange (http://authentik). Backend OIDC calls (token, userinfo) bypass Traefik."
 fi
 
 # Check for DNS (port 53)
@@ -266,5 +274,48 @@ echo "      - checking fix-permissions has resource limits"
 if ! grep -q "resources:" <<< "$fix_perms_block"; then
   fail "fix-permissions initContainer must define resource limits"
 fi
+
+# Test 18: Backend OIDC endpoint URLs use internal HTTP; browser-facing endpoints use HTTPS
+# ============================================================================
+# Rationale (cluster-dns-resolution epic, Task 3):
+#   WordPress server-side OIDC calls (token, userinfo) must use internal
+#   Kubernetes service DNS http://authentik (port 80, kosmos namespace) to
+#   avoid the mkcert CA trust problem. Browser-facing calls (authorize, logout)
+#   stay on https://authentik.kosmos.local because those redirects are handled
+#   by the user's browser, which already trusts the mkcert CA.
+# ============================================================================
+echo "      - checking OIDC endpoint URL split: backend=internal HTTP, browser=HTTPS"
+
+# OIDC_ENDPOINT_TOKEN_URL must use http://authentik (internal, no TLS)
+if ! grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_TOKEN_URL in WORDPRESS_CONFIG_EXTRA must use http://authentik (internal Kubernetes DNS) — NOT https://authentik.kosmos.local. Backend server-to-server calls must bypass Traefik to avoid mkcert CA trust problems."
+fi
+
+# OIDC_ENDPOINT_USERINFO_URL must use http://authentik (internal, no TLS)
+if ! grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_USERINFO_URL in WORDPRESS_CONFIG_EXTRA must use http://authentik (internal Kubernetes DNS) — NOT https://authentik.kosmos.local. Backend server-to-server calls must bypass Traefik to avoid mkcert CA trust problems."
+fi
+
+# OIDC_ENDPOINT_LOGIN_URL must use https://authentik.kosmos.local (browser-facing)
+if ! grep -q "define('OIDC_ENDPOINT_LOGIN_URL'.*https://\|define('OIDC_ENDPOINT_LOGIN_URL'.*oidc_issuer" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_LOGIN_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (browser-facing redirect to Authentik authorize endpoint)"
+fi
+
+# OIDC_ENDPOINT_LOGOUT_URL must use https://authentik.kosmos.local (browser-facing)
+if ! grep -q "define('OIDC_ENDPOINT_LOGOUT_URL'.*https://\|define('OIDC_ENDPOINT_LOGOUT_URL'.*oidc_issuer" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_LOGOUT_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (browser-facing redirect to Authentik end-session endpoint)"
+fi
+
+# Confirm token and userinfo do NOT go through the HTTPS issuer (no Traefik path)
+if grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_TOKEN_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_TOKEN_URL must NOT use the HTTPS issuer URL. It must use http://authentik (internal HTTP) to avoid Traefik and the mkcert CA trust problem."
+fi
+
+if grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_USERINFO_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_USERINFO_URL must NOT use the HTTPS issuer URL. It must use http://authentik (internal HTTP) to avoid Traefik and the mkcert CA trust problem."
+fi
+
+echo "        - Backend OIDC endpoints (token, userinfo) use http://authentik (internal HTTP)"
+echo "        - Browser-facing OIDC endpoints (login, logout) use HTTPS via authentik.kosmos.local"
 
 echo "    - WordPress OIDC authentication contract is valid"

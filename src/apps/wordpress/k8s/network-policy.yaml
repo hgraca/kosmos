@@ -63,17 +63,16 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
-    # OIDC token exchange to authentik goes through Traefik in kube-system.
-    # Port 8443 is Traefik's actual HTTPS listening port (targetPort websecure).
-    # k3s kube-router evaluates NetworkPolicy port matching on the post-DNAT
-    # destination port (8443), not the Service port (443).
+    # OIDC token exchange (token + userinfo) goes directly to the Authentik
+    # pod via internal HTTP (http://authentik:80), bypassing Traefik.
+    # This avoids TLS certificate trust issues inside the container.
     - to:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              app.kubernetes.io/name: authentik
       ports:
         - protocol: TCP
-          port: 8443
+          port: 80
     - to:
         - namespaceSelector:
             matchLabels:

@@ -225,16 +225,19 @@ network_policy="src/apps/wordpress/k8s/network-policy.yaml"
 if [ -f "$network_policy" ]; then
   policy_content=$(cat "$network_policy")
   
-  # Check for egress to Authentik on port 8443 (post-DNAT HTTPS port via Traefik in kube-system)
-  if grep -q "authentik" <<< "$policy_content"; then
-    if grep -q "8443" <<< "$policy_content"; then
-      echo "        - Network policy allows WordPress to reach Authentik on port 8443 (via Traefik post-DNAT)"
-    else
-      fail "Network policy must allow egress to Authentik on port 8443 (post-DNAT HTTPS port via kube-system Traefik)"
-    fi
-  else
-    fail "Network policy must allow egress to Authentik"
+  # Check for egress to Authentik on port 80 (internal HTTP — backend OIDC calls bypass Traefik)
+  # We check that both the Authentik pod selector label AND port 80 appear together
+  # in an egress rule. A comment mentioning "authentik" does not count.
+  if ! awk '
+    BEGIN { in_egress=0; found_authentik=0; found_80=0 }
+    /^[[:space:]]*egress:/ { in_egress=1 }
+    in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
+    in_egress && /port:[[:space:]]*80/ { found_80=1 }
+    END { exit !(found_authentik && found_80) }
+  ' "$network_policy"; then
+    fail "Network policy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 80 (internal HTTP — backend OIDC token exchange uses http://authentik, not Traefik HTTPS)"
   fi
+  echo "        - Network policy allows WordPress to reach Authentik on port 80 (internal HTTP)"
 else
   fail "WordPress network policy does not exist"
 fi
