@@ -233,4 +233,38 @@ fi
 
 echo "        - OIDC endpoint URLs use Authentik-specific pattern (/application/o/)"
 
+# Test 14: fix-permissions initContainer exists
+echo "      - checking fix-permissions initContainer exists"
+if ! grep -q "name: fix-permissions" <<< "$wp_manifest"; then
+  fail "WordPress manifest must contain an initContainer named 'fix-permissions' to chown the PVC before non-root container starts"
+fi
+
+# Test 15: fix-permissions runs before validate-oidc (ordering matters for execution)
+echo "      - checking fix-permissions runs before validate-oidc"
+fix_perms_pos=$(grep -n "name: fix-permissions" <<< "$wp_manifest" | head -1 | cut -d: -f1)
+validate_oidc_pos=$(grep -n "name: validate-oidc" <<< "$wp_manifest" | head -1 | cut -d: -f1)
+if [ -z "$fix_perms_pos" ]; then
+  fail "fix-permissions initContainer not found in manifest"
+fi
+if [ -z "$validate_oidc_pos" ]; then
+  fail "validate-oidc initContainer not found in manifest"
+fi
+if [ "$fix_perms_pos" -ge "$validate_oidc_pos" ]; then
+  fail "fix-permissions initContainer (line $fix_perms_pos) must appear BEFORE validate-oidc (line $validate_oidc_pos) in the manifest"
+fi
+
+# Test 16: fix-permissions mounts wordpress-data volume
+echo "      - checking fix-permissions mounts wordpress-data volume"
+# Extract the fix-permissions initContainer block (lines from its name up to the next initContainer or containers section)
+fix_perms_block=$(awk '/name: fix-permissions/,/name: validate-oidc/' <<< "$wp_manifest")
+if ! grep -q "wordpress-data" <<< "$fix_perms_block"; then
+  fail "fix-permissions initContainer must mount the 'wordpress-data' volume to chown the PVC data"
+fi
+
+# Test 17: fix-permissions has resource limits defined
+echo "      - checking fix-permissions has resource limits"
+if ! grep -q "resources:" <<< "$fix_perms_block"; then
+  fail "fix-permissions initContainer must define resource limits"
+fi
+
 echo "    - WordPress OIDC authentication contract is valid"
