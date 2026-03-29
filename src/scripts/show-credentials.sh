@@ -92,6 +92,18 @@ else
   authentik_bootstrap_password="$authentik_bootstrap_password_fallback"
 fi
 
+user1_email="${AUTHENTIK_USER1_EMAIL:-}"
+user1_password="${AUTHENTIK_USER1_PASSWORD:-}"
+user2_email="${AUTHENTIK_USER2_EMAIL:-}"
+user2_password="${AUTHENTIK_USER2_PASSWORD:-}"
+
+if is_placeholder_value "$user1_password"; then
+  user1_password="<set in .env>"
+fi
+if is_placeholder_value "$user2_password"; then
+  user2_password="<set in .env>"
+fi
+
 printf 'Service URLs:\n'
 printf '  WordPress:         https://kosmos.local\n'
 printf '  Authentik:         https://authentik.kosmos.local\n'
@@ -110,3 +122,5 @@ print_row "MariaDB" "root" "$mariadb_root_username" "$mariadb_root_password"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
+print_row "Authentik" "User 1" "$user1_email" "$user1_password"
+print_row "Authentik" "User 2" "$user2_email" "$user2_password"

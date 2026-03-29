@@ -77,6 +77,10 @@ required_env_fallback_keys=(
   'AUTHENTIK_POSTGRESQL_PASSWORD'
   'AUTHENTIK_BOOTSTRAP_EMAIL'
   'AUTHENTIK_BOOTSTRAP_PASSWORD'
+  'AUTHENTIK_USER1_EMAIL'
+  'AUTHENTIK_USER1_PASSWORD'
+  'AUTHENTIK_USER2_EMAIL'
+  'AUTHENTIK_USER2_PASSWORD'
 )
 
 for key in "${required_env_fallback_keys[@]}"; do
@@ -111,6 +115,10 @@ script_output="$({
   AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass-fallback" \
   AUTHENTIK_BOOTSTRAP_EMAIL="admin@authentik.local" \
   AUTHENTIK_BOOTSTRAP_PASSWORD="CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD" \
+  AUTHENTIK_USER1_EMAIL="user1-test@kosmos.local" \
+  AUTHENTIK_USER1_PASSWORD="CHANGE_ME_AUTHENTIK_USER1_PASSWORD" \
+  AUTHENTIK_USER2_EMAIL="user2-test@kosmos.local" \
+  AUTHENTIK_USER2_PASSWORD="user2-test-pass" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -142,6 +150,8 @@ required_row_labels=(
   'Valkey.*admin'
   'Authentik.*PostgreSQL'
   'Authentik.*Bootstrap'
+  'Authentik.*User 1'
+  'Authentik.*User 2'
 )
 
 for row_pattern in "${required_row_labels[@]}"; do
@@ -161,6 +171,9 @@ required_fallback_values=(
   'valkey-admin-pass-fallback'
   'authentik-pg-user-fallback'
   'authentik-pg-pass-fallback'
+  'user1-test@kosmos.local'
+  'user2-test@kosmos.local'
+  'user2-test-pass'
 )
 
 for value in "${required_fallback_values[@]}"; do
@@ -175,6 +188,14 @@ fi
 
 if ! grep -Eiq 'Authentik.*Bootstrap.*<set in secret>.*<set in secret>' <<<"$script_output"; then
   fail "Authentik bootstrap row must be explicitly marked non-operational when secret is missing"
+fi
+
+if grep -Fq 'CHANGE_ME_AUTHENTIK_USER1_PASSWORD' <<<"$script_output"; then
+  fail "Authentik User 1 row must not expose placeholder fallback password"
+fi
+
+if ! grep -Eiq 'Authentik.*User 1.*<set in .env>' <<<"$script_output"; then
+  fail "Authentik User 1 row must show '<set in .env>' when password is a placeholder"
 fi
 
 echo "      - checking legacy wordpress helper remains executable"
