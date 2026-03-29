@@ -168,13 +168,30 @@ authentik_api() {
 
 # ============================================================================
 # Step 1: Get authorization flow UUID
+#
+# After a fresh Authentik bootstrap, default flows may not be immediately
+# available. Retry to accommodate initialization latency (~30s window).
 # ============================================================================
 echo "  [authentik/seed] Step 1: Looking up default-provider-authorization-implicit-consent..."
-auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent")
-auth_flow_pk=$(echo "$auth_flow_response" | jq -r '.results[0].pk // empty')
+
+flow_lookup_attempts=10
+auth_flow_pk=""
+for i in $(seq 1 $flow_lookup_attempts); do
+  auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent")
+  auth_flow_pk=$(echo "$auth_flow_response" | jq -r '.results[0].pk // empty')
+
+  if [ -n "$auth_flow_pk" ]; then
+    break
+  fi
+
+  if [ "$i" -lt "$flow_lookup_attempts" ]; then
+    echo "  [authentik/seed] Authorization flow not found yet (attempt $i/$flow_lookup_attempts), waiting 3s..."
+    sleep 3
+  fi
+done
 
 if [ -z "$auth_flow_pk" ]; then
-  fail "Could not find authorization flow with slug 'default-provider-authorization-implicit-consent'. Response: $auth_flow_response"
+  fail "Could not find authorization flow with slug 'default-provider-authorization-implicit-consent' after $flow_lookup_attempts attempts. Response: $auth_flow_response"
 fi
 
 echo "  [authentik/seed] Authorization flow PK: $auth_flow_pk"
