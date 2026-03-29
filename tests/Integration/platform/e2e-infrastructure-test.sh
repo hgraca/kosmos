@@ -210,4 +210,26 @@ if ! grep -Eq "^test:.*e2e" <<< "$test_target_line"; then
   fail "Makefile 'test' target must include 'e2e' as a dependency (e.g. 'test: integration e2e')"
 fi
 
+# ============================================================================
+# (17) Spec covers: Dashboard link hidden before login
+# ============================================================================
+echo "      - (17) checking spec covers Dashboard link hidden before login"
+
+if ! grep -q "Dashboard link is not visible before login" <<< "$spec_content"; then
+  fail "WordPress SSO spec must contain a test 'Dashboard link is not visible before login'"
+fi
+
+# ============================================================================
+# (18) Spec covers: Dashboard link visible after login with correct href
+# ============================================================================
+echo "      - (18) checking spec covers Dashboard link visible after login pointing to Authentik"
+
+if ! grep -q "Dashboard link is visible after login" <<< "$spec_content"; then
+  fail "WordPress SSO spec must contain a test for Dashboard link being visible after login"
+fi
+
+if ! grep -q "authentik.kosmos.local/if/user/" <<< "$spec_content"; then
+  fail "WordPress SSO spec must assert the Dashboard link href contains 'authentik.kosmos.local/if/user/'"
+fi
+
 echo "    - e2e infrastructure wiring is valid"

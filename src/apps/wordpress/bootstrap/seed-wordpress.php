@@ -559,6 +559,7 @@ function ensure_primary_menu(int $samplePageId, int $platformPageId, int $pricin
 
     $accountId = $addCustomItem('Account', '#kosmos-account#');
     $addCustomItem('Login/Logout', '#kosmos-login-logout#', $accountId);
+    $addCustomItem('Dashboard', '#kosmos-dashboard#', $accountId);
     $addCustomItem('User', '#loginpress-username#', $accountId);
     $addCustomItem('Register', '#loginpress-register#', $accountId);
 
@@ -915,6 +916,12 @@ add_filter('wp_nav_menu_objects', static function ($items) {
                  $item->title = 'Login';
                  $item->url = oidcg_get_authentication_url();
              }
+         } elseif ($url === '#kosmos-dashboard#') {
+             if (!is_user_logged_in()) {
+                 continue;
+             }
+             $item->title = 'Dashboard';
+             $item->url = rtrim(OIDC_ISSUER, '/') . '/if/user/';
          } elseif (
             $url === '#loginpress-username#'
             || $url === '#loginpress-profile#'

@@ -117,6 +117,43 @@ test.describe.serial('WordPress SSO login flow', () => {
     await expect(page.locator('a:has-text("Login")').first()).not.toBeAttached({ timeout: 5000 });
   });
 
+  test('Dashboard link is not visible before login', async ({ page }) => {
+    await page.goto('/');
+
+    // The Dashboard link must NOT exist in the DOM when the user is not logged in.
+    // The mu-plugin filter removes #kosmos-dashboard# items when is_user_logged_in() is false.
+    const dashboardLink = await page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll('a'));
+      return links.find(a => a.textContent.trim() === 'Dashboard') || null;
+    });
+
+    if (dashboardLink !== null) {
+      throw new Error('Dashboard link must not be present in the DOM before login — mu-plugin should remove it when user is logged out');
+    }
+  });
+
+  test('Dashboard link is visible after login and points to Authentik user dashboard', async ({ page }) => {
+    await loginViaAuthentik(page);
+
+    // Dashboard link must be present in the DOM after SSO login
+    await expect(page.locator('a:has-text("Dashboard")').first()).toBeAttached({ timeout: 10000 });
+
+    // The href must point to the Authentik user dashboard (/if/user/)
+    const dashboardHref = await page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll('a'));
+      const link = links.find(a => a.textContent.trim() === 'Dashboard');
+      return link ? link.href : null;
+    });
+
+    if (!dashboardHref) {
+      throw new Error('Dashboard link not found in WordPress navigation menu after login');
+    }
+
+    if (!dashboardHref.includes('authentik.kosmos.local/if/user/')) {
+      throw new Error(`Dashboard link href must contain 'authentik.kosmos.local/if/user/' but got: ${dashboardHref}`);
+    }
+  });
+
   test('logs out user and returns to logged-out state', async ({ page }) => {
     // First log in
     await loginViaAuthentik(page);
