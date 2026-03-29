@@ -885,4 +885,75 @@ else
   echo "  [authentik/seed] Admin user added to 'kosmos-admins' group"
 fi
 
+# ============================================================================
+# Step 11: Ensure 'kosmos-users' group exists
+#
+# The 'kosmos-users' group represents regular (non-admin) platform users who
+# must NOT have access to any admin backoffice. This group has is_superuser: false
+# intentionally — it is the direct counterpart to 'kosmos-admins' (is_superuser: true).
+#
+# Any user added to kosmos-users via the Authentik UI receives regular-user
+# privileges only, not Authentik admin access. This is by design.
+# (ARCH-2026-03-29-001 Task 1 — Platform User Role)
+# ============================================================================
+echo "  [authentik/seed] Step 11: Ensuring 'kosmos-users' group exists..."
+
+# Use exact name filter ?name=kosmos-users (NOT ?search= — broad text search risks
+# false positives on groups like 'kosmos-users-extra')
+users_group_response=$(authentik_api GET "/api/v3/core/groups/?name=kosmos-users")
+users_group_count=$(echo "$users_group_response" | jq '.results | length')
+
+users_group_pk=""
+if [ "$users_group_count" -gt 0 ]; then
+  users_group_pk=$(echo "$users_group_response" | jq -r '.results[0].pk // empty')
+  if [ -z "$users_group_pk" ] || [ "$users_group_pk" = "null" ]; then
+    fail "Could not retrieve 'kosmos-users' group PK from existing group. Response: $users_group_response"
+  fi
+  echo "  [authentik/seed] Group 'kosmos-users' already exists (PK: $users_group_pk), skipping creation"
+else
+  echo "  [authentik/seed] Step 11: Creating 'kosmos-users' group..."
+  users_group_payload=$(jq -n '{
+    name: "kosmos-users",
+    is_superuser: false
+  }')
+
+  create_users_group_response=$(authentik_api POST "/api/v3/core/groups/" "$users_group_payload")
+  users_group_pk=$(echo "$create_users_group_response" | jq -r '.pk // empty')
+
+  if [ -z "$users_group_pk" ] || [ "$users_group_pk" = "null" ]; then
+    fail "Failed to create 'kosmos-users' group. Response: $create_users_group_response"
+  fi
+
+  echo "  [authentik/seed] Group 'kosmos-users' created (PK: $users_group_pk)"
+fi
+
+# ============================================================================
+# Step 11a: Convergence PATCH for is_superuser on the kosmos-users group
+#
+# Ensures is_superuser is always false, even if manually changed in the UI.
+# Follows the same convergence pattern as Step 10a (is_superuser for kosmos-admins):
+# read current value → compare → PATCH only if different.
+#
+# This prevents accidental superuser escalation of the kosmos-users group via
+# the Authentik admin UI. is_superuser: false is intentional for this group.
+# ============================================================================
+echo "  [authentik/seed] Step 11a: Ensuring 'kosmos-users' group has is_superuser=false..."
+users_group_detail=$(authentik_api GET "/api/v3/core/groups/${users_group_pk}/")
+current_users_is_superuser=$(echo "$users_group_detail" | jq -r '.is_superuser // empty')
+
+if [ "$current_users_is_superuser" = "false" ]; then
+  echo "  [authentik/seed] Group 'kosmos-users' is_superuser is already false, skipping"
+else
+  echo "  [authentik/seed] Updating 'kosmos-users' group is_superuser from '$current_users_is_superuser' to false..."
+  users_patch_payload=$(jq -n '{"is_superuser": false}')
+  users_patch_response=$(authentik_api PATCH "/api/v3/core/groups/${users_group_pk}/" "$users_patch_payload")
+  updated_users_is_superuser=$(echo "$users_patch_response" | jq -r '.is_superuser // empty')
+
+  if [ "$updated_users_is_superuser" != "false" ]; then
+    fail "Failed to set is_superuser=false on 'kosmos-users' group. Response: $users_patch_response"
+  fi
+
+  echo "  [authentik/seed] Group 'kosmos-users' is_superuser updated to false"
+fi
+
 echo "  [authentik/seed] Authentik OIDC seed complete"
