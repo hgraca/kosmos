@@ -109,7 +109,89 @@ if ! grep -Eiq 'valkey' "$RESET_SCRIPT"; then
   fail "Script must reference 'valkey' in its rollout restart command"
 fi
 
-# ─── Test 9: Credentials summary is printed at the end ──────────────────────
+# ─── Test 9: Script restarts dependent app deployments after Valkey restart ──
+
+echo "      - checking script restarts dependent app workloads after Valkey restart"
+
+# Find the line number of the Valkey rollout restart command
+valkey_restart_line="$(grep -n 'rollout restart.*valkey\|valkey.*rollout restart' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
+
+if [ -z "$valkey_restart_line" ]; then
+  fail "Could not locate Valkey rollout restart line in $RESET_SCRIPT"
+fi
+
+# There must be at least one additional rollout restart command on a later line (for app pods)
+app_restart_line="$(awk -v start="$valkey_restart_line" 'NR > start && /rollout restart/ { print NR; exit }' "$RESET_SCRIPT")"
+
+if [ -z "$app_restart_line" ]; then
+  fail "Script must contain a 'rollout restart' command for dependent app workloads AFTER the Valkey restart (line $valkey_restart_line)"
+fi
+
+# The app restart must NOT reference valkey (it targets app pods, not Valkey itself)
+app_restart_cmd="$(awk -v line="$app_restart_line" 'NR == line { print }' "$RESET_SCRIPT")"
+
+if echo "$app_restart_cmd" | grep -Eiq 'valkey'; then
+  fail "The post-Valkey 'rollout restart' command (line $app_restart_line) must target app workloads, not Valkey itself"
+fi
+
+# Ensure the script uses dynamic discovery (kubectl get deployments,statefulsets) for app workloads
+echo "      - checking script uses dynamic discovery for app workload restarts"
+
+if ! grep -Eq 'kubectl.*get.*(deployments,statefulsets|statefulsets,deployments)' "$RESET_SCRIPT"; then
+  fail "Script must use dynamic discovery (kubectl get deployments,statefulsets) for app workload restarts, not hardcoded names"
+fi
+
+# ─── Test 10: Script waits for app pod restarts to complete ─────────────────
+
+echo "      - checking script waits for app pod rollout to complete after restart"
+
+# Find the line of the first app (non-Valkey) rollout restart
+app_restart_line_num="$(awk -v start="$valkey_restart_line" '
+  NR > start && /rollout restart/ && !/[Vv]alkey/ { print NR; exit }
+' "$RESET_SCRIPT")"
+
+if [ -z "$app_restart_line_num" ]; then
+  fail "Could not locate non-Valkey rollout restart line after line $valkey_restart_line in $RESET_SCRIPT"
+fi
+
+# There must be a rollout status command for app pods AFTER the app restart
+app_status_line="$(awk -v start="$app_restart_line_num" '
+  NR > start && /rollout status/ && !/[Vv]alkey/ { print NR; exit }
+' "$RESET_SCRIPT")"
+
+if [ -z "$app_status_line" ]; then
+  fail "Script must contain a 'rollout status' command for app workloads AFTER the app rollout restart (line $app_restart_line_num)"
+fi
+
+# ─── Test 11: App pod restarts happen before runtime resets (Steps 4/5) ──────
+
+echo "      - checking app pod restarts happen before recover-admin-login.sh and wp user update"
+
+# Find recover-admin-login.sh line
+recover_line="$(grep -n 'recover-admin-login\.sh' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
+
+if [ -z "$recover_line" ]; then
+  fail "Could not locate recover-admin-login.sh call in $RESET_SCRIPT"
+fi
+
+# Find wp user update line
+wp_update_line="$(grep -n 'wp user update' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
+
+if [ -z "$wp_update_line" ]; then
+  fail "Could not locate 'wp user update' call in $RESET_SCRIPT"
+fi
+
+# The app (non-Valkey) rollout restart must appear before recover-admin-login.sh
+if [ "$app_restart_line_num" -ge "$recover_line" ]; then
+  fail "App rollout restart (line $app_restart_line_num) must appear BEFORE recover-admin-login.sh (line $recover_line)"
+fi
+
+# The app (non-Valkey) rollout restart must appear before wp user update
+if [ "$app_restart_line_num" -ge "$wp_update_line" ]; then
+  fail "App rollout restart (line $app_restart_line_num) must appear BEFORE 'wp user update' (line $wp_update_line)"
+fi
+
+# ─── Test 12: Credentials summary is printed at the end ─────────────────────
 
 echo "      - checking script prints credentials summary at the end"
 

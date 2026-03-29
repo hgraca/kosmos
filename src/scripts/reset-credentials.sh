@@ -41,15 +41,33 @@ printf "\n--- Step 3: Restarting Valkey to pick up new ACL\n"
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart statefulset/valkey
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/valkey --timeout=120s
 
-# ─── Step 4: Reset Authentik admin password at runtime ───────────────────────
+# ─── Step 4: Restart dependent app workloads to pick up new Valkey credentials ─
 
-printf "\n--- Step 4: Resetting Authentik admin password at runtime\n"
+printf "\n--- Step 4: Restarting dependent app workloads to pick up new Valkey credentials\n"
+
+workload_list="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get deployments,statefulsets -o name 2>&1)" || {
+    printf "  ERROR: failed to list workloads: %s\n" "$workload_list" >&2
+    exit 1
+}
+
+while IFS= read -r workload; do
+    [ -z "$workload" ] && continue
+    name="${workload##*/}"
+    if echo "$name" | grep -Eiq '^valkey$'; then continue; fi
+    printf "  Restarting %s...\n" "$workload"
+    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart "$workload"
+    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=120s
+done <<< "$workload_list"
+
+# ─── Step 5: Reset Authentik admin password at runtime ───────────────────────
+
+printf "\n--- Step 5: Resetting Authentik admin password at runtime\n"
 
 KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" src/apps/authentik/scripts/recover-admin-login.sh
 
-# ─── Step 5: Reset WordPress admin password at runtime ───────────────────────
+# ─── Step 6: Reset WordPress admin password at runtime ───────────────────────
 
-printf "\n--- Step 5: Resetting WordPress admin password at runtime\n"
+printf "\n--- Step 6: Resetting WordPress admin password at runtime\n"
 
 pod_name="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get pods -l app.kubernetes.io/name=wordpress --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
 if [ -n "$pod_name" ]; then
@@ -63,8 +81,8 @@ else
     printf "  WordPress pod not running, skipping runtime password reset\n"
 fi
 
-# ─── Step 6: Print credentials summary ───────────────────────────────────────
+# ─── Step 7: Print credentials summary ───────────────────────────────────────
 
-printf "\n--- Step 6: Credentials summary\n"
+printf "\n--- Step 7: Credentials summary\n"
 
 make creds
