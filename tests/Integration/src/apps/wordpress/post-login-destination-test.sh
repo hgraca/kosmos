@@ -40,6 +40,14 @@ echo "        - OIDC redirect URL environment variable is configured"
 # ============================================================================
 echo "      - checking post-login destination is Authentik dashboard"
 
+# NOTE: WORDPRESS_OIDC_REDIRECT_URL is vestigial for post-logout redirect.
+# It is still sent in the OIDC end-session request (as post_logout_redirect_uri),
+# but the actual post-logout destination is controlled by Authentik's custom
+# invalidation flow (wordpress-provider-invalidation-flow), which uses a Redirect
+# stage (static mode, https://www.kosmos.local/) to send users to the WordPress
+# front page. WORDPRESS_OIDC_REDIRECT_URL no longer determines where the user
+# lands after logout — it is kept to avoid breaking the end-session request format.
+
 # The redirect URL should point to Authentik, not back to WordPress
 # Authentik dashboard path: /application/o/dashboard/ or equivalent app-launcher route
 

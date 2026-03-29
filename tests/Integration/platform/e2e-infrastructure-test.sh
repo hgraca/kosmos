@@ -130,16 +130,17 @@ if ! grep -Eiq "logout|log.out|logs.out" <<< "$spec_content"; then
 fi
 
 # ============================================================================
-# (11b) Logout test verifies the Authentik login page is reached after logout
+# (11b) Logout test verifies user lands on WordPress front page after logout
 #       Per PRODUCT.md: "When a user clicks to logout, it should be logged out
-#       and redirected to the authentik login page"
-#       Authentik 2025.x shows a "You've logged out of WordPress." confirmation
-#       page then requires clicking "Log out of authentik" to reach the login page.
+#       and redirected to the WordPress front page"
+#       The custom invalidation flow (wordpress-provider-invalidation-flow) uses
+#       a Redirect stage (static, https://www.kosmos.local/) so logout goes
+#       directly to the WordPress front page — no Authentik confirmation screen.
 # ============================================================================
-echo "      - (11b) checking logout test verifies user reaches Authentik login page"
+echo "      - (11b) checking logout test verifies user lands on WordPress front page"
 
-if ! grep -Eiq "Log out of authentik|uidField|authentik.*login.page" <<< "$spec_content"; then
-  fail "WordPress SSO logout test must verify the user reaches the Authentik login page (e.g., check for 'Log out of authentik' button or uidField input)"
+if ! grep -Eiq "kosmos\.local.*logout|logout.*kosmos\.local|WordPress front page|logs out user and returns to WordPress" <<< "$spec_content"; then
+  fail "WordPress SSO logout test must verify the user lands on the WordPress front page (kosmos.local) after logout — not the Authentik confirmation page"
 fi
 
 # ============================================================================

@@ -154,7 +154,7 @@ test.describe.serial('WordPress SSO login flow', () => {
     }
   });
 
-  test('logs out user and returns to logged-out state', async ({ page }) => {
+  test('logs out user and returns to WordPress front page', async ({ page }) => {
     // First log in
     await loginViaAuthentik(page);
 
@@ -171,28 +171,28 @@ test.describe.serial('WordPress SSO login flow', () => {
 
     await page.goto(logoutHref);
 
-    // Authentik 2025.x RP-initiated logout behaviour:
-    // After WordPress session invalidation, Authentik redirects to its provider
-    // invalidation flow (/if/flow/default-provider-invalidation-flow/) which renders
-    // a "You've logged out of WordPress." confirmation page.  The post_logout_redirect_uri
-    // auto-redirect is a known unimplemented feature (goauthentik/authentik#10430).
-    // The correct two-step logout UX is:
-    //   1. WordPress logout → Authentik "You've logged out of WordPress" page
-    //   2. Click "Log out of authentik" → Authentik login page
-    //
-    // Step 1: wait for the Authentik end-session confirmation page
-    await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
-    // Use the h1 heading specifically to avoid strict-mode violation (the text also
-    // appears in the body paragraph, so locator('text=...') would resolve to 2 elements).
-    await expect(page.getByRole('heading', { name: /You've logged out of WordPress/ })).toBeVisible({ timeout: 15000 });
+    // Custom invalidation flow behaviour (wordpress-provider-invalidation-flow):
+    // The Authentik Expression Policy calls logout() then the Redirect stage sends
+    // the user directly to https://www.kosmos.local/ — no confirmation page shown.
+    // This replaces the old two-step flow (Authentik confirmation → click "Log out").
+    await page.waitForURL(url => url.toString().includes('kosmos.local') && !url.toString().includes('authentik.kosmos.local'), { timeout: 30000 });
 
-    // Step 2: click "Log out of authentik" to complete full SSO logout
-    // This terminates the Authentik session and redirects to the Authentik login page.
-    await page.locator('a:has-text("Log out of authentik")').click();
+    // User should be on the WordPress front page, logged out
+    expect(page.url()).toMatch(/kosmos\.local/);
+    expect(page.url()).not.toContain('authentik.kosmos.local');
 
-    // Should now be on the Authentik login page
-    await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
-    await expect(page.locator('input[name="uidField"]')).toBeVisible({ timeout: 15000 });
+    // Login link should be present (confirms user is logged out)
+    const loginHref = await page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll('a'));
+      const loginLink = links.find(a => a.textContent.trim() === 'Login');
+      return loginLink ? loginLink.href : null;
+    });
+    if (!loginHref) {
+      throw new Error('Login link not found after logout — user may still be logged in');
+    }
+
+    // Logout link should no longer be in the DOM
+    await expect(page.locator('a:has-text("Logout")').first()).not.toBeAttached({ timeout: 5000 });
   });
 
 });

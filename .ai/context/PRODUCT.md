@@ -31,7 +31,7 @@ These are all the services that are not admin services.
 * When an unauthenticated user reaches a product service UI, it should be redirected to the authentik login page
 * When a user authenticated in authentik reaches a product service UI, it should be logged in automatically
 * When a user authenticated in authentik clicks a product service button, it should be directed to a product service UI and be logged in automatically
-* When a user authenticated and inside a product service UI clicks to logout, it should ge logged out and redirected to the authentik login page
+* When a user authenticated and inside a product service UI clicks to logout, it should be logged out and redirected to the WordPress front page
 
 ### Admin services
 These are the admin services:
