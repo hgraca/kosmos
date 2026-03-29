@@ -964,6 +964,29 @@ add_filter('nav_menu_link_attributes', static function ($atts, $item) {
 
     return $atts;
 }, 20, 2);
+
+function kosmos_sync_oidc_role(\WP_User $user, array $user_claim): void {
+    // Guard: never change the WordPress bootstrap admin's role
+    $admin_email = defined('KOSMOS_ADMIN_EMAIL') ? KOSMOS_ADMIN_EMAIL : '';
+    if ($admin_email !== '' && $user->user_email === $admin_email) {
+        return;
+    }
+
+    $groups = $user_claim['groups'] ?? null;
+    if (!is_array($groups)) {
+        error_log('kosmos_sync_oidc_role: groups claim missing or not an array in OIDC user claims');
+        $groups = [];
+    }
+
+    if (in_array('kosmos-admins', $groups, true)) {
+        $user->set_role('administrator');
+    } else {
+        $user->set_role('subscriber');
+    }
+}
+
+add_action('openid-connect-generic-user-create', 'kosmos_sync_oidc_role', 10, 2);
+add_action('openid-connect-generic-update-user-using-current-claim', 'kosmos_sync_oidc_role', 10, 2);
 PHP;
 
     if (file_put_contents($pluginPath, $pluginCode) === false) {

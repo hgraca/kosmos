@@ -149,6 +149,8 @@ spec:
                 secretKeyRef:
                   name: wordpress-db-credentials
                   key: password
+            - name: WORDPRESS_ADMIN_EMAIL
+              value: "${WORDPRESS_ADMIN_EMAIL}"
             - name: WORDPRESS_CONFIG_EXTRA
               value: |
                 if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
@@ -162,6 +164,7 @@ spec:
                 define('WP_REDIS_PASSWORD', getenv('WORDPRESS_VALKEY_PASSWORD') ?: '');
                 define('WP_REDIS_PREFIX', getenv('WORDPRESS_VALKEY_PREFIX') ?: 'wordpress:');
                 define('WP_CACHE_KEY_SALT', getenv('WORDPRESS_VALKEY_PREFIX') ?: 'wordpress:');
+                define('KOSMOS_ADMIN_EMAIL', getenv('WORDPRESS_ADMIN_EMAIL') ?: '');
                 $oidc_issuer = getenv('WORDPRESS_OIDC_ISSUER');
                 if ($oidc_issuer) {
                   define('OIDC_CLIENT_ID', getenv('WORDPRESS_OIDC_CLIENT_ID'));
