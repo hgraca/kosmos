@@ -1,79 +1,11 @@
 // WordPress SSO login flow e2e tests
 // Tests the OIDC SSO login/logout cycle via Authentik for the Kosmos WordPress site.
 const { test, expect } = require('@playwright/test');
+const { navigateToLoginPage, loginViaAuthentik } = require('../helpers/auth');
 
 // Credentials from environment (set by make apply / make e2e)
 const AUTHENTIK_EMAIL = process.env.AUTHENTIK_BOOTSTRAP_EMAIL || 'admin@kosmos.local';
 const AUTHENTIK_PASSWORD = process.env.AUTHENTIK_BOOTSTRAP_PASSWORD;
-
-// Helper: extract the Login href from the Account sub-menu and navigate to it.
-// The Login link lives in a CSS-dropdown sub-menu that is CSS-hidden by default.
-// We extract the href via JS and navigate to it directly to avoid CSS visibility issues.
-async function navigateToLoginPage(page) {
-  await page.goto('/');
-
-  // Extract the href attribute of the Login link from the DOM (even if hidden)
-  const loginHref = await page.evaluate(() => {
-    const links = Array.from(document.querySelectorAll('a'));
-    const loginLink = links.find(a => a.textContent.trim() === 'Login');
-    return loginLink ? loginLink.href : null;
-  });
-
-  if (!loginHref) {
-    throw new Error('Login link not found in WordPress navigation menu');
-  }
-
-  await page.goto(loginHref);
-}
-
-// Helper: perform OIDC login through Authentik.
-//
-// Authentik renders a JavaScript SPA using Lit Web Components. The visible login
-// form lives inside the shadow DOM of <ak-stage-identification>. The light DOM
-// contains ghost off-screen inputs (input[name="username"] etc.) used for form
-// submission, but Playwright's locator() can find the shadow DOM input[name="uidField"]
-// via waitFor({ state: 'visible' }).
-//
-// The flow is two-step:
-//   1. Identification stage: fill input[name="uidField"] and press Enter
-//   2. Password stage: fill input[name="password"] (in ak-stage-password shadow DOM) and press Enter
-async function loginViaAuthentik(page) {
-  await navigateToLoginPage(page);
-
-  // Wait for Authentik login page
-  await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
-
-  // Step 1: Identification stage
-  // input[name="uidField"] is the visible shadow DOM input inside ak-stage-identification.
-  // waitFor({ state: 'visible' }) pierces the shadow DOM and waits for the SPA to render.
-  await page.locator('input[name="uidField"]').waitFor({ state: 'visible', timeout: 15000 });
-  await page.locator('input[name="uidField"]').fill(AUTHENTIK_EMAIL);
-  await page.locator('input[name="uidField"]').press('Enter');
-
-  // Step 2: Password stage
-  // After identification, ak-stage-password renders with input[name="password"] in its
-  // shadow DOM. Wait for it to be visible (in viewport), then fill and submit.
-  //
-  // IMPORTANT: Playwright's fill() and pressSequentially() set the DOM .value property
-  // but do NOT trigger Lit Web Component's reactive property binding (@property()).
-  // The Lit component's internal state stays empty, causing the browser's required
-  // field validation to block form submission, and the API to receive an empty password.
-  //
-  // The correct approach:
-  //   1. Click the input to focus it (focus triggers Lit's own focus handler)
-  //   2. Use page.keyboard.type() which fires per-character keydown/keypress/input/keyup
-  //      events — these are the native events that Lit's event listener reacts to
-  //   3. Press Enter to submit
-  const passwordInput = page.locator('input[name="password"]');
-  await passwordInput.waitFor({ state: 'visible', timeout: 15000 });
-  await passwordInput.click();
-  await page.keyboard.type(AUTHENTIK_PASSWORD);
-  await page.keyboard.press('Enter');
-
-  // Wait for redirect back to WordPress — match www.kosmos.local or kosmos.local but NOT authentik.kosmos.local
-  // waitForURL callback receives a URL object, so we convert to string first
-  await page.waitForURL(url => url.toString().includes('kosmos.local') && !url.toString().includes('authentik.kosmos.local'), { timeout: 30000 });
-}
 
 test.describe.serial('WordPress SSO login flow', () => {
 
@@ -104,7 +36,7 @@ test.describe.serial('WordPress SSO login flow', () => {
   });
 
   test('logs in user via Authentik SSO and lands on WordPress', async ({ page }) => {
-    await loginViaAuthentik(page);
+    await loginViaAuthentik(page, AUTHENTIK_EMAIL, AUTHENTIK_PASSWORD);
 
     // Should be on WordPress (not Authentik)
     expect(page.url()).toContain('kosmos.local');
@@ -118,7 +50,7 @@ test.describe.serial('WordPress SSO login flow', () => {
   });
 
   test('redirects to WordPress front page after SSO login (not error page)', async ({ page }) => {
-    await loginViaAuthentik(page);
+    await loginViaAuthentik(page, AUTHENTIK_EMAIL, AUTHENTIK_PASSWORD);
 
     // The URL must NOT contain 'login-error' — this catches any OIDC error
     // (e.g., jwks-invalid-format, token-validation-failed, etc.)
@@ -150,7 +82,7 @@ test.describe.serial('WordPress SSO login flow', () => {
   });
 
   test('Dashboard link is visible after login and points to Authentik user dashboard', async ({ page }) => {
-    await loginViaAuthentik(page);
+    await loginViaAuthentik(page, AUTHENTIK_EMAIL, AUTHENTIK_PASSWORD);
 
     // Dashboard text appears in both admin bar (/wp-admin/) and our custom menu (/if/user/)
     // We validate the specific href below to find our custom Authentik dashboard link
@@ -177,7 +109,7 @@ test.describe.serial('WordPress SSO login flow', () => {
 
   test('logs out user and returns to WordPress front page', async ({ page }) => {
     // First log in
-    await loginViaAuthentik(page);
+    await loginViaAuthentik(page, AUTHENTIK_EMAIL, AUTHENTIK_PASSWORD);
 
     // Extract the Logout href from the DOM (CSS-hidden sub-menu) and navigate to it directly
     const logoutHref = await page.evaluate(() => {

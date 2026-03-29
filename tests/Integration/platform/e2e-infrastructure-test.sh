@@ -256,4 +256,49 @@ if ! grep -q "wp-login.php" <<< "$spec_content"; then
   fail "WordPress SSO spec must assert URL does not contain 'wp-login.php' (user should NOT be on the login page after SSO)"
 fi
 
+# ============================================================================
+# (20) wordpress-regular-user-sso.spec.js exists and is non-empty
+# ============================================================================
+echo "      - (20) checking wordpress-regular-user-sso.spec.js exists"
+
+REGULAR_USER_SPEC_FILE="tests/e2e/specs/wordpress-regular-user-sso.spec.js"
+
+if [ ! -s "$REGULAR_USER_SPEC_FILE" ]; then
+  fail "Regular user SSO spec file does not exist or is empty: $REGULAR_USER_SPEC_FILE"
+fi
+
+# ============================================================================
+# (21) Regular user spec reads AUTHENTIK_USER1_EMAIL from process.env
+# ============================================================================
+echo "      - (21) checking regular user spec reads AUTHENTIK_USER1_EMAIL"
+
+regular_user_spec_content=$(cat "$REGULAR_USER_SPEC_FILE")
+
+if ! grep -q "AUTHENTIK_USER1_EMAIL" <<< "$regular_user_spec_content"; then
+  fail "Regular user SSO spec must read AUTHENTIK_USER1_EMAIL from process.env"
+fi
+
+if ! grep -q "AUTHENTIK_USER1_PASSWORD" <<< "$regular_user_spec_content"; then
+  fail "Regular user SSO spec must read AUTHENTIK_USER1_PASSWORD from process.env"
+fi
+
+# ============================================================================
+# (22) Shared helper tests/e2e/helpers/auth.js exists and exports loginViaAuthentik
+# ============================================================================
+echo "      - (22) checking shared auth helper exists and exports loginViaAuthentik"
+
+AUTH_HELPER_FILE="tests/e2e/helpers/auth.js"
+
+if [ ! -f "$AUTH_HELPER_FILE" ]; then
+  fail "Shared auth helper does not exist: $AUTH_HELPER_FILE"
+fi
+
+if ! grep -q "loginViaAuthentik" "$AUTH_HELPER_FILE"; then
+  fail "Shared auth helper must export loginViaAuthentik function"
+fi
+
+if ! grep -q "module\.exports\|exports\.\|export " "$AUTH_HELPER_FILE"; then
+  fail "Shared auth helper must export functions (missing module.exports or export statement)"
+fi
+
 echo "    - e2e infrastructure wiring is valid"
