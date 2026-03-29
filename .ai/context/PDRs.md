@@ -11,3 +11,7 @@
 ## 2026-03-28
 
 - Before declaring any implementation task finished, `make apply` must be run and must complete without errors. Manifest-level test passes alone are insufficient — the runtime deployment must succeed.
+
+## 2026-03-29
+
+- Internal cluster communication between services must use plain HTTP over k8s service DNS names. Only Traefik-to-external-clients uses HTTPS/TLS. Exception: OIDC flows that require JWT issuer URL consistency may route through Traefik HTTPS.

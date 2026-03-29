@@ -15,7 +15,7 @@ Architecture: Explicit Architecture (DDD + Hexagonal + CQRS), modular monolith
 Mandatory:
 * No hardcoded secrets
 * No default credentials
-* TLS required
+* TLS required for external-facing connections (see INTERNAL COMMUNICATION)
 * Restart policies defined
 * Resource limits defined
 * Healthchecks required
@@ -27,6 +27,16 @@ Forbidden:
 * Privileged containers
 * Host networking
 * `latest` image tags
+
+## INTERNAL COMMUNICATION
+
+Mandatory:
+* Internal cluster communication between services uses plain HTTP over k8s service DNS names (`<service>` for same-namespace, `<service>.<namespace>.svc.cluster.local` for cross-namespace)
+* Only Traefik ↔ external clients uses HTTPS/TLS
+* Pods must NOT route internal service-to-service traffic through Traefik's HTTPS endpoint
+
+Exception:
+* OIDC token exchange and userinfo calls from WordPress to Authentik route through Traefik HTTPS because the JWT `iss` claim must match the public OIDC_ISSUER URL (`https://authentik.kosmos.local/`). Without URL consistency, `id_token_hint` validation fails during RP-initiated logout.
 
 ## ZERO TRUST NETWORK MODEL
 
