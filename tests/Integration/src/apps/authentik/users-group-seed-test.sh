@@ -224,6 +224,40 @@ pass=$((pass + 1))
 echo "        PASS: seed script includes null-string guards ('null' literal check)"
 
 # ============================================================================
+# it_step_11a_uses_plain_jq_for_is_superuser_boolean_extraction
+#
+# The convergence check in Step 11a reads is_superuser via jq. The jq
+# alternative operator '//' treats false as falsy (same as null), so
+# '.is_superuser // empty' returns empty string when is_superuser is false.
+# This breaks the convergence guard: the condition '[ "$current_users_is_superuser"
+# = "false" ]' would be comparing "" to "false" (mismatch) and always trigger
+# a PATCH — silently looping on every run instead of detecting that the value
+# is already correct.
+#
+# The correct extraction is plain '.is_superuser' (no // empty) which returns
+# the literal string "true" or "false" as expected by the convergence check.
+#
+# This assertion verifies that '.is_superuser // empty' does NOT appear in
+# the Step 11a section of the seed script.
+#
+# Bug reference: jq '//' treats false as falsy — MEMORY 2026-03-29
+# ============================================================================
+echo "      - it_step_11a_uses_plain_jq_for_is_superuser_boolean_extraction"
+
+# Extract the Step 11a section (between "Step 11a:" and "Step 12:")
+step11a_section=$(awk '/Step 11a:/{found=1} /Step 12:/{found=0} found{print}' "$SEED_SCRIPT")
+
+if [ -z "$step11a_section" ]; then
+  fail "Could not extract Step 11a section from seed script (between 'Step 11a:' and 'Step 12:'). Cannot verify is_superuser jq extraction method."
+fi
+
+if echo "$step11a_section" | grep -q 'is_superuser // empty\|is_superuser.*//.*empty'; then
+  fail "Step 11a must NOT use '.is_superuser // empty' for boolean extraction. The jq '//' alternative operator treats false as falsy (same as null), returning empty string when is_superuser=false. This breaks the convergence check — the guard '[ \"\$current_users_is_superuser\" = \"false\" ]' compares empty string to \"false\" (mismatch) and always triggers a PATCH. Use plain '.is_superuser' instead."
+fi
+pass=$((pass + 1))
+echo "        PASS: Step 11a uses plain jq '.is_superuser' extraction (no // empty)"
+
+# ============================================================================
 # Summary
 # ============================================================================
-echo "    - authentik users group seed script validation complete ($pass/8 assertions passed)"
+echo "    - authentik users group seed script validation complete ($pass/9 assertions passed)"

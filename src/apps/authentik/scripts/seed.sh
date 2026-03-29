@@ -851,7 +851,7 @@ fi
 # ============================================================================
 echo "  [authentik/seed] Step 10a: Ensuring 'kosmos-admins' group has is_superuser=true..."
 group_detail=$(authentik_api GET "/api/v3/core/groups/${admin_group_pk}/")
-current_is_superuser=$(echo "$group_detail" | jq -r '.is_superuser // empty')
+current_is_superuser=$(echo "$group_detail" | jq -r '.is_superuser')
 
 if [ "$current_is_superuser" = "true" ]; then
   echo "  [authentik/seed] Group 'kosmos-admins' is_superuser is already true, skipping"
@@ -859,7 +859,7 @@ else
   echo "  [authentik/seed] Updating 'kosmos-admins' group is_superuser from '$current_is_superuser' to true..."
   patch_payload=$(jq -n '{"is_superuser": true}')
   patch_response=$(authentik_api PATCH "/api/v3/core/groups/${admin_group_pk}/" "$patch_payload")
-  updated_is_superuser=$(echo "$patch_response" | jq -r '.is_superuser // empty')
+  updated_is_superuser=$(echo "$patch_response" | jq -r '.is_superuser')
 
   if [ "$updated_is_superuser" != "true" ]; then
     fail "Failed to set is_superuser=true on 'kosmos-admins' group. Response: $patch_response"
@@ -980,7 +980,7 @@ fi
 # ============================================================================
 echo "  [authentik/seed] Step 11a: Ensuring 'kosmos-users' group has is_superuser=false..."
 users_group_detail=$(authentik_api GET "/api/v3/core/groups/${users_group_pk}/")
-current_users_is_superuser=$(echo "$users_group_detail" | jq -r '.is_superuser // empty')
+current_users_is_superuser=$(echo "$users_group_detail" | jq -r '.is_superuser')
 
 if [ "$current_users_is_superuser" = "false" ]; then
   echo "  [authentik/seed] Group 'kosmos-users' is_superuser is already false, skipping"
@@ -988,7 +988,7 @@ else
   echo "  [authentik/seed] Updating 'kosmos-users' group is_superuser from '$current_users_is_superuser' to false..."
   users_patch_payload=$(jq -n '{"is_superuser": false}')
   users_patch_response=$(authentik_api PATCH "/api/v3/core/groups/${users_group_pk}/" "$users_patch_payload")
-  updated_users_is_superuser=$(echo "$users_patch_response" | jq -r '.is_superuser // empty')
+  updated_users_is_superuser=$(echo "$users_patch_response" | jq -r '.is_superuser')
 
   if [ "$updated_users_is_superuser" != "false" ]; then
     fail "Failed to set is_superuser=false on 'kosmos-users' group. Response: $users_patch_response"

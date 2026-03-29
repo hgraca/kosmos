@@ -334,6 +334,39 @@ pass=$((pass + 1))
 echo "        PASS: seed script does not use ?search= for kosmos-admins group lookup"
 
 # ============================================================================
+# it_step_10a_uses_plain_jq_for_is_superuser_boolean_extraction
+#
+# The convergence check in Step 10a reads is_superuser via jq. The jq
+# alternative operator '//' treats false as falsy (same as null), so
+# '.is_superuser // empty' returns empty string when is_superuser is false.
+# This breaks the convergence guard: the condition '[ "$current_is_superuser"
+# = "true" ]' would be comparing "" to "true" (mismatch) and always trigger
+# a PATCH — silently looping on every run instead of detecting false→true.
+#
+# The correct extraction is plain '.is_superuser' (no // empty) which returns
+# the literal string "true" or "false" as expected by the convergence check.
+#
+# This assertion verifies that '.is_superuser // empty' does NOT appear in
+# the Step 10a section of the seed script.
+#
+# Bug reference: jq '//' treats false as falsy — MEMORY 2026-03-29
+# ============================================================================
+echo "      - it_step_10a_uses_plain_jq_for_is_superuser_boolean_extraction"
+
+# Extract the Step 10a section (between "Step 10a:" and "Step 10b:")
+step10a_section=$(awk '/Step 10a:/{found=1} /Step 10b:/{found=0} found{print}' "$SEED_SCRIPT")
+
+if [ -z "$step10a_section" ]; then
+  fail "Could not extract Step 10a section from seed script (between 'Step 10a:' and 'Step 10b:'). Cannot verify is_superuser jq extraction method."
+fi
+
+if echo "$step10a_section" | grep -q 'is_superuser // empty\|is_superuser.*//.*empty'; then
+  fail "Step 10a must NOT use '.is_superuser // empty' for boolean extraction. The jq '//' alternative operator treats false as falsy (same as null), returning empty string when is_superuser=false. This breaks the convergence check. Use plain '.is_superuser' instead."
+fi
+pass=$((pass + 1))
+echo "        PASS: Step 10a uses plain jq '.is_superuser' extraction (no // empty)"
+
+# ============================================================================
 # Summary
 # ============================================================================
-echo "    - authentik admin group seed script validation complete ($pass/16 assertions passed)"
+echo "    - authentik admin group seed script validation complete ($pass/17 assertions passed)"
