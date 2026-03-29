@@ -184,12 +184,22 @@ if ! grep -q "scope_name\|property_mappings\|openid.*email.*profile\|scope.*open
 fi
 
 # ============================================================================
-# Additional: Handles the optional invalidation flow gracefully (does not fail)
+# Additional: Uses the custom invalidation flow (not the built-in default)
+#             The WordPress OIDC provider must use the custom flow with slug
+#             'wordpress-provider-invalidation-flow' as its invalidation_flow.
+#             This custom flow contains a RedirectStage that sends users to
+#             https://www.kosmos.local/ after logout, replacing the built-in
+#             'default-provider-invalidation-flow' (which lands on Authentik
+#             login page). See ARCH-2026-03-29-001 and backlog Task 1.
 # ============================================================================
-echo "      - checking seed script handles optional invalidation flow"
+echo "      - checking seed script uses custom invalidation flow 'wordpress-provider-invalidation-flow'"
 
-if ! grep -q "invalidation-flow\|invalidation_flow\|provider-invalidation" <<< "$seed_content"; then
-  fail "Seed script must look up 'default-provider-invalidation-flow' and handle the case where it does not exist (log warning and proceed). See backlog Task 1 step 2."
+if ! grep -q "wordpress-provider-invalidation-flow" <<< "$seed_content"; then
+  fail "Seed script must use the custom invalidation flow with slug 'wordpress-provider-invalidation-flow' as the invalidation_flow on the WordPress OIDC provider. The built-in 'default-provider-invalidation-flow' redirects to the Authentik login page — use the custom flow that redirects to https://www.kosmos.local/ instead."
+fi
+
+if ! grep -q "invalidation_flow" <<< "$seed_content"; then
+  fail "Seed script must reference 'invalidation_flow' in the OIDC provider payload, using the custom flow PK from 'wordpress-provider-invalidation-flow'"
 fi
 
 # ============================================================================

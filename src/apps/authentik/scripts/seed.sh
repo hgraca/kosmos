@@ -114,6 +114,7 @@ echo "  [authentik/seed] Authentik is ready"
 # Helper: authenticated API call
 # Usage: authentik_api <METHOD> <path> [json-data]
 # Path must start with /api/v3/ e.g. /api/v3/providers/oauth2/
+# Supports GET, POST, and PATCH methods.
 # ============================================================================
 authentik_api() {
   local method="$1"
@@ -128,8 +129,10 @@ authentik_api() {
     --header "Accept: application/json"
   )
 
-  if [ "$method" = "POST" ] && [ -n "$data" ]; then
-    curl_args+=(--data "$data")
+  if [ "$method" = "POST" ] || [ "$method" = "PATCH" ]; then
+    if [ -n "$data" ]; then
+      curl_args+=(--data "$data")
+    fi
   fi
 
   curl "${curl_args[@]}" --request "$method" "${AUTHENTIK_BASE_URL}${path}"
@@ -149,63 +152,234 @@ fi
 echo "  [authentik/seed] Authorization flow PK: $auth_flow_pk"
 
 # ============================================================================
-# Step 2: Get invalidation flow UUID (required by Authentik 2025.x API)
+# Step 2: Create custom WordPress invalidation flow
+#
+# This custom flow replaces the built-in 'default-provider-invalidation-flow'.
+# The built-in flow lands users on the Authentik login page after logout;
+# this custom flow redirects them directly to the WordPress front page.
+#
+# NOTE on flow_pre_user_logout signal bypass:
+#   The Expression Policy calls django.contrib.auth.logout() directly, which
+#   skips Authentik's flow_pre_user_logout signal. That signal normally
+#   propagates SLO (Single Logout) to other SAML/OIDC providers. This is
+#   acceptable while WordPress is the only OIDC relying party — revisit and
+#   switch to a proper UserLogoutStage-based SLO approach when adding a second
+#   product service with OIDC SSO (ARCH-2026-03-29-001 §Q1).
+#
+# The custom flow must use designation='invalidation' for Authentik to
+# accept it as an invalidation_flow on the OIDC provider (Authentik 2025.x).
 # ============================================================================
-echo "  [authentik/seed] Step 2: Looking up default-provider-invalidation-flow..."
-invalidation_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-invalidation-flow")
-invalidation_flow_pk=$(echo "$invalidation_flow_response" | jq -r '.results[0].pk // empty')
+echo "  [authentik/seed] Step 2: Ensuring custom invalidation flow 'wordpress-provider-invalidation-flow' exists..."
+custom_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=wordpress-provider-invalidation-flow")
+custom_flow_pk=$(echo "$custom_flow_response" | jq -r '.results[0].pk // empty')
 
-if [ -z "$invalidation_flow_pk" ]; then
-  fail "Could not find invalidation flow with slug 'default-provider-invalidation-flow'. Response: $invalidation_flow_response"
-fi
-
-echo "  [authentik/seed] Invalidation flow PK: $invalidation_flow_pk"
-
-# ============================================================================
-# Step 2b: Look up the UserLogoutStage (default-invalidation-logout)
-#          This built-in stage performs session invalidation without presenting
-#          a confirmation screen to the user.
-# ============================================================================
-echo "  [authentik/seed] Step 2b: Looking up default-invalidation-logout stage..."
-logout_stage_response=$(authentik_api GET "/api/v3/stages/user_logout/?name=default-invalidation-logout")
-logout_stage_pk=$(echo "$logout_stage_response" | jq -r '.results[0].pk // empty')
-
-if [ -z "$logout_stage_pk" ]; then
-  fail "Could not find user_logout stage with name 'default-invalidation-logout'. Response: $logout_stage_response"
-fi
-
-echo "  [authentik/seed] Logout stage PK: $logout_stage_pk"
-
-# ============================================================================
-# Step 2c: Bind the logout stage to the invalidation flow (idempotent)
-#          A GET check with both 'target' and 'stage' query params prevents
-#          duplicate bindings on repeated 'make apply' runs.
-# ============================================================================
-echo "  [authentik/seed] Step 2c: Checking for existing logout stage binding on invalidation flow..."
-binding_response=$(authentik_api GET "/api/v3/flows/bindings/?target=${invalidation_flow_pk}&stage=${logout_stage_pk}")
-binding_count=$(echo "$binding_response" | jq '.results | length')
-
-if [ "$binding_count" -gt 0 ]; then
-  echo "  [authentik/seed] Logout stage already bound to invalidation flow, skipping"
+if [ -n "$custom_flow_pk" ]; then
+  echo "  [authentik/seed] Custom invalidation flow already exists (PK: $custom_flow_pk), skipping creation"
 else
-  echo "  [authentik/seed] Step 2c: Binding logout stage to invalidation flow..."
-  binding_payload=$(jq -n \
-    --arg target "$invalidation_flow_pk" \
-    --arg stage "$logout_stage_pk" \
+  echo "  [authentik/seed] Step 2: Creating custom invalidation flow 'wordpress-provider-invalidation-flow'..."
+  custom_flow_payload=$(jq -n '{
+    name: "WordPress Provider Invalidation Flow",
+    slug: "wordpress-provider-invalidation-flow",
+    title: "WordPress Logout",
+    designation: "invalidation",
+    policy_engine_mode: "any",
+    authentication: "none",
+    denied_action: "message_continue",
+    layout: "stacked"
+  }')
+
+  create_flow_response=$(authentik_api POST "/api/v3/flows/instances/" "$custom_flow_payload")
+  custom_flow_pk=$(echo "$create_flow_response" | jq -r '.pk // empty')
+
+  if [ -z "$custom_flow_pk" ]; then
+    fail "Failed to create custom invalidation flow. Response: $create_flow_response"
+  fi
+
+  echo "  [authentik/seed] Custom invalidation flow created (PK: $custom_flow_pk)"
+fi
+
+# ============================================================================
+# Step 2b: Create Expression Policy 'wordpress-logout-policy'
+#
+# This policy is bound to the RedirectStage flow-stage-binding and executes
+# as a pre-condition of the stage. It:
+#   1. Creates an explicit audit event (since flow_pre_user_logout is bypassed)
+#   2. Calls Django's logout() to destroy the Authentik session
+#   3. Returns True (MUST always return True — returning False skips the stage
+#      and leaves the user logged in, which is the wrong outcome)
+#
+# The 'from django.contrib.auth import logout' import is safe — Expression
+# Policies have access to Django's full Python environment (ARCH-2026-03-29-001 §Q2).
+# ============================================================================
+echo "  [authentik/seed] Step 2b: Ensuring Expression Policy 'wordpress-logout-policy' exists..."
+logout_policy_response=$(authentik_api GET "/api/v3/policies/expression/?name=wordpress-logout-policy")
+logout_policy_pk=$(echo "$logout_policy_response" | jq -r '.results[0].pk // empty')
+
+if [ -n "$logout_policy_pk" ]; then
+  echo "  [authentik/seed] Expression Policy 'wordpress-logout-policy' already exists (PK: $logout_policy_pk), skipping creation"
+else
+  echo "  [authentik/seed] Step 2b: Creating Expression Policy 'wordpress-logout-policy'..."
+  # Use a variable for the expression body to keep jq invocation readable.
+  # The policy MUST always return True — conditional logic returning False
+  # would leave the user logged in to Authentik after the redirect.
+  logout_policy_expression='from django.contrib.auth import logout
+ak_create_event("custom_logout", user=request.user, source="wordpress-invalidation-flow")
+logout(request.http_request)
+return True'
+
+  logout_policy_payload=$(jq -n \
+    --arg name "wordpress-logout-policy" \
+    --arg expression "$logout_policy_expression" \
+    '{
+      name: $name,
+      expression: $expression
+    }')
+
+  create_policy_response=$(authentik_api POST "/api/v3/policies/expression/" "$logout_policy_payload")
+  logout_policy_pk=$(echo "$create_policy_response" | jq -r '.pk // empty')
+
+  if [ -z "$logout_policy_pk" ]; then
+    fail "Failed to create Expression Policy 'wordpress-logout-policy'. Response: $create_policy_response"
+  fi
+
+  echo "  [authentik/seed] Expression Policy 'wordpress-logout-policy' created (PK: $logout_policy_pk)"
+fi
+
+# ============================================================================
+# Step 2c: Create Redirect stage 'wordpress-logout-redirect'
+#
+# Uses mode='static' with a hardcoded target URL. The target is the WordPress
+# front page (https://www.kosmos.local/) — this must match the WordPress ingress
+# hostname. If the domain changes, re-run 'make apply' to update.
+#
+# NOTE on hardcoded URL:
+#   The redirect target is hardcoded here rather than parameterised via an env
+#   var because the domain is already hardcoded in ingress manifests, .env.dist,
+#   and multiple test files. If a second OIDC RP is added in the future, the
+#   architecture will need per-provider invalidation flows with dynamic redirect
+#   targets (mode='redirect_stage_target' from flow context set by policy).
+#   See ARCH-2026-03-29-001 §Q5 for details.
+#
+# NOTE on flow_pre_user_logout signal bypass (repeated for proximity):
+#   This RedirectStage approach bypasses Authentik's flow_pre_user_logout signal
+#   (which would normally propagate SLO). Acceptable while WordPress is the only
+#   RP. Revisit when adding multi-provider SLO. (ARCH-2026-03-29-001 §Q1)
+# ============================================================================
+echo "  [authentik/seed] Step 2c: Ensuring Redirect stage 'wordpress-logout-redirect' exists..."
+redirect_stage_response=$(authentik_api GET "/api/v3/stages/redirect/?name=wordpress-logout-redirect")
+redirect_stage_pk=$(echo "$redirect_stage_response" | jq -r '.results[0].pk // empty')
+
+if [ -n "$redirect_stage_pk" ]; then
+  echo "  [authentik/seed] Redirect stage 'wordpress-logout-redirect' already exists (PK: $redirect_stage_pk), skipping creation"
+else
+  echo "  [authentik/seed] Step 2c: Creating Redirect stage 'wordpress-logout-redirect'..."
+  redirect_stage_payload=$(jq -n '{
+    name: "wordpress-logout-redirect",
+    mode: "static",
+    target_static: "https://www.kosmos.local/",
+    keep_context: false
+  }')
+
+  create_redirect_stage_response=$(authentik_api POST "/api/v3/stages/redirect/" "$redirect_stage_payload")
+  redirect_stage_pk=$(echo "$create_redirect_stage_response" | jq -r '.pk // empty')
+
+  if [ -z "$redirect_stage_pk" ]; then
+    fail "Failed to create Redirect stage 'wordpress-logout-redirect'. Response: $create_redirect_stage_response"
+  fi
+
+  echo "  [authentik/seed] Redirect stage 'wordpress-logout-redirect' created (PK: $redirect_stage_pk)"
+fi
+
+# ============================================================================
+# Step 2d: Bind the Redirect stage to the custom flow at order 0
+#          (idempotent: GET-check-then-POST using target + stage query params)
+#          Capture the returned flow-stage-binding policybindingmodel_ptr_id —
+#          it is required in Step 2e as the target for the policy binding.
+#          NOTE: The policy binding target must be the policybindingmodel_ptr_id
+#          of the flow-stage-binding, NOT the flow-stage-binding's own pk.
+#          The pk is the FlowStageBinding object PK; the policybindingmodel_ptr_id
+#          is its PolicyBindingModel parent PK which the policies/bindings API
+#          uses for the target field.
+# ============================================================================
+echo "  [authentik/seed] Step 2d: Ensuring Redirect stage is bound to custom invalidation flow..."
+stage_binding_response=$(authentik_api GET "/api/v3/flows/bindings/?target=${custom_flow_pk}&stage=${redirect_stage_pk}")
+stage_binding_count=$(echo "$stage_binding_response" | jq '.results | length')
+
+flow_stage_binding_pk=""
+flow_stage_binding_policy_target=""
+if [ "$stage_binding_count" -gt 0 ]; then
+  flow_stage_binding_pk=$(echo "$stage_binding_response" | jq -r '.results[0].pk // empty')
+  if [ -z "$flow_stage_binding_pk" ] || [ "$flow_stage_binding_pk" = "null" ]; then
+    fail "Could not retrieve flow-stage-binding PK from existing binding. Response: $stage_binding_response"
+  fi
+  flow_stage_binding_policy_target=$(echo "$stage_binding_response" | jq -r '.results[0].policybindingmodel_ptr_id // empty')
+  if [ -z "$flow_stage_binding_policy_target" ] || [ "$flow_stage_binding_policy_target" = "null" ]; then
+    fail "Could not retrieve flow-stage-binding policybindingmodel_ptr_id from existing binding. Response: $stage_binding_response"
+  fi
+  echo "  [authentik/seed] Redirect stage already bound to custom flow (binding PK: $flow_stage_binding_pk), skipping"
+else
+  echo "  [authentik/seed] Step 2d: Binding Redirect stage to custom invalidation flow at order 0..."
+  stage_binding_payload=$(jq -n \
+    --arg target "$custom_flow_pk" \
+    --arg stage "$redirect_stage_pk" \
     '{
       target: $target,
       stage: $stage,
-      "order": 0
+      "order": 0,
+      enabled: true
     }')
 
-  create_binding_response=$(authentik_api POST "/api/v3/flows/bindings/" "$binding_payload")
-  binding_pk=$(echo "$create_binding_response" | jq -r '.pk // empty')
+  create_stage_binding_response=$(authentik_api POST "/api/v3/flows/bindings/" "$stage_binding_payload")
+  flow_stage_binding_pk=$(echo "$create_stage_binding_response" | jq -r '.pk // empty')
 
-  if [ -z "$binding_pk" ]; then
-    fail "Failed to create flow stage binding. Response: $create_binding_response"
+  if [ -z "$flow_stage_binding_pk" ] || [ "$flow_stage_binding_pk" = "null" ]; then
+    fail "Failed to bind Redirect stage to custom flow. Response: $create_stage_binding_response"
   fi
 
-  echo "  [authentik/seed] Logout stage bound to invalidation flow (PK: $binding_pk)"
+  flow_stage_binding_policy_target=$(echo "$create_stage_binding_response" | jq -r '.policybindingmodel_ptr_id // empty')
+  if [ -z "$flow_stage_binding_policy_target" ] || [ "$flow_stage_binding_policy_target" = "null" ]; then
+    fail "Could not retrieve flow-stage-binding policybindingmodel_ptr_id from POST response. Response: $create_stage_binding_response"
+  fi
+
+  echo "  [authentik/seed] Redirect stage bound to custom flow (flow-stage-binding PK: $flow_stage_binding_pk)"
+fi
+
+# ============================================================================
+# Step 2e: Bind the Expression Policy to the flow-stage-binding
+#          IMPORTANT: The 'target' here is the flow-stage-binding's
+#          policybindingmodel_ptr_id (from Step 2d), NOT the stage PK nor the
+#          flow-stage-binding's own pk. The policies/bindings API requires the
+#          PolicyBindingModel parent PK as the target.
+#          (idempotent: GET-check-then-POST using target + policy query params)
+# ============================================================================
+echo "  [authentik/seed] Step 2e: Ensuring Expression Policy is bound to flow-stage-binding..."
+policy_binding_response=$(authentik_api GET "/api/v3/policies/bindings/?target=${flow_stage_binding_policy_target}&policy=${logout_policy_pk}")
+policy_binding_count=$(echo "$policy_binding_response" | jq '.results | length')
+
+if [ "$policy_binding_count" -gt 0 ]; then
+  echo "  [authentik/seed] Expression Policy already bound to flow-stage-binding, skipping"
+else
+  echo "  [authentik/seed] Step 2e: Binding Expression Policy to flow-stage-binding..."
+  policy_binding_payload=$(jq -n \
+    --arg target "$flow_stage_binding_policy_target" \
+    --arg policy "$logout_policy_pk" \
+    '{
+      target: $target,
+      policy: $policy,
+      "order": 0,
+      enabled: true,
+      timeout: 30,
+      negate: false
+    }')
+
+  create_policy_binding_response=$(authentik_api POST "/api/v3/policies/bindings/" "$policy_binding_payload")
+  policy_binding_pk=$(echo "$create_policy_binding_response" | jq -r '.pk // empty')
+
+  if [ -z "$policy_binding_pk" ] || [ "$policy_binding_pk" = "null" ]; then
+    fail "Failed to bind Expression Policy to flow-stage-binding. Response: $create_policy_binding_response"
+  fi
+
+  echo "  [authentik/seed] Expression Policy bound to flow-stage-binding (policy-binding PK: $policy_binding_pk)"
 fi
 
 # ============================================================================
@@ -248,11 +422,13 @@ else
   # openid-connect-generic plugin derives redirect_uri from admin_url().
   # The action name uses hyphens (openid-connect-authorize) as registered
   # by the openid-connect-generic plugin's AJAX handler — NOT underscores.
-  # invalidation_flow is required (not optional) in Authentik 2025.x API.
+  # invalidation_flow uses the custom flow PK (wordpress-provider-invalidation-flow)
+  # created in Step 2, NOT the built-in default-provider-invalidation-flow.
+  # The custom flow redirects users to https://www.kosmos.local/ after logout.
   provider_payload=$(jq -n \
     --arg name "wordpress" \
     --arg auth_flow "$auth_flow_pk" \
-    --arg inv_flow "$invalidation_flow_pk" \
+    --arg inv_flow "$custom_flow_pk" \
     --arg client_type "confidential" \
     --arg client_id "$WORDPRESS_OIDC_CLIENT_ID" \
     --arg client_secret "$WORDPRESS_OIDC_CLIENT_SECRET" \
@@ -336,13 +512,7 @@ if [ "$current_issuer_mode" = "global" ]; then
 else
   echo "  [authentik/seed] Updating provider issuer_mode from '$current_issuer_mode' to 'global'..."
   patch_payload=$(jq -n '{"issuer_mode": "global"}')
-  patch_response=$(curl --silent --fail-with-body \
-    --header "Authorization: Bearer ${AUTHENTIK_BOOTSTRAP_TOKEN}" \
-    --header "Content-Type: application/json" \
-    --header "Accept: application/json" \
-    --request PATCH \
-    --data "$patch_payload" \
-    "${AUTHENTIK_BASE_URL}/api/v3/providers/oauth2/${provider_pk}/")
+  patch_response=$(authentik_api PATCH "/api/v3/providers/oauth2/${provider_pk}/" "$patch_payload")
   updated_issuer_mode=$(echo "$patch_response" | jq -r '.issuer_mode // empty')
 
   if [ "$updated_issuer_mode" != "global" ]; then
@@ -387,13 +557,7 @@ if [ "$current_urls" = "$(echo "$merged_uris" | jq -r '.[].url' | sort)" ] && \
 else
   echo "  [authentik/seed] Patching redirect_uris to include post-logout redirect URIs..."
   patch_payload=$(jq -n --argjson uris "$merged_uris" '{"redirect_uris": $uris}')
-  patch_response=$(curl --silent --fail-with-body \
-    --header "Authorization: Bearer ${AUTHENTIK_BOOTSTRAP_TOKEN}" \
-    --header "Content-Type: application/json" \
-    --header "Accept: application/json" \
-    --request PATCH \
-    --data "$patch_payload" \
-    "${AUTHENTIK_BASE_URL}/api/v3/providers/oauth2/${provider_pk}/")
+  patch_response=$(authentik_api PATCH "/api/v3/providers/oauth2/${provider_pk}/" "$patch_payload")
   updated_count=$(echo "$patch_response" | jq '.redirect_uris | length')
   if [ "$updated_count" -lt 4 ]; then
     fail "Failed to update redirect_uris on provider $provider_pk. Response: $patch_response"
