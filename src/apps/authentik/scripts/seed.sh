@@ -48,6 +48,30 @@ if [ -z "${AUTHENTIK_BOOTSTRAP_EMAIL:-}" ]; then
   fail "AUTHENTIK_BOOTSTRAP_EMAIL must be set in .env"
 fi
 
+if [ -z "${AUTHENTIK_USER1_EMAIL:-}" ]; then
+  fail "AUTHENTIK_USER1_EMAIL must be set in .env"
+fi
+
+if [ -z "${AUTHENTIK_USER1_PASSWORD:-}" ]; then
+  fail "AUTHENTIK_USER1_PASSWORD must be set in .env"
+fi
+
+if [ -z "${AUTHENTIK_USER1_USERNAME:-}" ]; then
+  fail "AUTHENTIK_USER1_USERNAME must be set in .env"
+fi
+
+if [ -z "${AUTHENTIK_USER2_EMAIL:-}" ]; then
+  fail "AUTHENTIK_USER2_EMAIL must be set in .env"
+fi
+
+if [ -z "${AUTHENTIK_USER2_PASSWORD:-}" ]; then
+  fail "AUTHENTIK_USER2_PASSWORD must be set in .env"
+fi
+
+if [ -z "${AUTHENTIK_USER2_USERNAME:-}" ]; then
+  fail "AUTHENTIK_USER2_USERNAME must be set in .env"
+fi
+
 # ============================================================================
 # Wait for Authentik server and worker rollout
 # ============================================================================
@@ -955,5 +979,106 @@ else
 
   echo "  [authentik/seed] Group 'kosmos-users' is_superuser updated to false"
 fi
+
+# ============================================================================
+# Step 12: Create regular platform users and assign to 'kosmos-users' group
+#
+# Creates two regular users (user1, user2) defined by AUTHENTIK_USER<N>_EMAIL,
+# AUTHENTIK_USER<N>_PASSWORD, and AUTHENTIK_USER<N>_USERNAME env vars.
+#
+# Each user is:
+#   - Created with is_active: true and NO superuser privileges
+#   - Assigned a password on EVERY run (convergence — ensures env password is
+#     always in effect, supporting password rotation via 'make apply')
+#   - Added to the 'kosmos-users' group (idempotent membership check first)
+#
+# Guard: each user's email must not equal AUTHENTIK_BOOTSTRAP_EMAIL — this
+# prevents accidentally overwriting the admin account credentials.
+#
+# Null-string guards are applied to all jq -r PK extractions per MEMORY
+# lesson 2026-03-29 ("jq -r returns the literal string 'null', not empty,
+# when a field is missing; set -euo pipefail does not catch this").
+# ============================================================================
+echo "  [authentik/seed] Step 12: Creating regular platform users and assigning to 'kosmos-users'..."
+
+for user_num in 1 2; do
+  email_var="AUTHENTIK_USER${user_num}_EMAIL"
+  pass_var="AUTHENTIK_USER${user_num}_PASSWORD"
+  user_var="AUTHENTIK_USER${user_num}_USERNAME"
+  user_email="${!email_var}"
+  user_password="${!pass_var}"
+  user_username="${!user_var}"
+
+  echo "  [authentik/seed] Step 12 (user${user_num}): Processing user '$user_username' ($user_email)..."
+
+  # Guard: prevent collision with the bootstrap admin account
+  if [ "$user_email" = "$AUTHENTIK_BOOTSTRAP_EMAIL" ]; then
+    fail "AUTHENTIK_USER${user_num}_EMAIL ($user_email) must not equal AUTHENTIK_BOOTSTRAP_EMAIL — this would overwrite the admin user credentials and potentially corrupt platform administration access"
+  fi
+
+  # Check if a user with this email already exists
+  existing_user_response=$(authentik_api GET "/api/v3/core/users/?email=${user_email}")
+  existing_user_pk=$(echo "$existing_user_response" | jq -r '.results[0].pk // empty')
+
+  if [ -n "$existing_user_pk" ] && [ "$existing_user_pk" != "null" ]; then
+    echo "  [authentik/seed] Step 12 (user${user_num}): User '$user_username' already exists (PK: $existing_user_pk), skipping creation"
+    user_pk="$existing_user_pk"
+    if [ -z "$user_pk" ] || [ "$user_pk" = "null" ]; then
+      fail "Existing user PK for '$user_email' is empty or null. Response: $existing_user_response"
+    fi
+  else
+    echo "  [authentik/seed] Step 12 (user${user_num}): Creating user '$user_username'..."
+    create_user_payload=$(jq -n \
+      --arg username "$user_username" \
+      --arg email "$user_email" \
+      --arg name "$user_username" \
+      '{
+        username: $username,
+        email: $email,
+        name: $name,
+        is_active: true
+      }')
+
+    create_user_response=$(authentik_api POST "/api/v3/core/users/" "$create_user_payload")
+    user_pk=$(echo "$create_user_response" | jq -r '.pk // empty')
+
+    if [ -z "$user_pk" ] || [ "$user_pk" = "null" ]; then
+      fail "Failed to create user '$user_username' ($user_email). Response: $create_user_response"
+    fi
+
+    echo "  [authentik/seed] Step 12 (user${user_num}): User '$user_username' created (PK: $user_pk)"
+  fi
+
+  # Set password on every run (convergence — ensures env password always takes effect)
+  echo "  [authentik/seed] Step 12 (user${user_num}): Setting password for user '$user_username' (PK: $user_pk)..."
+  set_password_payload=$(jq -n --arg password "$user_password" '{"password": $password}')
+  set_password_response=$(authentik_api POST "/api/v3/core/users/${user_pk}/set_password/" "$set_password_payload")
+
+  # set_password returns 204 No Content on success (empty body); non-empty body may indicate an error
+  if [ -n "$set_password_response" ]; then
+    echo "  [authentik/seed] Step 12 (user${user_num}): set_password response (may indicate error): $set_password_response"
+  fi
+  echo "  [authentik/seed] Step 12 (user${user_num}): Password set for user '$user_username'"
+
+  # Add user to 'kosmos-users' group (idempotent — check membership first)
+  users_group_detail_fresh=$(authentik_api GET "/api/v3/core/groups/${users_group_pk}/")
+  is_already_member_of_users=$(echo "$users_group_detail_fresh" | jq --argjson upk "$user_pk" '.users | map(. == $upk) | any')
+
+  if [ "$is_already_member_of_users" = "true" ]; then
+    echo "  [authentik/seed] Step 12 (user${user_num}): User '$user_username' (PK: $user_pk) is already a member of 'kosmos-users', skipping add_user"
+  else
+    echo "  [authentik/seed] Step 12 (user${user_num}): Adding user '$user_username' (PK: $user_pk) to 'kosmos-users' group..."
+    add_regular_user_payload=$(jq -n --argjson pk "$user_pk" '{"pk": $pk}')
+    add_regular_user_response=$(authentik_api POST "/api/v3/core/groups/${users_group_pk}/add_user/" "$add_regular_user_payload")
+
+    if [ -n "$add_regular_user_response" ]; then
+      # 204 No Content returns empty body; non-empty body may indicate an error
+      echo "  [authentik/seed] Step 12 (user${user_num}): add_user response (may indicate error): $add_regular_user_response"
+    fi
+    echo "  [authentik/seed] Step 12 (user${user_num}): User '$user_username' added to 'kosmos-users' group"
+  fi
+done
+
+echo "  [authentik/seed] Step 12: Regular users provisioned and assigned to 'kosmos-users'"
 
 echo "  [authentik/seed] Authentik OIDC seed complete"
