@@ -11,6 +11,18 @@ Lifecycle commands:
 
 Never bypass the Makefile. Extend the Makefile if lifecycle changes are required.
 
+### Apply log-redirect pattern
+
+Lifecycle scripts executed by `make apply` (e.g., CoreDNS hosts update, Authentik admin recovery, app seed scripts) must redirect all output (stdout + stderr) to `storage/logs/apply-<name>.log`. On success, no console output. On failure, print a single line pointing to the log file and exit 1. The established one-liner pattern is:
+
+```makefile
+if [ -x "path/to/script.sh" ]; then log_file="storage/logs/apply-<name>.log"; if ! path/to/script.sh >> "$$log_file" 2>&1; then printf "Description failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+```
+
+- `>> "$$log_file"` appends (so multiple runs accumulate in the same log file).
+- The outer `if [ -x ... ]` guard makes it a no-op when the script doesn't exist (e.g., an app isn't in the stack yet).
+- The inner `if ! ... ; then ... fi` catches non-zero exit codes and reports the log path to the operator.
+
 ## ENV variables
 
 - All variables in .env.dist must 

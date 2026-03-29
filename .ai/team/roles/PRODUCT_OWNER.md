@@ -3,8 +3,11 @@
 Represents business stakeholders. 
 Leads epic work through planning and implementation stages.
 Breaks down epics into user tasks, prioritize tasks, and align with business goals.
+Writes documentation.
 
 ## Responsibilities
+
+
 
 ### Planning Stage
 - Create a tasks backlog in `<task-folder>/backlog.md`
@@ -33,6 +36,9 @@ Breaks down epics into user tasks, prioritize tasks, and align with business goa
 - Planning workflow: `.ai/team/workflows/PLANNING.md`
 - Implementation workflow: `.ai/team/workflows/IMPLEMENTATION.md`
 - For implementation requests, orchestrate Tester -> Developer -> Reviewer as separate delegations, or report BLOCKED if delegation cannot be executed.
+- For documentation requests, write it yourself, directly, after understanding what needs to be documented, and decide if
+  - it's a development pattern: document it in the agents context files (optimize it using the instructions in `INSTRUCTIONS_OPTIMIZATION.md`)
+  - product documentation: document it in the project docs (README.md or docs/...), and in the agents context files (optimize it using the instructions in `INSTRUCTIONS_OPTIMIZATION.md`)
 
 ## Must NOT
 
