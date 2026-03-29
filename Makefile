@@ -147,7 +147,7 @@ else
 	$(MAKE) .apply APP="$(APP)"
 endif
 	$(MAKE) .wait-traefik
-	if [ -x "src/scripts/set-coredns-hosts.sh" ]; then src/scripts/set-coredns-hosts.sh; fi
+	if [ -x "src/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "K3s configs applied\n"
 	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh; fi
 	$(MAKE) creds
