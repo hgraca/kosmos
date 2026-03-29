@@ -15,3 +15,5 @@
 ## 2026-03-29
 
 - Internal cluster communication between services must use plain HTTP over k8s service DNS names. Only Traefik-to-external-clients uses HTTPS/TLS. Exception: OIDC flows that require JWT issuer URL consistency may route through Traefik HTTPS.
+
+- The `kosmos-admins` Authentik group uses `is_superuser: true` (Django superuser flag) intentionally. This is NOT to be replaced with Authentik RBAC roles. Rationale: `is_superuser` bypasses all permission checks and automatically covers new features added in future Authentik versions, while RBAC roles require explicit per-model permission enumeration that would silently lose coverage when Authentik adds new object types. RBAC roles are for delegated admin scenarios (e.g., helpdesk), not platform root administrators.

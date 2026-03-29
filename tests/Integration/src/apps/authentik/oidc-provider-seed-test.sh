@@ -250,4 +250,40 @@ if ! grep -q "health/ready\|/-/health/" <<< "$seed_content"; then
   fail "Seed script must poll https://authentik.kosmos.local/-/health/ready/ through the ingress after rollout completes. See ARCH-2026-03-28-001 §Q2."
 fi
 
+# ============================================================================
+# (k) Uses certificate keypair for signing_key
+#
+# The JWKS endpoint (/application/o/wordpress/jwks/) returns {} (empty JSON,
+# no 'keys' array) when no signing_key is configured on the provider. This
+# breaks WordPress SSO login with a 'jwks-invalid-format' error.
+#
+# Three structural requirements must be present in the seed script:
+#   1. Step 3c: Look up the Authentik self-signed certificate keypair via
+#      GET /api/v3/crypto/certificatekeypairs/ to obtain a signing key PK.
+#   2. Step 5:  Include signing_key in the provider creation payload so new
+#      providers are created with a signing key from the start.
+#   3. Step 8d: Convergence PATCH — read the current signing_key from the
+#      provider detail and PATCH if null or mismatched. This ensures existing
+#      providers (created before this fix) also converge to the correct state
+#      on the next 'make apply' run.
+# ============================================================================
+echo "      - (k) checking seed script uses certificate keypair for signing_key"
+
+# (k.1) Step 3c must exist: seed script must call the certificatekeypairs API
+if ! grep -q "/api/v3/crypto/certificatekeypairs/" <<< "$seed_content"; then
+  fail "Seed script must look up the Authentik self-signed certificate keypair via GET /api/v3/crypto/certificatekeypairs/ (Step 3c). Without a signing_key the JWKS endpoint returns {} and WordPress SSO fails with 'jwks-invalid-format'."
+fi
+
+# (k.2) Step 5 must include signing_key in the provider creation payload
+if ! grep -q "signing_key" <<< "$seed_content"; then
+  fail "Seed script must include 'signing_key' in the OAuth2 provider creation payload (Step 5) and/or in a convergence PATCH step (Step 8d). The field is absent — the JWKS endpoint will return {} for any provider created or left without a signing key."
+fi
+
+# (k.3) Step 8d must exist: convergence PATCH for signing_key on existing providers
+# Verify a PATCH call references signing_key (convergence step), following the
+# same read-compare-PATCH pattern as Step 8 (issuer_mode) and Step 8b (invalidation_flow).
+if ! grep -q 'signing_key.*PATCH\|PATCH.*signing_key\|"signing_key".*patch_payload\|patch_payload.*signing_key' <<< "$seed_content"; then
+  fail "Seed script must include a convergence PATCH step (Step 8d) that reads the current signing_key from the provider detail and PATCHes if null or mismatched. Existing providers will keep returning {} from the JWKS endpoint without this convergence step."
+fi
+
 echo "    - authentik OIDC provider seed script is valid"

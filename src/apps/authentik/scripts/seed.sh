@@ -475,6 +475,25 @@ scope_uuids=$(echo "$scope_uuids" | jq --arg gpk "$groups_scope_pk" '. + [$gpk]'
 echo "  [authentik/seed] Groups scope PK appended to scope_uuids (now: $scope_uuids)"
 
 # ============================================================================
+# Step 3c: Look up the Authentik self-signed certificate keypair
+#
+# Authentik auto-generates a self-signed certificate ("authentik Self-signed
+# Certificate") at first startup. This keypair is used as the signing_key on
+# the OIDC provider — without it, the JWKS endpoint (/application/o/wordpress/jwks/)
+# returns {} (empty JSON, no 'keys' array) and WordPress SSO fails with
+# 'jwks-invalid-format'.
+# ============================================================================
+echo "  [authentik/seed] Step 3c: Looking up Authentik self-signed certificate keypair..."
+cert_response=$(authentik_api GET "/api/v3/crypto/certificatekeypairs/?name=authentik+Self-signed+Certificate&has_key=true")
+cert_pk=$(echo "$cert_response" | jq -r '.results[0].pk // empty')
+
+if [ -z "$cert_pk" ]; then
+  fail "Could not find certificate keypair 'authentik Self-signed Certificate' with a private key. The OIDC provider needs a signing_key for JWKS. Response: $cert_response"
+fi
+
+echo "  [authentik/seed] Certificate keypair PK: $cert_pk"
+
+# ============================================================================
 # Step 4: Check if OAuth2 Provider named 'wordpress' already exists
 #         Use exact match: ?name=wordpress (NOT ?search= to avoid false positives)
 # ============================================================================
@@ -508,6 +527,7 @@ else
     --arg client_type "confidential" \
     --arg client_id "$WORDPRESS_OIDC_CLIENT_ID" \
     --arg client_secret "$WORDPRESS_OIDC_CLIENT_SECRET" \
+    --arg signing_key "$cert_pk" \
     --argjson property_mappings "$scope_uuids" \
     '{
       name: $name,
@@ -516,6 +536,7 @@ else
       client_type: $client_type,
       client_id: $client_id,
       client_secret: $client_secret,
+      signing_key: $signing_key,
       redirect_uris: [
         {matching_mode: "strict", url: "https://kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"},
         {matching_mode: "strict", url: "https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"}
@@ -662,6 +683,34 @@ else
   fi
 
   echo "  [authentik/seed] Provider property_mappings updated to include groups scope"
+fi
+
+# ============================================================================
+# Step 8d: Ensure the WordPress provider's signing_key is set
+#
+# Providers created before Step 3c (certificate keypair lookup) was added will
+# have signing_key=null, causing the JWKS endpoint to return {} (no keys array).
+# This convergence step ensures signing_key is always set to the Authentik
+# self-signed certificate keypair, following the same read-compare-PATCH pattern
+# as Step 8 (issuer_mode), Step 8b (invalidation_flow), and Step 8c (property_mappings).
+# ============================================================================
+echo "  [authentik/seed] Step 8d: Ensuring WordPress provider signing_key is set..."
+provider_detail_8d=$(authentik_api GET "/api/v3/providers/oauth2/${provider_pk}/")
+current_signing_key=$(echo "$provider_detail_8d" | jq -r '.signing_key // empty')
+
+if [ "$current_signing_key" = "$cert_pk" ]; then
+  echo "  [authentik/seed] Provider signing_key is already set to the self-signed certificate, skipping"
+else
+  echo "  [authentik/seed] Updating provider signing_key from '$current_signing_key' to '$cert_pk'..."
+  patch_payload=$(jq -n --arg sk "$cert_pk" '{"signing_key": $sk}')
+  patch_response=$(authentik_api PATCH "/api/v3/providers/oauth2/${provider_pk}/" "$patch_payload")
+  updated_signing_key=$(echo "$patch_response" | jq -r '.signing_key // empty')
+
+  if [ "$updated_signing_key" != "$cert_pk" ]; then
+    fail "Failed to set signing_key on provider $provider_pk. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Provider signing_key updated to self-signed certificate"
 fi
 
 # ============================================================================
