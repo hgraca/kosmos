@@ -170,11 +170,12 @@ authentik_api() {
 # Step 1: Get authorization flow UUID
 #
 # After a fresh Authentik bootstrap, default flows may not be immediately
-# available. Retry to accommodate initialization latency (~30s window).
+# available. Retry to accommodate initialization latency
+# (~95 seconds (19 sleeps × 5 seconds between 20 attempts)).
 # ============================================================================
 echo "  [authentik/seed] Step 1: Looking up default-provider-authorization-implicit-consent..."
 
-flow_lookup_attempts=10
+flow_lookup_attempts=20
 auth_flow_pk=""
 for i in $(seq 1 $flow_lookup_attempts); do
   auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent" || true)
@@ -185,8 +186,8 @@ for i in $(seq 1 $flow_lookup_attempts); do
   fi
 
   if [ "$i" -lt "$flow_lookup_attempts" ]; then
-    echo "  [authentik/seed] Authorization flow not found yet (attempt $i/$flow_lookup_attempts), waiting 3s..."
-    sleep 3
+    echo "  [authentik/seed] Authorization flow not found yet (attempt $i/$flow_lookup_attempts), waiting 5s..."
+    sleep 5
   fi
 done
 
@@ -873,7 +874,7 @@ fi
 #
 # The bootstrap admin user may not yet exist when this step runs — Authentik
 # bootstraps the user asynchronously after first startup. Retry for up to
-# ~27 seconds (9 sleeps × 3 seconds between 10 attempts).
+# ~95 seconds (19 sleeps × 5 seconds between 20 attempts).
 # ============================================================================
 echo "  [authentik/seed] Step 10b: Looking up bootstrap admin user (${AUTHENTIK_BOOTSTRAP_EMAIL})..."
 
@@ -882,7 +883,7 @@ if [ -z "${AUTHENTIK_BOOTSTRAP_EMAIL:-}" ]; then
 fi
 
 admin_user_pk=""
-user_lookup_attempts=10
+user_lookup_attempts=20
 for i in $(seq 1 $user_lookup_attempts); do
   user_response=$(authentik_api GET "/api/v3/core/users/?email=${AUTHENTIK_BOOTSTRAP_EMAIL}" || true)
   admin_user_pk=$(echo "$user_response" | jq -r '.results[0].pk // empty')
@@ -890,8 +891,8 @@ for i in $(seq 1 $user_lookup_attempts); do
     break
   fi
   if [ "$i" -lt "$user_lookup_attempts" ]; then
-    echo "  [authentik/seed] Admin user not found yet (attempt $i/$user_lookup_attempts), waiting 3s..."
-    sleep 3
+    echo "  [authentik/seed] Admin user not found yet (attempt $i/$user_lookup_attempts), waiting 5s..."
+    sleep 5
   fi
 done
 
