@@ -117,6 +117,23 @@ test.describe.serial('WordPress SSO login flow', () => {
     await expect(page.locator('a:has-text("Login")').first()).not.toBeAttached({ timeout: 5000 });
   });
 
+  test('redirects to WordPress front page after SSO login (not error page)', async ({ page }) => {
+    await loginViaAuthentik(page);
+
+    // The URL must NOT contain 'login-error' — this catches any OIDC error
+    // (e.g., jwks-invalid-format, token-validation-failed, etc.)
+    expect(page.url()).not.toContain('login-error');
+
+    // The URL must NOT contain 'wp-login.php' — the user should be on the
+    // front page, not the WordPress login page
+    expect(page.url()).not.toContain('wp-login.php');
+
+    // The user should be on the WordPress front page (site root)
+    // Match either https://kosmos.local/ or https://www.kosmos.local/
+    // with optional trailing path but NOT authentik.kosmos.local
+    expect(page.url()).toMatch(/^https:\/\/(www\.)?kosmos\.local\/?$/);
+  });
+
   test('Dashboard link is not visible before login', async ({ page }) => {
     await page.goto('/');
 

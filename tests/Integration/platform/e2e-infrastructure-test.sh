@@ -233,4 +233,27 @@ if ! grep -q "authentik.kosmos.local/if/user/" <<< "$spec_content"; then
   fail "WordPress SSO spec must assert the Dashboard link href contains 'authentik.kosmos.local/if/user/'"
 fi
 
+# ============================================================================
+# (19) Spec covers: SSO login redirects to WordPress front page (not error page)
+#      The existing test 'logs in user via Authentik SSO and lands on WordPress'
+#      only checks the user is on kosmos.local — it does NOT assert the user
+#      is on the front page (the login error page URL also contains kosmos.local).
+#      This check ensures a dedicated test exists that asserts:
+#        - URL does NOT contain 'login-error'
+#        - URL does NOT contain 'wp-login.php'
+# ============================================================================
+echo "      - (19) checking spec covers SSO login redirects to front page (not error page)"
+
+if ! grep -q "redirects to WordPress front page after SSO login" <<< "$spec_content"; then
+  fail "WordPress SSO spec must contain a test 'redirects to WordPress front page after SSO login (not error page)' that asserts the user lands on the front page, not the login error page"
+fi
+
+if ! grep -q "login-error" <<< "$spec_content"; then
+  fail "WordPress SSO spec must assert URL does not contain 'login-error' (catches any OIDC error including jwks-invalid-format)"
+fi
+
+if ! grep -q "wp-login.php" <<< "$spec_content"; then
+  fail "WordPress SSO spec must assert URL does not contain 'wp-login.php' (user should NOT be on the login page after SSO)"
+fi
+
 echo "    - e2e infrastructure wiring is valid"
