@@ -209,6 +209,68 @@ pass=$((pass + 1))
 echo "        PASS: seed script includes comment about flow_pre_user_logout signal bypass"
 
 # ============================================================================
+# (l) Seed script contains a convergence step that PATCHes 'invalidation_flow'
+#     on existing providers — not only on creation (Step 5).
+#
+#     The bug: when the WordPress OIDC provider already exists, Step 5 is
+#     skipped entirely, so the 'invalidation_flow' in the provider payload
+#     (which sets the custom flow) is never applied. The provider keeps using
+#     whatever invalidation_flow was set on its original creation — which may
+#     be the default built-in flow (redirects to Authentik login page) rather
+#     than the custom wordpress-provider-invalidation-flow.
+#
+#     The fix (Step 8b): after the provider PK is known, read the current
+#     'invalidation_flow' from the provider detail endpoint, compare it to the
+#     custom flow PK, and PATCH it when they differ.
+#
+#     This mirrors the pattern already used in Step 8 (issuer_mode convergence).
+#     We validate it by checking that:
+#       1. The seed script reads 'invalidation_flow' from the provider detail
+#          (GET /api/v3/providers/oauth2/<pk>/ and extracts .invalidation_flow)
+#       2. The seed script has a PATCH that sets 'invalidation_flow' outside the
+#          Step 5 creation block (i.e., as a standalone convergence step)
+# ============================================================================
+echo "      - (l) seed script contains convergence step for invalidation_flow on existing providers"
+
+# (l-i) Pre-condition: 'invalidation_flow' must appear in the seed script
+#        (already asserted by (g) — re-checked here to make the convergence
+#        sub-assertions self-contained and independently readable).
+if ! grep -q "invalidation_flow" <<< "$seed_content"; then
+  fail "(l-i) Seed script must reference 'invalidation_flow' (pre-condition for convergence assertions)"
+fi
+pass=$((pass + 1))
+echo "        PASS: seed script references invalidation_flow (pre-condition)"
+
+# (l-ii) The seed script must perform a PATCH to update the invalidation_flow
+#         when it differs from the expected custom flow. We detect this by checking
+#         that both 'invalidation_flow' AND a PATCH operation to the oauth2 provider
+#         endpoint appear together in the script — and that the PATCH is NOT only
+#         inside the provider creation block (the else-branch of the provider-exists
+#         check). We look for the convergence guard string: reading current_invalidation_flow
+#         from provider_detail (similar to how Step 8 reads current_issuer_mode).
+if ! grep -q "current_invalidation_flow" <<< "$seed_content"; then
+  fail "(l-ii) Seed script must extract the current 'invalidation_flow' from the provider detail into a variable (e.g. current_invalidation_flow) — this is the convergence guard that triggers a PATCH only when the value differs. Without this, the invalidation_flow is never updated on existing providers."
+fi
+pass=$((pass + 1))
+echo "        PASS: seed script reads current_invalidation_flow from provider detail (convergence guard)"
+
+# (l-iii) The convergence step must PATCH the provider when the invalidation_flow
+#          does not match the expected custom flow PK. We check for a PATCH call
+#          to /api/v3/providers/oauth2/ that is associated with the invalidation_flow
+#          convergence logic (not just the unrelated Step 8 issuer_mode PATCH).
+#          The structural marker is a PATCH payload carrying 'invalidation_flow' as
+#          a JSON key (double-quoted, as produced by jq --arg or literal JSON string).
+#          The Step 5 creation uses unquoted jq shorthand (invalidation_flow: $inv_flow),
+#          so a quoted "invalidation_flow" appearing at least once confirms a dedicated
+#          convergence PATCH payload was added for Step 8b.
+invalidation_patch_count=$(grep -c '"invalidation_flow"' <<< "$seed_content" || true)
+if [ "$invalidation_patch_count" -lt 1 ]; then
+  fail "(l-iii) Seed script must include a PATCH payload with 'invalidation_flow' as a JSON key (e.g. '{\"invalidation_flow\": \$inv_flow}') in the convergence step (Step 8b). Found $invalidation_patch_count occurrence(s). The Step 5 creation uses unquoted jq shorthand — the convergence PATCH must use a quoted key to construct the PATCH payload."
+fi
+pass=$((pass + 1))
+echo "        PASS: seed script includes PATCH payload with invalidation_flow as JSON key (convergence step)"
+
+# ============================================================================
 # Summary
 # ============================================================================
-echo "    - authentik logout redirect custom flow validation complete ($pass/11 assertions passed)"
+echo "    - authentik logout redirect custom flow validation complete ($pass/14 assertions passed)"

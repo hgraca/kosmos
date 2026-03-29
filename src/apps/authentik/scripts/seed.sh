@@ -523,6 +523,41 @@ else
 fi
 
 # ============================================================================
+# Step 8b: Ensure the WordPress provider uses the custom invalidation flow
+#
+# The bug this fixes: when the WordPress OIDC provider already exists (Step 4),
+# Step 5 (provider creation) is skipped entirely. The invalidation_flow set in
+# the Step 5 creation payload is therefore never applied to pre-existing providers.
+# A provider originally created before the custom wordpress-provider-invalidation-flow
+# existed will keep using whatever invalidation_flow was set at creation time —
+# which is typically the built-in default-provider-invalidation-flow that shows
+# a confirmation page and then redirects users to the Authentik login page instead
+# of back to the WordPress front page.
+#
+# The fix mirrors the issuer_mode convergence pattern used in Step 8: read the
+# current value from the provider detail, compare it to the desired value, and
+# PATCH only when they differ. This is idempotent and safe to run on every
+# 'make apply' regardless of whether the provider was just created or already existed.
+# ============================================================================
+echo "  [authentik/seed] Step 8b: Ensuring WordPress provider uses custom invalidation flow..."
+current_invalidation_flow=$(echo "$provider_detail" | jq -r '.invalidation_flow // empty')
+
+if [ "$current_invalidation_flow" = "$custom_flow_pk" ]; then
+  echo "  [authentik/seed] Provider invalidation_flow is already set to custom flow, skipping"
+else
+  echo "  [authentik/seed] Updating provider invalidation_flow from '$current_invalidation_flow' to custom flow '$custom_flow_pk'..."
+  patch_payload=$(jq -n --arg inv_flow "$custom_flow_pk" '{"invalidation_flow": $inv_flow}')
+  patch_response=$(authentik_api PATCH "/api/v3/providers/oauth2/${provider_pk}/" "$patch_payload")
+  updated_invalidation_flow=$(echo "$patch_response" | jq -r '.invalidation_flow // empty')
+
+  if [ "$updated_invalidation_flow" != "$custom_flow_pk" ]; then
+    fail "Failed to set invalidation_flow on provider $provider_pk. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Provider invalidation_flow updated to custom flow"
+fi
+
+# ============================================================================
 # Step 9: Ensure redirect_uris includes post-logout redirect URIs
 #         Authentik validates post_logout_redirect_uri against the provider's
 #         redirect_uris list. The OIDC plugin uses home_url() (https://www.kosmos.local/)
