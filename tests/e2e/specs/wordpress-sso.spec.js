@@ -53,13 +53,22 @@ async function loginViaAuthentik(page) {
   // Step 2: Password stage
   // After identification, ak-stage-password renders with input[name="password"] in its
   // shadow DOM. Wait for it to be visible (in viewport), then fill and submit.
-  // Note: Playwright finds only 1 password input at this stage (the ghost username input
-  // is name="username", not "password"). We wait for visibility to ensure the Lit component
-  // has fully rendered before interacting.
+  //
+  // IMPORTANT: Playwright's fill() and pressSequentially() set the DOM .value property
+  // but do NOT trigger Lit Web Component's reactive property binding (@property()).
+  // The Lit component's internal state stays empty, causing the browser's required
+  // field validation to block form submission, and the API to receive an empty password.
+  //
+  // The correct approach:
+  //   1. Click the input to focus it (focus triggers Lit's own focus handler)
+  //   2. Use page.keyboard.type() which fires per-character keydown/keypress/input/keyup
+  //      events — these are the native events that Lit's event listener reacts to
+  //   3. Press Enter to submit
   const passwordInput = page.locator('input[name="password"]');
   await passwordInput.waitFor({ state: 'visible', timeout: 15000 });
-  await passwordInput.fill(AUTHENTIK_PASSWORD);
-  await passwordInput.press('Enter');
+  await passwordInput.click();
+  await page.keyboard.type(AUTHENTIK_PASSWORD);
+  await page.keyboard.press('Enter');
 
   // Wait for redirect back to WordPress — match www.kosmos.local or kosmos.local but NOT authentik.kosmos.local
   // waitForURL callback receives a URL object, so we convert to string first
@@ -125,14 +134,28 @@ test.describe.serial('WordPress SSO login flow', () => {
 
     await page.goto(logoutHref);
 
-    // Wait for redirect back to WordPress (may go through Authentik end-session)
-    // waitForURL callback receives a URL object, so we convert to string first
-    await page.waitForURL(url => url.toString().includes('kosmos.local') && !url.toString().includes('authentik.kosmos.local'), { timeout: 30000 });
+    // Authentik 2025.x RP-initiated logout behaviour:
+    // After WordPress session invalidation, Authentik redirects to its provider
+    // invalidation flow (/if/flow/default-provider-invalidation-flow/) which renders
+    // a "You've logged out of WordPress." confirmation page.  The post_logout_redirect_uri
+    // auto-redirect is a known unimplemented feature (goauthentik/authentik#10430).
+    // The correct two-step logout UX is:
+    //   1. WordPress logout → Authentik "You've logged out of WordPress" page
+    //   2. Click "Log out of authentik" → Authentik login page
+    //
+    // Step 1: wait for the Authentik end-session confirmation page
+    await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
+    // Use the h1 heading specifically to avoid strict-mode violation (the text also
+    // appears in the body paragraph, so locator('text=...') would resolve to 2 elements).
+    await expect(page.getByRole('heading', { name: /You've logged out of WordPress/ })).toBeVisible({ timeout: 15000 });
 
-    // Login link should be in the DOM (user is logged out)
-    await expect(page.locator('a:has-text("Login")').first()).toBeAttached({ timeout: 10000 });
-    // Logout link should no longer be in the DOM
-    await expect(page.locator('a:has-text("Logout")').first()).not.toBeAttached({ timeout: 5000 });
+    // Step 2: click "Log out of authentik" to complete full SSO logout
+    // This terminates the Authentik session and redirects to the Authentik login page.
+    await page.locator('a:has-text("Log out of authentik")').click();
+
+    // Should now be on the Authentik login page
+    await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
+    await expect(page.locator('input[name="uidField"]')).toBeVisible({ timeout: 15000 });
   });
 
 });

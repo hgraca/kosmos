@@ -193,6 +193,36 @@ if ! grep -q "invalidation-flow\|invalidation_flow\|provider-invalidation" <<< "
 fi
 
 # ============================================================================
+# Additional: Sets issuer_mode=global on the WordPress OIDC provider
+#             Without issuer_mode=global, the JWT iss claim is scoped to the
+#             application (e.g., "http://authentik/application/o/wordpress/")
+#             rather than the global issuer URL (https://authentik.kosmos.local/).
+#             A mismatched iss claim breaks RP-initiated logout because the
+#             id_token_hint validation compares iss against OIDC_ISSUER.
+# ============================================================================
+echo "      - checking seed script sets issuer_mode=global on the WordPress OIDC provider"
+
+if ! grep -q 'issuer_mode.*global\|"issuer_mode".*"global"' <<< "$seed_content"; then
+  fail "Seed script must set issuer_mode=global on the WordPress OIDC provider (PATCH call). Without it, the JWT iss claim does not match OIDC_ISSUER (https://authentik.kosmos.local/), breaking RP-initiated logout id_token_hint validation."
+fi
+
+# ============================================================================
+# Additional: Includes post-logout redirect URIs (kosmos.local/ and www.kosmos.local/)
+#             Authentik validates post_logout_redirect_uri against redirect_uris.
+#             The OIDC plugin sends home_url() (https://www.kosmos.local/) as the
+#             post_logout_redirect_uri — both variants must be registered.
+# ============================================================================
+echo "      - checking seed script includes post-logout redirect URIs"
+
+if ! grep -q 'https://kosmos.local/' <<< "$seed_content"; then
+  fail "Seed script must include post-logout redirect URI: https://kosmos.local/ (Step 9)"
+fi
+
+if ! grep -q 'https://www.kosmos.local/' <<< "$seed_content"; then
+  fail "Seed script must include post-logout redirect URI: https://www.kosmos.local/ (Step 9)"
+fi
+
+# ============================================================================
 # Additional: Verifies DNS resolution before polling health endpoint
 # ============================================================================
 echo "      - checking seed script includes DNS resolution check"

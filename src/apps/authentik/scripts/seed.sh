@@ -162,6 +162,53 @@ fi
 echo "  [authentik/seed] Invalidation flow PK: $invalidation_flow_pk"
 
 # ============================================================================
+# Step 2b: Look up the UserLogoutStage (default-invalidation-logout)
+#          This built-in stage performs session invalidation without presenting
+#          a confirmation screen to the user.
+# ============================================================================
+echo "  [authentik/seed] Step 2b: Looking up default-invalidation-logout stage..."
+logout_stage_response=$(authentik_api GET "/api/v3/stages/user_logout/?name=default-invalidation-logout")
+logout_stage_pk=$(echo "$logout_stage_response" | jq -r '.results[0].pk // empty')
+
+if [ -z "$logout_stage_pk" ]; then
+  fail "Could not find user_logout stage with name 'default-invalidation-logout'. Response: $logout_stage_response"
+fi
+
+echo "  [authentik/seed] Logout stage PK: $logout_stage_pk"
+
+# ============================================================================
+# Step 2c: Bind the logout stage to the invalidation flow (idempotent)
+#          A GET check with both 'target' and 'stage' query params prevents
+#          duplicate bindings on repeated 'make apply' runs.
+# ============================================================================
+echo "  [authentik/seed] Step 2c: Checking for existing logout stage binding on invalidation flow..."
+binding_response=$(authentik_api GET "/api/v3/flows/bindings/?target=${invalidation_flow_pk}&stage=${logout_stage_pk}")
+binding_count=$(echo "$binding_response" | jq '.results | length')
+
+if [ "$binding_count" -gt 0 ]; then
+  echo "  [authentik/seed] Logout stage already bound to invalidation flow, skipping"
+else
+  echo "  [authentik/seed] Step 2c: Binding logout stage to invalidation flow..."
+  binding_payload=$(jq -n \
+    --arg target "$invalidation_flow_pk" \
+    --arg stage "$logout_stage_pk" \
+    '{
+      target: $target,
+      stage: $stage,
+      "order": 0
+    }')
+
+  create_binding_response=$(authentik_api POST "/api/v3/flows/bindings/" "$binding_payload")
+  binding_pk=$(echo "$create_binding_response" | jq -r '.pk // empty')
+
+  if [ -z "$binding_pk" ]; then
+    fail "Failed to create flow stage binding. Response: $create_binding_response"
+  fi
+
+  echo "  [authentik/seed] Logout stage bound to invalidation flow (PK: $binding_pk)"
+fi
+
+# ============================================================================
 # Step 3: Get OIDC scope property_mappings (openid, email, profile)
 #         Endpoint: /api/v3/propertymappings/provider/scope/
 #         Filter by scope_name to retrieve UUIDs for token claims
@@ -269,6 +316,89 @@ else
   fi
 
   echo "  [authentik/seed] Application 'WordPress' created (slug: $app_slug)"
+fi
+
+# ============================================================================
+# Step 8: Ensure the WordPress provider uses issuer_mode=global
+#         This guarantees tokens always carry iss=https://authentik.kosmos.local/...
+#         regardless of whether the token endpoint was called via the internal
+#         (http://authentik/...) or external (https://authentik.kosmos.local/...)
+#         URL. Without this, tokens issued via the internal endpoint carry
+#         iss=http://authentik/..., which breaks both WordPress OIDC validation
+#         and Authentik's own id_token_hint validation during RP-initiated logout.
+# ============================================================================
+echo "  [authentik/seed] Step 8: Ensuring WordPress provider uses issuer_mode=global..."
+provider_detail=$(authentik_api GET "/api/v3/providers/oauth2/${provider_pk}/")
+current_issuer_mode=$(echo "$provider_detail" | jq -r '.issuer_mode // empty')
+
+if [ "$current_issuer_mode" = "global" ]; then
+  echo "  [authentik/seed] Provider issuer_mode is already 'global', skipping"
+else
+  echo "  [authentik/seed] Updating provider issuer_mode from '$current_issuer_mode' to 'global'..."
+  patch_payload=$(jq -n '{"issuer_mode": "global"}')
+  patch_response=$(curl --silent --fail-with-body \
+    --header "Authorization: Bearer ${AUTHENTIK_BOOTSTRAP_TOKEN}" \
+    --header "Content-Type: application/json" \
+    --header "Accept: application/json" \
+    --request PATCH \
+    --data "$patch_payload" \
+    "${AUTHENTIK_BASE_URL}/api/v3/providers/oauth2/${provider_pk}/")
+  updated_issuer_mode=$(echo "$patch_response" | jq -r '.issuer_mode // empty')
+
+  if [ "$updated_issuer_mode" != "global" ]; then
+    fail "Failed to set issuer_mode=global on provider $provider_pk. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Provider issuer_mode updated to 'global'"
+fi
+
+# ============================================================================
+# Step 9: Ensure redirect_uris includes post-logout redirect URIs
+#         Authentik validates post_logout_redirect_uri against the provider's
+#         redirect_uris list. The OIDC plugin uses home_url() (https://www.kosmos.local/)
+#         as the post_logout_redirect_uri (login_type=auto redirects home, not to
+#         wp-login.php?loggedout=true). Both kosmos.local and www.kosmos.local
+#         variants are needed. This step is idempotent: it only PATCHes when the
+#         required URIs are not already present.
+# ============================================================================
+echo "  [authentik/seed] Step 9: Ensuring redirect_uris includes post-logout redirect URIs..."
+current_uris_json=$(authentik_api GET "/api/v3/providers/oauth2/${provider_pk}/" | jq '.redirect_uris')
+
+required_uris=$(jq -n '[
+  {matching_mode: "strict", url: "https://kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"},
+  {matching_mode: "strict", url: "https://www.kosmos.local/wp-admin/admin-ajax.php?action=openid-connect-authorize"},
+  {matching_mode: "strict", url: "https://kosmos.local/"},
+  {matching_mode: "strict", url: "https://www.kosmos.local/"}
+]')
+
+# Merge: add any required URI not already present
+merged_uris=$(jq -n \
+  --argjson current "$current_uris_json" \
+  --argjson required "$required_uris" \
+  '$current + ($required | map(select(. as $r | $current | map(.url) | index($r.url) | not)))')
+
+current_urls=$(echo "$current_uris_json" | jq -r '.[].url' | sort)
+required_urls=$(echo "$required_uris" | jq -r '.[].url' | sort)
+
+if [ "$current_urls" = "$(echo "$merged_uris" | jq -r '.[].url' | sort)" ] && \
+   echo "$current_urls" | grep -q "https://www.kosmos.local/$" && \
+   echo "$current_urls" | grep -q "https://kosmos.local/$"; then
+  echo "  [authentik/seed] redirect_uris already includes post-logout URIs, skipping"
+else
+  echo "  [authentik/seed] Patching redirect_uris to include post-logout redirect URIs..."
+  patch_payload=$(jq -n --argjson uris "$merged_uris" '{"redirect_uris": $uris}')
+  patch_response=$(curl --silent --fail-with-body \
+    --header "Authorization: Bearer ${AUTHENTIK_BOOTSTRAP_TOKEN}" \
+    --header "Content-Type: application/json" \
+    --header "Accept: application/json" \
+    --request PATCH \
+    --data "$patch_payload" \
+    "${AUTHENTIK_BASE_URL}/api/v3/providers/oauth2/${provider_pk}/")
+  updated_count=$(echo "$patch_response" | jq '.redirect_uris | length')
+  if [ "$updated_count" -lt 4 ]; then
+    fail "Failed to update redirect_uris on provider $provider_pk. Response: $patch_response"
+  fi
+  echo "  [authentik/seed] redirect_uris updated (${updated_count} URIs registered)"
 fi
 
 echo "  [authentik/seed] Authentik OIDC seed complete"

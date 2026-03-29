@@ -226,6 +226,7 @@ certificates:
 
 set-certificates-secret:
 	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/kosmos.local-cert.pem" --key=".certs/kosmos.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+	kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" create configmap mkcert-ca --from-file=rootCA.pem="$$(mkcert -CAROOT)/rootCA.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	@printf "Added certificates as a secret\n"
 
 .ensure-kosmos-namespace:

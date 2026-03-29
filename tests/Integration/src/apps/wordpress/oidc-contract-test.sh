@@ -121,19 +121,19 @@ if ! grep -q "6379" <<< "$wp_network_policy"; then
   fail "WordPress NetworkPolicy must allow egress to Valkey on port 6379"
 fi
 
-# Check for egress to Authentik pod on port 9000 (post-DNAT) for OIDC token exchange (internal HTTP).
-# The Authentik Service maps port 80 → targetPort 9000 (container port). K3s kube-router
-# evaluates NetworkPolicy egress on the post-DNAT destination port (9000), not the Service
-# port (80). Use awk to inspect only the egress section so WordPress's own ingress port 80
-# does not produce a false positive.
+# Check for egress to Traefik (kube-system:8443) for OIDC token exchange via HTTPS.
+# OIDC token exchange now routes through Traefik HTTPS to ensure the JWT iss claim
+# matches OIDC_ISSUER (https://authentik.kosmos.local/) for RP-initiated logout.
+# The Traefik Service maps port 443 → targetPort 8443; k3s kube-router evaluates
+# NetworkPolicy egress on the post-DNAT port (8443), not the Service port (443).
 if ! awk '
-  BEGIN { in_egress=0; found_authentik=0; found_9000=0 }
+  BEGIN { in_egress=0; found_kube_system=0; found_8443=0 }
   /^[[:space:]]*egress:/ { in_egress=1 }
-  in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
-  in_egress && /port:[[:space:]]*9000/ { found_9000=1 }
-  END { exit !(found_authentik && found_9000) }
+  in_egress && /kubernetes\.io\/metadata\.name:[[:space:]]*kube-system/ { found_kube_system=1 }
+  in_egress && /port:[[:space:]]*8443/ { found_8443=1 }
+  END { exit !(found_kube_system && found_8443) }
 ' "$network_policy_file"; then
-  fail "WordPress NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 9000 (post-DNAT container port) for internal OIDC token exchange (http://authentik). The Authentik Service maps 80 → 9000; k3s kube-router evaluates egress on the post-DNAT port, so port 80 is silently ignored."
+  fail "WordPress NetworkPolicy must allow egress to kube-system namespace (Traefik) on port 8443 (post-DNAT Traefik websecure). OIDC token exchange routes through Traefik HTTPS so JWT iss=https://authentik.kosmos.local/ matches OIDC_ISSUER. The Traefik Service maps 443 → 8443; k3s kube-router evaluates egress on post-DNAT port 8443."
 fi
 
 # Check for DNS (port 53)
@@ -278,104 +278,64 @@ if ! grep -q "resources:" <<< "$fix_perms_block"; then
   fail "fix-permissions initContainer must define resource limits"
 fi
 
-# Test 18: Backend OIDC endpoint URLs use internal HTTP; browser-facing endpoints use HTTPS
+# Test 18: All OIDC endpoint URLs use the external HTTPS issuer URL, and mkcert-ca is mounted
 # ============================================================================
-# Rationale (cluster-dns-resolution epic, Task 3):
-#   WordPress server-side OIDC calls (token, userinfo) must use internal
-#   Kubernetes service DNS http://authentik (container port 9000, kosmos
-#   namespace — Service maps 80→9000, post-DNAT matching) to avoid the mkcert
-#   CA trust problem. Browser-facing calls (authorize, logout) stay on
-#   https://authentik.kosmos.local because those redirects are handled by the
-#   user's browser, which already trusts the mkcert CA.
+# Rationale (cluster-dns-resolution epic, Task 8 — HTTPS through Traefik):
+#   WordPress backend server-to-server OIDC calls (token, userinfo) now use the
+#   external HTTPS URL (https://authentik.kosmos.local/...). This ensures:
+#   1. The JWT iss claim = https://authentik.kosmos.local/ (matches OIDC_ISSUER)
+#   2. Authentik's id_token_hint validation during RP-initiated logout succeeds
+#
+#   The mkcert CA cert is mounted into the WordPress pod via the mkcert-ca ConfigMap.
+#   The seed script appends this CA cert to wp-includes/certificates/ca-bundle.crt
+#   so WordPress's WP_Http_Curl trusts TLS connections to authentik.kosmos.local.
+#   NOTE: CURL_CA_BUNDLE env var does NOT affect PHP cURL — WordPress's WP_Http_Curl
+#   explicitly overrides CURLOPT_CAINFO with its own ca-bundle.crt path.
+#
+#   All endpoints (login, token, userinfo, logout) use $oidc_issuer which
+#   resolves to https://authentik.kosmos.local.
 # ============================================================================
-echo "      - checking OIDC endpoint URL split: backend=internal HTTP, browser=HTTPS"
+echo "      - checking OIDC endpoint URLs all use the external HTTPS issuer URL"
 
-# OIDC_ENDPOINT_TOKEN_URL must use http://authentik (internal, no TLS)
-if ! grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
-  fail "OIDC_ENDPOINT_TOKEN_URL in WORDPRESS_CONFIG_EXTRA must use http://authentik (internal Kubernetes DNS) — NOT https://authentik.kosmos.local. Backend server-to-server calls must bypass Traefik to avoid mkcert CA trust problems."
+# OIDC_ENDPOINT_TOKEN_URL must use $oidc_issuer (resolves to https://authentik.kosmos.local/...)
+if ! grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_TOKEN_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_TOKEN_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (\$oidc_issuer) to ensure JWT iss=https://authentik.kosmos.local/ for RP-initiated logout. The mkcert CA is mounted via mkcert-ca ConfigMap and appended to ca-bundle.crt by seed.sh."
 fi
 
-# OIDC_ENDPOINT_USERINFO_URL must use http://authentik (internal, no TLS)
-if ! grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
-  fail "OIDC_ENDPOINT_USERINFO_URL in WORDPRESS_CONFIG_EXTRA must use http://authentik (internal Kubernetes DNS) — NOT https://authentik.kosmos.local. Backend server-to-server calls must bypass Traefik to avoid mkcert CA trust problems."
+# OIDC_ENDPOINT_USERINFO_URL must use $oidc_issuer (resolves to https://authentik.kosmos.local/...)
+if ! grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_USERINFO_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_USERINFO_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (\$oidc_issuer) for consistency with token exchange."
 fi
 
-# OIDC_ENDPOINT_LOGIN_URL must use https://authentik.kosmos.local (browser-facing)
+# Confirm token and userinfo do NOT use internal http://authentik (old path)
+if grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_TOKEN_URL must NOT use http://authentik (internal HTTP). It must use the HTTPS issuer URL (\$oidc_issuer = https://authentik.kosmos.local) so the JWT iss matches OIDC_ISSUER for RP-initiated logout."
+fi
+
+if grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*http://authentik" <<< "$manifest_for_oidc"; then
+  fail "OIDC_ENDPOINT_USERINFO_URL must NOT use http://authentik (internal HTTP). It must use the HTTPS issuer URL (\$oidc_issuer = https://authentik.kosmos.local)."
+fi
+
+# OIDC_ENDPOINT_LOGIN_URL must use https:// (browser-facing)
 if ! grep -q "define('OIDC_ENDPOINT_LOGIN_URL'.*https://\|define('OIDC_ENDPOINT_LOGIN_URL'.*oidc_issuer" <<< "$manifest_for_oidc"; then
   fail "OIDC_ENDPOINT_LOGIN_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (browser-facing redirect to Authentik authorize endpoint)"
 fi
 
-# OIDC_ENDPOINT_LOGOUT_URL must use https://authentik.kosmos.local (browser-facing)
+# OIDC_ENDPOINT_LOGOUT_URL must use https:// (browser-facing)
 if ! grep -q "define('OIDC_ENDPOINT_LOGOUT_URL'.*https://\|define('OIDC_ENDPOINT_LOGOUT_URL'.*oidc_issuer" <<< "$manifest_for_oidc"; then
   fail "OIDC_ENDPOINT_LOGOUT_URL in WORDPRESS_CONFIG_EXTRA must use the HTTPS issuer URL (browser-facing redirect to Authentik end-session endpoint)"
 fi
 
-# Confirm token and userinfo do NOT go through the HTTPS issuer (no Traefik path)
-if grep -q "define('OIDC_ENDPOINT_TOKEN_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_TOKEN_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
-  fail "OIDC_ENDPOINT_TOKEN_URL must NOT use the HTTPS issuer URL. It must use http://authentik (internal HTTP) to avoid Traefik and the mkcert CA trust problem."
+# mkcert-ca ConfigMap must be mounted.
+# The seed script appends this CA cert to wp-includes/certificates/ca-bundle.crt so
+# WordPress's WP_Http_Curl (which explicitly sets CURLOPT_CAINFO) trusts the mkcert-signed
+# TLS certificate used by Traefik. CURL_CA_BUNDLE is NOT used — it only affects the curl
+# CLI, not PHP cURL extensions.
+if ! grep -q "mkcert-ca" <<< "$manifest_for_oidc"; then
+  fail "WordPress manifest must mount the mkcert-ca ConfigMap as a volume. The seed script appends the mkcert root CA to wp-includes/certificates/ca-bundle.crt so WordPress's WP_Http_Curl trusts TLS connections to authentik.kosmos.local through Traefik."
 fi
 
-if grep -q "define('OIDC_ENDPOINT_USERINFO_URL'.*oidc_issuer\|define('OIDC_ENDPOINT_USERINFO_URL'.*https://authentik\.kosmos\.local" <<< "$manifest_for_oidc"; then
-  fail "OIDC_ENDPOINT_USERINFO_URL must NOT use the HTTPS issuer URL. It must use http://authentik (internal HTTP) to avoid Traefik and the mkcert CA trust problem."
-fi
-
-echo "        - Backend OIDC endpoints (token, userinfo) use http://authentik (internal HTTP)"
-echo "        - Browser-facing OIDC endpoints (login, logout) use HTTPS via authentik.kosmos.local"
-
-# Test 19: allow_internal_idp is set via seed script (SSRF bypass for internal OIDC token exchange)
-# ============================================================================
-# Rationale (cluster-dns-resolution epic, Task 5):
-#   WordPress's wp_safe_remote_post() blocks requests to internal/private IPs
-#   and bare hostnames, which prevents the openid-connect-generic plugin from
-#   reaching http://authentik for token exchange.
-#
-#   add_filter() is NOT available during wp-config.php load (WordPress core
-#   functions are not yet initialized at that point), so the fix cannot be
-#   done in WORDPRESS_CONFIG_EXTRA. Instead, the seed script sets
-#   allow_internal_idp = 1 in the openid_connect_generic_settings WordPress
-#   option via update_option(), which causes the plugin to use wp_remote_post()
-#   (no SSRF protection) instead of wp_safe_remote_post() for the token endpoint.
-# ============================================================================
-echo "      - checking allow_internal_idp SSRF bypass is set in seed script"
-
-seed_script="src/apps/wordpress/bootstrap/seed-wordpress.php"
-
-if [ ! -f "$seed_script" ]; then
-  fail "Seed script not found at $seed_script"
-fi
-
-if ! grep -q "\$oidcSettings\['allow_internal_idp'\]" "$seed_script"; then
-  fail "$seed_script must set allow_internal_idp = 1 in openid_connect_generic_settings to bypass WordPress SSRF protection for internal OIDC token exchange"
-fi
-
-if ! grep -q "update_option.*openid_connect_generic_settings" "$seed_script"; then
-  fail "$seed_script must call update_option('openid_connect_generic_settings', ...) to persist allow_internal_idp = 1 for the OIDC plugin"
-fi
-
-echo "        - allow_internal_idp SSRF bypass is configured via seed script update_option()"
-
-# Test 19b: allow_internal_idp is actually set to 1 in the live cluster
-echo "      - checking allow_internal_idp is set to 1 in the live WordPress cluster"
-
-wp_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods \
-  -l app.kubernetes.io/name=wordpress \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
-
-if [ -z "$wp_pod" ]; then
-  fail "No WordPress pod found in namespace $KOSMOS_NAMESPACE"
-fi
-
-allow_internal_idp_value="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" \
-  exec "$wp_pod" -- php -r "
-require '/var/www/html/wp-load.php';
-\$s = (array) get_option('openid_connect_generic_settings', []);
-echo isset(\$s['allow_internal_idp']) ? (int)\$s['allow_internal_idp'] : '0';
-" 2>/dev/null || echo "error")"
-
-if [ "$allow_internal_idp_value" != "1" ]; then
-  fail "openid_connect_generic_settings.allow_internal_idp must be 1 in the live cluster (got: '$allow_internal_idp_value') — without it wp_safe_remote_post() blocks http://authentik token exchange"
-fi
-
-echo "        - allow_internal_idp = 1 confirmed in live WordPress cluster"
+echo "        - All OIDC endpoint URLs use the external HTTPS issuer URL"
+echo "        - mkcert-ca ConfigMap is mounted (for seed-time CA append to ca-bundle.crt)"
 
 echo "    - WordPress OIDC authentication contract is valid"

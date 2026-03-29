@@ -80,24 +80,22 @@ fi
 
 policy_content=$(cat "$network_policy")
 
-# Check for egress to Authentik directly on port 9000 (post-DNAT container port).
-# Backend OIDC calls (token, userinfo) now use http://authentik (kosmos namespace)
-# instead of routing through Traefik HTTPS — this avoids the mkcert CA trust problem.
-# The Authentik Service maps port 80 → targetPort 9000; k3s kube-router evaluates
-# NetworkPolicy egress on the post-DNAT destination port (9000), not the Service port (80).
-# Use awk to inspect only the egress section, so WordPress's own ingress port 80 does not
-# produce a false positive.
+# Check for egress to Traefik (kube-system:8443) for OIDC token exchange via HTTPS.
+# Backend OIDC calls (token, userinfo) now use https://authentik.kosmos.local
+# through Traefik so that JWT iss=https://authentik.kosmos.local/ matches OIDC_ISSUER.
+# The Traefik Service maps port 443 → targetPort 8443; k3s kube-router evaluates
+# NetworkPolicy egress on the post-DNAT destination port (8443), not the Service port (443).
 if ! awk '
-  BEGIN { in_egress=0; found_authentik=0; found_9000=0 }
+  BEGIN { in_egress=0; found_kube_system=0; found_8443=0 }
   /^[[:space:]]*egress:/ { in_egress=1 }
-  in_egress && /app\.kubernetes\.io\/name:[[:space:]]*authentik/ { found_authentik=1 }
-  in_egress && /port:[[:space:]]*9000/ { found_9000=1 }
-  END { exit !(found_authentik && found_9000) }
+  in_egress && /kubernetes\.io\/metadata\.name:[[:space:]]*kube-system/ { found_kube_system=1 }
+  in_egress && /port:[[:space:]]*8443/ { found_8443=1 }
+  END { exit !(found_kube_system && found_8443) }
 ' "$network_policy"; then
-  fail "NetworkPolicy must allow egress to Authentik pod (app.kubernetes.io/name: authentik) on port 9000 (post-DNAT container port — Authentik Service maps 80 → 9000, and k3s kube-router evaluates egress on the post-DNAT port)"
+  fail "NetworkPolicy must allow egress to kube-system namespace (Traefik) on port 8443 (post-DNAT). OIDC token exchange routes through Traefik HTTPS so JWT iss=https://authentik.kosmos.local/ matches OIDC_ISSUER. The Traefik Service maps 443 → 8443; k3s kube-router evaluates egress on the post-DNAT port."
 fi
 
-echo "        - NetworkPolicy allows WordPress to reach Authentik directly on port 9000 (post-DNAT container port, Service maps 80 → 9000)"
+echo "        - NetworkPolicy allows WordPress to reach Traefik on port 8443 (post-DNAT, kube-system namespace) for OIDC token exchange"
 
 # ============================================================================
 # ACCEPTANCE CRITERIA 2: Integration test coverage validates final successful

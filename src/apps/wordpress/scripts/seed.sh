@@ -58,6 +58,22 @@ if [ -z "$pod_name" ]; then
 fi
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- mkdir -p /tmp/kosmos-seed
+
+# Append the mkcert root CA to WordPress's own ca-bundle.crt so that wp_remote_post()
+# (which explicitly sets CURLOPT_CAINFO to that bundle) can trust our self-signed TLS cert.
+# This is idempotent: we check for the mkcert marker before appending.
+MKCERT_CA_BUNDLE="/var/www/html/wp-includes/certificates/ca-bundle.crt"
+MKCERT_CA_PEM="/etc/ssl/certs/mkcert-rootCA.pem"
+MKCERT_MARKER="mkcert development CA"
+if kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- \
+    grep -q "$MKCERT_MARKER" "$MKCERT_CA_BUNDLE" 2>/dev/null; then
+    echo "mkcert CA already present in WordPress ca-bundle.crt (idempotent)"
+else
+    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- \
+        sh -c "cat '$MKCERT_CA_PEM' >> '$MKCERT_CA_BUNDLE'"
+    echo "Appended mkcert CA to WordPress ca-bundle.crt"
+fi
+
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/bootstrap/seed-wordpress.php" "$pod_name:/tmp/kosmos-seed/seed-wordpress.php"
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/bootstrap/repair-db.php" "$pod_name:/tmp/kosmos-seed/repair-db.php"
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp ".ai/tmp/wordpress/bootstrap/seed-content" "$pod_name:/tmp/kosmos-seed/seed-content"

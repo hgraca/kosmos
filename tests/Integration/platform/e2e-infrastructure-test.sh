@@ -130,6 +130,19 @@ if ! grep -Eiq "logout|log.out|logs.out" <<< "$spec_content"; then
 fi
 
 # ============================================================================
+# (11b) Logout test verifies the Authentik login page is reached after logout
+#       Per PRODUCT.md: "When a user clicks to logout, it should be logged out
+#       and redirected to the authentik login page"
+#       Authentik 2025.x shows a "You've logged out of WordPress." confirmation
+#       page then requires clicking "Log out of authentik" to reach the login page.
+# ============================================================================
+echo "      - (11b) checking logout test verifies user reaches Authentik login page"
+
+if ! grep -Eiq "Log out of authentik|uidField|authentik.*login.page" <<< "$spec_content"; then
+  fail "WordPress SSO logout test must verify the user reaches the Authentik login page (e.g., check for 'Log out of authentik' button or uidField input)"
+fi
+
+# ============================================================================
 # (12) Makefile has an e2e target
 # ============================================================================
 echo "      - (12) checking Makefile has an 'e2e' target"
