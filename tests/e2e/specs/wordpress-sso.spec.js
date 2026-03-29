@@ -135,13 +135,17 @@ test.describe.serial('WordPress SSO login flow', () => {
   test('Dashboard link is visible after login and points to Authentik user dashboard', async ({ page }) => {
     await loginViaAuthentik(page);
 
-    // Dashboard link must be present in the DOM after SSO login
+    // Dashboard text appears in both admin bar (/wp-admin/) and our custom menu (/if/user/)
+    // We validate the specific href below to find our custom Authentik dashboard link
     await expect(page.locator('a:has-text("Dashboard")').first()).toBeAttached({ timeout: 10000 });
 
     // The href must point to the Authentik user dashboard (/if/user/)
     const dashboardHref = await page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('a'));
-      const link = links.find(a => a.textContent.trim() === 'Dashboard');
+      const link = links.find(a =>
+        a.textContent.trim() === 'Dashboard' &&
+        a.href.includes('/if/user/')
+      );
       return link ? link.href : null;
     });
 
