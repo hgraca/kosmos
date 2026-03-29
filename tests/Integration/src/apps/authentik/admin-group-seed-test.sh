@@ -367,6 +367,35 @@ pass=$((pass + 1))
 echo "        PASS: Step 10a uses plain jq '.is_superuser' extraction (no // empty)"
 
 # ============================================================================
+# it_step_10b_retry_loop_suppresses_authentik_api_errors_with_or_true
+#
+# The retry loop in Step 10b calls authentik_api (which uses curl --fail-with-body).
+# When the API returns an HTTP error (e.g., 5xx during initialization), curl
+# exits with code 22. Without '|| true', set -euo pipefail at the top of the
+# script immediately aborts — the retry loop never gets a chance to iterate.
+#
+# The fix is to append '|| true' to the authentik_api call inside the retry
+# loop so that curl failures don't abort the script, allowing the loop to
+# continue retrying until the user becomes available.
+#
+# Bug reference: MEMORY 2026-03-29 — Authentik seed script post-bootstrap flow initialization
+# ============================================================================
+echo "      - it_step_10b_retry_loop_suppresses_authentik_api_errors_with_or_true"
+
+step10b_section=$(awk '/Step 10b:/{found=1} /Step 10c:/{found=0} found{print}' "$SEED_SCRIPT")
+
+if [ -z "$step10b_section" ]; then
+  fail "Could not extract Step 10b section from seed script (between 'Step 10b:' and 'Step 10c:'). Cannot verify retry loop error suppression."
+fi
+
+if ! echo "$step10b_section" | grep -q 'authentik_api.*|| true\|authentik_api.*||true'; then
+  fail "Step 10b retry loop must suppress authentik_api errors with '|| true'. Without it, curl --fail-with-body exits with code 22 on HTTP errors, and set -euo pipefail aborts the script before the retry loop can iterate. Fix: append '|| true' to the authentik_api call inside the retry loop."
+fi
+
+pass=$((pass + 1))
+echo "        PASS: Step 10b retry loop suppresses authentik_api errors with || true"
+
+# ============================================================================
 # Summary
 # ============================================================================
-echo "    - authentik admin group seed script validation complete ($pass/17 assertions passed)"
+echo "    - authentik admin group seed script validation complete ($pass/18 assertions passed)"

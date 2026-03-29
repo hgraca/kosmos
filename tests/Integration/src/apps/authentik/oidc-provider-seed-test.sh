@@ -286,4 +286,28 @@ if ! grep -q 'signing_key.*PATCH\|PATCH.*signing_key\|"signing_key".*patch_paylo
   fail "Seed script must include a convergence PATCH step (Step 8d) that reads the current signing_key from the provider detail and PATCHes if null or mismatched. Existing providers will keep returning {} from the JWKS endpoint without this convergence step."
 fi
 
+# ============================================================================
+# Additional: Step 1 retry loop suppresses authentik_api errors with || true
+#
+# The retry loop in Step 1 calls authentik_api (which uses curl --fail-with-body).
+# When Authentik returns an HTTP error (5xx during initialization), curl exits
+# with code 22. Without '|| true', set -euo pipefail at the top of the script
+# immediately aborts — the retry loop never gets a chance to iterate.
+#
+# The fix is to append '|| true' to the authentik_api call inside the retry
+# loop so that curl failures don't abort the script, allowing the loop to
+# continue retrying.
+# ============================================================================
+echo "      - Step 1 retry loop suppresses authentik_api errors with || true"
+
+step1_section=$(awk '/Step 1:/{found=1} /Step 2:/{found=0} found{print}' "$SEED_SCRIPT")
+
+if [ -z "$step1_section" ]; then
+  fail "Could not extract Step 1 section from seed script (between 'Step 1:' and 'Step 2:'). Cannot verify retry loop error suppression."
+fi
+
+if ! echo "$step1_section" | grep -q 'authentik_api.*|| true\|authentik_api.*||true'; then
+  fail "Step 1 retry loop must suppress authentik_api errors with '|| true'. Without it, curl --fail-with-body exits with code 22 on HTTP errors, and set -euo pipefail aborts the script before the retry loop can iterate. Fix: append '|| true' to the authentik_api call inside the retry loop."
+fi
+
 echo "    - authentik OIDC provider seed script is valid"

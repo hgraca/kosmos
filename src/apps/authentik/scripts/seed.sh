@@ -177,7 +177,7 @@ echo "  [authentik/seed] Step 1: Looking up default-provider-authorization-impli
 flow_lookup_attempts=10
 auth_flow_pk=""
 for i in $(seq 1 $flow_lookup_attempts); do
-  auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent")
+  auth_flow_response=$(authentik_api GET "/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent" || true)
   auth_flow_pk=$(echo "$auth_flow_response" | jq -r '.results[0].pk // empty')
 
   if [ -n "$auth_flow_pk" ]; then
@@ -884,7 +884,7 @@ fi
 admin_user_pk=""
 user_lookup_attempts=10
 for i in $(seq 1 $user_lookup_attempts); do
-  user_response=$(authentik_api GET "/api/v3/core/users/?email=${AUTHENTIK_BOOTSTRAP_EMAIL}")
+  user_response=$(authentik_api GET "/api/v3/core/users/?email=${AUTHENTIK_BOOTSTRAP_EMAIL}" || true)
   admin_user_pk=$(echo "$user_response" | jq -r '.results[0].pk // empty')
   if [ -n "$admin_user_pk" ] && [ "$admin_user_pk" != "null" ]; then
     break
