@@ -30,3 +30,23 @@ Self-hosted cloud backed by nextcloud
 - [ ] Blocklist:
 - [ ] Crowdsec:
 - [ ] ip-reputation-filter:
+
+## In-cluster DNS (CoreDNS)
+
+Pods inside k3s cannot resolve `*.kosmos.local` hostnames because those records only exist in the host machine's `/etc/hosts`. To fix this, the platform uses a custom CoreDNS configuration.
+
+During `make apply`, after all apps are deployed, the script `src/scripts/set-coredns-hosts.sh` runs automatically. It:
+
+1. Discovers the Traefik reverse proxy's ClusterIP
+2. Discovers all Ingress hostnames across the cluster (e.g., `authentik.kosmos.local`, `www.kosmos.local`)
+3. Generates a CoreDNS server block mapping every hostname to Traefik's ClusterIP
+4. Writes it to a `coredns-custom` ConfigMap in `kube-system`
+5. Restarts CoreDNS to pick up the changes
+
+This means any pod can resolve `*.kosmos.local` hostnames and reach other services through Traefik's ingress routing — just like external browser requests do.
+
+Adding a new app with an Ingress resource automatically gets DNS coverage on the next `make apply`. No manual configuration is needed.
+
+### Why this is needed
+
+WordPress's OIDC integration needs to call Authentik's token endpoint at `https://authentik.kosmos.local/`. The JWT `iss` claim must match this public URL exactly, so the call must go through Traefik's HTTPS ingress — not directly to the Authentik service. Without CoreDNS custom config, the hostname wouldn't resolve inside the cluster.

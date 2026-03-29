@@ -38,3 +38,13 @@ When we change .env.dist, we must copy it to .env
 - `make creds` must remain wired to the platform script `src/scripts/show-credentials.sh`.
 - For each new app credential set, the consolidated script must implement secret-first with env-fallback reporting.
 - Any new app onboarding that introduces credentials must extend `tests/Integration/platform/consolidated-credentials-target-test.sh` with coverage for the new credential rows.
+
+## CoreDNS in-cluster DNS
+
+- Pods cannot resolve `*.kosmos.local` hostnames natively — these exist only in the host `/etc/hosts`.
+- `src/scripts/set-coredns-hosts.sh` dynamically discovers all Ingress hostnames and the Traefik ClusterIP, then writes a `coredns-custom` ConfigMap in `kube-system` mapping every hostname to Traefik's ClusterIP.
+- The ConfigMap key must be `kosmos.server` (a `*.server` key creates a separate CoreDNS server block). Never use `*.override` keys — they inject into the existing `.:53` block which already has a `hosts` plugin, causing a parse error.
+- The script must run AFTER the app apply loop in `make apply` — Ingress resources must exist before hostname discovery.
+- The generated server block must include `fallthrough` so unmatched queries reach upstream DNS.
+- NetworkPolicy egress rules for any app that needs DNS must allow UDP+TCP port 53 to CoreDNS pods in `kube-system` (match both `k8s-app: kube-dns` and `app.kubernetes.io/name: coredns` labels).
+- Adding a new app with an Ingress resource automatically gets CoreDNS coverage on the next `make apply` — no manual DNS configuration needed.
