@@ -44,6 +44,10 @@ if [ -z "${AUTHENTIK_BOOTSTRAP_TOKEN:-}" ]; then
   fail "AUTHENTIK_BOOTSTRAP_TOKEN must be set in .env"
 fi
 
+if [ -z "${AUTHENTIK_BOOTSTRAP_EMAIL:-}" ]; then
+  fail "AUTHENTIK_BOOTSTRAP_EMAIL must be set in .env"
+fi
+
 # ============================================================================
 # Wait for Authentik server and worker rollout
 # ============================================================================
@@ -598,6 +602,135 @@ else
     fail "Failed to update redirect_uris on provider $provider_pk. Response: $patch_response"
   fi
   echo "  [authentik/seed] redirect_uris updated (${updated_count} URIs registered)"
+fi
+
+# ============================================================================
+# Step 10: Create 'kosmos-admins' group and assign the bootstrap admin user
+#
+# The 'kosmos-admins' group is the single source of truth for platform-wide
+# admin access across all Kosmos applications. Members of this group receive
+# full admin access in every application that maps OIDC group claims to roles.
+#
+# NOTE on is_superuser: true — this is INTENTIONAL for the kosmos-admins group.
+# Setting is_superuser: true grants full Authentik admin access to all group
+# members (not just WordPress admin). Any user added to kosmos-admins via the
+# Authentik UI receives full Authentik superuser privileges. Do not remove this
+# flag — it is required for platform administrators to manage the Authentik
+# identity provider itself. (ARCH-2026-03-29-001 Task 1)
+# ============================================================================
+echo "  [authentik/seed] Step 10: Ensuring 'kosmos-admins' group exists..."
+
+# Use exact name filter ?name=kosmos-admins (NOT ?search= — broad text search risks
+# false positives on groups like 'kosmos-admins-extra')
+group_response=$(authentik_api GET "/api/v3/core/groups/?name=kosmos-admins")
+group_count=$(echo "$group_response" | jq '.results | length')
+
+admin_group_pk=""
+if [ "$group_count" -gt 0 ]; then
+  admin_group_pk=$(echo "$group_response" | jq -r '.results[0].pk // empty')
+  if [ -z "$admin_group_pk" ] || [ "$admin_group_pk" = "null" ]; then
+    fail "Could not retrieve 'kosmos-admins' group PK from existing group. Response: $group_response"
+  fi
+  echo "  [authentik/seed] Group 'kosmos-admins' already exists (PK: $admin_group_pk), skipping creation"
+else
+  echo "  [authentik/seed] Step 10: Creating 'kosmos-admins' group..."
+  group_payload=$(jq -n '{
+    name: "kosmos-admins",
+    is_superuser: true
+  }')
+
+  create_group_response=$(authentik_api POST "/api/v3/core/groups/" "$group_payload")
+  admin_group_pk=$(echo "$create_group_response" | jq -r '.pk // empty')
+
+  if [ -z "$admin_group_pk" ] || [ "$admin_group_pk" = "null" ]; then
+    fail "Failed to create 'kosmos-admins' group. Response: $create_group_response"
+  fi
+
+  echo "  [authentik/seed] Group 'kosmos-admins' created (PK: $admin_group_pk)"
+fi
+
+# ============================================================================
+# Step 10a: Convergence PATCH for is_superuser on the kosmos-admins group
+#
+# Ensures is_superuser is always true, even if manually changed in the UI.
+# Follows the same convergence pattern as Step 8 (issuer_mode) and Step 8b
+# (invalidation_flow): read current value → compare → PATCH only if different.
+# ============================================================================
+echo "  [authentik/seed] Step 10a: Ensuring 'kosmos-admins' group has is_superuser=true..."
+group_detail=$(authentik_api GET "/api/v3/core/groups/${admin_group_pk}/")
+current_is_superuser=$(echo "$group_detail" | jq -r '.is_superuser // empty')
+
+if [ "$current_is_superuser" = "true" ]; then
+  echo "  [authentik/seed] Group 'kosmos-admins' is_superuser is already true, skipping"
+else
+  echo "  [authentik/seed] Updating 'kosmos-admins' group is_superuser from '$current_is_superuser' to true..."
+  patch_payload=$(jq -n '{"is_superuser": true}')
+  patch_response=$(authentik_api PATCH "/api/v3/core/groups/${admin_group_pk}/" "$patch_payload")
+  updated_is_superuser=$(echo "$patch_response" | jq -r '.is_superuser // empty')
+
+  if [ "$updated_is_superuser" != "true" ]; then
+    fail "Failed to set is_superuser=true on 'kosmos-admins' group. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Group 'kosmos-admins' is_superuser updated to true"
+fi
+
+# ============================================================================
+# Step 10b: Look up the bootstrap admin user by email with retry loop
+#
+# The bootstrap admin user may not yet exist when this step runs — Authentik
+# bootstraps the user asynchronously after first startup. Retry for up to
+# ~27 seconds (9 sleeps × 3 seconds between 10 attempts).
+# ============================================================================
+echo "  [authentik/seed] Step 10b: Looking up bootstrap admin user (${AUTHENTIK_BOOTSTRAP_EMAIL})..."
+
+if [ -z "${AUTHENTIK_BOOTSTRAP_EMAIL:-}" ]; then
+  fail "AUTHENTIK_BOOTSTRAP_EMAIL must be set to look up the admin user for group assignment"
+fi
+
+admin_user_pk=""
+user_lookup_attempts=10
+for i in $(seq 1 $user_lookup_attempts); do
+  user_response=$(authentik_api GET "/api/v3/core/users/?email=${AUTHENTIK_BOOTSTRAP_EMAIL}")
+  admin_user_pk=$(echo "$user_response" | jq -r '.results[0].pk // empty')
+  if [ -n "$admin_user_pk" ] && [ "$admin_user_pk" != "null" ]; then
+    break
+  fi
+  if [ "$i" -lt "$user_lookup_attempts" ]; then
+    echo "  [authentik/seed] Admin user not found yet (attempt $i/$user_lookup_attempts), waiting 3s..."
+    sleep 3
+  fi
+done
+
+if [ -z "$admin_user_pk" ] || [ "$admin_user_pk" = "null" ]; then
+  fail "Could not find bootstrap admin user with email '${AUTHENTIK_BOOTSTRAP_EMAIL}' after $user_lookup_attempts attempts. Response: $user_response"
+fi
+
+echo "  [authentik/seed] Bootstrap admin user found (PK: $admin_user_pk)"
+
+# ============================================================================
+# Step 10c: Add admin user to 'kosmos-admins' group (idempotent)
+#
+# Check current group membership before calling add_user to avoid unnecessary
+# API calls on every 'make apply' run. The add_user endpoint is itself idempotent
+# in Authentik 2025.x, but an explicit check produces clearer log output.
+# Inspect the 'users' array in the group detail to determine membership.
+# ============================================================================
+echo "  [authentik/seed] Step 10c: Checking if admin user is already a member of 'kosmos-admins'..."
+group_detail_fresh=$(authentik_api GET "/api/v3/core/groups/${admin_group_pk}/")
+is_already_member=$(echo "$group_detail_fresh" | jq --argjson user_pk "$admin_user_pk" '.users | map(. == $user_pk) | any')
+
+if [ "$is_already_member" = "true" ]; then
+  echo "  [authentik/seed] Admin user (PK: $admin_user_pk) is already a member of 'kosmos-admins', skipping add_user"
+else
+  echo "  [authentik/seed] Adding admin user (PK: $admin_user_pk) to 'kosmos-admins' group..."
+  add_user_payload=$(jq -n --argjson pk "$admin_user_pk" '{"pk": $pk}')
+  add_user_response=$(authentik_api POST "/api/v3/core/groups/${admin_group_pk}/add_user/" "$add_user_payload")
+  if [ -n "$add_user_response" ]; then
+    # 204 No Content returns empty body; non-empty body may indicate an error
+    echo "  [authentik/seed] add_user response (may indicate error): $add_user_response"
+  fi
+  echo "  [authentik/seed] Admin user added to 'kosmos-admins' group"
 fi
 
 echo "  [authentik/seed] Authentik OIDC seed complete"
