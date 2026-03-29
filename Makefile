@@ -149,7 +149,7 @@ endif
 	$(MAKE) .wait-traefik
 	if [ -x "src/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "K3s configs applied\n"
-	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh; fi
+	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then log_file="storage/logs/apply-authentik-recover.log"; if ! KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh >> "$$log_file" 2>&1; then printf "Authentik admin login recovery failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	$(MAKE) creds
 
 info:
