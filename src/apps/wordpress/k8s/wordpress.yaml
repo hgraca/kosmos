@@ -171,7 +171,7 @@ spec:
                   define('OIDC_ENDPOINT_TOKEN_URL', $oidc_issuer . '/application/o/token/');
                   define('OIDC_ENDPOINT_USERINFO_URL', $oidc_issuer . '/application/o/userinfo/');
                   define('OIDC_ENDPOINT_LOGOUT_URL', $oidc_issuer . '/application/o/wordpress/end-session/');
-                  define('OIDC_CLIENT_SCOPE', 'openid email profile');
+                  define('OIDC_CLIENT_SCOPE', 'openid email profile groups');
                   define('OIDC_LOGIN_TYPE', 'auto');
                   define('OIDC_CREATE_IF_DOES_NOT_EXIST', 1);
                   define('OIDC_LINK_EXISTING_USERS', 1);

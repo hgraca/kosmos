@@ -403,6 +403,78 @@ scope_uuids=$(echo "$scope_response" | jq '[.results[].pk]')
 echo "  [authentik/seed] Scope property mappings found: $scope_count (UUIDs: $scope_uuids)"
 
 # ============================================================================
+# Step 3b: Create or find the custom 'groups' OIDC scope property mapping
+#
+# Authentik does NOT ship a built-in 'groups' scope property mapping.
+# This step creates a custom one that includes the groups claim in OIDC tokens.
+# The expression returns a dict with a 'groups' key containing all group names
+# the user belongs to — this becomes the 'groups' claim in the token.
+#
+# Idempotency: GET /api/v3/propertymappings/provider/scope/?scope_name=groups
+#   - If exists: capture PK, skip creation
+#   - If not: create via POST
+#
+# Convergence: after create-or-find, read the current expression and PATCH
+# if it differs from the desired value (same pattern as Step 8 / Step 8b).
+# ============================================================================
+echo "  [authentik/seed] Step 3b: Ensuring custom 'groups' OIDC scope property mapping exists..."
+
+desired_groups_expression='return {"groups": [group.name for group in user.ak_groups.all()]}'
+
+groups_scope_response=$(authentik_api GET "/api/v3/propertymappings/provider/scope/?scope_name=groups")
+groups_scope_count=$(echo "$groups_scope_response" | jq '.results | length')
+
+groups_scope_pk=""
+if [ "$groups_scope_count" -gt 0 ]; then
+  groups_scope_pk=$(echo "$groups_scope_response" | jq -r '.results[0].pk // empty')
+  if [ -z "$groups_scope_pk" ] || [ "$groups_scope_pk" = "null" ]; then
+    fail "Could not retrieve 'groups' scope PK from existing mapping. Response: $groups_scope_response"
+  fi
+  echo "  [authentik/seed] Custom 'groups' scope property mapping already exists (PK: $groups_scope_pk), skipping creation"
+else
+  echo "  [authentik/seed] Step 3b: Creating custom 'groups' scope property mapping..."
+  groups_scope_payload=$(jq -n \
+    --arg expression "$desired_groups_expression" \
+    '{
+      name: "Groups OIDC Scope",
+      scope_name: "groups",
+      expression: $expression
+    }')
+
+  create_groups_scope_response=$(authentik_api POST "/api/v3/propertymappings/provider/scope/" "$groups_scope_payload")
+  groups_scope_pk=$(echo "$create_groups_scope_response" | jq -r '.pk // empty')
+
+  if [ -z "$groups_scope_pk" ] || [ "$groups_scope_pk" = "null" ]; then
+    fail "Failed to create custom 'groups' scope property mapping. Response: $create_groups_scope_response"
+  fi
+
+  echo "  [authentik/seed] Custom 'groups' scope property mapping created (PK: $groups_scope_pk)"
+fi
+
+# Convergence: ensure the expression is correct on every run (PATCH if it differs)
+groups_scope_detail=$(authentik_api GET "/api/v3/propertymappings/provider/scope/${groups_scope_pk}/")
+current_expression=$(echo "$groups_scope_detail" | jq -r '.expression // empty')
+
+if [ "$current_expression" = "$desired_groups_expression" ]; then
+  echo "  [authentik/seed] Groups scope expression is already correct, skipping PATCH"
+else
+  echo "  [authentik/seed] Updating groups scope expression (current differs from desired)..."
+  patch_payload=$(jq -n --arg expression "$desired_groups_expression" '{"expression": $expression}')
+  patch_response=$(authentik_api PATCH "/api/v3/propertymappings/provider/scope/${groups_scope_pk}/" "$patch_payload")
+  updated_expression=$(echo "$patch_response" | jq -r '.expression // empty')
+
+  if [ "$updated_expression" != "$desired_groups_expression" ]; then
+    fail "Failed to update groups scope expression. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Groups scope expression updated"
+fi
+
+# Append the groups scope PK to scope_uuids so it is included in provider property_mappings
+scope_uuids=$(echo "$scope_uuids" | jq --arg gpk "$groups_scope_pk" '. + [$gpk]')
+echo "  [authentik/seed] Groups scope PK appended to scope_uuids (now: $scope_uuids)"
+
+# ============================================================================
 # Step 4: Check if OAuth2 Provider named 'wordpress' already exists
 #         Use exact match: ?name=wordpress (NOT ?search= to avoid false positives)
 # ============================================================================
@@ -559,6 +631,37 @@ else
   fi
 
   echo "  [authentik/seed] Provider invalidation_flow updated to custom flow"
+fi
+
+# ============================================================================
+# Step 8c: Ensure the WordPress provider's property_mappings includes the groups scope
+#
+# Providers created before Step 3b (groups scope creation) was added will not
+# have the groups scope PK in their property_mappings — the Step 5 creation
+# payload only included it from this run onward. This convergence step ensures
+# the groups scope PK is always present in the provider's property_mappings,
+# following the same read-compare-PATCH pattern as Step 8 (issuer_mode) and
+# Step 8b (invalidation_flow).
+# ============================================================================
+echo "  [authentik/seed] Step 8c: Ensuring WordPress provider property_mappings includes groups scope..."
+provider_detail_8c=$(authentik_api GET "/api/v3/providers/oauth2/${provider_pk}/")
+current_property_mappings=$(echo "$provider_detail_8c" | jq '.property_mappings')
+groups_scope_in_mappings=$(echo "$current_property_mappings" | jq --arg gpk "$groups_scope_pk" 'map(. == $gpk) | any')
+
+if [ "$groups_scope_in_mappings" = "true" ]; then
+  echo "  [authentik/seed] Provider property_mappings already includes groups scope, skipping"
+else
+  echo "  [authentik/seed] Adding groups scope PK to provider property_mappings..."
+  updated_property_mappings=$(echo "$current_property_mappings" | jq --arg gpk "$groups_scope_pk" '. + [$gpk]')
+  patch_payload=$(jq -n --argjson mappings "$updated_property_mappings" '{"property_mappings": $mappings}')
+  patch_response=$(authentik_api PATCH "/api/v3/providers/oauth2/${provider_pk}/" "$patch_payload")
+  verify_groups_in_mappings=$(echo "$patch_response" | jq --arg gpk "$groups_scope_pk" '.property_mappings | map(. == $gpk) | any')
+
+  if [ "$verify_groups_in_mappings" != "true" ]; then
+    fail "Failed to add groups scope to provider property_mappings. Response: $patch_response"
+  fi
+
+  echo "  [authentik/seed] Provider property_mappings updated to include groups scope"
 fi
 
 # ============================================================================

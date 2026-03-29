@@ -338,4 +338,25 @@ fi
 echo "        - All OIDC endpoint URLs use the external HTTPS issuer URL"
 echo "        - mkcert-ca ConfigMap is mounted (for seed-time CA append to ca-bundle.crt)"
 
+# Test 19: OIDC_CLIENT_SCOPE includes 'groups'
+# ============================================================================
+# Rationale (admin-superuser-role epic, Task 2):
+#   WordPress must request the 'groups' scope in OIDC token claims so that
+#   Authentik includes the 'groups' claim in the token. Without this scope,
+#   the token will not carry group membership information and the role-mapping
+#   mu-plugin (Task 3) cannot determine whether the logged-in user is a member
+#   of 'kosmos-admins'.
+#
+#   The backlog requires OIDC_CLIENT_SCOPE to be updated from
+#   'openid email profile' to 'openid email profile groups'.
+#   ARCH-2026-03-29-001 §Task2, point 7: wordpress.yaml line with OIDC_CLIENT_SCOPE.
+# ============================================================================
+echo "      - it_requests_groups_in_oidc_client_scope"
+
+if ! grep -q "define('OIDC_CLIENT_SCOPE'.*groups\|OIDC_CLIENT_SCOPE.*openid email profile groups" <<< "$manifest_for_oidc"; then
+  fail "WORDPRESS_CONFIG_EXTRA in src/apps/wordpress/k8s/wordpress.yaml must set OIDC_CLIENT_SCOPE to 'openid email profile groups'. Currently it only includes 'openid email profile'. The 'groups' scope is required so Authentik includes the groups claim in the OIDC token, enabling group-to-role mapping in Task 3."
+fi
+
+echo "        - OIDC_CLIENT_SCOPE includes 'groups' (openid email profile groups)"
+
 echo "    - WordPress OIDC authentication contract is valid"
