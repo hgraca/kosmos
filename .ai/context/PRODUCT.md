@@ -40,3 +40,11 @@ These are the admin services:
 * traefik
 
 These services are exposed without any authentication.
+
+## Platform Admin
+
+- A single admin identity spans all Kosmos applications.
+- The Authentik `kosmos-admins` group is the source of truth for platform-wide admin access.
+- Any app added to Kosmos must map `kosmos-admins` group membership to the app's highest admin role via OIDC group claims.
+- The `groups` OIDC scope must be requested by all product services to receive group membership claims.
+- The admin email must be consistent across all apps for automatic OIDC account linking.

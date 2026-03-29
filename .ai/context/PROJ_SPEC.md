@@ -17,6 +17,7 @@ Never bypass the Makefile. Extend the Makefile if lifecycle changes are required
   - be prefixed by the application they apply to
   - have a blank line between different application scope
   - be ordered alphabetically by their key
+- `AUTHENTIK_BOOTSTRAP_EMAIL` and all app-specific admin email variables (e.g., `WORDPRESS_ADMIN_EMAIL`) must use the same default value in `.env.dist` to enable automatic OIDC account linking
   
 When we change .env.dist, we must copy it to .env
 

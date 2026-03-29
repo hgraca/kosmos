@@ -3,7 +3,7 @@
 const { test, expect } = require('@playwright/test');
 
 // Credentials from environment (set by make apply / make e2e)
-const AUTHENTIK_EMAIL = process.env.AUTHENTIK_BOOTSTRAP_EMAIL || 'admin@authentik.local';
+const AUTHENTIK_EMAIL = process.env.AUTHENTIK_BOOTSTRAP_EMAIL || 'admin@kosmos.local';
 const AUTHENTIK_PASSWORD = process.env.AUTHENTIK_BOOTSTRAP_PASSWORD;
 
 // Helper: extract the Login href from the Account sub-menu and navigate to it.
