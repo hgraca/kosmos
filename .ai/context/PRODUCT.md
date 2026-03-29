@@ -48,3 +48,11 @@ These services are exposed without any authentication.
 - Any app added to Kosmos must map `kosmos-admins` group membership to the app's highest admin role via OIDC group claims.
 - The `groups` OIDC scope must be requested by all product services to receive group membership claims.
 - The admin email must be consistent across all apps for automatic OIDC account linking.
+
+## Platform User
+
+- The Authentik `kosmos-users` group is the source of truth for regular (non-admin) user access.
+- Members of `kosmos-users` must NOT have access to any admin backoffice — not in Authentik, not in WordPress, and not in any current or future product or admin service.
+- Any app added to Kosmos must map `kosmos-users` group membership to the app's lowest-privilege end-user role (e.g., WordPress `subscriber`).
+- Users not in `kosmos-admins` default to the `kosmos-users` privilege level for all product services.
+- Regular user credentials are provided through the `.env` file, following the same env variable conventions as other credentials.

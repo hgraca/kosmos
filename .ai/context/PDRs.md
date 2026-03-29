@@ -19,3 +19,5 @@
 - The `kosmos-admins` Authentik group uses `is_superuser: true` (Django superuser flag) intentionally. This is NOT to be replaced with Authentik RBAC roles. Rationale: `is_superuser` bypasses all permission checks and automatically covers new features added in future Authentik versions, while RBAC roles require explicit per-model permission enumeration that would silently lose coverage when Authentik adds new object types. RBAC roles are for delegated admin scenarios (e.g., helpdesk), not platform root administrators.
 
 - All lifecycle scripts executed by `make apply` must follow the log-redirect pattern: redirect stdout+stderr to `storage/logs/apply-<name>.log`, print nothing on success, and on failure print a single line pointing to the log file. See `PROJ_SPEC.md § Apply log-redirect pattern` for the exact template.
+
+- The Authentik `kosmos-users` group is the source of truth for regular (non-admin) platform users. Members must NOT have access to any admin backoffice — not Authentik, not WordPress wp-admin, and not any future admin panel. The WordPress mu-plugin maps non-`kosmos-admins` users to the `subscriber` role, which has no wp-admin access.
