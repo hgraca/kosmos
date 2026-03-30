@@ -840,6 +840,7 @@ function kosmos_registration_form_shortcode() {
                     $updatePayload['display_name'] = $displayName;
                 }
                 wp_update_user($updatePayload);
+                kosmos_sync_user_to_authentik($username, $email, $password);
                 $success = 'Account created successfully. You can now login.';
                 $username = '';
                 $email = '';
@@ -987,6 +988,159 @@ function kosmos_sync_oidc_role(\WP_User $user, array $user_claim): void {
 
 add_action('openid-connect-generic-user-create', 'kosmos_sync_oidc_role', 10, 2);
 add_action('openid-connect-generic-update-user-using-current-claim', 'kosmos_sync_oidc_role', 10, 2);
+
+function kosmos_sync_user_to_authentik(string $username, string $email, string $password): void {
+    if (!defined('AUTHENTIK_API_TOKEN') || !defined('OIDC_ISSUER')) {
+        error_log('kosmos_sync_user_to_authentik: AUTHENTIK_API_TOKEN or OIDC_ISSUER constant is not defined, skipping sync');
+        return;
+    }
+
+    $token = AUTHENTIK_API_TOKEN;
+    $baseUrl = rtrim(OIDC_ISSUER, '/');
+    $headers = [
+        'Authorization' => 'Bearer ' . $token,
+        'Content-Type'  => 'application/json',
+    ];
+
+    // Step 1: Check if the user already exists in Authentik by email
+    $checkUrl = $baseUrl . '/api/v3/core/users/?email=' . rawurlencode($email);
+    $checkResponse = wp_remote_get($checkUrl, [
+        'headers'   => $headers,
+        'sslverify' => true,
+    ]);
+
+    if (is_wp_error($checkResponse)) {
+        error_log('kosmos_sync_user_to_authentik: failed to check existing user - ' . $checkResponse->get_error_message());
+        return;
+    }
+
+    $checkCode = wp_remote_retrieve_response_code($checkResponse);
+    if ($checkCode !== 200) {
+        error_log('kosmos_sync_user_to_authentik: user existence check returned HTTP ' . $checkCode);
+        return;
+    }
+
+    $checkBody = json_decode(wp_remote_retrieve_body($checkResponse), true);
+    if (!is_array($checkBody)) {
+        error_log('kosmos_sync_user_to_authentik: could not decode user existence check response');
+        return;
+    }
+
+    $existingCount = isset($checkBody['count']) ? (int) $checkBody['count'] : 0;
+    $userPk = null;
+
+    if ($existingCount === 0) {
+        // Step 2: Create the user in Authentik
+        $createUrl = $baseUrl . '/api/v3/core/users/';
+        $createPayload = json_encode([
+            'username'  => $username,
+            'email'     => $email,
+            'name'      => $username,
+            'is_active' => true,
+        ]);
+
+        $createResponse = wp_remote_post($createUrl, [
+            'headers'   => $headers,
+            'body'      => $createPayload,
+            'sslverify' => true,
+        ]);
+
+        if (is_wp_error($createResponse)) {
+            error_log('kosmos_sync_user_to_authentik: failed to create user - ' . $createResponse->get_error_message());
+            return;
+        }
+
+        $createCode = wp_remote_retrieve_response_code($createResponse);
+        if ($createCode !== 201) {
+            error_log('kosmos_sync_user_to_authentik: user creation returned HTTP ' . $createCode . ' - ' . wp_remote_retrieve_body($createResponse));
+            return;
+        }
+
+        $createBody = json_decode(wp_remote_retrieve_body($createResponse), true);
+        if (!is_array($createBody) || empty($createBody['pk'])) {
+            error_log('kosmos_sync_user_to_authentik: could not decode user creation response or missing pk');
+            return;
+        }
+
+        $userPk = $createBody['pk'];
+
+        // Step 3: Set password on the newly created user
+        $setPasswordUrl = $baseUrl . '/api/v3/core/users/' . $userPk . '/set_password/';
+        $setPasswordPayload = json_encode(['password' => $password]);
+
+        $setPasswordResponse = wp_remote_post($setPasswordUrl, [
+            'headers'   => $headers,
+            'body'      => $setPasswordPayload,
+            'sslverify' => true,
+        ]);
+
+        if (is_wp_error($setPasswordResponse)) {
+            error_log('kosmos_sync_user_to_authentik: failed to set password - ' . $setPasswordResponse->get_error_message());
+            return;
+        }
+
+        $setPasswordCode = wp_remote_retrieve_response_code($setPasswordResponse);
+        if ($setPasswordCode !== 204) {
+            error_log('kosmos_sync_user_to_authentik: set_password returned HTTP ' . $setPasswordCode . ' - user will have no Authentik password - ' . wp_remote_retrieve_body($setPasswordResponse));
+        }
+    } else {
+        $results = $checkBody['results'] ?? [];
+        if (is_array($results) && !empty($results[0]['pk'])) {
+            $userPk = $results[0]['pk'];
+        }
+    }
+
+    if ($userPk === null) {
+        error_log('kosmos_sync_user_to_authentik: could not determine user pk for group assignment');
+        return;
+    }
+
+    // Step 4: Look up the kosmos-users group
+    $groupUrl = $baseUrl . '/api/v3/core/groups/?name=' . rawurlencode('kosmos-users');
+    $groupResponse = wp_remote_get($groupUrl, [
+        'headers'   => $headers,
+        'sslverify' => true,
+    ]);
+
+    if (is_wp_error($groupResponse)) {
+        error_log('kosmos_sync_user_to_authentik: failed to look up kosmos-users group - ' . $groupResponse->get_error_message());
+        return;
+    }
+
+    $groupCode = wp_remote_retrieve_response_code($groupResponse);
+    if ($groupCode !== 200) {
+        error_log('kosmos_sync_user_to_authentik: group lookup returned HTTP ' . $groupCode);
+        return;
+    }
+
+    $groupBody = json_decode(wp_remote_retrieve_body($groupResponse), true);
+    if (!is_array($groupBody) || empty($groupBody['results'][0]['pk'])) {
+        error_log('kosmos_sync_user_to_authentik: kosmos-users group not found or missing pk');
+        return;
+    }
+
+    $groupPk = $groupBody['results'][0]['pk'];
+
+    // Step 5: Add user to the kosmos-users group
+    $addUserUrl = $baseUrl . '/api/v3/core/groups/' . $groupPk . '/add_user/';
+    $addUserPayload = json_encode(['pk' => $userPk]);
+
+    $addUserResponse = wp_remote_post($addUserUrl, [
+        'headers'   => $headers,
+        'body'      => $addUserPayload,
+        'sslverify' => true,
+    ]);
+
+    if (is_wp_error($addUserResponse)) {
+        error_log('kosmos_sync_user_to_authentik: failed to add user to kosmos-users group - ' . $addUserResponse->get_error_message());
+        return;
+    }
+
+    $addUserCode = wp_remote_retrieve_response_code($addUserResponse);
+    if ($addUserCode !== 204) {
+        error_log('kosmos_sync_user_to_authentik: add_user returned HTTP ' . $addUserCode . ' - ' . wp_remote_retrieve_body($addUserResponse));
+    }
+}
 PHP;
 
     if (file_put_contents($pluginPath, $pluginCode) === false) {
