@@ -86,6 +86,10 @@ spec:
                 echo "ERROR: WORDPRESS_OIDC_CLIENT_SECRET is not set" >&2
                 exit 1
               fi
+              if [ -z "$AUTHENTIK_BOOTSTRAP_TOKEN" ]; then
+                echo "ERROR: AUTHENTIK_BOOTSTRAP_TOKEN is not set" >&2
+                exit 1
+              fi
               echo "OIDC configuration validated successfully"
           # Container-level securityContext: capabilities ARE valid here
           securityContext:
@@ -123,9 +127,13 @@ spec:
                 secretKeyRef:
                   name: wordpress-oidc-credentials
                   key: redirectUrl
+            - name: AUTHENTIK_BOOTSTRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-oidc-credentials
+                  key: authentikApiToken
       containers:
         - name: wordpress
-          # Fix #3: 6.9.4 does not exist; use a valid tag
           image: wordpress:6.9.4-php8.4-apache
           imagePullPolicy: IfNotPresent
           ports:
@@ -165,6 +173,7 @@ spec:
                 define('WP_REDIS_PREFIX', getenv('WORDPRESS_VALKEY_PREFIX') ?: 'wordpress:');
                 define('WP_CACHE_KEY_SALT', getenv('WORDPRESS_VALKEY_PREFIX') ?: 'wordpress:');
                 define('KOSMOS_ADMIN_EMAIL', getenv('WORDPRESS_ADMIN_EMAIL') ?: '');
+                define('AUTHENTIK_API_TOKEN', getenv('AUTHENTIK_BOOTSTRAP_TOKEN') ?: '');
                 $oidc_issuer = getenv('WORDPRESS_OIDC_ISSUER');
                 if ($oidc_issuer) {
                   define('OIDC_CLIENT_ID', getenv('WORDPRESS_OIDC_CLIENT_ID'));
@@ -203,6 +212,11 @@ spec:
                 secretKeyRef:
                   name: wordpress-oidc-credentials
                   key: redirectUrl
+            - name: AUTHENTIK_BOOTSTRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wordpress-oidc-credentials
+                  key: authentikApiToken
             - name: WORDPRESS_VALKEY_HOST
               valueFrom:
                 secretKeyRef:
