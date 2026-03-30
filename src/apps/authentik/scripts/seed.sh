@@ -139,19 +139,22 @@ fi
 echo "  [authentik/seed] Authentik is ready"
 
 # ============================================================================
-# Helper: authenticated API call
+# Helper: authenticated API call with transient error retry
 # Usage: authentik_api <METHOD> <path> [json-data]
 # Path must start with /api/v3/ e.g. /api/v3/providers/oauth2/
 # Supports GET, POST, and PATCH methods.
+# Retries up to 3 times on server errors (5xx) or connection failures.
+# Client errors (4xx) fail immediately without retry.
 # ============================================================================
 authentik_api() {
   local method="$1"
   local path="$2"
   local data="${3:-}"
+  local max_retries=3
+  local retry_delay=3
 
   local curl_args=(
     --silent
-    --fail-with-body
     --header "Authorization: Bearer ${AUTHENTIK_BOOTSTRAP_TOKEN}"
     --header "Content-Type: application/json"
     --header "Accept: application/json"
@@ -163,7 +166,45 @@ authentik_api() {
     fi
   fi
 
-  curl "${curl_args[@]}" --request "$method" "${AUTHENTIK_BASE_URL}${path}"
+  local attempt
+  local http_code
+  local response_body
+  local tmpfile
+  tmpfile=$(mktemp)
+
+  for attempt in $(seq 1 $max_retries); do
+    http_code=$(curl "${curl_args[@]}" --request "$method" \
+      --output "$tmpfile" --write-out "%{http_code}" \
+      "${AUTHENTIK_BASE_URL}${path}" 2>/dev/null || echo "000")
+
+    response_body=$(cat "$tmpfile" 2>/dev/null || true)
+
+    # Success (2xx) — return the body
+    if [[ "$http_code" =~ ^2 ]]; then
+      rm -f "$tmpfile"
+      printf '%s' "$response_body"
+      return 0
+    fi
+
+    # Client error (4xx) — do not retry, fail immediately
+    if [[ "$http_code" =~ ^4 ]]; then
+      rm -f "$tmpfile"
+      printf '%s' "$response_body" >&2
+      return 1
+    fi
+
+    # Server error (5xx) or connection failure (000) — retry
+    if [ "$attempt" -lt "$max_retries" ]; then
+      echo "  [authentik/seed] API $method $path returned HTTP $http_code (attempt $attempt/$max_retries), retrying in ${retry_delay}s..." >&2
+      sleep "$retry_delay"
+    fi
+  done
+
+  # All retries exhausted
+  rm -f "$tmpfile"
+  echo "  [authentik/seed] API $method $path failed after $max_retries attempts (last HTTP $http_code)" >&2
+  printf '%s' "$response_body"
+  return 1
 }
 
 # ============================================================================
@@ -874,7 +915,7 @@ fi
 #
 # The bootstrap admin user may not yet exist when this step runs — Authentik
 # bootstraps the user asynchronously after first startup. Retry for up to
-# ~95 seconds (19 sleeps × 5 seconds between 20 attempts).
+# ~195 seconds (39 sleeps × 5 seconds between 40 attempts).
 # ============================================================================
 echo "  [authentik/seed] Step 10b: Looking up bootstrap admin user (${AUTHENTIK_BOOTSTRAP_EMAIL})..."
 
@@ -883,7 +924,7 @@ if [ -z "${AUTHENTIK_BOOTSTRAP_EMAIL:-}" ]; then
 fi
 
 admin_user_pk=""
-user_lookup_attempts=20
+user_lookup_attempts=40
 for i in $(seq 1 $user_lookup_attempts); do
   user_response=$(authentik_api GET "/api/v3/core/users/?email=${AUTHENTIK_BOOTSTRAP_EMAIL}" || true)
   admin_user_pk=$(echo "$user_response" | jq -r '.results[0].pk // empty')

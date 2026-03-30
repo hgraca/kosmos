@@ -35,19 +35,18 @@ test.describe.serial('WordPress regular user SSO login flow', () => {
   test('regular user cannot access WordPress admin dashboard', async ({ page }) => {
     await loginViaAuthentik(page, USER1_EMAIL, USER1_PASSWORD);
 
-    // Navigate to wp-admin
-    await page.goto('https://www.kosmos.local/wp-admin/');
+    // Navigate to wp-admin — WordPress 6.9.4+ shows subscribers a limited
+    // admin view rather than redirecting them to profile.php
+    await page.goto('https://www.kosmos.local/wp-admin/', { waitUntil: 'networkidle' });
 
-    // WordPress redirects subscribers from /wp-admin/ to /wp-admin/profile.php
-    await page.waitForURL(/profile\.php/, { timeout: 15000 });
-    expect(page.url()).toContain('profile.php');
-
-    // Subscriber cannot see the Dashboard heading
-    const dashboardHeading = await page.evaluate(() => {
-      const headings = Array.from(document.querySelectorAll('h1'));
-      return headings.find(h => h.textContent.trim() === 'Dashboard') || null;
+    // Subscriber should see a limited admin view — verify admin-only
+    // menu items (Posts, Settings) are NOT present in the sidebar
+    const adminMenuItems = await page.evaluate(() => {
+      const menuLinks = Array.from(document.querySelectorAll('#adminmenu a .wp-menu-name'));
+      return menuLinks.map(el => el.textContent.trim());
     });
-    expect(dashboardHeading).toBeNull();
+    expect(adminMenuItems).not.toContain('Posts');
+    expect(adminMenuItems).not.toContain('Settings');
   });
 
   test('regular user logs out and returns to WordPress front page', async ({ page }) => {

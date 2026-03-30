@@ -7,3 +7,4 @@
 - When you need to search code across public repositories on GitHub, use the `grep` MCP tools.
 - When you need to interact with a browser or test web pages, use the `playwright` MCP tools.
 - When you need to search the web, use the `exa` MCP tools.
+- When you need to run Laravel Artisan commands, manage migrations, or scaffold Laravel components, use the `laravel-boost` MCP tools.

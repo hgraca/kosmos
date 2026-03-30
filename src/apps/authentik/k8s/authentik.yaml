@@ -178,6 +178,16 @@ spec:
                 secretKeyRef:
                   name: authentik-secrets
                   key: bootstrap-token
+            - name: AUTHENTIK_BOOTSTRAP_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-bootstrap-credentials
+                  key: email
+            - name: AUTHENTIK_BOOTSTRAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-bootstrap-credentials
+                  key: password
             - name: AUTHENTIK_POSTGRESQL__HOST
               value: authentik-postgresql
             - name: AUTHENTIK_POSTGRESQL__PORT
