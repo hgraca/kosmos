@@ -28,6 +28,7 @@ up:
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
+	@if ! cd tests/e2e && node -e "const p=require('playwright');require('fs').accessSync(p.chromium.executablePath())" 2>/dev/null; then cd tests/e2e && npx playwright install chromium --with-deps 2>/dev/null || true; fi
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
@@ -101,7 +102,6 @@ endif
 
 e2e:
 	@printf "\n==> Running e2e tests\n"
-	@cd tests/e2e && npx playwright install chromium --with-deps 2>/dev/null || true
 ifeq ($(strip $(FILE)),)
 	@cd tests/e2e && npx playwright test
 else

@@ -53,10 +53,11 @@ Compliance checklist before proceeding:
       - The Reviewer finishes by notifies the PO with "FINISHED!"
    4. When the Reviewer is finished, PO asks the Developer to address the issues found,
       and keeps iterating from step 6.3 until no more issues are deemed necessary to address
-   5. Developer creates a commit for this task (one commit per task, before starting the next task)
-      - Use `git add <specific-files>` — never `git add -A` or `git add .` from the repository root when other unrelated directories exist
-      - Verify `git diff --staged --stat` before committing to ensure only intended files are included
-      - The commit must happen before moving to the next task. Do not accumulate multiple tasks into one commit.
+    5. Developer creates a commit for this task (one commit per task, before starting the next task)
+       - Before committing, the Developer must run `make test` and verify all tests pass without errors. A commit must not be created if any test fails.
+       - Use `git add <specific-files>` — never `git add -A` or `git add .` from the repository root when other unrelated directories exist
+       - Verify `git diff --staged --stat` before committing to ensure only intended files are included
+       - The commit must happen before moving to the next task. Do not accumulate multiple tasks into one commit.
    6. PO marks the task as done by setting its title in _strikethrough_ format in the `backlog.md`
    7. PO appends reusable patterns to `.ai/context/MEMORY.md`.
       Do not defer all documentation to the end of the session.
