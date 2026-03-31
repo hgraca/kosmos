@@ -1,0 +1,32 @@
+# This manifest defines storage resources for Loki
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: loki-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: loki
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "${KOSMOS_PROJECT_ROOT}/storage/databases/loki"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: loki-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: loki
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
