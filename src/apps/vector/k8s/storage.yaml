@@ -1,0 +1,35 @@
+# This manifest defines storage resources for Vector
+# NOTE: PVC uses ReadWriteOnce access mode. This works for single-node k3s.
+# Multi-node deployments will need per-node PVs or a shared storage backend
+# (deferred until multi-node is a requirement).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: vector-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: vector
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 5Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "${KOSMOS_PROJECT_ROOT}/storage/logs/vector"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vector-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: vector
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
