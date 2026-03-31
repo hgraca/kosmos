@@ -8,7 +8,7 @@ Self-hosted cloud backed by nextcloud
   - [x] template: saas-software-technology.0.8.8
   - [x] plugin: daggerhart-openid-connect-generic.3.11.3
   - [x] plugin: login-logout-menu.1.5.2
-- [ ] Authentik: SSO provider
+- [x] Authentik: SSO provider
 - [ ] NextCloud: Cloud office suite
 - [ ] Forgejo: GitHub clone
 - [ ] Coolify: PaaS, GitOps manager, alternative to Heroku 
@@ -24,6 +24,8 @@ Self-hosted cloud backed by nextcloud
 - [ ] Minio: S3 DB
 - [ ] Registry: Docker container registry
 - [ ] vector: Logs aggregator
+- [ ] Loki: Logs database
+- [ ] Grafana: Logs visualizer
 
 ## Security services
 
