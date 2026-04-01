@@ -222,4 +222,96 @@ if ! grep -Eq 'restartPolicy:[[:space:]]*Always([[:space:]]|$)' "$MANIFEST"; the
   fail "DaemonSet pod template must have explicit restartPolicy: Always"
 fi
 
+# ============================================================================
+# Test 14: ConfigMap uses loki sink type (not file)
+# ============================================================================
+echo "      - checking ConfigMap uses loki sink type"
+if ! grep -Eq 'type:[[:space:]]*loki([[:space:]]|$)' "$MANIFEST"; then
+  fail "ConfigMap vector-config must use sink type: loki — the file sink has been replaced"
+fi
+
+if grep -Eq 'type:[[:space:]]*file([[:space:]]|$)' "$MANIFEST"; then
+  fail "ConfigMap vector-config must NOT contain sink type: file — it has been replaced by the loki sink"
+fi
+
+# ============================================================================
+# Test 15: ConfigMap loki sink endpoint is http://loki:3100
+# ============================================================================
+echo "      - checking ConfigMap loki sink endpoint is http://loki:3100"
+if ! grep -Eq 'endpoint:[[:space:]]*http://loki:3100([[:space:]]|$)' "$MANIFEST"; then
+  fail "ConfigMap vector-config loki sink must set endpoint: http://loki:3100 — Loki service DNS name within the kosmos namespace"
+fi
+
+# ============================================================================
+# Test 16: ConfigMap loki sink has encoding with codec: json
+# ============================================================================
+echo "      - checking ConfigMap loki sink has encoding section with codec: json"
+if ! grep -Eq 'encoding:' "$MANIFEST"; then
+  fail "ConfigMap vector-config loki sink must define an encoding: section"
+fi
+
+if ! grep -Eq 'codec:[[:space:]]*json([[:space:]]|$)' "$MANIFEST"; then
+  fail "ConfigMap vector-config loki sink encoding must set codec: json — preserves structured log data"
+fi
+
+# ============================================================================
+# Test 17: ConfigMap loki sink uses snappy compression
+# ============================================================================
+echo "      - checking ConfigMap loki sink uses snappy compression"
+if ! grep -Eq 'compression:[[:space:]]*snappy([[:space:]]|$)' "$MANIFEST"; then
+  fail "ConfigMap vector-config loki sink must set compression: snappy — Loki default, most efficient for Loki ingestion"
+fi
+
+# ============================================================================
+# Test 18: DaemonSet does NOT reference vector-data-pvc (PVC volume removed)
+# ============================================================================
+echo "      - checking DaemonSet does NOT reference vector-data-pvc (PVC removed)"
+if grep -Eq 'claimName:[[:space:]]*vector-data-pvc([[:space:]]|$)' "$MANIFEST"; then
+  fail "DaemonSet must NOT reference PVC 'vector-data-pvc' — the file sink PVC has been removed (logs now go to Loki)"
+fi
+
+# ============================================================================
+# Test 19: DaemonSet still references vector-data-dir (hostPath checkpoint volume)
+# ============================================================================
+echo "      - checking DaemonSet still references vector-data-dir (hostPath checkpoint volume)"
+if ! grep -Eq 'name:[[:space:]]*vector-data-dir([[:space:]]|$)' "$MANIFEST"; then
+  fail "DaemonSet must still reference volume 'vector-data-dir' — the hostPath checkpoint volume is needed for Vector state persistence"
+fi
+
+# ============================================================================
+# Test 20: Loki sink out_of_order_action: accept is configured
+# ============================================================================
+echo "      - checking Loki sink out_of_order_action: accept"
+if ! grep -Eq 'out_of_order_action:[[:space:]]*accept' "$MANIFEST"; then
+  fail "Loki sink must set out_of_order_action: accept (Loki 3.x supports out-of-order writes)"
+fi
+
+# ============================================================================
+# Test 21: Loki sink remove_timestamp: true is configured
+# ============================================================================
+echo "      - checking Loki sink remove_timestamp: true"
+if ! grep -Eq 'remove_timestamp:[[:space:]]*true' "$MANIFEST"; then
+  fail "Loki sink must set remove_timestamp: true (timestamp is sent as metadata)"
+fi
+
+# ============================================================================
+# Test 22: Loki sink labels use Kubernetes metadata template variables
+# ============================================================================
+echo "      - checking Loki sink labels include Kubernetes metadata"
+if ! grep -q 'kubernetes.pod_namespace' "$MANIFEST"; then
+  fail "Loki sink labels must include kubernetes.pod_namespace for namespace filtering"
+fi
+
+if ! grep -q 'kubernetes.pod_name' "$MANIFEST"; then
+  fail "Loki sink labels must include kubernetes.pod_name for pod filtering"
+fi
+
+if ! grep -q 'kubernetes.container_name' "$MANIFEST"; then
+  fail "Loki sink labels must include kubernetes.container_name for container filtering"
+fi
+
+if ! grep -q 'kubernetes.pod_node_name' "$MANIFEST"; then
+  fail "Loki sink labels must include kubernetes.pod_node_name for node filtering"
+fi
+
 echo "    - vector DaemonSet manifest is valid"

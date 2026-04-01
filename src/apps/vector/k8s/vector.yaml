@@ -59,14 +59,21 @@ data:
         type: kubernetes_logs
 
     sinks:
-      file:
-        type: file
+      loki:
+        type: loki
         inputs:
           - kubernetes_logs
-        path: "/vector-data/logs/%Y-%m-%d/{{ kubernetes.pod_namespace }}/{{ kubernetes.pod_name }}.json"
+        endpoint: http://loki:3100
         encoding:
           codec: json
-        compression: gzip
+        compression: snappy
+        out_of_order_action: accept
+        remove_timestamp: true
+        labels:
+          namespace: "{{ kubernetes.pod_namespace }}"
+          pod: "{{ kubernetes.pod_name }}"
+          container: "{{ kubernetes.container_name }}"
+          node: "{{ kubernetes.pod_node_name }}"
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -152,8 +159,6 @@ spec:
               mountPath: /etc/vector/vector.yaml
               subPath: vector.yaml
               readOnly: true
-            - name: vector-data
-              mountPath: /vector-data
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -170,8 +175,5 @@ spec:
         - name: vector-config
           configMap:
             name: vector-config
-        - name: vector-data
-          persistentVolumeClaim:
-            claimName: vector-data-pvc
         - name: tmp
           emptyDir: {}

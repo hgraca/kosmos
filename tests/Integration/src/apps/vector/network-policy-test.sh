@@ -74,30 +74,51 @@ if ! grep -Eq 'kubernetes\.io/metadata\.name:[[:space:]]*kube-system([[:space:]]
 fi
 
 # ============================================================================
-# Test 4: No ingress allow rules exist
+# Test 4: No ingress allow rules exist in any egress-allow policy
 #         Vector has no inbound connections — the default deny covers ingress.
-#         The egress allow policy must NOT contain an ingress: section.
+#         None of the egress allow policies must contain an ingress: section.
 # ============================================================================
 echo "      - checking no ingress allow rules exist (Vector has no inbound connections)"
 if ! awk '
   BEGIN { in_allow_policy=0; found_ingress_allow=0 }
-  # Track entry into the allow policy (the one after the default deny separator)
-  /name:[[:space:]]*vector-allow-kube-api-egress/ { in_allow_policy=1 }
-  # Within the allow policy, an ingress: key would be an ingress allow rule
+  # Track entry into any allow policy (after the default deny separator)
+  /name:[[:space:]]*vector-allow-/ { in_allow_policy=1 }
+  # Within an allow policy, an ingress: key would be an ingress allow rule
   in_allow_policy && /^[[:space:]]*ingress:[[:space:]]*$/ { found_ingress_allow=1 }
   END { exit found_ingress_allow }
 ' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy vector-allow-kube-api-egress must NOT contain an ingress: section — Vector has no inbound connections"
+  fail "No egress-only NetworkPolicy for vector must contain an ingress: section — Vector has no inbound connections"
 fi
 
 # ============================================================================
-# Test 5: Pod selector in allow policy also matches app.kubernetes.io/name: vector
+# Test 5: Pod selector in all allow policies also matches app.kubernetes.io/name: vector
+#         With 3 NetworkPolicy resources (default-deny, kube-api-egress, loki-egress)
+#         the label must appear at least 3 times.
 # ============================================================================
-echo "      - checking allow policy pod selector matches app.kubernetes.io/name: vector"
-# The label must appear at least twice (once in default-deny, once in allow policy)
+echo "      - checking all policy pod selectors match app.kubernetes.io/name: vector"
+# The label must appear at least 3 times (once per NetworkPolicy resource)
 match_count=$(grep -Ec 'app\.kubernetes\.io/name:[[:space:]]*vector([[:space:]]|$)' "$NETWORK_POLICY" || true)
-if [ "$match_count" -lt 2 ]; then
-  fail "Both NetworkPolicy resources must target pods via app.kubernetes.io/name: vector (found only $match_count occurrence(s))"
+if [ "$match_count" -lt 3 ]; then
+  fail "All 3 NetworkPolicy resources must target pods via app.kubernetes.io/name: vector (found only $match_count occurrence(s))"
+fi
+
+# ============================================================================
+# Test 6: NetworkPolicy vector-allow-loki-egress exists and allows egress to
+#         app.kubernetes.io/name: loki pods on port 3100
+# ============================================================================
+echo "      - checking vector-allow-loki-egress policy exists"
+if ! grep -Eq 'name:[[:space:]]*vector-allow-loki-egress([[:space:]]|$)' "$NETWORK_POLICY"; then
+  fail "Missing egress allow policy metadata.name: vector-allow-loki-egress"
+fi
+
+echo "      - checking loki egress rule targets app.kubernetes.io/name: loki pods"
+if ! grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*loki([[:space:]]|$)' "$NETWORK_POLICY"; then
+  fail "NetworkPolicy vector-allow-loki-egress must target Loki pods via app.kubernetes.io/name: loki"
+fi
+
+echo "      - checking loki egress rule allows port 3100"
+if ! grep -Eq 'port:[[:space:]]*3100([[:space:]]|$)' "$NETWORK_POLICY"; then
+  fail "NetworkPolicy vector-allow-loki-egress must allow egress to port 3100 (Loki HTTP ingestion port)"
 fi
 
 echo "    - vector network policy is valid"

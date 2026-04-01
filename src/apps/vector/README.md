@@ -4,7 +4,9 @@
 
 ## Role in the Kosmos stack
 
-Vector runs as a **DaemonSet** — one pod per node — collecting container logs from the Kubernetes node filesystem and writing them to structured JSON files under `storage/logs/vector/`.
+Vector runs as a **DaemonSet** — one pod per node — collecting container logs from the Kubernetes node filesystem and forwarding them to Loki for storage and querying.
+
+> **Dependency**: Vector requires Loki to be deployed. The `loki` sink will fail to connect if Loki is not running.
 
 ### Data flow
 
@@ -16,7 +18,7 @@ Vector runs as a **DaemonSet** — one pod per node — collecting container log
 Vector (kubernetes_logs source)
     |
     v
-storage/logs/vector/<date>/<namespace>/<pod-name>.json.gz  (PVC file sink)
+Loki (http://loki:3100, snappy-compressed JSON push)
 ```
 
 ### Configuration
@@ -24,12 +26,8 @@ storage/logs/vector/<date>/<namespace>/<pod-name>.json.gz  (PVC file sink)
 The Vector pipeline is delivered via a ConfigMap (`vector-config`) mounted at `/etc/vector/vector.yaml`. Key settings:
 
 - **Source**: `kubernetes_logs` — reads pod logs from the node filesystem and enriches them with Kubernetes metadata (pod name, namespace, labels)
-- **Sink**: `file` — writes gzip-compressed JSON to daily-rotated files under the PVC mount at `/vector-data/`
+- **Sink**: `loki` — pushes snappy-compressed JSON log streams to Loki at `http://loki:3100` with labels derived from Kubernetes metadata (`namespace`, `pod`, `container`, `node`)
 - **Self-exclusion**: Pod carries the `vector.dev/exclude: "true"` label, which the `kubernetes_logs` source automatically honours to prevent a log feedback loop
-
-### Temporary file sink
-
-The current file sink is a **temporary measure** until Loki is added to the stack. When Loki is onboarded, the file sink will be replaced with a `loki` sink and the PV/PVC for log storage will be removed from this module.
 
 ### Security posture
 
@@ -37,13 +35,13 @@ The current file sink is a **temporary measure** until Loki is added to the stac
 - `allowPrivilegeEscalation: false`, `capabilities.drop: ALL`, `readOnlyRootFilesystem: true`
 - Source mounts (`/var/log`, containerd path) are `readOnly: true`
 - RBAC is minimal: `list` + `watch` only on `pods`, `namespaces`, `nodes` — no `get`, no `secrets`
-- NetworkPolicy: deny-all by default; explicit egress only to the Kubernetes API server (port 6443) and CoreDNS (port 53)
+- NetworkPolicy: deny-all by default; explicit egress only to the Kubernetes API server (port 6443), CoreDNS (port 53), and Loki (port 3100)
 
 ### Storage
 
-- **PV/PVC**: `vector-data-pv` / `vector-data-pvc` — 5 Gi, `storageClassName: manual`, backed by `${KOSMOS_PROJECT_ROOT}/storage/logs/vector` on the host
 - **Checkpoint data**: `/var/local/lib/vector` hostPath (DirectoryOrCreate) — node-local cursor state that survives pod restarts
+- No PV/PVC — log data is forwarded to Loki in real time, not written to disk
 
 ### No credentials
 
-Vector with a file sink has zero credentials. No entries are needed in `.env.dist` or `show-credentials.sh`. Credentials will be introduced when the Loki sink is added.
+Vector with a Loki sink has zero credentials. Loki runs with `auth_enabled: false` — no tokens or passwords are required. No entries are needed in `.env.dist` or `show-credentials.sh`.
