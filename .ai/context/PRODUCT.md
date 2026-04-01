@@ -36,6 +36,7 @@ These are all the services that are not admin services.
 ### Admin services
 These are the admin services:
 * authentik
+* grafana
 * mailpit
 * traefik
 
