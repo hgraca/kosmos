@@ -56,6 +56,7 @@ required_secret_tokens=(
   'valkey-admin-credentials'
   'authentik-postgresql-credentials'
   'authentik-bootstrap-credentials'
+  'grafana-admin-credentials'
 )
 
 for token in "${required_secret_tokens[@]}"; do
@@ -81,6 +82,8 @@ required_env_fallback_keys=(
   'AUTHENTIK_USER1_PASSWORD'
   'AUTHENTIK_USER2_EMAIL'
   'AUTHENTIK_USER2_PASSWORD'
+  'GRAFANA_ADMIN_USER'
+  'GRAFANA_ADMIN_PASSWORD'
 )
 
 for key in "${required_env_fallback_keys[@]}"; do
@@ -119,6 +122,8 @@ script_output="$({
   AUTHENTIK_USER1_PASSWORD="CHANGE_ME_AUTHENTIK_USER1_PASSWORD" \
   AUTHENTIK_USER2_EMAIL="user2-test@kosmos.local" \
   AUTHENTIK_USER2_PASSWORD="user2-test-pass" \
+  GRAFANA_ADMIN_USER="grafana-admin-user-fallback" \
+  GRAFANA_ADMIN_PASSWORD="CHANGE_ME_GRAFANA_ADMIN_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -152,6 +157,7 @@ required_row_labels=(
   'Authentik.*Bootstrap'
   'Authentik.*User 1'
   'Authentik.*User 2'
+  'Grafana.*Admin'
 )
 
 for row_pattern in "${required_row_labels[@]}"; do
@@ -188,6 +194,14 @@ fi
 
 if ! grep -Eiq 'Authentik.*Bootstrap.*<set in secret>.*<set in secret>' <<<"$script_output"; then
   fail "Authentik bootstrap row must be explicitly marked non-operational when secret is missing"
+fi
+
+if grep -Fq 'CHANGE_ME_GRAFANA_ADMIN_PASSWORD' <<<"$script_output"; then
+  fail "Grafana admin row must not expose placeholder fallback password"
+fi
+
+if ! grep -Eiq 'Grafana.*Admin.*<set in secret>' <<<"$script_output"; then
+  fail "Grafana admin row must be explicitly marked non-operational when secret is missing"
 fi
 
 if grep -Fq 'CHANGE_ME_AUTHENTIK_USER1_PASSWORD' <<<"$script_output"; then

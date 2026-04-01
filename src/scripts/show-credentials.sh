@@ -97,6 +97,33 @@ user1_password="${AUTHENTIK_USER1_PASSWORD:-}"
 user2_email="${AUTHENTIK_USER2_EMAIL:-}"
 user2_password="${AUTHENTIK_USER2_PASSWORD:-}"
 
+grafana_admin_secret_name="grafana-admin-credentials"
+grafana_admin_secret_exists="false"
+if secret_exists "$grafana_admin_secret_name"; then
+  grafana_admin_secret_exists="true"
+fi
+
+grafana_admin_username_secret="$(get_secret_value "$grafana_admin_secret_name" "username")"
+grafana_admin_password_secret="$(get_secret_value "$grafana_admin_secret_name" "password")"
+grafana_admin_username_fallback="${GRAFANA_ADMIN_USER:-}"
+grafana_admin_password_fallback="${GRAFANA_ADMIN_PASSWORD:-}"
+
+if [ -n "$grafana_admin_username_secret" ]; then
+  grafana_admin_username="$grafana_admin_username_secret"
+elif [ "$grafana_admin_secret_exists" != "true" ] || is_placeholder_value "$grafana_admin_username_fallback"; then
+  grafana_admin_username="<set in secret>"
+else
+  grafana_admin_username="$grafana_admin_username_fallback"
+fi
+
+if [ -n "$grafana_admin_password_secret" ]; then
+  grafana_admin_password="$grafana_admin_password_secret"
+elif [ "$grafana_admin_secret_exists" != "true" ] || is_placeholder_value "$grafana_admin_password_fallback"; then
+  grafana_admin_password="<set in secret>"
+else
+  grafana_admin_password="$grafana_admin_password_fallback"
+fi
+
 if is_placeholder_value "$user1_password"; then
   user1_password="<set in .env>"
 fi
@@ -107,6 +134,7 @@ fi
 printf 'Service URLs:\n'
 printf '  WordPress:         https://kosmos.local\n'
 printf '  Authentik:         https://authentik.kosmos.local\n'
+printf '  Grafana:           https://grafana.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
@@ -124,3 +152,4 @@ print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
 print_row "Authentik" "User 1" "$user1_email" "$user1_password"
 print_row "Authentik" "User 2" "$user2_email" "$user2_password"
+print_row "Grafana" "Admin" "$grafana_admin_username" "$grafana_admin_password"
