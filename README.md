@@ -12,7 +12,7 @@ Self-hosted cloud backed by nextcloud
 - [ ] NextCloud: Cloud office suite
 - [ ] Forgejo: GitHub clone
 - [ ] Coolify: PaaS, GitOps manager, alternative to Heroku 
-- [ ] OpenBao: secrets management (FOSS fork of HashiCorp Vault)
+- [x] OpenBao: secrets management (FOSS fork of HashiCorp Vault)
 - [ ] Ofelia:  job scheduler designed for use with Docker
 - [ ] Mailpit:
 
@@ -23,9 +23,9 @@ Self-hosted cloud backed by nextcloud
 - [x] ValKey: Redis caching
 - [ ] Minio: S3 DB
 - [ ] Registry: Docker container registry
-- [ ] vector: Logs aggregator
-- [ ] Loki: Logs database
-- [ ] Grafana: Logs visualizer
+- [x] vector: Logs aggregator
+- [x] Loki: Logs database
+- [x] Grafana: Logs visualizer
 
 ## Security services
 
