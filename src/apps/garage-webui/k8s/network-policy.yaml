@@ -1,0 +1,78 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-webui-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage-webui
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage-webui
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-webui-allow-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage-webui
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage-webui
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 3909
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-webui-allow-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage-webui
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage-webui
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - port: 3900
+          protocol: TCP
+        - port: 3903
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
