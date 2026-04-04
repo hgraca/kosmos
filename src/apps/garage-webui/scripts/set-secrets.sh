@@ -13,9 +13,22 @@ if [ -z "${GARAGE_WEBUI_AUTH_PASSWORD:-}" ]; then
     exit 1
 fi
 
-command -v htpasswd >/dev/null 2>&1 || { echo "htpasswd is required but not found. Install apache2-utils." >&2; exit 1; }
+# Generate bcrypt hash for the password.
+# Tries htpasswd first; falls back to Python bcrypt module (available via pip install bcrypt).
+bcrypt_hash() {
+    local user="$1"
+    local pass="$2"
+    if command -v htpasswd >/dev/null 2>&1; then
+        htpasswd -nbBC 10 "$user" "$pass"
+    else
+        local hash
+        hash="$(python3 -c "import bcrypt; print('${user}:' + bcrypt.hashpw('${pass}'.encode(), bcrypt.gensalt(rounds=10)).decode())")" \
+            || { echo "Neither htpasswd nor Python bcrypt is available. Install apache2-utils or run: pip install bcrypt" >&2; exit 1; }
+        printf '%s\n' "$hash"
+    fi
+}
 
-HTPASSWD_STRING="$(htpasswd -nbBC 10 "${GARAGE_WEBUI_AUTH_USER}" "${GARAGE_WEBUI_AUTH_PASSWORD}")"
+HTPASSWD_STRING="$(bcrypt_hash "${GARAGE_WEBUI_AUTH_USER}" "${GARAGE_WEBUI_AUTH_PASSWORD}")"
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic garage-webui-credentials --from-literal=auth-user-pass="${HTPASSWD_STRING}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 echo "Added Garage Web UI secrets"

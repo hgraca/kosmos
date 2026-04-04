@@ -16,18 +16,22 @@ fail() {
   exit 1
 }
 
-# Wait for Garage StatefulSet to be ready
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/garage --timeout=120s >/dev/null
+# Wait for Garage pod to be Running (Initialized) so we can exec into it.
+# We wait for Running, not Ready, because the readiness probe (/health) returns
+# 503 until layout is applied — creating a chicken-and-egg dependency.
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" \
+  wait --for=jsonpath='{.status.phase}'=Running pod/garage-0 --timeout=120s >/dev/null
 
 # Helper to run garage CLI inside the pod
 garage_exec() {
-  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- garage "$@"
+  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
 }
 
-# Discover node ID (outputs: <hex_id>@<ip>:<port>)
+# Discover node ID (outputs: full 64-char hex node ID)
 # Runs: garage node id
 node_id_full="$(garage_exec node id 2>/dev/null)"
-node_id="${node_id_full%%@*}"
+# garage layout show/assign use only the first 16 characters of the node ID
+node_id="${node_id_full:0:16}"
 
 if [ -z "$node_id" ]; then
   fail "Could not discover Garage node ID"

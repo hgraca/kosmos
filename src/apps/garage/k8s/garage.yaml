@@ -164,10 +164,9 @@ spec:
                   name: garage-credentials
                   key: rpc-secret
           startupProbe:
-            httpGet:
-              path: /health
+            tcpSocket:
               port: admin
-            periodSeconds: 10
+            periodSeconds: 5
             failureThreshold: 30
             timeoutSeconds: 5
           readinessProbe:
@@ -178,8 +177,7 @@ spec:
             failureThreshold: 6
             timeoutSeconds: 5
           livenessProbe:
-            httpGet:
-              path: /health
+            tcpSocket:
               port: admin
             periodSeconds: 20
             failureThreshold: 3
@@ -204,7 +202,7 @@ spec:
             - name: garage-data-pvc
               mountPath: /var/lib/garage/data
             - name: garage-config-processed
-              mountPath: /etc/garage/garage.toml
+              mountPath: /etc/garage.toml
               subPath: garage.toml
               readOnly: true
             - name: tmp
