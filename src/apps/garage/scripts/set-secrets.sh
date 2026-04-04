@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+
+if [ -z "${GARAGE_ADMIN_TOKEN:-}" ]; then
+    echo "GARAGE_ADMIN_TOKEN must be set in .env" >&2
+    exit 1
+fi
+
+if [ -z "${GARAGE_METRICS_TOKEN:-}" ]; then
+    echo "GARAGE_METRICS_TOKEN must be set in .env" >&2
+    exit 1
+fi
+
+if [ -z "${GARAGE_RPC_SECRET:-}" ]; then
+    echo "GARAGE_RPC_SECRET must be set in .env" >&2
+    exit 1
+fi
+
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic garage-credentials --from-literal=admin-token="${GARAGE_ADMIN_TOKEN}" --from-literal=metrics-token="${GARAGE_METRICS_TOKEN}" --from-literal=rpc-secret="${GARAGE_RPC_SECRET}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+echo "Added Garage secrets"

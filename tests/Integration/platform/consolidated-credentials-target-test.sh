@@ -57,6 +57,8 @@ required_secret_tokens=(
   'authentik-postgresql-credentials'
   'authentik-bootstrap-credentials'
   'grafana-admin-credentials'
+  'garage-credentials'
+  'garage-webui-credentials'
 )
 
 for token in "${required_secret_tokens[@]}"; do
@@ -84,6 +86,9 @@ required_env_fallback_keys=(
   'AUTHENTIK_USER2_PASSWORD'
   'GRAFANA_ADMIN_USER'
   'GRAFANA_ADMIN_PASSWORD'
+  'GARAGE_ADMIN_TOKEN'
+  'GARAGE_WEBUI_AUTH_USER'
+  'GARAGE_WEBUI_AUTH_PASSWORD'
 )
 
 for key in "${required_env_fallback_keys[@]}"; do
@@ -124,6 +129,9 @@ script_output="$({
   AUTHENTIK_USER2_PASSWORD="user2-test-pass" \
   GRAFANA_ADMIN_USER="grafana-admin-user-fallback" \
   GRAFANA_ADMIN_PASSWORD="CHANGE_ME_GRAFANA_ADMIN_PASSWORD" \
+  GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
+  GARAGE_WEBUI_AUTH_USER="garage-webui-user-fallback" \
+  GARAGE_WEBUI_AUTH_PASSWORD="CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -158,6 +166,8 @@ required_row_labels=(
   'Authentik.*User 1'
   'Authentik.*User 2'
   'Grafana.*Admin'
+  'Garage.*Admin Token'
+  'Garage UI.*Admin'
 )
 
 for row_pattern in "${required_row_labels[@]}"; do
@@ -180,6 +190,7 @@ required_fallback_values=(
   'user1-test@kosmos.local'
   'user2-test@kosmos.local'
   'user2-test-pass'
+  'garage-webui-user-fallback'
 )
 
 for value in "${required_fallback_values[@]}"; do
@@ -204,6 +215,22 @@ if ! grep -Eiq 'Grafana.*Admin.*<set in secret>' <<<"$script_output"; then
   fail "Grafana admin row must be explicitly marked non-operational when secret is missing"
 fi
 
+if grep -Fq 'CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD' <<<"$script_output"; then
+  fail "Garage UI admin row must not expose placeholder fallback password"
+fi
+
+if ! grep -Eiq 'Garage UI.*Admin.*<set in secret>' <<<"$script_output"; then
+  fail "Garage UI admin row must be explicitly marked non-operational when secret is missing"
+fi
+
+if grep -Fq 'CHANGE_ME_GARAGE_ADMIN_TOKEN' <<<"$script_output"; then
+  fail "Garage admin token row must not expose placeholder fallback value"
+fi
+
+if ! grep -Eiq 'Garage.*Admin Token.*<set in secret>' <<<"$script_output"; then
+  fail "Garage admin token row must be explicitly marked non-operational when secret is missing"
+fi
+
 if grep -Fq 'CHANGE_ME_AUTHENTIK_USER1_PASSWORD' <<<"$script_output"; then
   fail "Authentik User 1 row must not expose placeholder fallback password"
 fi
@@ -215,6 +242,11 @@ fi
 echo "      - checking legacy wordpress helper remains executable"
 if [ ! -x "$WORDPRESS_HELPER_SCRIPT" ]; then
   fail "WordPress helper script must exist and remain executable: $WORDPRESS_HELPER_SCRIPT"
+fi
+
+echo "      - checking Service URLs section includes garage.kosmos.local"
+if ! grep -Fq 'garage.kosmos.local' <<<"$script_output"; then
+  fail "Consolidated output Service URLs section must include 'garage.kosmos.local'"
 fi
 
 echo "    - consolidated credentials target is valid"

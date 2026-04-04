@@ -124,6 +124,40 @@ else
   grafana_admin_password="$grafana_admin_password_fallback"
 fi
 
+garage_admin_token_secret_name="garage-credentials"
+garage_admin_token_secret_exists="false"
+if secret_exists "$garage_admin_token_secret_name"; then
+  garage_admin_token_secret_exists="true"
+fi
+
+garage_admin_token_secret="$(get_secret_value "$garage_admin_token_secret_name" "admin-token")"
+garage_admin_token_fallback="${GARAGE_ADMIN_TOKEN:-}"
+
+if [ -n "$garage_admin_token_secret" ]; then
+  garage_admin_token="$garage_admin_token_secret"
+elif [ "$garage_admin_token_secret_exists" != "true" ] || is_placeholder_value "$garage_admin_token_fallback"; then
+  garage_admin_token="<set in secret>"
+else
+  garage_admin_token="$garage_admin_token_fallback"
+fi
+
+garage_webui_secret_name="garage-webui-credentials"
+garage_webui_auth_secret="$(get_secret_value "$garage_webui_secret_name" "auth-user-pass")"
+garage_webui_username_fallback="${GARAGE_WEBUI_AUTH_USER:-}"
+garage_webui_password_fallback="${GARAGE_WEBUI_AUTH_PASSWORD:-}"
+
+if [ -n "$garage_webui_auth_secret" ]; then
+  garage_webui_username="(htpasswd)"
+  garage_webui_password="$garage_webui_auth_secret"
+else
+  garage_webui_username="${garage_webui_username_fallback:-<set in secret>}"
+  if is_placeholder_value "$garage_webui_password_fallback" || [ -z "$garage_webui_password_fallback" ]; then
+    garage_webui_password="<set in secret>"
+  else
+    garage_webui_password="$garage_webui_password_fallback"
+  fi
+fi
+
 if is_placeholder_value "$user1_password"; then
   user1_password="<set in .env>"
 fi
@@ -134,6 +168,7 @@ fi
 printf 'Service URLs:\n'
 printf '  WordPress:         https://kosmos.local\n'
 printf '  Authentik:         https://authentik.kosmos.local\n'
+printf '  Garage Web UI:     https://garage.kosmos.local\n'
 printf '  Grafana:           https://grafana.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
@@ -152,4 +187,6 @@ print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
 print_row "Authentik" "User 1" "$user1_email" "$user1_password"
 print_row "Authentik" "User 2" "$user2_email" "$user2_password"
+print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
+print_row "Garage UI" "Admin" "$garage_webui_username" "$garage_webui_password"
 print_row "Grafana" "Admin" "$grafana_admin_username" "$grafana_admin_password"
