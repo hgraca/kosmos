@@ -22,8 +22,13 @@ bcrypt_hash() {
         htpasswd -nbBC 10 "$user" "$pass"
     else
         local hash
-        hash="$(python3 -c "import bcrypt; print('${user}:' + bcrypt.hashpw('${pass}'.encode(), bcrypt.gensalt(rounds=10)).decode())")" \
-            || { echo "Neither htpasswd nor Python bcrypt is available. Install apache2-utils or run: pip install bcrypt" >&2; exit 1; }
+        hash="$(GARAGE_WEBUI_AUTH_USER="$user" GARAGE_WEBUI_AUTH_PASSWORD="$pass" python3 -c "
+import os, bcrypt
+user = os.environ['GARAGE_WEBUI_AUTH_USER']
+password = os.environ['GARAGE_WEBUI_AUTH_PASSWORD']
+hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=10)).decode()
+print(f'{user}:{hashed}')
+")" || { echo "Neither htpasswd nor Python bcrypt is available. Install apache2-utils or run: pip install bcrypt" >&2; exit 1; }
         printf '%s\n' "$hash"
     fi
 }

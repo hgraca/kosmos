@@ -101,12 +101,15 @@ if ! grep -Eq 'KOSMOS_NAMESPACE.*:-.*kosmos' <<< "$seed_content"; then
 fi
 
 # ============================================================================
-# Test 11: Script references health check or readiness wait
-#          Garage must be ready before CLI commands are issued
+# Test 11: Script uses kubectl wait --for=jsonpath to wait for pod readiness
+#          Garage must be Running before CLI commands are issued.
+#          The script uses jsonpath phase=Running (not rollout status) because
+#          the readiness probe returns 503 until the layout is applied —
+#          a chicken-and-egg that makes rollout status hang forever.
 # ============================================================================
-echo "      - (11) checking script references health check or readiness wait"
-if ! grep -Eq 'rollout status|wait.*ready|health|3903' <<< "$seed_content"; then
-  fail "Seed script must include a readiness wait before issuing Garage CLI commands (grep pattern: rollout status|wait.*ready|health|3903)"
+echo "      - (11) checking script uses kubectl wait --for=jsonpath for pod readiness"
+if ! grep -Eq -- 'wait.*--for.*jsonpath|wait.*--for=jsonpath' <<< "$seed_content"; then
+  fail "Seed script must use 'kubectl wait --for=jsonpath' to wait for pod readiness before issuing Garage CLI commands (grep pattern: wait.*--for.*jsonpath)"
 fi
 
 # ============================================================================
@@ -125,6 +128,16 @@ fi
 echo "      - (13) checking script references capacity '1G'"
 if ! grep -Fq '1G' <<< "$seed_content"; then
   fail "Seed script must reference capacity '1G' in the layout assign command (e.g. --capacity 1G)"
+fi
+
+# ============================================================================
+# Test 14: Script uses absolute path /garage for the binary
+#          The 'garage' binary is not on PATH in the dxflrs/garage image.
+#          Using the bare 'garage' name causes "executable file not found in $PATH".
+# ============================================================================
+echo "      - (14) checking script uses absolute path '/garage' for the Garage binary"
+if ! grep -Fq -- '-- /garage' <<< "$seed_content"; then
+  fail "Seed script must use absolute path '-- /garage' for the Garage binary — bare 'garage' is not on PATH in dxflrs/garage image"
 fi
 
 echo "    - garage seed script is valid"

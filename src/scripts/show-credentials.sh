@@ -146,9 +146,14 @@ garage_webui_auth_secret="$(get_secret_value "$garage_webui_secret_name" "auth-u
 garage_webui_username_fallback="${GARAGE_WEBUI_AUTH_USER:-}"
 garage_webui_password_fallback="${GARAGE_WEBUI_AUTH_PASSWORD:-}"
 
-if [ -n "$garage_webui_auth_secret" ]; then
-  garage_webui_username="(htpasswd)"
-  garage_webui_password="$garage_webui_auth_secret"
+if [ -n "$garage_webui_auth_secret" ] && [[ "$garage_webui_auth_secret" == *:* ]]; then
+  # Secret contains a full htpasswd string (user:bcrypt-hash) — extract just the username
+  garage_webui_username="${garage_webui_auth_secret%%:*}"
+  garage_webui_password="<bcrypt hash>"
+elif [ -n "$garage_webui_auth_secret" ]; then
+  # Secret exists but is not in user:hash format — show it as-is for username
+  garage_webui_username="$garage_webui_auth_secret"
+  garage_webui_password="<bcrypt hash>"
 else
   garage_webui_username="${garage_webui_username_fallback:-<set in secret>}"
   if is_placeholder_value "$garage_webui_password_fallback" || [ -z "$garage_webui_password_fallback" ]; then
