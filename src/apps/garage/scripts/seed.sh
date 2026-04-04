@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Garage seed script.
+#
+# Initializes the Garage cluster layout after the StatefulSet is running.
+# Assigns the single node to zone dc1 with 1G capacity.
+# Idempotent — safe to run on every `make apply`.
+#
+# Called from the host machine via: make apply → .apply-app-seed → .run-app-script
+
+set -euo pipefail
+
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+
+fail() {
+  echo "GARAGE SEED FAILED: $1" >&2
+  exit 1
+}
+
+# Wait for Garage StatefulSet to be ready
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/garage --timeout=120s >/dev/null
+
+# Helper to run garage CLI inside the pod
+garage_exec() {
+  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- garage "$@"
+}
+
+# Discover node ID (outputs: <hex_id>@<ip>:<port>)
+# Runs: garage node id
+node_id_full="$(garage_exec node id 2>/dev/null)"
+node_id="${node_id_full%%@*}"
+
+if [ -z "$node_id" ]; then
+  fail "Could not discover Garage node ID"
+fi
+
+echo "Garage node ID: $node_id"
+
+# Check current layout state
+layout_output="$(garage_exec layout show 2>&1)"
+
+# Determine current layout version (0 if no layout applied yet)
+current_version="$(echo "$layout_output" | grep -oP 'Current cluster layout version: \K[0-9]+' || echo "0")"
+
+echo "Current layout version: $current_version"
+
+# Idempotency check: skip if node already has the correct zone and capacity applied
+if echo "$layout_output" | grep -q "$node_id" \
+  && echo "$layout_output" | grep -q "dc1" \
+  && echo "$layout_output" | grep -q "1G" \
+  && ! echo "$layout_output" | grep -qi "staged"; then
+  echo "Garage layout already applied with correct zone and capacity. Skipping."
+  echo "GARAGE_SEED_STATUS=OK"
+  exit 0
+fi
+
+# Assign node to zone dc1 with capacity 1G
+# Runs: garage layout assign -z dc1 -c 1G <node_id>
+echo "Assigning Garage node to zone dc1 with capacity 1G..."
+garage_exec layout assign -z dc1 -c 1G "$node_id"
+
+# Apply layout with incremented version
+# Runs: garage layout apply --version <next_version>
+next_version=$(( current_version + 1 ))
+echo "Applying layout version $next_version..."
+garage_exec layout apply --version "$next_version"
+
+echo "GARAGE_SEED_STATUS=OK"
