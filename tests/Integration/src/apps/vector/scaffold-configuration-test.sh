@@ -33,9 +33,9 @@ if ! find "$VECTOR_K8S_DIR" -type f \( -name "*.yaml" -o -name "*.yml" \) | grep
   fail "No Kubernetes manifests found under $VECTOR_K8S_DIR"
 fi
 
-echo "      - checking vector.yaml manifest exists"
-if [ ! -f "$VECTOR_K8S_DIR/vector.yaml" ]; then
-  fail "Missing required manifest: $VECTOR_K8S_DIR/vector.yaml"
+echo "      - checking helmchart.yaml manifest exists"
+if [ ! -f "$VECTOR_K8S_DIR/helmchart.yaml" ]; then
+  fail "Missing required manifest: $VECTOR_K8S_DIR/helmchart.yaml"
 fi
 
 echo "      - checking explicit NetworkPolicy manifest"

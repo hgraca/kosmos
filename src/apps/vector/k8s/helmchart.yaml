@@ -1,0 +1,92 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: vector
+  namespace: kube-system
+spec:
+  chart: https://github.com/vectordotdev/helm-charts/releases/download/vector-0.51.0/vector-0.51.0.tgz
+  targetNamespace: kosmos
+  valuesContent: |-
+    fullnameOverride: vector
+    role: Agent
+    image:
+      repository: timberio/vector
+      tag: "0.54.0-distroless-libc"
+      pullPolicy: IfNotPresent
+    podLabels:
+      vector.dev/exclude: "true"
+    tolerations:
+      - operator: Exists
+    terminationGracePeriodSeconds: 30
+    env:
+      - name: VECTOR_SELF_NODE_NAME
+        valueFrom:
+          fieldRef:
+            fieldPath: spec.nodeName
+    podSecurityContext:
+      runAsUser: 0
+      runAsGroup: 0
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
+    persistence:
+      enabled: false
+    customConfig:
+      data_dir: /var/local/lib/vector
+      api:
+        enabled: true
+        address: "0.0.0.0:8686"
+        playground: false
+      sources:
+        kubernetes_logs:
+          type: kubernetes_logs
+      sinks:
+        loki:
+          type: loki
+          inputs:
+            - kubernetes_logs
+          endpoint: http://loki:3100
+          encoding:
+            codec: json
+          compression: snappy
+          out_of_order_action: accept
+          remove_timestamp: true
+          labels:
+            namespace: "{{ kubernetes.pod_namespace }}"
+            pod: "{{ kubernetes.pod_name }}"
+            container: "{{ kubernetes.container_name }}"
+            node: "{{ kubernetes.pod_node_name }}"
+    extraVolumes:
+      - name: var-log
+        hostPath:
+          path: /var/log
+      - name: var-lib-rancher
+        hostPath:
+          path: /var/lib/rancher/k3s/agent/containerd
+      - name: vector-data-dir
+        hostPath:
+          path: /var/local/lib/vector
+          type: DirectoryOrCreate
+      - name: tmp
+        emptyDir: {}
+    extraVolumeMounts:
+      - name: var-log
+        mountPath: /var/log
+        readOnly: true
+      - name: var-lib-rancher
+        mountPath: /var/lib/rancher/k3s/agent/containerd
+        readOnly: true
+      - name: vector-data-dir
+        mountPath: /var/local/lib/vector
+      - name: tmp
+        mountPath: /tmp
