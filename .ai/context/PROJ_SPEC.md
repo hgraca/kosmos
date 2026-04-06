@@ -4,7 +4,8 @@ Stack: PHP 8.4, Laravel, MariaDB, MongoDB
 
 ## /etc/hosts
 
-The `/etc/hosts` file is world writable in this environment — no `sudo` is required to append entries.
+The `/etc/hosts` file is world writable in this environment — no `sudo` is required to append entries, 
+and  you can use the symlink `.hosts` in the project root to change it.
 
 ## MAKEFILE AUTHORITY
 

@@ -21,3 +21,7 @@
 - All lifecycle scripts executed by `make apply` must follow the log-redirect pattern: redirect stdout+stderr to `storage/logs/apply-<name>.log`, print nothing on success, and on failure print a single line pointing to the log file. See `PROJ_SPEC.md § Apply log-redirect pattern` for the exact template.
 
 - The Authentik `kosmos-users` group is the source of truth for regular (non-admin) platform users. Members must NOT have access to any admin backoffice — not Authentik, not WordPress wp-admin, and not any future admin panel. The WordPress mu-plugin maps non-`kosmos-admins` users to the `subscriber` role, which has no wp-admin access.
+
+## 2026-04-06
+
+- The `openbao-env` Kubernetes secret (`envFrom: openbao-env`) is vestigial for MariaDB, Valkey, and OpenBao pods — none of them consume any runtime env var from it. During Helm migration, `envFrom: openbao-env` must be removed from these apps' manifests. The secret and `set-env-secret.sh` script remain unchanged (still used by WordPress and OpenBao's bootstrap `kubectl cp` flow).
