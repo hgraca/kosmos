@@ -1,0 +1,41 @@
+# CoreDNS
+
+## Overview
+
+CoreDNS is a k3s-bundled component — k3s manages it internally in the `kube-system` namespace. It is not a standalone Helm chart deployed by the project; k3s ships its own CoreDNS deployment and keeps it in sync.
+
+## Approach: `coredns-custom` ConfigMap (no HelmChartConfig)
+
+No `HelmChartConfig` CRD is needed for CoreDNS. The k3s-documented approach for customising CoreDNS is the `coredns-custom` ConfigMap in `kube-system`, which k3s CoreDNS automatically imports.
+
+### Why not HelmChartConfig?
+
+`HelmChartConfig` is appropriate for **static** CoreDNS configuration changes (e.g., custom upstream resolvers, different cache TTLs). Our customisation is **dynamic**: every time a new Ingress resource is added or removed, the set of `*.kosmos.local` hostnames that must resolve to Traefik's ClusterIP changes.
+
+A static `HelmChartConfig` cannot handle this dynamism. The `set-coredns-hosts.sh` script is the correct tool: it discovers all Ingress hostnames at apply time and rebuilds the `coredns-custom` ConfigMap on each `make apply` run.
+
+### When to reconsider
+
+If **static** CoreDNS configuration changes are needed — for example:
+- Custom upstream resolvers (replacing the default `1.1.1.1` / `8.8.8.8`)
+- Different cache TTLs
+- Disabling or replacing built-in CoreDNS plugins
+
+…then create `src/apps/coredns/k8s/helmchartconfig.yaml` at that time. The `coredns-custom` ConfigMap approach and a `HelmChartConfig` CRD can coexist — they address different concerns.
+
+## `set-coredns-hosts.sh`
+
+Located at `scripts/set-coredns-hosts.sh`. Called explicitly by the Makefile `apply` target **after** the per-app manifest loop (so all Ingress resources already exist when the script runs).
+
+What the script does:
+1. Discovers the Traefik ClusterIP from the `kube-system` namespace.
+2. Discovers all Ingress hostnames across all namespaces.
+3. Builds a CoreDNS `*.server` server block with a `hosts` plugin mapping every hostname to the Traefik ClusterIP.
+4. Creates or updates the `coredns-custom` ConfigMap in `kube-system`.
+5. Restarts CoreDNS to pick up the new configuration.
+
+The script is idempotent — safe to run multiple times.
+
+## No `k8s/` directory
+
+There are no Kubernetes manifests for CoreDNS in this project. CoreDNS itself is managed by k3s. The `coredns-custom` ConfigMap is created dynamically by `set-coredns-hosts.sh`, not by a static manifest. Therefore, this app folder has no `k8s/` directory and is not part of the per-app manifest apply loop.

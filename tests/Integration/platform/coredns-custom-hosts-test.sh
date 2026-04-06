@@ -9,7 +9,7 @@ fail() {
 
 echo "    - validating CoreDNS custom hosts script and Makefile wiring"
 
-SCRIPT_PATH="src/scripts/set-coredns-hosts.sh"
+SCRIPT_PATH="src/apps/coredns/scripts/set-coredns-hosts.sh"
 MAKEFILE_PATH="Makefile"
 
 # ============================================================================
@@ -124,8 +124,8 @@ if [ -z "$apply_target_body" ]; then
   fail "Could not read apply target body from Makefile"
 fi
 
-if ! grep -Eq "set-coredns-hosts\.sh" <<< "$apply_target_body"; then
-  fail "Makefile apply target must call src/scripts/set-coredns-hosts.sh"
+if ! grep -Eq "src/apps/coredns/scripts/set-coredns-hosts\.sh" <<< "$apply_target_body"; then
+  fail "Makefile apply target must call src/apps/coredns/scripts/set-coredns-hosts.sh"
 fi
 
 # ============================================================================
@@ -148,6 +148,15 @@ fi
 
 if [ "$coredns_script_line" -le "$app_loop_line" ]; then
   fail "set-coredns-hosts.sh call (line $coredns_script_line) must appear AFTER the 'for app_k8s_dir' loop (line $app_loop_line) in the apply target so all Ingress resources exist before CoreDNS is configured"
+fi
+
+# ============================================================================
+# (10) Old script path no longer exists
+# ============================================================================
+echo "      - (10) checking old script path is removed"
+
+if [ -f "src/scripts/set-coredns-hosts.sh" ]; then
+  fail "Old CoreDNS script path 'src/scripts/set-coredns-hosts.sh' still exists — it must be removed after relocation to src/apps/coredns/scripts/"
 fi
 
 echo "    - CoreDNS custom hosts script and Makefile wiring are valid"

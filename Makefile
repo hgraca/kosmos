@@ -32,6 +32,9 @@ up:
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
+	# k3s HelmController must process the bundled Traefik HelmChart CRD,
+	# pull the chart, render templates, and create the Deployment.
+	# This polling loop (up to 180s) is necessary for boot resilience.
 	for i in {1..90}; do \
 		if kubectl --kubeconfig ".kube/config" -n kube-system get deployment traefik >/dev/null 2>&1; then \
 			break; \
@@ -147,7 +150,7 @@ else
 	$(MAKE) .apply APP="$(APP)"
 endif
 	$(MAKE) .wait-traefik
-	if [ -x "src/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "K3s configs applied\n"
 	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then log_file="storage/logs/apply-authentik-recover.log"; if ! KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh >> "$$log_file" 2>&1; then printf "Authentik admin login recovery failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	$(MAKE) creds

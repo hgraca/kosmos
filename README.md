@@ -37,7 +37,7 @@ Self-hosted cloud backed by nextcloud
 
 Pods inside k3s cannot resolve `*.kosmos.local` hostnames because those records only exist in the host machine's `/etc/hosts`. To fix this, the platform uses a custom CoreDNS configuration.
 
-During `make apply`, after all apps are deployed, the script `src/scripts/set-coredns-hosts.sh` runs automatically. It:
+During `make apply`, after all apps are deployed, the script `src/apps/coredns/scripts/set-coredns-hosts.sh` runs automatically. It:
 
 1. Discovers the Traefik reverse proxy's ClusterIP
 2. Discovers all Ingress hostnames across the cluster (e.g., `authentik.kosmos.local`, `www.kosmos.local`)
