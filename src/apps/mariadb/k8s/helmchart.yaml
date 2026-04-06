@@ -1,0 +1,102 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: mariadb
+  namespace: kube-system
+spec:
+  chart: https://charts.bitnami.com/bitnami/mariadb-25.0.6.tgz
+  targetNamespace: kosmos
+  valuesContent: |-
+    fullnameOverride: mariadb
+    image:
+      registry: docker.io
+      repository: mariadb
+      tag: "12.2.2"
+      pullPolicy: IfNotPresent
+    architecture: standalone
+    auth:
+      usePasswordFiles: false
+      forcePassword: false
+      database: ""
+      username: ""
+    primary:
+      command:
+        - docker-entrypoint.sh
+      args:
+        - mariadbd
+        - --user=mysql
+      extraEnvVars:
+        - name: MARIADB_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: mariadb-root-credentials
+              key: root-password
+        - name: MARIADB_DATABASE
+          valueFrom:
+            secretKeyRef:
+              name: wordpress-db-credentials
+              key: database
+        - name: MARIADB_USER
+          valueFrom:
+            secretKeyRef:
+              name: wordpress-db-credentials
+              key: username
+        - name: MARIADB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: wordpress-db-credentials
+              key: password
+      persistence:
+        existingClaim: mariadb-data-pvc
+        mountPath: /var/lib/mysql
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "1"
+          memory: 1Gi
+      podSecurityContext:
+        enabled: true
+        runAsUser: 0
+        runAsGroup: 0
+      containerSecurityContext:
+        enabled: true
+        runAsUser: 0
+        runAsGroup: 0
+        allowPrivilegeEscalation: false
+      startupProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - mariadb-admin ping -h 127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD"
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 30
+      readinessProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - mariadb-admin ping -h 127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD"
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 6
+      livenessProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - mariadb-admin ping -h 127.0.0.1 -uroot -p"$MARIADB_ROOT_PASSWORD"
+        periodSeconds: 20
+        timeoutSeconds: 5
+        failureThreshold: 3
+      terminationGracePeriodSeconds: 30
+    networkPolicy:
+      enabled: false
+    serviceAccount:
+      create: false
