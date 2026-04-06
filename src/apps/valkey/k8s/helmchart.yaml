@@ -1,0 +1,96 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: valkey
+  namespace: kube-system
+spec:
+  chart: https://charts.bitnami.com/bitnami/valkey-5.4.9.tgz
+  targetNamespace: kosmos
+  valuesContent: |-
+    fullnameOverride: valkey
+    image:
+      registry: docker.io
+      repository: valkey/valkey
+      tag: "8.0.1"
+      pullPolicy: IfNotPresent
+    architecture: standalone
+    auth:
+      enabled: false
+    primary:
+      command:
+        - /bin/sh
+        - -ec
+        - exec valkey-server --port 6379 --bind 0.0.0.0 --protected-mode yes --appendonly yes --dir /data --aclfile /etc/valkey/acl/users.acl
+      extraEnvVars:
+        - name: VALKEY_ADMIN_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: valkey-admin-credentials
+              key: username
+        - name: VALKEY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: valkey-admin-credentials
+              key: password
+      extraVolumes:
+        - name: valkey-acl
+          secret:
+            secretName: valkey-acl
+      extraVolumeMounts:
+        - name: valkey-acl
+          mountPath: /etc/valkey/acl
+          readOnly: true
+      persistence:
+        existingClaim: valkey-data-pvc
+        mountPath: /data
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+      podSecurityContext:
+        enabled: true
+        runAsUser: 0
+        runAsGroup: 0
+      containerSecurityContext:
+        enabled: true
+        runAsUser: 0
+        runAsGroup: 0
+        allowPrivilegeEscalation: false
+      startupProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 30
+      readinessProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 6
+      livenessProbe:
+        enabled: true
+        exec:
+          command:
+            - /bin/sh
+            - -ec
+            - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+        periodSeconds: 20
+        timeoutSeconds: 5
+        failureThreshold: 3
+      terminationGracePeriodSeconds: 30
+    networkPolicy:
+      enabled: false
+    serviceAccount:
+      create: false
