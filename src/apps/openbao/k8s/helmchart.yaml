@@ -1,0 +1,84 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: openbao
+  namespace: kube-system
+spec:
+  targetNamespace: kosmos
+  chart: https://github.com/openbao/openbao-helm/releases/download/openbao-0.26.1/openbao-0.26.1.tgz
+  version: 0.26.1
+  valuesContent: |-
+    fullnameOverride: openbao
+    injector:
+      enabled: false
+    csi:
+      enabled: false
+    ui:
+      enabled: false
+    server:
+      image:
+        registry: "quay.io"
+        repository: "openbao/openbao"
+        tag: "v2.5.1"
+        pullPolicy: IfNotPresent
+      standalone:
+        enabled: true
+        config: |
+          ui = true
+          disable_mlock = true
+
+          listener "tcp" {
+            tls_disable = 1
+            address = "0.0.0.0:8200"
+          }
+
+          storage "file" {
+            path = "/openbao/data"
+          }
+
+          api_addr = "http://openbao:8200"
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: "1"
+          memory: 1Gi
+      extraEnvironmentVars:
+        BAO_ADDR: "http://127.0.0.1:8200"
+      readinessProbe:
+        enabled: true
+        path: "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204"
+        port: 8200
+        failureThreshold: 6
+        periodSeconds: 10
+        timeoutSeconds: 5
+        initialDelaySeconds: 5
+        successThreshold: 1
+      livenessProbe:
+        enabled: true
+        path: "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204"
+        port: 8200
+        failureThreshold: 6
+        periodSeconds: 20
+        timeoutSeconds: 5
+        initialDelaySeconds: 60
+        successThreshold: 1
+      terminationGracePeriodSeconds: 30
+      dataStorage:
+        enabled: false
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: openbao-data-pvc
+      volumeMounts:
+        - name: data
+          mountPath: /openbao/data
+      statefulSet:
+        securityContext:
+          container:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      affinity: ""
