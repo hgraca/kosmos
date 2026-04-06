@@ -10,7 +10,7 @@ fail() {
 echo "    - validating authentik backend dependency manifests"
 
 AUTHENTIK_K8S_DIR="src/apps/authentik/k8s"
-AUTHENTIK_MANIFEST="$AUTHENTIK_K8S_DIR/authentik.yaml"
+AUTHENTIK_MANIFEST="$AUTHENTIK_K8S_DIR/helmchart.yaml"
 
 if [ ! -d "$AUTHENTIK_K8S_DIR" ]; then
   fail "Missing Authentik k8s directory: $AUTHENTIK_K8S_DIR"

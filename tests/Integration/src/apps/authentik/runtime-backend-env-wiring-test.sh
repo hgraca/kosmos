@@ -9,7 +9,7 @@ fail() {
 
 echo "    - validating authentik backend environment wiring"
 
-AUTHENTIK_MANIFEST="src/apps/authentik/k8s/authentik.yaml"
+AUTHENTIK_MANIFEST="src/apps/authentik/k8s/helmchart.yaml"
 
 if [ ! -f "$AUTHENTIK_MANIFEST" ]; then
   fail "Missing Authentik workload manifest: $AUTHENTIK_MANIFEST"

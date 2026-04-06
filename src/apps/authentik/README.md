@@ -2,7 +2,7 @@
 
 This module scaffolds the Authentik identity provider as an app-scoped admin service.
 
-- `k8s/`: Authentik workload, app-local PostgreSQL backend + storage, internal ClusterIP services, ingress, and app-local network policies.
+- `k8s/`: Authentik server and worker are managed via a Helm chart (k3s HelmChart CRD in `helmchart.yaml`). App-local PostgreSQL backend + storage remain as raw manifests (`postgresql.yml`, `storage.yaml`). Ingress and network policies are also raw manifests.
 - `scripts/`: app hooks used by `make apply`.
 - `artifacts/`: reserved for app-scoped downloaded artifacts.
 - `migration/`: reserved for migration and rollback notes.
@@ -11,7 +11,8 @@ This module scaffolds the Authentik identity provider as an app-scoped admin ser
 Apply behavior:
 
 - Creates Authentik Kubernetes secrets via `scripts/set-secrets.sh`.
-- Applies manifests from `src/apps/authentik/k8s/` through `make apply APP=authentik`.
+- Applies the HelmChart CRD (`k8s/helmchart.yaml`) via `kubectl apply -f` — k3s HelmController reconciles the Authentik server and worker Deployments automatically.
+- Applies raw manifests (PostgreSQL, storage, ingress, network policies) via envsubst pipeline.
 - Routes public admin access through Traefik ingress at `https://authentik.kosmos.local`.
 
 Required environment variables:
@@ -28,9 +29,18 @@ Lifecycle commands use the project-standard flow:
 - `make down`
 - `make up` keeps the admin-service endpoint contract intact, including Authentik at `https://authentik.kosmos.local`.
 
+Helm chart details:
+
+- **Chart**: Official Authentik Helm chart (`authentik/authentik`) version `2025.8.0`
+- **Source**: `https://github.com/goauthentik/helm/releases/download/authentik-2025.8.0/authentik-2025.8.0.tgz`
+- **Image**: `ghcr.io/goauthentik/server:2025.8.0` (pinned, applied to both server and worker via `global.image`)
+- **Disabled subcharts**: `postgresql.enabled: false`, `redis.enabled: false`, `serviceAccount.create: false`
+- **External services**: PostgreSQL via `authentik-postgresql` (raw manifest), Valkey via `valkey` service
+- **PostgreSQL**: Remains as a raw manifest (`postgresql.yml`) — not migrated to Helm (single-consumer, no migration needed)
+
 Operational checks:
 
-- `kubectl -n kosmos get deploy authentik authentik-worker` should show `AVAILABLE` replicas after `make apply APP=authentik`.
+- `kubectl -n kosmos get deploy authentik-server authentik-worker` should show `AVAILABLE` replicas after `make apply APP=authentik`.
 - `kubectl -n kosmos get ingress authentik` should list host `authentik.kosmos.local`.
 - `kubectl -n kosmos get svc authentik -o yaml` should confirm `type: ClusterIP`.
 - `kubectl -n kosmos get pods -l app.kubernetes.io/name=authentik` should report both server and worker pods as `Ready` with no restarts.
@@ -57,6 +67,6 @@ Admin service classification:
 
 Least-privilege compatibility notes:
 
-- Implemented in manifests: dropped Linux capabilities (`ALL`), `allowPrivilegeEscalation: false`, and pod `seccompProfile: RuntimeDefault`.
+- Implemented via `containerSecurityContext` in HelmChart CRD values: dropped Linux capabilities (`ALL`), `allowPrivilegeEscalation: false`, and pod `seccompProfile: RuntimeDefault`.
 - `runAsNonRoot` and `readOnlyRootFilesystem` are not forced yet due upstream image compatibility uncertainty: the official compose definition for the same image mounts writable paths (`/data`, `/templates`, `/certs`) and runs the `worker` service as `user: root` (`https://docs.goauthentik.io/compose.yml`).
 - Before enforcing additional controls in this module, validate runtime behavior against these upstream expectations and document the reproducible result.

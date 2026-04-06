@@ -7,30 +7,31 @@ fail() {
   exit 1
 }
 
-echo "    - validating authentik bootstrap credentials injection in server deployment"
+echo "    - validating authentik bootstrap credentials injection in helmchart"
 
-AUTHENTIK_MANIFEST="src/apps/authentik/k8s/authentik.yaml"
+AUTHENTIK_MANIFEST="src/apps/authentik/k8s/helmchart.yaml"
 
 if [ ! -f "$AUTHENTIK_MANIFEST" ]; then
   fail "Missing Authentik workload manifest: $AUTHENTIK_MANIFEST"
 fi
 
-# Verify the server Deployment (args: server) declares the bootstrap env vars with secretKeyRef.
-# The worker deployment does not bootstrap admin credentials, so this check is server-only.
+# Verify the HelmChart CRD declares the bootstrap env vars with secretKeyRef.
+# In the Helm chart migration, bootstrap credentials are declared in global.env
+# inside valuesContent — they apply to both server and worker pods automatically.
 
 check_secret_key_ref() {
   local env_var_name="$1"
   local expected_secret_name="$2"
   local expected_key="$3"
 
-  # Use awk to locate the env var block inside the server container (args: server),
-  # then assert that the following lines contain a secretKeyRef pointing to the
-  # expected secret name and key. Exits non-zero if any assertion fails.
+  # Use awk to locate the env var block anywhere in the file (global.env applies
+  # to all pods), then assert that the following lines contain a secretKeyRef
+  # pointing to the expected secret name and key.
+  # Exits non-zero if any assertion fails.
   awk -v env_var="$env_var_name" \
       -v secret_name="$expected_secret_name" \
       -v secret_key="$expected_key" '
     BEGIN {
-      in_server_args    = 0
       found_env_var     = 0
       in_value_from     = 0
       in_secret_key_ref = 0
@@ -38,19 +39,13 @@ check_secret_key_ref() {
       saw_secret_key    = 0
     }
 
-    # Detect the server container by its args: - server line
-    /^[[:space:]]*- server[[:space:]]*$/ {
-      in_server_args = 1
-    }
-
-    # Stop caring once we reach the worker container (args: - worker)
-    in_server_args && /^[[:space:]]*- worker[[:space:]]*$/ {
-      in_server_args = 0
-    }
-
-    # Inside the server container, find the target env var
-    in_server_args && $0 ~ "^[[:space:]]*- name:[[:space:]]*" env_var "([[:space:]]|$)" {
+    # Find the target env var anywhere in the file (global.env scope)
+    $0 ~ "^[[:space:]]*- name:[[:space:]]*" env_var "([[:space:]]|$)" {
       found_env_var = 1
+      in_value_from = 0
+      in_secret_key_ref = 0
+      saw_secret_name = 0
+      saw_secret_key = 0
       next
     }
 
@@ -90,14 +85,14 @@ check_secret_key_ref() {
       next
     }
 
-    # Stop parsing once a new env entry begins (we are done with this var block)
+    # Stop parsing this env var block once a new env entry begins
     found_env_var && in_secret_key_ref && /^[[:space:]]*- name:[[:space:]]*/ {
       exit 0
     }
 
     END {
       if (!found_env_var) {
-        print "env var not found in server container: " env_var > "/dev/stderr"
+        print "env var not found in helmchart: " env_var > "/dev/stderr"
         exit 1
       }
       if (!in_value_from) {
@@ -122,12 +117,12 @@ check_secret_key_ref() {
 
 echo "      - checking AUTHENTIK_BOOTSTRAP_EMAIL uses secretKeyRef from authentik-bootstrap-credentials[email]"
 if ! check_secret_key_ref "AUTHENTIK_BOOTSTRAP_EMAIL" "authentik-bootstrap-credentials" "email"; then
-  fail "AUTHENTIK_BOOTSTRAP_EMAIL must be wired via secretKeyRef to secret 'authentik-bootstrap-credentials', key 'email', in the server Deployment"
+  fail "AUTHENTIK_BOOTSTRAP_EMAIL must be wired via secretKeyRef to secret 'authentik-bootstrap-credentials', key 'email', in the HelmChart global.env"
 fi
 
 echo "      - checking AUTHENTIK_BOOTSTRAP_PASSWORD uses secretKeyRef from authentik-bootstrap-credentials[password]"
 if ! check_secret_key_ref "AUTHENTIK_BOOTSTRAP_PASSWORD" "authentik-bootstrap-credentials" "password"; then
-  fail "AUTHENTIK_BOOTSTRAP_PASSWORD must be wired via secretKeyRef to secret 'authentik-bootstrap-credentials', key 'password', in the server Deployment"
+  fail "AUTHENTIK_BOOTSTRAP_PASSWORD must be wired via secretKeyRef to secret 'authentik-bootstrap-credentials', key 'password', in the HelmChart global.env"
 fi
 
 echo "    - authentik bootstrap credentials injection is valid"
