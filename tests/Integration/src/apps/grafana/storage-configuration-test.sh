@@ -10,7 +10,7 @@ fail() {
 echo "    - validating grafana storage configuration"
 
 STORAGE_MANIFEST="src/apps/grafana/k8s/storage.yaml"
-GRAFANA_MANIFEST="src/apps/grafana/k8s/grafana.yaml"
+HELMCHART_MANIFEST="src/apps/grafana/k8s/helmchart.yaml"
 
 # ============================================================================
 # Test 1: storage.yaml exists
@@ -112,15 +112,15 @@ if [ "$rwonce_count" -lt 2 ]; then
 fi
 
 # ============================================================================
-# Test 9: Deployment references the PVC (grafana-data-pvc)
+# Test 9: HelmChart CRD references the PVC (existingClaim: grafana-data-pvc)
 # ============================================================================
-echo "      - checking Deployment references grafana-data-pvc"
-if [ ! -f "$GRAFANA_MANIFEST" ]; then
-  fail "Grafana manifest not found: $GRAFANA_MANIFEST — cannot verify PVC reference"
+echo "      - checking HelmChart CRD references grafana-data-pvc via existingClaim"
+if [ ! -f "$HELMCHART_MANIFEST" ]; then
+  fail "Grafana HelmChart CRD not found: $HELMCHART_MANIFEST — cannot verify PVC reference"
 fi
 
-if ! grep -Eq 'claimName:[[:space:]]*grafana-data-pvc([[:space:]]|$)' "$GRAFANA_MANIFEST"; then
-  fail "Deployment must reference PVC 'grafana-data-pvc' via claimName — the data volume uses PV/PVC for persistence (SQLite DB and dashboards)"
+if ! grep -Eq 'existingClaim:[[:space:]]*grafana-data-pvc([[:space:]]|$)' "$HELMCHART_MANIFEST"; then
+  fail "HelmChart CRD must reference PVC 'grafana-data-pvc' via existingClaim — the Helm migration must reuse the existing PVC to preserve stored data"
 fi
 
 echo "    - grafana storage configuration is valid"

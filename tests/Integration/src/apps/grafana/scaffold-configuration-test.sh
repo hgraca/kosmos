@@ -41,11 +41,11 @@ if ! find "$GRAFANA_K8S_DIR" -type f \( -name "*.yaml" -o -name "*.yml" \) | gre
 fi
 
 # ============================================================================
-# Test 3: grafana.yaml manifest exists
+# Test 3: helmchart.yaml manifest exists
 # ============================================================================
-echo "      - checking grafana.yaml manifest exists"
-if [ ! -f "$GRAFANA_K8S_DIR/grafana.yaml" ]; then
-  fail "Missing required manifest: $GRAFANA_K8S_DIR/grafana.yaml"
+echo "      - checking helmchart.yaml manifest exists"
+if [ ! -f "$GRAFANA_K8S_DIR/helmchart.yaml" ]; then
+  fail "Missing required manifest: $GRAFANA_K8S_DIR/helmchart.yaml"
 fi
 
 # ============================================================================

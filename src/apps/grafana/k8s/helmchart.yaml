@@ -1,0 +1,70 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: grafana
+  namespace: kube-system
+spec:
+  chart: https://github.com/grafana-community/helm-charts/releases/download/grafana-11.3.5/grafana-11.3.5.tgz
+  targetNamespace: kosmos
+  valuesContent: |-
+    fullnameOverride: grafana
+    image:
+      repository: grafana/grafana
+      tag: "12.4.2"
+      pullPolicy: IfNotPresent
+    replicas: 1
+    deploymentStrategy:
+      type: Recreate
+    admin:
+      existingSecret: grafana-admin-credentials
+      userKey: username
+      passwordKey: password
+    env:
+      GF_SERVER_ROOT_URL: "https://grafana.kosmos.local"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - name: Loki
+            type: loki
+            url: http://loki:3100
+            access: proxy
+            isDefault: true
+            editable: false
+    persistence:
+      enabled: true
+      existingClaim: grafana-data-pvc
+    podSecurityContext:
+      runAsUser: 472
+      runAsGroup: 472
+      fsGroup: 472
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      runAsNonRoot: true
+      capabilities:
+        drop:
+          - ALL
+    initChownData:
+      enabled: true
+      image:
+        repository: busybox
+        tag: "1.37"
+        pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+    terminationGracePeriodSeconds: 30
+    ingress:
+      enabled: false
+    service:
+      port: 3000
+    extraEmptyDirMounts:
+      - name: tmp
+        mountPath: /tmp

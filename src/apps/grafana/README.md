@@ -36,7 +36,7 @@ https://grafana.kosmos.local  (via Traefik Ingress, TLS)
 
 ### Configuration
 
-- **Datasource**: Loki is pre-provisioned as the default datasource via ConfigMap `grafana-datasources` mounted at `/etc/grafana/provisioning/datasources/datasources.yaml`. No manual setup required.
+- **Datasource**: Loki is pre-provisioned as the default datasource via the HelmChart CRD's `datasources` values key. The Helm chart internally manages the provisioning ConfigMap. No manual setup required.
 - **Auth**: Admin credentials injected via K8s Secret `grafana-admin-credentials`. Anonymous access explicitly disabled (`GF_AUTH_ANONYMOUS_ENABLED=false`).
 - **Telemetry**: Anonymous usage statistics disabled (`GF_ANALYTICS_REPORTING_ENABLED=false`).
 - **Root URL**: `GF_SERVER_ROOT_URL=https://grafana.kosmos.local` for correct redirect URLs and OIDC readiness.
@@ -45,8 +45,8 @@ https://grafana.kosmos.local  (via Traefik Ingress, TLS)
 
 - Runs as non-root (UID 472, GID 472) — Grafana's default user
 - `allowPrivilegeEscalation: false`, `capabilities.drop: ALL`, `readOnlyRootFilesystem: true`
-- `runAsNonRoot: true` on the main container; initContainer runs as root only to `chown /var/lib/grafana`
-- initContainer (`fix-permissions`) capabilities limited to `CHOWN` + `DAC_OVERRIDE` with all others dropped
+- `runAsNonRoot: true` on the main container; the chart's `init-chown-data` initContainer runs as root only to `chown /var/lib/grafana`
+- The chart's `initChownData` feature manages permission fixing via a busybox initContainer
 - Pod-level `runAsNonRoot` is NOT set — initContainer legitimately needs root for permission fixing
 - NetworkPolicy: deny-all by default; explicit ingress from Traefik (kube-system, port 3000); egress only to Loki (port 3100) and CoreDNS (port 53)
 
