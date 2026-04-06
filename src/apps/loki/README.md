@@ -26,7 +26,7 @@ Grafana  (HTTP GET /loki/api/v1/query*)
 
 ### Configuration
 
-The Loki pipeline is delivered via a ConfigMap (`loki-config`) mounted at `/etc/loki/loki.yaml`. Key settings:
+The Loki pipeline is defined inline in the HelmChart CRD (`helmchart.yaml`) via the `loki` values key. The Helm chart internally manages config delivery. Key settings:
 
 - **Schema**: TSDB (`store: tsdb`) with `schema: v13` — Loki's recommended index store for modern single-node deployments
 - **Storage**: Filesystem-backed chunks at `/loki/chunks` backed by the PVC; compactor working directory at `/loki/compactor`

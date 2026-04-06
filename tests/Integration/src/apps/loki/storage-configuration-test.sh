@@ -10,7 +10,7 @@ fail() {
 echo "    - validating loki storage configuration"
 
 STORAGE_MANIFEST="src/apps/loki/k8s/storage.yaml"
-LOKI_MANIFEST="src/apps/loki/k8s/loki.yaml"
+HELMCHART_MANIFEST="src/apps/loki/k8s/helmchart.yaml"
 
 # ============================================================================
 # Test 1: storage.yaml exists
@@ -112,15 +112,15 @@ if [ "$rwonce_count" -lt 2 ]; then
 fi
 
 # ============================================================================
-# Test 9: StatefulSet references the PVC (loki-data-pvc)
+# Test 9: HelmChart CRD references the PVC (existingClaim: loki-data-pvc)
 # ============================================================================
-echo "      - checking StatefulSet references loki-data-pvc"
-if [ ! -f "$LOKI_MANIFEST" ]; then
-  fail "Loki manifest not found: $LOKI_MANIFEST — cannot verify PVC reference"
+echo "      - checking HelmChart CRD references loki-data-pvc via existingClaim"
+if [ ! -f "$HELMCHART_MANIFEST" ]; then
+  fail "Loki HelmChart CRD not found: $HELMCHART_MANIFEST — cannot verify PVC reference"
 fi
 
-if ! grep -Eq 'claimName:[[:space:]]*loki-data-pvc([[:space:]]|$)' "$LOKI_MANIFEST"; then
-  fail "StatefulSet must reference PVC 'loki-data-pvc' via claimName — the data volume uses PV/PVC for persistence"
+if ! grep -Eq 'existingClaim:[[:space:]]*loki-data-pvc([[:space:]]|$)' "$HELMCHART_MANIFEST"; then
+  fail "HelmChart CRD must reference PVC 'loki-data-pvc' via existingClaim — the Helm migration must reuse the existing PVC to preserve stored log data"
 fi
 
 echo "    - loki storage configuration is valid"
