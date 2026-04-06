@@ -23,7 +23,7 @@ Loki (http://loki:3100, snappy-compressed JSON push)
 
 ### Configuration
 
-The Vector pipeline is delivered via a ConfigMap (`vector-config`) mounted at `/etc/vector/vector.yaml`. Key settings:
+The Vector pipeline is defined inline in the HelmChart CRD (`helmchart.yaml`) via the `customConfig` values key. The Helm chart internally manages config delivery. Key settings:
 
 - **Source**: `kubernetes_logs` — reads pod logs from the node filesystem and enriches them with Kubernetes metadata (pod name, namespace, labels)
 - **Sink**: `loki` — pushes snappy-compressed JSON log streams to Loki at `http://loki:3100` with labels derived from Kubernetes metadata (`namespace`, `pod`, `container`, `node`)

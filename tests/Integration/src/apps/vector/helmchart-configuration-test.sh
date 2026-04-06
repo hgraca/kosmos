@@ -184,4 +184,46 @@ if ! grep -Fq 'namespace: kube-system' <<<"$file_content"; then
   fail "$HELMCHART_PATH does not contain 'namespace: kube-system' — k3s HelmController only watches kube-system namespace for HelmChart CRDs"
 fi
 
+# ─── Test 19: defaultVolumes overridden to empty array ──────────────────────
+
+echo "      - checking defaultVolumes overridden to empty array"
+
+if ! grep -Fq 'defaultVolumes: []' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'defaultVolumes: []' — chart built-in volumes must be cleared to avoid conflicts with explicit extraVolumes"
+fi
+
+# ─── Test 20: defaultVolumeMounts overridden to empty array ─────────────────
+
+echo "      - checking defaultVolumeMounts overridden to empty array"
+
+if ! grep -Fq 'defaultVolumeMounts: []' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'defaultVolumeMounts: []' — chart built-in volume mounts must be cleared to avoid conflicts with explicit extraVolumeMounts"
+fi
+
+# ─── Test 21: health probes configured with /health endpoint ────────────────
+
+echo "      - checking livenessProbe is configured"
+
+if ! grep -Fq 'livenessProbe:' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'livenessProbe:' — liveness probe required so Kubernetes can restart a hung Vector process"
+fi
+
+echo "      - checking readinessProbe is configured"
+
+if ! grep -Fq 'readinessProbe:' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'readinessProbe:' — readiness probe required so Kubernetes withholds traffic until Vector is ready"
+fi
+
+echo "      - checking health probes use /health endpoint"
+
+if ! grep -Fq 'path: /health' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'path: /health' — probes must target the Vector health endpoint"
+fi
+
+echo "      - checking health probes target port 8686"
+
+if ! grep -Fq 'port: 8686' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'port: 8686' — probes must target Vector's health API port"
+fi
+
 echo "    - vector helmchart.yaml configuration is valid"

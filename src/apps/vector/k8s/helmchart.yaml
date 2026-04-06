@@ -9,6 +9,8 @@ spec:
   valuesContent: |-
     fullnameOverride: vector
     role: Agent
+    defaultVolumes: []
+    defaultVolumeMounts: []
     image:
       repository: timberio/vector
       tag: "0.54.0-distroless-libc"
@@ -39,6 +41,22 @@ spec:
       limits:
         cpu: 200m
         memory: 256Mi
+    livenessProbe:
+      httpGet:
+        path: /health
+        port: 8686
+      initialDelaySeconds: 10
+      periodSeconds: 20
+      timeoutSeconds: 5
+      failureThreshold: 6
+    readinessProbe:
+      httpGet:
+        path: /health
+        port: 8686
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
     persistence:
       enabled: false
     customConfig:
