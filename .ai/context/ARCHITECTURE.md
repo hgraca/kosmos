@@ -148,3 +148,8 @@ If a Helm-migrated workload fails after deployment:
 For data stores (MariaDB, Valkey, Authentik PostgreSQL), verify the new Helm-deployed workload passes health checks BEFORE deleting the old raw manifest in Task 3 of each story. The HelmChart CRD is applied in Task 2 and the old manifest deleted in Task 3 — this ordering provides a natural checkpoint for validation.
 
 This rollback pattern is the reference for all Helm migration stories. Individual stories do not need to document their own rollback strategy.
+
+### Exceptions
+
+* **WordPress** — kept as raw manifests. The Bitnami WordPress Helm chart uses a fundamentally incompatible base image (`bitnami/wordpress` vs official `wordpress`), different UIDs, different env var conventions, and different filesystem paths. Migration would require a complete rewrite with no operational benefit.
+* **Garage, Garage WebUI** — kept as raw manifests. No published Helm chart exists.
