@@ -31,6 +31,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+        # oauth2-proxy forwards authenticated requests from inside the namespace.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy
       ports:
         - port: 3909
           protocol: TCP

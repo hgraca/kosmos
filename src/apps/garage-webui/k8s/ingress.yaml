@@ -8,7 +8,6 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
-    traefik.ingress.kubernetes.io/router.middlewares: kosmos-kosmos-sso-errors@kubernetescrd,kosmos-kosmos-sso@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -19,6 +18,8 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: garage-webui
+                # oauth2-proxy in proxy mode: it signs the user in, then
+                # forwards to the console.
+                name: oauth2-proxy
                 port:
-                  number: 3909
+                  number: 4180

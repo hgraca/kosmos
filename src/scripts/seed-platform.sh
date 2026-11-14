@@ -169,7 +169,13 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         redirectUris: ["https://garage.kosmos.local/oauth2/callback",
                        "https://traefik.kosmos.local/oauth2/callback"],
         webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
-        defaultClientScopes: ["profile", "email", "groups", "roles"]
+        defaultClientScopes: ["profile", "email", "groups", "roles"],
+        protocolMappers: [{
+            name: "audience", protocol: "openid-connect",
+            protocolMapper: "oidc-audience-mapper",
+            config: {"included.custom.audience": "oauth2-proxy",
+                     "id.token.claim": "true", "access.token.claim": "true"}
+        }]
     }')"
     panel_id="$(kc "${KADMIN}/clients?clientId=oauth2-proxy" | jq -r '.[0].id // empty')"
     if [ -z "${panel_id}" ]; then

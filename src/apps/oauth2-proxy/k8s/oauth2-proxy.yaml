@@ -30,6 +30,9 @@ spec:
             - --skip-provider-button=true
             - --cookie-secure=true
             - --cookie-expire=8h
+            # Proxy mode: the ingress points here, and an authenticated request
+            # is forwarded to the console behind it.
+            - --upstream=http://garage-webui.kosmos.svc.cluster.local:3909/
             # Membership of this group is what grants access to the panels.
             - --keycloak-group=kosmos-admins
             - --allowed-group=kosmos-admins

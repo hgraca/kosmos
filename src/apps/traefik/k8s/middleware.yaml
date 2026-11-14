@@ -1,0 +1,11 @@
+apiVersion: traefik.containo.us/v1alpha1
+kind: Middleware
+metadata:
+  name: traefik-dashboard-auth
+  # Traefik resolves a middleware only within its route's namespace.
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  basicAuth:
+    secret: traefik-dashboard-basic-auth

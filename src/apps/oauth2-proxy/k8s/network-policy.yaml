@@ -50,6 +50,14 @@ spec:
   policyTypes:
     - Egress
   egress:
+    # The console the proxy forwards authenticated requests to.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage-webui
+      ports:
+        - port: 3909
+          protocol: TCP
     # The issuer and token endpoint go through Traefik, like every other OIDC
     # client on the platform.
     - to:
