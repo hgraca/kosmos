@@ -1,0 +1,56 @@
+# Our own Traefik chart, because k3s's bundled one is pinned to the 2.x line.
+# The cluster is created with `--disable traefik`, so this CR is the only
+# source of the ingress controller.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  chart: https://traefik.github.io/charts/traefik/traefik-42.4.0.tgz
+  version: 42.4.0
+  targetNamespace: kube-system
+  valuesContent: |-
+    # Chart 42.4.0 ships v3.7.17; the image is pinned forward explicitly.
+    image:
+      repository: traefik
+      tag: v3.7.19
+    deployment:
+      podAnnotations:
+        prometheus.io/port: "8082"
+        prometheus.io/scrape: "true"
+    priorityClassName: system-cluster-critical
+    tolerations:
+      - key: "CriticalAddonsOnly"
+        operator: "Exists"
+      - key: "node-role.kubernetes.io/control-plane"
+        operator: "Exists"
+        effect: "NoSchedule"
+      - key: "node-role.kubernetes.io/master"
+        operator: "Exists"
+        effect: "NoSchedule"
+    service:
+      spec:
+        ipFamilyPolicy: PreferDualStack
+    providers:
+      kubernetesIngress:
+        publishedService:
+          enabled: true
+    additionalArguments:
+      - --api.dashboard=true
+    ingressRoute:
+      dashboard:
+        enabled: true
+        entryPoints:
+          - websecure
+        matchRule: Host(`traefik.kosmos.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
+        # Traefik resolves a middleware only inside its route's namespace.
+        middlewares:
+          - name: traefik-dashboard-auth
+            namespace: kube-system
+        tls:
+          secretName: traefik-dashboard-tls
+    tlsStore:
+      default:
+        defaultCertificate:
+          secretName: traefik-dashboard-tls

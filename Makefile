@@ -48,6 +48,7 @@ up:
 			--port "$(K3D_API_HOST):443:443@loadbalancer" \
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
+			--k3s-arg "--disable=traefik@server:0" \
 			--wait; \
 	fi
 	k3d kubeconfig get "$(K3D_CLUSTER)" > .kube/config
@@ -71,9 +72,12 @@ up:
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
-	# k3s HelmController must process the bundled Traefik HelmChart CRD,
-	# pull the chart, render templates, and create the Deployment.
-	# This polling loop (up to 180s) is necessary for boot resilience.
+	# k3s ships Traefik 2.x, so the cluster is created with it disabled and the
+	# app's own HelmChart is the only ingress controller. Installing it here keeps
+	# `make up` self-sufficient: a fresh cluster has an ingress before any apply.
+	kubectl --kubeconfig ".kube/config" apply -f src/apps/traefik/k8s/helmchart.yaml
+	# HelmController must pull the chart, render templates, and create the
+	# Deployment. This polling loop (up to 180s) is necessary for boot resilience.
 	for i in {1..90}; do \
 		if kubectl --kubeconfig ".kube/config" -n kube-system get deployment traefik >/dev/null 2>&1; then \
 			break; \
