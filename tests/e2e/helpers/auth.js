@@ -61,4 +61,58 @@ async function expectSignedIn(page) {
   await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
 }
 
-module.exports = { credentials, loginViaKeycloak, expectSignedIn };
+/**
+ * Signs in to a user's Decap CMS through their Forgejo account.
+ *
+ * The forgejo backend sends the browser to Forgejo's authorize endpoint; without
+ * a Forgejo session that is its login page, which offers the Keycloak button.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {{username: string, password: string}} user
+ * @param {string} siteHost  e.g. "user1.kosmos.local"
+ */
+async function loginToCms(page, user, siteHost) {
+  await page.goto(`https://${siteHost}/admin/`);
+
+  // A popup or an in-place redirect, depending on the backend build.
+  const popupPromise = page.waitForEvent('popup', { timeout: 8_000 }).catch(() => null);
+  await page.getByRole('button', { name: /login with forgejo/i }).click();
+  const popup = await popupPromise;
+  const oauth = popup ?? page;
+  await oauth.waitForLoadState('domcontentloaded').catch(() => {});
+
+  const keycloak = oauth.getByRole('link', { name: /sign in with keycloak/i });
+  if (await keycloak.count()) {
+    await keycloak.click();
+    await oauth.waitForLoadState('domcontentloaded').catch(() => {});
+  }
+
+  if (await oauth.locator('#username').count()) {
+    await oauth.fill('#username', user.username);
+    await oauth.fill('#password', user.password);
+    await oauth.click('#kc-login');
+  }
+
+  // Consent is asked once per application per user.
+  const authorize = oauth.getByRole('button', { name: /authorize|allow|grant/i });
+  if (await authorize.count()) {
+    await authorize.first().click();
+  }
+
+  // Back in the CMS: the collection list means the repository was opened.
+  await expect(page.getByText(/pages/i).first()).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Signs in to Keycloak's own account console, with no application in between.
+ */
+async function loginToKeycloak(page, user) {
+  await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
+  await page.fill('#username', user.username);
+  await page.fill('#password', user.password);
+  await page.click('#kc-login');
+  await expect(page).toHaveURL(/\/realms\/kosmos\/account/, { timeout: 30_000 });
+}
+
+module.exports = { credentials, loginViaKeycloak, loginToCms, loginToKeycloak, expectSignedIn };
+
