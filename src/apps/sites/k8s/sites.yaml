@@ -1,0 +1,141 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sites
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sites
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      initContainers:
+        - name: fix-permissions
+          image: busybox:1.37
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "chown -R 1000:1000 /data"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: sites
+          image: kosmos-sites:local
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: FORGEJO_URL
+              value: https://forgejo.kosmos.local
+            - name: DATA_DIR
+              value: /data
+            - name: SYNC_INTERVAL_SECONDS
+              value: "60"
+            - name: SYNC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: token
+            - name: USERS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: users
+            - name: SYNC_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: username
+            # git clones go through Traefik, whose certificate is signed by the
+            # locally-trusted mkcert CA.
+            - name: GIT_SSL_CAINFO
+              value: /etc/ssl/certs/mkcert-rootCA.pem
+            - name: GIT_TERMINAL_PROMPT
+              value: "0"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sites-data-pvc
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites
+spec:
+  selector:
+    app.kubernetes.io/name: sites
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

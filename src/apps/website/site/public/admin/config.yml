@@ -11,9 +11,11 @@ backend:
   name: forgejo
   repo: kosmos/website
   branch: main
-  base_url: https://forgejo.kosmos.local
+  # Client ID of a PUBLIC OAuth2 application registered on the Forgejo instance
+  # (redirect URI https://kosmos.local/admin/). Not a secret, so it is committed;
+  # the seed regenerates it and rewrites this file.
+  app_id: __WEBSITE_OAUTH_APP_ID__
   api_root: https://forgejo.kosmos.local/api/v1
-  auth_endpoint: /login/oauth/authorize
 
 media_folder: src/content/pages
 public_folder: /images

@@ -45,6 +45,10 @@ OPENID_CONNECT_SCOPES = openid email profile groups
 USERNAME = preferred_username
 UPDATE_AVATAR = false
 
+[cors]
+ENABLED = true
+ALLOWED_ORIGINS = https://kosmos.local, https://www.kosmos.local
+
 [log]
 MODE = console
 LEVEL = Info

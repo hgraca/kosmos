@@ -1,5 +1,5 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
-.PHONY: reset up wait-ready test integration e2e down purge apply info creds \
+.PHONY: reset up wait-ready test integration e2e down purge apply seed info creds \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
@@ -28,7 +28,7 @@ K3D_CLUSTER ?= kosmos
 K3D_API_HOST ?= 127.0.0.2
 K3D_API_PORT ?= 6443
 
-reset: purge up apply test creds
+reset: purge up apply seed test creds
 
 up:
 	@printf "\n==> Bringing cluster up\n"
@@ -106,8 +106,13 @@ e2e:
 ifeq ($(strip $(FILE)),)
 	@cd tests/e2e && npx playwright test
 else
-	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
-	@cd tests/e2e && npx playwright test $(FILE)
+	@if [ -f "tests/e2e/$(FILE)" ]; then \
+		cd tests/e2e && npx playwright test "$(FILE)"; \
+	elif [ -f "$(FILE)" ]; then \
+		cd tests/e2e && npx playwright test "$$(realpath --relative-to=tests/e2e "$(FILE)")"; \
+	else \
+		printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; \
+	fi
 endif
 
 down:
@@ -253,7 +258,12 @@ set-configs:
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
 seed:
+ifeq ($(strip $(APP)),)
+	@if [ ! -x "src/scripts/seed-platform.sh" ]; then printf "Missing platform seed script\n"; exit 1; fi; \
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/seed-platform.sh
+else
 	$(MAKE) .apply-app-seed APP="$(APP)"
+endif
 
 .run-app-script:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
