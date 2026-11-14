@@ -21,10 +21,6 @@ database="${!database_var:-0}"
 prefix="${!prefix_var:-$APP:}"
 
 if [ -z "$password" ]; then
-    if [ "$APP" = "wordpress" ]; then
-        echo "WORDPRESS_VALKEY_PASSWORD must be set in .env" >&2
-        exit 1
-    fi
     exit 0
 fi
 

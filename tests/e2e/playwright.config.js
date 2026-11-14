@@ -12,14 +12,16 @@ module.exports = defineConfig({
   reporter: 'list',
   outputDir: '/tmp/kosmos-playwright-test-results',
   use: {
-    baseURL: 'https://kosmos.local',
+    baseURL: 'https://forgejo.kosmos.local',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },
   projects: [
     {
       name: 'chromium',
-      use: { browserName: 'chromium' },
+      // The full Chromium build, not the headless shell: the shell is a
+      // separate ~100MB download and is not always present on a dev machine.
+      use: { browserName: 'chromium', channel: 'chromium' },
     },
   ],
 });

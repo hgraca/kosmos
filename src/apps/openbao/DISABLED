@@ -1,0 +1,7 @@
+Excluded from the default `make apply`: the pinned chart (0.26.1) generates a
+config that the current OpenBao images reject (disable_mlock is gone, and the
+file storage backend is not recognised), and nothing consumes OpenBao since
+WordPress was removed.
+
+To enable again: move to a chart whose config matches a published image, fix
+the standalone config, and delete this marker.

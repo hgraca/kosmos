@@ -1,0 +1,6 @@
+Retained for a future cache consumer (Nextcloud is the likely one).
+Excluded from the default `make apply` loop; run it explicitly with
+`make apply APP=valkey` when it is enabled again.
+
+Still to fix before enabling: the Bitnami chart URL returns 403, and
+`valkey-admin-credentials` needs provisioning.

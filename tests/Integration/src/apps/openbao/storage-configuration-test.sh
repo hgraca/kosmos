@@ -31,13 +31,11 @@ else
   fi
 fi
 
-# Test 2: Verify OpenBao workload references storage properly
-echo "      - checking openbao workload references storage"
-if ! "${KUBECTL[@]}" get statefulset openbao -n kosmos -o yaml | grep -q "volumeClaimTemplates:"; then
-  # If not using volumeClaimTemplates, check for PVC references
-  if ! "${KUBECTL[@]}" get statefulset openbao -n kosmos -o yaml | grep -q "persistentVolumeClaim:"; then
-    fail "OpenBao StatefulSet does not reference storage properly"
-  fi
+# Test 2: Verify the chart values reference the storage claim. This is a
+# manifest assertion: the app is disabled, so there is no live StatefulSet.
+echo "      - checking the chart references the storage claim"
+if ! grep -q "claimName: openbao-data-pvc" src/apps/openbao/k8s/helmchart.yaml; then
+  fail "OpenBao chart values do not reference openbao-data-pvc"
 fi
 
 echo "    - openbao storage configuration is valid"

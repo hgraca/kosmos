@@ -77,27 +77,7 @@ if ! grep -Eq 'set-app-secrets\.sh' "$RESET_SCRIPT"; then
   fail "Script must call set-app-secrets.sh to refresh per-app Valkey credentials (matching .apply-app-secrets pattern)"
 fi
 
-# ─── Test 6: Authentik runtime reset via recover-admin-login.sh ─────────────
-
-echo "      - checking script resets Authentik admin password via recover-admin-login.sh"
-
-if ! grep -Eq 'recover-admin-login\.sh' "$RESET_SCRIPT"; then
-  fail "Script must call src/apps/authentik/scripts/recover-admin-login.sh to reset Authentik admin password at runtime"
-fi
-
-# ─── Test 7: WordPress admin password reset via WP-CLI ──────────────────────
-
-echo "      - checking script resets WordPress admin password via WP-CLI"
-
-if ! grep -Eq 'wp user update' "$RESET_SCRIPT"; then
-  fail "Script must contain a 'wp user update' command to reset WordPress admin password at runtime"
-fi
-
-if ! grep -Eq '\-\-user_pass' "$RESET_SCRIPT"; then
-  fail "Script's WP-CLI user update command must include the --user_pass flag"
-fi
-
-# ─── Test 8: Valkey StatefulSet restart via kubectl rollout restart ──────────
+# ─── Test 6: Valkey StatefulSet restart via kubectl rollout restart ──────────
 
 echo "      - checking script restarts Valkey via kubectl rollout restart"
 
@@ -163,32 +143,18 @@ if [ -z "$app_status_line" ]; then
   fail "Script must contain a 'rollout status' command for app workloads AFTER the app rollout restart (line $app_restart_line_num)"
 fi
 
-# ─── Test 11: App pod restarts happen before runtime resets (Steps 4/5) ──────
+# ─── Test 11: App pod restarts happen before the credentials summary ────────
 
-echo "      - checking app pod restarts happen before recover-admin-login.sh and wp user update"
+echo "      - checking app pod restarts happen before the credentials summary"
 
-# Find recover-admin-login.sh line
-recover_line="$(grep -n 'recover-admin-login\.sh' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
+summary_line="$(grep -n 'make creds\|show-credentials\.sh' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
 
-if [ -z "$recover_line" ]; then
-  fail "Could not locate recover-admin-login.sh call in $RESET_SCRIPT"
+if [ -z "$summary_line" ]; then
+  fail "Could not locate the credentials summary call in $RESET_SCRIPT"
 fi
 
-# Find wp user update line
-wp_update_line="$(grep -n 'wp user update' "$RESET_SCRIPT" | head -1 | cut -d: -f1)"
-
-if [ -z "$wp_update_line" ]; then
-  fail "Could not locate 'wp user update' call in $RESET_SCRIPT"
-fi
-
-# The app (non-Valkey) rollout restart must appear before recover-admin-login.sh
-if [ "$app_restart_line_num" -ge "$recover_line" ]; then
-  fail "App rollout restart (line $app_restart_line_num) must appear BEFORE recover-admin-login.sh (line $recover_line)"
-fi
-
-# The app (non-Valkey) rollout restart must appear before wp user update
-if [ "$app_restart_line_num" -ge "$wp_update_line" ]; then
-  fail "App rollout restart (line $app_restart_line_num) must appear BEFORE 'wp user update' (line $wp_update_line)"
+if [ "$app_restart_line_num" -ge "$summary_line" ]; then
+  fail "App rollout restart (line $app_restart_line_num) must appear BEFORE the credentials summary (line $summary_line)"
 fi
 
 # ─── Test 12: Credentials summary is printed at the end ─────────────────────

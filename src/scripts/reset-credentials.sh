@@ -59,30 +59,8 @@ while IFS= read -r workload; do
     kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=120s
 done <<< "$workload_list"
 
-# ─── Step 5: Reset Authentik admin password at runtime ───────────────────────
+# ─── Step 5: Print credentials summary ───────────────────────────────────────
 
-printf "\n--- Step 5: Resetting Authentik admin password at runtime\n"
-
-KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" src/apps/authentik/scripts/recover-admin-login.sh
-
-# ─── Step 6: Reset WordPress admin password at runtime ───────────────────────
-
-printf "\n--- Step 6: Resetting WordPress admin password at runtime\n"
-
-pod_name="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get pods -l app.kubernetes.io/name=wordpress --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
-if [ -n "$pod_name" ]; then
-    printf "  Updating WordPress admin password on pod %s...\n" "$pod_name"
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- mkdir -p /tmp/kosmos-seed/artifacts
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "src/apps/wordpress/artifacts/wp-cli.phar" "$pod_name:/tmp/kosmos-seed/artifacts/wp-cli.phar"
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- \
-        env WP_ADMIN_USER="${WORDPRESS_ADMIN_USER}" WP_ADMIN_PASS="${WORDPRESS_ADMIN_PASSWORD}" \
-        bash -lc 'set -euo pipefail; wp_cli=/tmp/kosmos-seed/artifacts/wp-cli.phar; if [ ! -f "$wp_cli" ]; then printf "Missing WP-CLI at %s\n" "$wp_cli" >&2; exit 1; fi; chmod +x "$wp_cli"; wp() { php "$wp_cli" --allow-root --path=/var/www/html "$@"; }; wp user update "$WP_ADMIN_USER" --user_pass="$WP_ADMIN_PASS" --skip-email'
-else
-    printf "  WordPress pod not running, skipping runtime password reset\n"
-fi
-
-# ─── Step 7: Print credentials summary ───────────────────────────────────────
-
-printf "\n--- Step 7: Credentials summary\n"
+printf "\n--- Step 5: Credentials summary\n"
 
 make creds

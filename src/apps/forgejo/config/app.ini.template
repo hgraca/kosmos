@@ -1,0 +1,47 @@
+APP_NAME = Forgejo
+RUN_USER = git
+WORK_PATH = /data
+RUN_MODE = prod
+
+[server]
+PROTOCOL = http
+DOMAIN = forgejo.kosmos.local
+ROOT_URL = https://forgejo.kosmos.local/
+HTTP_PORT = 3000
+DISABLE_SSH = true
+LFS_START_SERVER = true
+LFS_JWT_SECRET = __LFS_JWT_SECRET__
+OFFLINE_MODE = true
+
+[database]
+DB_TYPE = postgres
+HOST = postgresql:5432
+NAME = __DB_NAME__
+USER = __DB_USER__
+PASSWD = __DB_PASSWORD__
+SSL_MODE = disable
+
+[repository]
+ROOT = /data/git/repositories
+
+[security]
+INSTALL_LOCK = true
+SECRET_KEY = __SECRET_KEY__
+INTERNAL_TOKEN = __INTERNAL_TOKEN__
+
+[service]
+DISABLE_REGISTRATION = true
+ALLOW_ONLY_EXTERNAL_REGISTRATION = true
+
+[oauth2]
+JWT_SECRET = __JWT_SECRET__
+
+[oauth2_client]
+ENABLE_AUTO_REGISTRATION = true
+OPENID_CONNECT_SCOPES = openid email profile groups
+USERNAME = preferred_username
+UPDATE_AVATAR = false
+
+[log]
+MODE = console
+LEVEL = Info

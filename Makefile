@@ -1,4 +1,9 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
+.PHONY: reset up wait-ready test integration e2e down purge apply info creds \
+	reset-credentials certificates set-certificates-secret set-secrets set-configs \
+	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
+	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
+
 .SILENT:
 MAKEFLAGS += --no-print-directory
 SHELL=/bin/bash
@@ -17,18 +22,37 @@ endif
 KOSMOS_NAMESPACE ?= kosmos
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 
+# The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
+# Traefik and CoreDNS all behave as they did under the old systemd install.
+K3D_CLUSTER ?= kosmos
+K3D_API_HOST ?= 127.0.0.2
+K3D_API_PORT ?= 6443
+
 reset: purge up apply test creds
 
 up:
 	@printf "\n==> Bringing cluster up\n"
-	sudo systemctl start k3s
+	mkdir -p storage/logs .kube
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then \
+		k3d cluster start "$(K3D_CLUSTER)"; \
+	else \
+		k3d cluster create "$(K3D_CLUSTER)" \
+			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \
+			--port "$(K3D_API_HOST):80:80@loadbalancer" \
+			--port "$(K3D_API_HOST):443:443@loadbalancer" \
+			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
+			--wait; \
+	fi
+	k3d kubeconfig get "$(K3D_CLUSTER)" > .kube/config
+	chmod 600 .kube/config
+	$(MAKE) .ensure-kosmos-namespace
 	@printf "Waiting for Kubernetes API and core services...\n"
 	for i in {1..60}; do kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 && break; sleep 2; done
-	kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 || (printf "K3s API did not become ready in time\n"; exit 1)
+	kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 || (printf "K3d API did not become ready in time\n"; exit 1)
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
-	@if ! cd tests/e2e && node -e "const p=require('playwright');require('fs').accessSync(p.chromium.executablePath())" 2>/dev/null; then cd tests/e2e && npx playwright install chromium --with-deps 2>/dev/null || true; fi
+	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
@@ -60,43 +84,13 @@ wait-ready:
 
 test: integration e2e
 
-artifacts:
-ifeq ($(strip $(APP)),)
-	for app_artifacts_dir in src/apps/*/artifacts; do \
-		[ -d "$$app_artifacts_dir" ] || continue; \
-		app="$${app_artifacts_dir#src/apps/}"; \
-		app="$${app%/artifacts}"; \
-		if [ "$$app" = "_template" ]; then continue; fi; \
-		$(MAKE) .refresh-app-artifacts APP="$$app"; \
-	done
-else
-	$(MAKE) .refresh-app-artifacts APP="$(APP)"
-endif
-
-refresh-artifacts:
-ifeq ($(strip $(APP)),)
-	for app_artifacts_dir in src/apps/*/artifacts; do \
-		[ -d "$$app_artifacts_dir" ] || continue; \
-		app="$${app_artifacts_dir#src/apps/}"; \
-		app="$${app%/artifacts}"; \
-		if [ "$$app" = "_template" ]; then continue; fi; \
-		$(MAKE) .refresh-app-artifacts APP="$$app" FORCE=1; \
-	done
-else
-	$(MAKE) .refresh-app-artifacts APP="$(APP)" FORCE=1
-endif
-
-.refresh-app-artifacts:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	script="src/apps/$(APP)/scripts/refresh-artifacts.sh"; if [ -x "$$script" ]; then APP="$(APP)" FORCE="$(FORCE)" "$$script"; fi
-
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
 
 integration:
 	@printf "\n==> Running integration tests\n"
 ifeq ($(strip $(FILE)),)
-	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script"; done
+	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; failed=(); for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script" || failed+=("$$test_script"); done; if [ "$${#failed[@]}" -gt 0 ]; then printf "\n%d integration test(s) failed:\n" "$${#failed[@]}"; printf "  - %s\n" "$${failed[@]}"; exit 1; fi
 else
 	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
 	@printf -- "- %s\n" "$(FILE)"
@@ -114,22 +108,15 @@ endif
 
 down:
 	@printf "\n==> Bringing cluster down\n"
-	sudo systemctl stop k3s
-	if [ -x /usr/local/bin/k3s-killall.sh ]; then mkdir -p storage/logs && if ! sudo /usr/local/bin/k3s-killall.sh > storage/logs/k3s-killall-down.log 2>&1; then printf "k3s-killall.sh failed, check storage/logs/k3s-killall-down.log\n"; exit 1; fi; fi
-	@printf "Systemd k3s is down\n"
-	@printf "k3s-killall output saved to storage/logs/k3s-killall.log\n"
-	if command -v k3d >/dev/null 2>&1; then k3d cluster delete kosmos-local >/dev/null 2>&1 || true; fi
-	ids="$$(docker ps -aq --filter 'name=^k3d-kosmos-local-')"; if [ -n "$$ids" ]; then docker rm -f $$ids >/dev/null 2>&1 || true; fi
-	docker rm -f registry >/dev/null 2>&1 || true
-	@printf "Project cluster and related runtimes are down\n"
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster stop "$(K3D_CLUSTER)"; fi
+	@printf "Cluster %s is stopped; state is kept for the next 'make up'\n" "$(K3D_CLUSTER)"
 
 purge:
 	@printf "\n==> Purging the cluster\n"
 	$(MAKE) down
-	@printf "\n"
-	if [ -d /var/lib/rancher/k3s/server/db ] || [ -d /var/lib/rancher/k3s/storage ]; then sudo rm -rf /var/lib/rancher/k3s/server/db /var/lib/rancher/k3s/storage; fi
-	if [ -d /var/lib/rancher/k3s/agent/containerd ]; then sudo rm -rf /var/lib/rancher/k3s/agent/containerd; fi
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster delete "$(K3D_CLUSTER)"; fi
 	@printf "Cluster state has been purged\n"
+	rm -rf .kube
 	sudo rm -rf storage/*
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
@@ -144,6 +131,7 @@ ifeq ($(strip $(APP)),)
 		app="$${app_k8s_dir#src/apps/}"; \
 		app="$${app%/k8s}"; \
 		if [ "$$app" = "_template" ]; then continue; fi; \
+		if [ -f "src/apps/$$app/DISABLED" ]; then continue; fi; \
 		$(MAKE) .apply APP="$$app"; \
 	done
 else
@@ -151,8 +139,10 @@ else
 endif
 	$(MAKE) .wait-traefik
 	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
-	@printf "K3s configs applied\n"
-	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then log_file="storage/logs/apply-authentik-recover.log"; if ! KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh >> "$$log_file" 2>&1; then printf "Authentik admin login recovery failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
+	# URL is the public Keycloak host, which only resolves after that refresh.
+	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	@printf "Kosmos configs applied\n"
 	$(MAKE) creds
 
 info:
@@ -188,17 +178,9 @@ creds:
 	@if [ ! -x "src/scripts/show-credentials.sh" ]; then printf "Missing consolidated credentials script\n"; exit 1; fi; \
 	src/scripts/show-credentials.sh
 
-recover-authentik-login:
-	@if [ ! -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then printf "Missing Authentik login recovery script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh
-
 reset-credentials:
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/reset-credentials.sh
-
-mcps:
-	@if [ ! -x ".ai/scripts/start_mcp_servers.sh" ]; then printf "Missing MCP startup script at .ai/scripts/start_mcp_servers.sh\n"; exit 1; fi
-	@.ai/scripts/start_mcp_servers.sh
 
 .apply:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
@@ -210,7 +192,7 @@ mcps:
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" envsubst '$$KOSMOS_PROJECT_ROOT $$WORDPRESS_ADMIN_EMAIL' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" envsubst '$$KOSMOS_PROJECT_ROOT' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
@@ -239,7 +221,7 @@ set-certificates-secret:
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
-	if [ "$(APP)" != "valkey" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
+	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
 set-secrets:
 	$(MAKE) .apply-app-secrets APP="$(APP)"

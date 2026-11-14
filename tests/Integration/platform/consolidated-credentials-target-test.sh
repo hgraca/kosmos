@@ -11,7 +11,6 @@ echo "    - validating consolidated credentials target"
 
 MAKEFILE_PATH="Makefile"
 CONSOLIDATED_SCRIPT="src/scripts/show-credentials.sh"
-WORDPRESS_HELPER_SCRIPT="src/apps/wordpress/scripts/show-credentials.sh"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
@@ -35,9 +34,6 @@ if ! grep -Eq 'src/scripts/show-credentials\.sh' <<<"$creds_target_body"; then
   fail "Makefile creds target is not wired to src/scripts/show-credentials.sh"
 fi
 
-if grep -Eq 'src/apps/wordpress/scripts/show-credentials\.sh' <<<"$creds_target_body"; then
-  fail "Makefile creds target still calls the WordPress-only credentials script directly"
-fi
 
 echo "      - checking consolidated script existence and executability"
 if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
@@ -50,13 +46,9 @@ if ! grep -Fq 'kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmo
 fi
 
 required_secret_tokens=(
-  'wordpress-db-credentials'
-  'wordpress-valkey-credentials'
-  'mariadb-root-credentials'
   'valkey-admin-credentials'
-  'authentik-postgresql-credentials'
-  'authentik-bootstrap-credentials'
-  'grafana-admin-credentials'
+  'keycloak-bootstrap-credentials'
+  'postgresql-credentials'
   'garage-credentials'
   'garage-webui-credentials'
 )
@@ -68,24 +60,10 @@ for token in "${required_secret_tokens[@]}"; do
 done
 
 required_env_fallback_keys=(
-  'WORDPRESS_ADMIN_USER'
-  'WORDPRESS_ADMIN_PASSWORD'
-  'WORDPRESS_DB_USER'
-  'WORDPRESS_DB_PASSWORD'
-  'WORDPRESS_VALKEY_USERNAME'
-  'WORDPRESS_VALKEY_PASSWORD'
-  'MARIADB_ROOT_PASSWORD'
   'VALKEY_ADMIN_PASSWORD'
-  'AUTHENTIK_POSTGRESQL_USERNAME'
-  'AUTHENTIK_POSTGRESQL_PASSWORD'
-  'AUTHENTIK_BOOTSTRAP_EMAIL'
-  'AUTHENTIK_BOOTSTRAP_PASSWORD'
-  'AUTHENTIK_USER1_EMAIL'
-  'AUTHENTIK_USER1_PASSWORD'
-  'AUTHENTIK_USER2_EMAIL'
-  'AUTHENTIK_USER2_PASSWORD'
-  'GRAFANA_ADMIN_USER'
-  'GRAFANA_ADMIN_PASSWORD'
+  'KEYCLOAK_ADMIN_USERNAME'
+  'KEYCLOAK_ADMIN_PASSWORD'
+  'POSTGRESQL_PASSWORD'
   'GARAGE_ADMIN_TOKEN'
   'GARAGE_WEBUI_AUTH_USER'
   'GARAGE_WEBUI_AUTH_PASSWORD'
@@ -111,24 +89,7 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
   KOSMOS_NAMESPACE="kosmos" \
-  WORDPRESS_ADMIN_USER="wp-admin-user-fallback" \
-  WORDPRESS_ADMIN_PASSWORD="wp-admin-pass-fallback" \
-  WORDPRESS_DB_USER="wp-db-user-fallback" \
-  WORDPRESS_DB_PASSWORD="wp-db-pass-fallback" \
-  WORDPRESS_VALKEY_USERNAME="wp-valkey-user-fallback" \
-  WORDPRESS_VALKEY_PASSWORD="wp-valkey-pass-fallback" \
-  MARIADB_ROOT_PASSWORD="mariadb-root-pass-fallback" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
-  AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user-fallback" \
-  AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass-fallback" \
-  AUTHENTIK_BOOTSTRAP_EMAIL="admin@authentik.local" \
-  AUTHENTIK_BOOTSTRAP_PASSWORD="CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD" \
-  AUTHENTIK_USER1_EMAIL="user1-test@kosmos.local" \
-  AUTHENTIK_USER1_PASSWORD="CHANGE_ME_AUTHENTIK_USER1_PASSWORD" \
-  AUTHENTIK_USER2_EMAIL="user2-test@kosmos.local" \
-  AUTHENTIK_USER2_PASSWORD="user2-test-pass" \
-  GRAFANA_ADMIN_USER="grafana-admin-user-fallback" \
-  GRAFANA_ADMIN_PASSWORD="CHANGE_ME_GRAFANA_ADMIN_PASSWORD" \
   GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
   GARAGE_WEBUI_AUTH_USER="garage-webui-user-fallback" \
   GARAGE_WEBUI_AUTH_PASSWORD="CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD" \
@@ -156,16 +117,9 @@ if ! grep -Eiq 'password' <<<"$script_output"; then
 fi
 
 required_row_labels=(
-  'WordPress.*Admin'
-  'WordPress.*DB'
-  'WordPress.*Valkey'
-  'MariaDB.*root'
   'Valkey.*admin'
-  'Authentik.*PostgreSQL'
-  'Authentik.*Bootstrap'
-  'Authentik.*User 1'
-  'Authentik.*User 2'
-  'Grafana.*Admin'
+  'Keycloak.*Admin'
+  'PostgreSQL.*Superuser'
   'Garage.*Admin Token'
   'Garage UI.*Admin'
 )
@@ -177,19 +131,7 @@ for row_pattern in "${required_row_labels[@]}"; do
 done
 
 required_fallback_values=(
-  'wp-admin-user-fallback'
-  'wp-admin-pass-fallback'
-  'wp-db-user-fallback'
-  'wp-db-pass-fallback'
-  'wp-valkey-user-fallback'
-  'wp-valkey-pass-fallback'
-  'mariadb-root-pass-fallback'
   'valkey-admin-pass-fallback'
-  'authentik-pg-user-fallback'
-  'authentik-pg-pass-fallback'
-  'user1-test@kosmos.local'
-  'user2-test@kosmos.local'
-  'user2-test-pass'
   'garage-webui-user-fallback'
 )
 
@@ -199,21 +141,6 @@ for value in "${required_fallback_values[@]}"; do
   fi
 done
 
-if grep -Fq 'CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD' <<<"$script_output"; then
-  fail "Authentik bootstrap row must not expose placeholder fallback password"
-fi
-
-if ! grep -Eiq 'Authentik.*Bootstrap.*<set in secret>.*<set in secret>' <<<"$script_output"; then
-  fail "Authentik bootstrap row must be explicitly marked non-operational when secret is missing"
-fi
-
-if grep -Fq 'CHANGE_ME_GRAFANA_ADMIN_PASSWORD' <<<"$script_output"; then
-  fail "Grafana admin row must not expose placeholder fallback password"
-fi
-
-if ! grep -Eiq 'Grafana.*Admin.*<set in secret>' <<<"$script_output"; then
-  fail "Grafana admin row must be explicitly marked non-operational when secret is missing"
-fi
 
 if grep -Fq 'CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD' <<<"$script_output"; then
   fail "Garage UI admin row must not expose placeholder fallback password"
@@ -231,18 +158,7 @@ if ! grep -Eiq 'Garage.*Admin Token.*<set in secret>' <<<"$script_output"; then
   fail "Garage admin token row must be explicitly marked non-operational when secret is missing"
 fi
 
-if grep -Fq 'CHANGE_ME_AUTHENTIK_USER1_PASSWORD' <<<"$script_output"; then
-  fail "Authentik User 1 row must not expose placeholder fallback password"
-fi
 
-if ! grep -Eiq 'Authentik.*User 1.*<set in .env>' <<<"$script_output"; then
-  fail "Authentik User 1 row must show '<set in .env>' when password is a placeholder"
-fi
-
-echo "      - checking legacy wordpress helper remains executable"
-if [ ! -x "$WORDPRESS_HELPER_SCRIPT" ]; then
-  fail "WordPress helper script must exist and remain executable: $WORDPRESS_HELPER_SCRIPT"
-fi
 
 echo "      - checking Service URLs section includes garage.kosmos.local"
 if ! grep -Fq 'garage.kosmos.local' <<<"$script_output"; then

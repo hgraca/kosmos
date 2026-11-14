@@ -14,7 +14,7 @@ CONSOLIDATED_SCRIPT="src/scripts/show-credentials.sh"
 
 # ─── Test 1: Makefile wiring ────────────────────────────────────────────────
 
-echo "      - checking apply target calls \$(MAKE) creds after 'K3s configs applied'"
+echo "      - checking apply target calls \$(MAKE) creds after 'Kosmos configs applied'"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
@@ -37,20 +37,20 @@ if ! grep -Eq '\$\(MAKE\) creds' <<<"$apply_target_body"; then
   fail "apply target does not call \$(MAKE) creds"
 fi
 
-# Verify $(MAKE) creds appears after the "K3s configs applied" message
-k3s_applied_line="$(grep -n 'K3s configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
+# Verify $(MAKE) creds appears after the "Kosmos configs applied" message
+applied_line="$(grep -n 'Kosmos configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 make_creds_line="$(grep -n '\$(MAKE) creds' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 
-if [ -z "$k3s_applied_line" ]; then
-  fail "Makefile does not contain the 'K3s configs applied' message"
+if [ -z "$applied_line" ]; then
+  fail "Makefile does not contain the 'Kosmos configs applied' message"
 fi
 
 if [ -z "$make_creds_line" ]; then
   fail "Makefile does not contain a \$(MAKE) creds call"
 fi
 
-if [ "$make_creds_line" -le "$k3s_applied_line" ]; then
-  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'K3s configs applied' (line $k3s_applied_line) in the apply target"
+if [ "$make_creds_line" -le "$applied_line" ]; then
+  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'Kosmos configs applied' (line $applied_line) in the apply target"
 fi
 
 # ─── Test 2: URLs section exists in show-credentials.sh ─────────────────────
@@ -62,8 +62,8 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 required_urls=(
-  'https://kosmos.local'
-  'https://authentik.kosmos.local'
+  'https://keycloak.kosmos.local'
+  'https://forgejo.kosmos.local'
   'https://traefik.kosmos.local/dashboard/'
 )
 
@@ -90,18 +90,7 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
   KOSMOS_NAMESPACE="kosmos" \
-  WORDPRESS_ADMIN_USER="wp-admin-user" \
-  WORDPRESS_ADMIN_PASSWORD="wp-admin-pass" \
-  WORDPRESS_DB_USER="wp-db-user" \
-  WORDPRESS_DB_PASSWORD="wp-db-pass" \
-  WORDPRESS_VALKEY_USERNAME="wp-valkey-user" \
-  WORDPRESS_VALKEY_PASSWORD="wp-valkey-pass" \
-  MARIADB_ROOT_PASSWORD="mariadb-root-pass" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
-  AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user" \
-  AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass" \
-  AUTHENTIK_BOOTSTRAP_EMAIL="admin@authentik.local" \
-  AUTHENTIK_BOOTSTRAP_PASSWORD="CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -141,7 +130,7 @@ fi
 echo "      - checking URLs section appears before credentials table in output"
 
 # Find the line number of the first URL and the header row
-first_url_line="$(grep -n 'https://kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
+first_url_line="$(grep -n 'https://keycloak\.kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 header_line="$(grep -in 'application.*credential.*username.*password' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 
 if [ -z "$first_url_line" ]; then

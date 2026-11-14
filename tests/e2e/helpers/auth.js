@@ -1,60 +1,64 @@
-// Shared authentication helpers for e2e tests.
-// These helpers interact with the Authentik login flow using Lit Web Components.
+// Sign-in helpers for the Kosmos e2e suite.
+//
+// Every login goes through Keycloak: the applications either have no local
+// accounts at all (Forgejo) or none that the suite may use. Credentials come
+// from `.env`, which the Makefile exports before invoking Playwright, so no
+// password is ever written into the repository.
 
-/**
- * Extract the Login href from the Account sub-menu and navigate to it.
- * The Login link lives in a CSS-dropdown sub-menu that is CSS-hidden by default.
- * We extract the href via JS and navigate to it directly.
- */
-async function navigateToLoginPage(page) {
-  await page.goto('/');
+const { expect } = require('@playwright/test');
 
-  const loginHref = await page.evaluate(() => {
-    const links = Array.from(document.querySelectorAll('a'));
-    const loginLink = links.find(a => a.textContent.trim() === 'Login');
-    return loginLink ? loginLink.href : null;
-  });
-
-  if (!loginHref) {
-    throw new Error('Login link not found in WordPress navigation menu');
+function credentials(kind) {
+  const map = {
+    admin: {
+      username: process.env.KEYCLOAK_REALM_ADMIN_USERNAME || process.env.KEYCLOAK_ADMIN_USERNAME,
+      password: process.env.KEYCLOAK_ADMIN_PASSWORD,
+    },
+    user: {
+      username: process.env.KEYCLOAK_USER_USERNAME,
+      password: process.env.KEYCLOAK_USER_PASSWORD,
+    },
+  };
+  const chosen = map[kind];
+  if (!chosen) {
+    throw new Error(`unknown credential kind: ${kind}`);
   }
-
-  await page.goto(loginHref);
+  if (!chosen.username || !chosen.password) {
+    throw new Error(`missing ${kind} credentials — .env must define them`);
+  }
+  return chosen;
 }
 
 /**
- * Perform OIDC login through Authentik.
+ * Signs in to an application through the Keycloak form.
  *
- * Authentik renders a JavaScript SPA using Lit Web Components.
- * The flow is two-step:
- *   1. Identification stage: fill input[name="uidField"] and press Enter
- *   2. Password stage: use keyboard.type() for Lit reactivity, then press Enter
- *
- * @param {import('@playwright/test').Page} page - Playwright page instance
- * @param {string} email - User email for login
- * @param {string} password - User password for login
+ * @param {import('@playwright/test').Page} page
+ * @param {{username: string, password: string}} user
+ * @param {{loginPath?: string}} [options]
  */
-async function loginViaAuthentik(page, email, password) {
-  await navigateToLoginPage(page);
+async function loginViaKeycloak(page, user, options = {}) {
+  const loginPath = options.loginPath ?? '/user/login';
 
-  // Wait for Authentik login page
-  await page.waitForURL(/authentik\.kosmos\.local/, { timeout: 30000 });
+  await page.goto(loginPath);
+  await page.getByRole('link', { name: /sign in with keycloak/i }).click();
 
-  // Step 1: Identification stage
-  await page.locator('input[name="uidField"]').waitFor({ state: 'visible', timeout: 15000 });
-  await page.locator('input[name="uidField"]').fill(email);
-  await page.locator('input[name="uidField"]').press('Enter');
+  // The browser is now on the identity provider: a different origin, so this
+  // also proves the OIDC redirect and the locally-trusted TLS chain.
+  await expect(page).toHaveURL(/keycloak\.kosmos\.local\/realms\/kosmos\//);
 
-  // Step 2: Password stage
-  // IMPORTANT: Use page.keyboard.type() for Lit Web Component reactivity
-  const passwordInput = page.locator('input[name="password"]');
-  await passwordInput.waitFor({ state: 'visible', timeout: 15000 });
-  await passwordInput.click();
-  await page.keyboard.type(password);
-  await page.keyboard.press('Enter');
+  await page.fill('#username', user.username);
+  await page.fill('#password', user.password);
+  await page.click('#kc-login');
 
-  // Wait for redirect back to WordPress
-  await page.waitForURL(url => url.toString().includes('kosmos.local') && !url.toString().includes('authentik.kosmos.local'), { timeout: 30000 });
+  await expect(page).toHaveURL(/forgejo\.kosmos\.local/, { timeout: 30_000 });
 }
 
-module.exports = { navigateToLoginPage, loginViaAuthentik };
+/**
+ * Asserts the browser holds an authenticated session the application honours:
+ * the login page bounces a signed-in user back to the landing page.
+ */
+async function expectSignedIn(page) {
+  await page.goto('/user/login');
+  await expect(page).toHaveURL(/forgejo\.kosmos\.local\/$/);
+}
+
+module.exports = { credentials, loginViaKeycloak, expectSignedIn };

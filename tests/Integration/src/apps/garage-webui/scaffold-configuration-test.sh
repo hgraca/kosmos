@@ -18,7 +18,6 @@ GARAGE_WEBUI_K8S_DIR="$GARAGE_WEBUI_ROOT/k8s"
 echo "      - checking baseline app structure"
 required_paths=(
   "$GARAGE_WEBUI_K8S_DIR"
-  "$GARAGE_WEBUI_ROOT/artifacts"
   "$GARAGE_WEBUI_ROOT/bootstrap"
   "$GARAGE_WEBUI_ROOT/migration"
   "$GARAGE_WEBUI_ROOT/scripts"
