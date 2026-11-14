@@ -13,6 +13,13 @@ spec:
       port: 3000
       targetPort: http
       protocol: TCP
+    - name: ssh
+      port: 22
+      targetPort: ssh
+      protocol: TCP
+  # k3d's load balancer only reaches a node port through klipper, which serves
+  # LoadBalancer services. The host mapping is 127.0.0.2:2222 -> node:22.
+  type: LoadBalancer
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -44,7 +51,7 @@ spec:
           imagePullPolicy: IfNotPresent
           # The subPath mount makes kubelet create its parents as root, so the
           # directories Forgejo writes to must exist before the app starts.
-          command: ["sh", "-c", "mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories && chown -R 1000:1000 /data"]
+          command: ["sh", "-c", "mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories /data/ssh && chown -R 1000:1000 /data"]
           resources:
             requests:
               cpu: 10m
@@ -76,6 +83,9 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+              protocol: TCP
+            - name: ssh
+              containerPort: 22
               protocol: TCP
           env:
             # Go reads SSL_CERT_FILE for outbound TLS; the Keycloak issuer uses

@@ -66,12 +66,23 @@ if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then
   fail "ingress must use the traefik class"
 fi
 
-echo "      - checking SSH is not exposed yet"
+echo "      - checking SSH is exposed on the pod and reachable through a LoadBalancer"
 if ! grep -Fq 'containerPort: 3000' "$WORKLOAD"; then
   fail "forgejo must expose its HTTP port"
 fi
-if grep -Eq 'containerPort: 22([^0-9]|$)' "$WORKLOAD"; then
-  fail "SSH is out of scope for this task and must not be exposed"
+if ! grep -Eq 'containerPort: 22([^0-9]|$)' "$WORKLOAD"; then
+  fail "forgejo must expose its SSH port"
+fi
+if ! grep -Eq 'type: LoadBalancer' "$WORKLOAD"; then
+  fail "the forgejo Service must be a LoadBalancer so k3d can reach the SSH port"
+fi
+if ! grep -Fq 'mountPath: /data' "$WORKLOAD"; then
+  fail "the data volume carries the SSH host keys"
+fi
+
+echo "      - checking the network policy admits SSH"
+if ! grep -Eq 'port: 22([^0-9]|$)' "src/apps/forgejo/k8s/network-policy.yaml"; then
+  fail "the network policy must admit port 22"
 fi
 
 echo "    - forgejo manifests are valid"

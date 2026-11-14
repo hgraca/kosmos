@@ -54,6 +54,16 @@ if ! grep -Fq 'OPENID_CONNECT_SCOPES = openid email profile' "$template"; then
   fail "app.ini must request the openid, email and profile scopes"
 fi
 
+echo "      - checking SSH is served with a stable external port"
+for setting in 'START_SSH_SERVER = true' 'SSH_LISTEN_PORT = 22' 'SSH_PORT = 2222' 'SSH_DOMAIN = forgejo.kosmos.local'; do
+  if ! grep -Fq "$setting" "$template"; then
+    fail "app.ini must set: $setting"
+  fi
+done
+if grep -Fq 'DISABLE_SSH = true' "$template"; then
+  fail "SSH must not be disabled"
+fi
+
 echo "      - checking the database is the shared postgres instance"
 if ! grep -Fq 'DB_TYPE = postgres' "$template"; then
   fail "app.ini must use postgres"

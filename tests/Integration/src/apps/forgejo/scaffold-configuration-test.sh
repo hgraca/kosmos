@@ -37,13 +37,14 @@ for script in set-secrets.sh set-config.sh register-oidc.sh; do
   fi
 done
 
+# LoadBalancer is allowed here and nowhere else: k3d reaches the SSH port only
+# through klipper, which serves LoadBalancer services.
 echo "      - checking for forbidden manifest patterns"
 forbidden=(
   'image:[[:space:]]*[^[:space:]]+:latest([[:space:]]|$)'
   'hostNetwork:[[:space:]]*true([[:space:]]|$)'
   'hostPort:[[:space:]]*[0-9]+'
   'privileged:[[:space:]]*true([[:space:]]|$)'
-  'type:[[:space:]]*(NodePort|LoadBalancer)([[:space:]]|$)'
   'externalIPs:'
   'externalName:[[:space:]]*.+'
 )

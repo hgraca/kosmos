@@ -35,11 +35,15 @@ up:
 	mkdir -p storage/logs .kube
 	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then \
 		k3d cluster start "$(K3D_CLUSTER)"; \
+		# A cluster created before the SSH mapping existed gets it added here; \
+		# a duplicate add is refused and harmless. \
+		k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_API_HOST):2222:22@loadbalancer" >/dev/null 2>&1 || true; \
 	else \
 		k3d cluster create "$(K3D_CLUSTER)" \
 			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \
 			--port "$(K3D_API_HOST):80:80@loadbalancer" \
 			--port "$(K3D_API_HOST):443:443@loadbalancer" \
+			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
 			--wait; \
 	fi
@@ -117,7 +121,9 @@ purge:
 	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster delete "$(K3D_CLUSTER)"; fi
 	@printf "Cluster state has been purged\n"
 	rm -rf .kube
-	sudo rm -rf storage/*
+	# The node writes its persistent data as root through the bind mount, so the
+	# host user cannot remove it. A throwaway container can, without root on the host.
+	docker run --rm -v "$(KOSMOS_PROJECT_ROOT)/storage:/storage" busybox:latest sh -c 'rm -rf /storage/*'
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
 
@@ -207,7 +213,9 @@ reset-credentials:
 certificates:
 	mkdir -p ".certs"
 	rm -f .certs/*.pem
-	mkcert -install
+	# Installing the CA needs root on Linux. When the trust store already accepts
+	# it, this is a no-op — and that is the only reason an apply ever needed sudo.
+	if ! openssl verify "$$(mkcert -CAROOT)/rootCA.pem" >/dev/null 2>&1; then mkcert -install; fi
 	mkcert -cert-file ".certs/kosmos.local-cert.pem" -key-file ".certs/kosmos.local-key.pem" *.kosmos.local kosmos.local localhost2 127.0.0.2
 
 set-certificates-secret:

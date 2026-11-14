@@ -57,7 +57,22 @@ carries the database password) is not.
 `manual`-class hostPath volume, 5Gi, mounted at `/data` — repositories, LFS
 objects, avatars and `app.ini`'s runtime state all live there.
 
-## Not yet done
+## SSH access
 
-SSH access to git (`git@…` remotes) is deliberately out of scope: `DISABLE_SSH`
-is set and only the HTTP port is routed. It is tracked as a follow-up task.
+Git over SSH is served by Forgejo itself (`START_SSH_SERVER`), listening on 22 in
+the pod and advertised as port **2222**:
+
+```sh
+git clone ssh://git@forgejo.kosmos.local:2222/<owner>/<repo>.git
+# or, with the port in ~/.ssh/config for forgejo.kosmos.local: Port 2222
+git clone git@forgejo.kosmos.local:<owner>/<repo>.git
+```
+
+The host keys live in `/data/ssh` on the data volume, so they survive a pod
+restart and clients keep trusting the host.
+
+The Service is a **LoadBalancer** — the only one in the platform besides Traefik —
+because k3d's load balancer reaches a node port only through klipper, which serves
+LoadBalancer services. `make up` maps `127.0.0.2:2222` to it. The network policy
+admits 22 from the node and pod CIDRs, since that path has no namespace to select
+on; authentication is the SSH key.
