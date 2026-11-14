@@ -2,70 +2,60 @@
 # Teaches the host to resolve *.kosmos.local — including per-user hosts such as
 # user1.kosmos.local — without touching /etc/hosts.
 #
-# Shape: systemd-resolved keeps the stub on 127.0.0.53 and forwards only the
-# kosmos.local domain to a dnsmasq instance on 127.0.0.2:53, which answers every
-# name in that domain with the ingress address. Nothing else changes.
+# This is the packaged-dnsmasq setup: one file in /etc/dnsmasq.d, and
+# systemd-resolved delegating only the kosmos.local domain to it. The package
+# itself is installed by SystemSetup (`do_dnsmasq`), because it is host setup
+# rather than project state.
 #
-# The distro's dnsmasq packaging is absent here (only the binary is installed),
-# so this ships its own config and unit rather than depending on a conf-dir that
-# may not exist.
-#
-# Needs root. Idempotent: re-running rewrites the same three files.
+#   sudo apt install dnsmasq      # once, or run SystemSetup's do_dnsmasq
+#   sudo bash scripts/install-host-dns.sh
 set -euo pipefail
 
 INGRESS_IP="${KOSMOS_INGRESS_IP:-127.0.0.2}"
 DOMAIN="kosmos.local"
-CONF_DIR="/etc/kosmos"
-CONF_FILE="${CONF_DIR}/dnsmasq.conf"
-UNIT="/etc/systemd/system/kosmos-dns.service"
+RESOLVER="127.0.0.1"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: run me with sudo: sudo bash scripts/install-host-dns.sh" >&2
     exit 1
 fi
 
-echo "==> dnsmasq for *.${DOMAIN}"
-mkdir -p "${CONF_DIR}"
-cat > "${CONF_FILE}" <<EOF
+if ! command -v dnsmasq >/dev/null 2>&1 || [ ! -d /etc/dnsmasq.d ]; then
+    echo "ERROR: the dnsmasq package is not installed." >&2
+    echo "       Install it with 'sudo apt install dnsmasq' or SystemSetup's do_dnsmasq." >&2
+    exit 1
+fi
+
+# Older checkouts of this repo ran their own dnsmasq unit; leave no trace.
+if [ -f /etc/systemd/system/kosmos-dns.service ]; then
+    echo "==> removing the previous kosmos-dns unit"
+    systemctl disable --now kosmos-dns >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/kosmos-dns.service /etc/kosmos/dnsmasq.conf
+    rmdir /etc/kosmos 2>/dev/null || true
+    systemctl daemon-reload
+fi
+
+echo "==> /etc/dnsmasq.d/kosmos.conf"
+cat > /etc/dnsmasq.d/kosmos.conf <<EOF
 # Managed by Kosmos (scripts/install-host-dns.sh).
-# Answers every name under ${DOMAIN}: the wildcard /etc/hosts cannot express.
-listen-address=${INGRESS_IP}
+# Every name under ${DOMAIN} answers at the k3d ingress: the wildcard /etc/hosts
+# cannot express. bind-interfaces keeps dnsmasq on 127.0.0.1 only, so it sits
+# beside systemd-resolved's stub instead of fighting it for port 53.
 bind-interfaces
+listen-address=${RESOLVER}
 address=/.${DOMAIN}/${INGRESS_IP}
-# This instance serves one domain only; resolved does the rest.
-no-resolv
-no-hosts
 EOF
 
-/usr/sbin/dnsmasq --test --conf-file="${CONF_FILE}"
-
-cat > "${UNIT}" <<EOF
-# Managed by Kosmos (scripts/install-host-dns.sh).
-[Unit]
-Description=Kosmos wildcard DNS for *.${DOMAIN}
-After=network.target
-
-[Service]
-Type=simple
-ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=${CONF_FILE}
-Restart=on-failure
-RestartSec=2
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable kosmos-dns >/dev/null 2>&1 || true
-systemctl restart kosmos-dns
+systemctl enable dnsmasq >/dev/null 2>&1 || true
+systemctl restart dnsmasq
 
 echo "==> split DNS in systemd-resolved"
 mkdir -p /etc/systemd/resolved.conf.d
 cat > /etc/systemd/resolved.conf.d/kosmos.conf <<EOF
 # Managed by Kosmos (scripts/install-host-dns.sh).
-# Only ${DOMAIN} goes to the dnsmasq above; all other queries are untouched.
+# Only ${DOMAIN} goes to dnsmasq; every other query is untouched.
 [Resolve]
-DNS=${INGRESS_IP}
+DNS=${RESOLVER}
 Domains=~${DOMAIN}
 EOF
 
@@ -84,6 +74,5 @@ done
 
 echo
 echo "Remove with:"
-echo "  sudo systemctl disable --now kosmos-dns"
-echo "  sudo rm ${UNIT} ${CONF_FILE} /etc/systemd/resolved.conf.d/kosmos.conf"
-echo "  sudo systemctl daemon-reload && sudo systemctl restart systemd-resolved"
+echo "  sudo rm /etc/dnsmasq.d/kosmos.conf /etc/systemd/resolved.conf.d/kosmos.conf"
+echo "  sudo systemctl restart dnsmasq systemd-resolved"
