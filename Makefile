@@ -164,6 +164,9 @@ else
 endif
 	$(MAKE) .wait-traefik
 	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
+	# URL is the public Keycloak host, which only resolves after that refresh.
+	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "K3s configs applied\n"
 	if [ -x "src/apps/authentik/scripts/recover-admin-login.sh" ]; then log_file="storage/logs/apply-authentik-recover.log"; if ! KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/authentik/scripts/recover-admin-login.sh >> "$$log_file" 2>&1; then printf "Authentik admin login recovery failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	$(MAKE) creds

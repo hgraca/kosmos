@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+
+for var in FORGEJO_POSTGRESQL_USERNAME FORGEJO_POSTGRESQL_PASSWORD FORGEJO_SECRET_KEY FORGEJO_INTERNAL_TOKEN; do
+    if [ -z "${!var:-}" ]; then
+        echo "${var} must be set in .env" >&2
+        exit 1
+    fi
+done
+
+case "${FORGEJO_SECRET_KEY}" in
+    CHANGE_ME*)
+        echo "FORGEJO_SECRET_KEY still holds its template value; generate one in .env" >&2
+        exit 1
+        ;;
+esac
+
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic forgejo-db-credentials --from-literal=username="${FORGEJO_POSTGRESQL_USERNAME}" --from-literal=password="${FORGEJO_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+
+echo "Added Forgejo secrets"
