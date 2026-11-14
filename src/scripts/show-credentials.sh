@@ -103,6 +103,9 @@ printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "-------------------
 
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
-print_row "Keycloak" "Admin" "$keycloak_admin_username" "$keycloak_admin_password"
+# Two identities share one password: the master-realm admin opens the Keycloak
+# console, the realm admin is the platform user every application signs in as.
+print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin}" "$keycloak_admin_password"
+print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 print_row "Garage UI" "Admin" "$garage_webui_username" "$garage_webui_password"
