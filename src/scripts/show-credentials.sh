@@ -94,6 +94,9 @@ user1_password="${AUTHENTIK_USER1_PASSWORD:-}"
 user2_email="${AUTHENTIK_USER2_EMAIL:-}"
 user2_password="${AUTHENTIK_USER2_PASSWORD:-}"
 
+postgresql_username="$(value_or_fallback "$(get_secret_value "postgresql-credentials" "user")" "postgres")"
+postgresql_password="$(value_or_fallback "$(get_secret_value "postgresql-credentials" "password")" "${POSTGRESQL_PASSWORD:-}")"
+
 garage_admin_token_secret_name="garage-credentials"
 garage_admin_token_secret_exists="false"
 if secret_exists "$garage_admin_token_secret_name"; then
@@ -156,6 +159,7 @@ print_row "WordPress" "OIDC Issuer" "$wordpress_oidc_issuer" "<set in secret>"
 print_row "WordPress" "OIDC Client ID" "$wordpress_oidc_client_id" "<set in secret>"
 print_row "WordPress" "OIDC Client Secret" "<set in secret>" "$wordpress_oidc_client_secret"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
+print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
 print_row "Authentik" "User 1" "$user1_email" "$user1_password"
