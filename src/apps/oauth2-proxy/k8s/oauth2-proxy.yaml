@@ -15,6 +15,19 @@ spec:
       labels:
         app.kubernetes.io/name: oauth2-proxy
     spec:
+      initContainers:
+        # The proxy discovers the issuer once, at start-up, and exits if it
+        # cannot. On a fresh cluster it comes up before Keycloak, so it waits
+        # here for the discovery document instead of crash-looping.
+        - name: wait-for-issuer
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - >-
+              until wget -q -O /dev/null --no-check-certificate
+              https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration;
+              do echo "waiting for the issuer"; sleep 3; done
       containers:
         - name: oauth2-proxy
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
