@@ -13,7 +13,7 @@ set -euo pipefail
 
 INGRESS_IP="${KOSMOS_INGRESS_IP:-127.0.0.2}"
 DOMAIN="kosmos.local"
-RESOLVER="127.0.0.1"
+RESOLVER="127.0.0.2"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: run me with sudo: sudo bash scripts/install-host-dns.sh" >&2
@@ -39,8 +39,8 @@ echo "==> /etc/dnsmasq.d/kosmos.conf"
 cat > /etc/dnsmasq.d/kosmos.conf <<EOF
 # Managed by Kosmos (scripts/install-host-dns.sh).
 # Every name under ${DOMAIN} answers at the k3d ingress: the wildcard /etc/hosts
-# cannot express. bind-interfaces keeps dnsmasq on 127.0.0.1 only, so it sits
-# beside systemd-resolved's stub instead of fighting it for port 53.
+# cannot express. bind-interfaces keeps dnsmasq on the ingress address only, so
+# it sits beside systemd-resolved's stub instead of fighting it for port 53.
 bind-interfaces
 listen-address=${RESOLVER}
 address=/.${DOMAIN}/${INGRESS_IP}
