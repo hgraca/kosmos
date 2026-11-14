@@ -1,4 +1,9 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
+.PHONY: reset up wait-ready test integration e2e down purge apply info creds \
+	reset-credentials certificates set-certificates-secret set-secrets set-configs \
+	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
+	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
+
 .SILENT:
 MAKEFLAGS += --no-print-directory
 SHELL=/bin/bash
@@ -18,7 +23,7 @@ KOSMOS_NAMESPACE ?= kosmos
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 
 # The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
-# Traefik and CoreDNS all behave exactly as they do under systemd k3s.
+# Traefik and CoreDNS all behave as they did under the old systemd install.
 K3D_CLUSTER ?= kosmos
 K3D_API_HOST ?= 127.0.0.2
 K3D_API_PORT ?= 6443
@@ -47,7 +52,7 @@ up:
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
-	@if ! cd tests/e2e && node -e "const p=require('playwright');require('fs').accessSync(p.chromium.executablePath())" 2>/dev/null; then cd tests/e2e && npx playwright install chromium --with-deps 2>/dev/null || true; fi
+	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
@@ -79,43 +84,13 @@ wait-ready:
 
 test: integration e2e
 
-artifacts:
-ifeq ($(strip $(APP)),)
-	for app_artifacts_dir in src/apps/*/artifacts; do \
-		[ -d "$$app_artifacts_dir" ] || continue; \
-		app="$${app_artifacts_dir#src/apps/}"; \
-		app="$${app%/artifacts}"; \
-		if [ "$$app" = "_template" ]; then continue; fi; \
-		$(MAKE) .refresh-app-artifacts APP="$$app"; \
-	done
-else
-	$(MAKE) .refresh-app-artifacts APP="$(APP)"
-endif
-
-refresh-artifacts:
-ifeq ($(strip $(APP)),)
-	for app_artifacts_dir in src/apps/*/artifacts; do \
-		[ -d "$$app_artifacts_dir" ] || continue; \
-		app="$${app_artifacts_dir#src/apps/}"; \
-		app="$${app%/artifacts}"; \
-		if [ "$$app" = "_template" ]; then continue; fi; \
-		$(MAKE) .refresh-app-artifacts APP="$$app" FORCE=1; \
-	done
-else
-	$(MAKE) .refresh-app-artifacts APP="$(APP)" FORCE=1
-endif
-
-.refresh-app-artifacts:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	script="src/apps/$(APP)/scripts/refresh-artifacts.sh"; if [ -x "$$script" ]; then APP="$(APP)" FORCE="$(FORCE)" "$$script"; fi
-
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
 
 integration:
 	@printf "\n==> Running integration tests\n"
 ifeq ($(strip $(FILE)),)
-	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script"; done
+	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; failed=(); for test_script in "$${test_scripts[@]}"; do printf -- "- %s\n" "$$test_script"; bash "$$test_script" || failed+=("$$test_script"); done; if [ "$${#failed[@]}" -gt 0 ]; then printf "\n%d integration test(s) failed:\n" "$${#failed[@]}"; printf "  - %s\n" "$${failed[@]}"; exit 1; fi
 else
 	@if [ ! -f "$(FILE)" ]; then printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi
 	@printf -- "- %s\n" "$(FILE)"
@@ -167,7 +142,7 @@ endif
 	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
 	# URL is the public Keycloak host, which only resolves after that refresh.
 	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
-	@printf "K3s configs applied\n"
+	@printf "Kosmos configs applied\n"
 	$(MAKE) creds
 
 info:
@@ -206,10 +181,6 @@ creds:
 reset-credentials:
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/reset-credentials.sh
-
-mcps:
-	@if [ ! -x ".ai/scripts/start_mcp_servers.sh" ]; then printf "Missing MCP startup script at .ai/scripts/start_mcp_servers.sh\n"; exit 1; fi
-	@.ai/scripts/start_mcp_servers.sh
 
 .apply:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi

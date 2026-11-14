@@ -14,7 +14,7 @@ CONSOLIDATED_SCRIPT="src/scripts/show-credentials.sh"
 
 # ─── Test 1: Makefile wiring ────────────────────────────────────────────────
 
-echo "      - checking apply target calls \$(MAKE) creds after 'K3s configs applied'"
+echo "      - checking apply target calls \$(MAKE) creds after 'Kosmos configs applied'"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
@@ -37,20 +37,20 @@ if ! grep -Eq '\$\(MAKE\) creds' <<<"$apply_target_body"; then
   fail "apply target does not call \$(MAKE) creds"
 fi
 
-# Verify $(MAKE) creds appears after the "K3s configs applied" message
-k3s_applied_line="$(grep -n 'K3s configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
+# Verify $(MAKE) creds appears after the "Kosmos configs applied" message
+applied_line="$(grep -n 'Kosmos configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 make_creds_line="$(grep -n '\$(MAKE) creds' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 
-if [ -z "$k3s_applied_line" ]; then
-  fail "Makefile does not contain the 'K3s configs applied' message"
+if [ -z "$applied_line" ]; then
+  fail "Makefile does not contain the 'Kosmos configs applied' message"
 fi
 
 if [ -z "$make_creds_line" ]; then
   fail "Makefile does not contain a \$(MAKE) creds call"
 fi
 
-if [ "$make_creds_line" -le "$k3s_applied_line" ]; then
-  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'K3s configs applied' (line $k3s_applied_line) in the apply target"
+if [ "$make_creds_line" -le "$applied_line" ]; then
+  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'Kosmos configs applied' (line $applied_line) in the apply target"
 fi
 
 # ─── Test 2: URLs section exists in show-credentials.sh ─────────────────────

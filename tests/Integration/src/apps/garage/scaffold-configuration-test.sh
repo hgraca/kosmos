@@ -15,7 +15,6 @@ GARAGE_K8S_DIR="$GARAGE_ROOT/k8s"
 echo "      - checking baseline app structure"
 required_paths=(
   "$GARAGE_K8S_DIR"
-  "$GARAGE_ROOT/artifacts"
   "$GARAGE_ROOT/bootstrap"
   "$GARAGE_ROOT/migration"
   "$GARAGE_ROOT/scripts"
