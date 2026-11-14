@@ -86,3 +86,17 @@ print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin}" "$keycloak_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
+
+# One S3 key per user, scoped to a bucket of their own. The secret lives in
+# `garage-s3-<slug>`, so a new user adds a row without touching this script.
+s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}" \
+    get secrets -o name 2>/dev/null | sed -n 's|^secret/garage-s3-||p' | sort || true)"
+if [ -n "$s3_slugs" ]; then
+  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.kosmos.local:\n'
+  while read -r slug; do
+    [ -n "$slug" ] || continue
+    printf '  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" bucket)" "user-$slug")"
+    printf '    access key  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" access-key-id)" "<set in secret>")"
+    printf '    secret key  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" secret-access-key)" "<set in secret>")"
+  done <<<"$s3_slugs"
+fi

@@ -22,6 +22,10 @@ forgejo() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
 }
 
+secret_exists_in_cluster() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
+}
+
 api() {
     curl -sS -H "Authorization: token ${TOKEN}" -H 'Content-Type: application/json' "$@"
 }
@@ -268,6 +272,52 @@ if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; 
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites --timeout=180s >/dev/null
     echo "==> sites restarted with the new token"
 fi
+
+# --- 7. one S3 bucket and key per user -------------------------------------
+#
+# The console is a platform-operator tool and sees every bucket. A user reaches
+# storage through an S3 key scoped to a bucket of their own, so the seed creates
+# both and keeps the key in a Secret: Garage prints a new key's secret once, so
+# it cannot be recovered later and a lost one is replaced.
+echo "==> S3 buckets and keys"
+garage() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
+}
+
+while IFS=$'\t' read -r user slug; do
+    [ -n "${slug}" ] || continue
+    bucket="user-${slug}"
+    key="user-${slug}"
+    secret_name="garage-s3-${slug}"
+
+    if ! garage bucket info "${bucket}" >/dev/null 2>&1; then
+        garage bucket create "${bucket}" >/dev/null 2>&1
+        echo "    bucket  ${bucket}"
+    fi
+
+    if garage key list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${key}" \
+        && secret_exists_in_cluster "${secret_name}"; then
+        echo "    current ${key}"
+    else
+        garage key list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${key}" \
+            && garage key delete --yes "${key}" >/dev/null 2>&1
+        created="$(garage key create "${key}" 2>/dev/null)"
+        access_key_id="$(awk -F': *' '/^Key ID:/ {print $2}' <<<"${created}")"
+        secret_access_key="$(awk -F': *' '/^Secret key:/ {print $2}' <<<"${created}")"
+        if [ -z "${access_key_id}" ] || [ -z "${secret_access_key}" ]; then
+            fail "could not create the S3 key for ${user}"
+        fi
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${secret_name}" \
+            --from-literal=access-key-id="${access_key_id}" \
+            --from-literal=secret-access-key="${secret_access_key}" \
+            --from-literal=bucket="${bucket}" \
+            --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+        echo "    key     ${key}"
+    fi
+
+    garage bucket allow --read --write "${bucket}" --key "${key}" >/dev/null 2>&1 \
+        || fail "could not grant ${key} access to ${bucket}"
+done <<<"${slugs}"
 
 if [ "${bootstrap_exists}" -eq 1 ] && [ "${admin_exists}" -eq 1 ]; then
     forgejo admin user delete --username seed-bootstrap >/dev/null 2>&1 || true

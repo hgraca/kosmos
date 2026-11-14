@@ -43,9 +43,19 @@ if ! grep -R --include="*.yaml" --include="*.yml" -q "kind:[[:space:]]*NetworkPo
   fail "No NetworkPolicy manifest found under $GARAGE_K8S_DIR"
 fi
 
-echo "      - checking no Ingress resource exists (garage is internal-only, no public route)"
-if grep -R --include="*.yaml" --include="*.yml" -Eq 'kind:[[:space:]]*Ingress([[:space:]]|$)' "$GARAGE_K8S_DIR"; then
-  fail "Found forbidden Ingress resource in garage manifests — Garage is an internal S3 service, not publicly routed"
+# The admin API stays internal; only the S3 API is routed, because a user's key
+# is scoped to their own bucket and has to be usable from the host.
+echo "      - checking the only route is the S3 API on s3.kosmos.local"
+ingress_files="$(grep -Rl --include="*.yaml" --include="*.yml" 'kind:[[:space:]]*Ingress' "$GARAGE_K8S_DIR" || true)"
+ingress_count="$(printf '%s' "$ingress_files" | grep -c . || true)"
+if [ "$ingress_count" -ne 1 ]; then
+  fail "Garage must expose exactly one Ingress — the S3 API (found $ingress_count)"
+fi
+if ! grep -Eq 'host:[[:space:]]*s3\.kosmos\.local' "$ingress_files"; then
+  fail "The Garage Ingress must route s3.kosmos.local"
+fi
+if ! grep -Eq 'number:[[:space:]]*3900' "$ingress_files"; then
+  fail "The Garage Ingress must target the S3 API on port 3900 — the admin API stays in-cluster"
 fi
 
 echo "      - checking for forbidden manifest patterns"
