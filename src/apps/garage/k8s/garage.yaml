@@ -40,7 +40,9 @@ data:
     [s3_api]
     api_bind_addr = "0.0.0.0:3900"
     s3_region = "garage"
-    root_domain = ".s3.garage.localhost"
+    root_domain = ".s3.kosmos.local"
+    # What a pre-signed URL is built from; Traefik is the only way in.
+    public_endpoint = "https://s3.kosmos.local"
 
     [admin]
     api_bind_addr = "0.0.0.0:3903"
@@ -135,7 +137,7 @@ spec:
               mountPath: /etc/garage
       containers:
         - name: garage
-          image: dxflrs/garage:v2.2.0
+          image: dxflrs/garage:v2.5.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: s3

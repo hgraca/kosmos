@@ -111,16 +111,16 @@ if ! grep -Eq '__GARAGE_RPC_SECRET__' "$MANIFEST"; then
 fi
 
 # ============================================================================
-# Test 6: Image dxflrs/garage:v2.2.0 pinned, imagePullPolicy: IfNotPresent
+# Test 6: Image dxflrs/garage pinned to a release, imagePullPolicy: IfNotPresent
 # ============================================================================
 echo "      - checking image tag is pinned (not :latest)"
 if grep -Eq 'image:[[:space:]]*[^[:space:]]+:latest([[:space:]]|$)' "$MANIFEST"; then
   fail "StatefulSet must not use :latest image tag — pin to a specific version"
 fi
 
-echo "      - checking image dxflrs/garage:v2.2.0 is used"
-if ! grep -Eq 'image:[[:space:]]*dxflrs/garage:v2\.2\.0([[:space:]]|$)' "$MANIFEST"; then
-  fail "StatefulSet must use dxflrs/garage:v2.2.0 image — pinned to v2.2.0 for reproducibility"
+echo "      - checking a pinned dxflrs/garage release is used"
+if ! grep -Eq 'image:[[:space:]]*dxflrs/garage:v2\.[0-9]+\.[0-9]+([[:space:]]|$)' "$MANIFEST"; then
+  fail "StatefulSet must use a pinned dxflrs/garage v2.x release — a floating tag would swap the storage engine under live data"
 fi
 
 echo "      - checking imagePullPolicy: IfNotPresent"
