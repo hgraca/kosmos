@@ -27,3 +27,7 @@ mcp.json
 # >>> DEVBOT - module memory
 .agents/memory/active/modules/
 # <<< DEVBOT - module memory
+
+# Website build artefacts
+src/apps/website/site/node_modules
+src/apps/website/site/dist

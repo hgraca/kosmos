@@ -1,0 +1,69 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: website-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: website
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: website
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: website-allow-http-from-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: website
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: website
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: website-allow-dns-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: website
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: website
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP

@@ -1,0 +1,52 @@
+---
+// Pages are plain markdown files under src/content/pages so Decap CMS can edit
+// them through the Forgejo backend without a build step in the editor.
+const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: true }))
+  .map(([path, mod]) => ({
+    slug: path.split('/').pop().replace(/\.md$/, ''),
+    title: mod.frontmatter.title,
+    description: mod.frontmatter.description,
+    Content: mod.Content,
+  }))
+  .sort((a, b) => a.slug.localeCompare(b.slug));
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kosmos</title>
+    <meta name="description" content="Self-hosted cloud, EU-sovereign and built on FOSS." />
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0 auto; max-width: 46rem; padding: 3rem 1.25rem 5rem;
+        font: 1.05rem/1.65 system-ui, sans-serif;
+      }
+      header { margin-bottom: 3rem; }
+      h1 { font-size: 2.2rem; letter-spacing: -0.02em; margin: 0 0 .5rem; }
+      h2 { font-size: 1.3rem; margin-top: 2.5rem; }
+      .tagline { opacity: .75; margin: 0; }
+      article + article { border-top: 1px solid rgba(128,128,128,.35); margin-top: 2.5rem; padding-top: 2rem; }
+      footer { margin-top: 4rem; opacity: .6; font-size: .9rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Kosmos</h1>
+      <p class="tagline">Self-hosted cloud — EU-sovereign, built on free software.</p>
+    </header>
+    <main>
+      {pages.map(({ slug, title, description, Content }) => (
+        <article id={slug}>
+          <h2>{title}</h2>
+          {description && <p class="tagline">{description}</p>}
+          <Content />
+        </article>
+      ))}
+    </main>
+    <footer>
+      <a href="/admin/">Edit this site</a>
+    </footer>
+  </body>
+</html>
