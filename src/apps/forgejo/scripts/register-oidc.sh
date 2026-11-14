@@ -18,21 +18,28 @@ done
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=180s
 
 existing="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data admin auth list 2>/dev/null || true)"
-if grep -Fq 'keycloak' <<<"$existing"; then
-    echo "Keycloak authentication source already registered"
-    exit 0
+source_id="$(awk '/keycloak/ {print $1; exit}' <<<"$existing")"
+
+# Editing app.ini cannot change a source Forgejo keeps in its database, so an
+# existing one is updated in place. `add` is the fallback when the list raced a
+# restart and came back empty.
+ACTION="add-oauth"
+if [ -n "$source_id" ]; then
+    ACTION="update-oauth"
+fi
+ID_ARGS=()
+if [ "$ACTION" = "update-oauth" ]; then
+    ID_ARGS=(--id "$source_id")
 fi
 
-# The list above can race a restart and come back empty, so "already exists" is
-# success too — re-registering is the only thing that must never happen.
 if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
-    forgejo -w /data admin auth add-oauth \
+    forgejo -w /data admin auth "$ACTION" "${ID_ARGS[@]}" \
     --name keycloak \
     --provider openidConnect \
     --key "$FORGEJO_OIDC_CLIENT_ID" \
     --secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --auto-discover-url "https://keycloak.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
-    --scopes "openid email profile groups" \
+    --scopes "openid email profile" \
     --group-claim-name groups \
     --admin-group "$ADMIN_GROUP" 2>&1)"; then
     if grep -Fq 'already exists' <<<"$out"; then
@@ -43,4 +50,4 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     exit 1
 fi
 
-echo "Registered Keycloak as the Forgejo authentication source"
+echo "Forgejo authentication source keycloak is in place"

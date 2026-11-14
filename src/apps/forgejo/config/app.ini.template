@@ -38,7 +38,7 @@ JWT_SECRET = __JWT_SECRET__
 
 [oauth2_client]
 ENABLE_AUTO_REGISTRATION = true
-OPENID_CONNECT_SCOPES = openid email profile groups
+OPENID_CONNECT_SCOPES = openid email profile
 USERNAME = preferred_username
 UPDATE_AVATAR = false
 

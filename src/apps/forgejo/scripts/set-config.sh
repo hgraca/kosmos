@@ -48,4 +48,10 @@ sed \
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap forgejo-config --from-file=app.ini="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
+# A subPath mount is not refreshed in a running pod, so a changed app.ini only
+# takes effect after a restart.
+if kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get deployment forgejo >/dev/null 2>&1; then
+    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart deployment/forgejo >/dev/null
+fi
+
 echo "Added Forgejo config"

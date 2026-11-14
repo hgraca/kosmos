@@ -25,8 +25,11 @@ done
 if ! grep -Fq 'realms/kosmos/.well-known/openid-configuration' "$bootstrap"; then
   fail "the discovery URL must target the kosmos realm"
 fi
-if ! grep -Fq 'openid email profile groups' "$bootstrap"; then
-  fail "the groups scope must be requested"
+if ! grep -Fq 'openid email profile' "$bootstrap"; then
+  fail "the openid, email and profile scopes must be requested"
+fi
+if grep -Fq 'groups' <<<"$(grep -- '--scopes' "$bootstrap")"; then
+  fail "groups is not a Keycloak client scope; the client mapper carries the claim"
 fi
 
 echo "      - checking registration is idempotent"
@@ -35,6 +38,9 @@ if ! grep -Fq 'admin auth list' "$bootstrap"; then
 fi
 if ! grep -Fq 'already exists' "$bootstrap"; then
   fail "register-oidc.sh must treat an existing source as success, not a failure"
+fi
+if ! grep -Fq 'update-oauth' "$bootstrap"; then
+  fail "register-oidc.sh must converge an existing source with update-oauth"
 fi
 
 echo "      - checking app.ini disables local accounts"
@@ -47,8 +53,8 @@ fi
 if ! grep -Fq 'ENABLE_AUTO_REGISTRATION = true' "$template"; then
   fail "app.ini must auto-register OIDC users"
 fi
-if ! grep -Fq 'OPENID_CONNECT_SCOPES = openid email profile groups' "$template"; then
-  fail "app.ini must request the groups scope"
+if ! grep -Fq 'OPENID_CONNECT_SCOPES = openid email profile' "$template"; then
+  fail "app.ini must request the openid, email and profile scopes"
 fi
 
 echo "      - checking the database is the shared postgres instance"
