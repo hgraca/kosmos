@@ -22,3 +22,7 @@ CLAUDE.md
 src/Ai/issue/
 mcp.json
 ###< ai ###
+
+# >>> DEVBOT - module memory
+.agents/memory/active/modules/
+# <<< DEVBOT - module memory
