@@ -62,8 +62,8 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 required_urls=(
-  'https://kosmos.local'
-  'https://authentik.kosmos.local'
+  'https://keycloak.kosmos.local'
+  'https://forgejo.kosmos.local'
   'https://traefik.kosmos.local/dashboard/'
 )
 
@@ -90,17 +90,7 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
   KOSMOS_NAMESPACE="kosmos" \
-  WORDPRESS_ADMIN_USER="wp-admin-user" \
-  WORDPRESS_ADMIN_PASSWORD="wp-admin-pass" \
-  WORDPRESS_DB_USER="wp-db-user" \
-  WORDPRESS_DB_PASSWORD="wp-db-pass" \
-  WORDPRESS_VALKEY_USERNAME="wp-valkey-user" \
-  WORDPRESS_VALKEY_PASSWORD="wp-valkey-pass" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
-  AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user" \
-  AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass" \
-  AUTHENTIK_BOOTSTRAP_EMAIL="admin@authentik.local" \
-  AUTHENTIK_BOOTSTRAP_PASSWORD="CHANGE_ME_AUTHENTIK_BOOTSTRAP_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -140,7 +130,7 @@ fi
 echo "      - checking URLs section appears before credentials table in output"
 
 # Find the line number of the first URL and the header row
-first_url_line="$(grep -n 'https://kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
+first_url_line="$(grep -n 'https://keycloak\.kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 header_line="$(grep -in 'application.*credential.*username.*password' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 
 if [ -z "$first_url_line" ]; then

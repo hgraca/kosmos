@@ -6,9 +6,8 @@ Image: `postgres:17.6` (PostgreSQL licence)
 
 ## Role in the Kosmos stack
 
-One instance, one database and one role per consumer. It replaces the private
-PostgreSQL that Authentik used to ship, and it is what MariaDB was not: a
-database with consumers that still exist.
+One instance, one database and one role per consumer. It is the platform's only
+relational database now that the per-app PostgreSQL and MariaDB are gone.
 
 | Consumer | Database | Role     |
 | -------- | -------- | -------- |

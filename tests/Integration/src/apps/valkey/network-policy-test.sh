@@ -47,28 +47,4 @@ if ! grep -Eq '^[[:space:]]*-[[:space:]]*Egress([[:space:]]|$)' "$NETWORK_POLICY
   fail "Default deny NetworkPolicy is missing Egress policyType — both Ingress and Egress must be denied by default"
 fi
 
-# ─── Test 4: Authentik ingress allow rule ────────────────────────────────────
-
-echo "      - checking ingress allow rule from authentik pods"
-
-if ! grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*authentik([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy must allow ingress from app.kubernetes.io/name: authentik pods — Authentik uses Valkey for session storage"
-fi
-
-# ─── Test 5: WordPress ingress allow rule ────────────────────────────────────
-
-echo "      - checking ingress allow rule from wordpress pods"
-
-if ! grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*wordpress([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy must allow ingress from app.kubernetes.io/name: wordpress pods — WordPress uses Valkey for object caching"
-fi
-
-# ─── Test 6: port 6379 allowed ───────────────────────────────────────────────
-
-echo "      - checking port 6379 is allowed (Valkey/Redis protocol)"
-
-if ! grep -Eq 'port:[[:space:]]*6379([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy must allow port 6379 — Valkey/Redis protocol port for cache and session connections"
-fi
-
 echo "    - valkey network-policy.yaml configuration is valid"
