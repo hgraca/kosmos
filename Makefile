@@ -1,5 +1,6 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 .PHONY: reset up wait-ready test integration e2e down purge apply seed info creds \
+	host-dns host-dns-check \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
@@ -166,6 +167,15 @@ endif
 	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "Kosmos configs applied\n"
 	$(MAKE) creds
+
+host-dns:
+	@printf "Teaching the host to resolve *.kosmos.local needs root, so run:\n"
+	@printf "  sudo bash scripts/install-host-dns.sh\n"
+	@printf "\nCurrent state:\n"
+	@bash scripts/check-host-dns.sh || true
+
+host-dns-check:
+	@bash scripts/check-host-dns.sh
 
 info:
 	echo "======"
