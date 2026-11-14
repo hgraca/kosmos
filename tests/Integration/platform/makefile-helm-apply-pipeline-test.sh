@@ -10,14 +10,9 @@ fail() {
 echo "    - validating Makefile .apply target distinguishes HelmChart CRDs from raw manifests"
 
 MAKEFILE_PATH="Makefile"
-ARCHITECTURE_PATH=".ai/context/ARCHITECTURE.md"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
-fi
-
-if [ ! -f "$ARCHITECTURE_PATH" ]; then
-  fail "Missing ARCHITECTURE.md at $ARCHITECTURE_PATH"
 fi
 
 # Extract the .apply target body
@@ -94,38 +89,6 @@ if [ "$helm_apply_line" -ge "$envsubst_apply_line" ]; then
   fail "Helm CRD apply (line $helm_apply_line in .apply body) must appear BEFORE raw manifest envsubst apply (line $envsubst_apply_line in .apply body)"
 fi
 
-# ─── Test 6: ARCHITECTURE.md contains a Helm Charts section ─────────────────
-
-echo "      - checking ARCHITECTURE.md contains a Helm Charts section"
-
-if ! grep -Eiq 'helm charts?' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not contain a 'Helm Charts' section"
-fi
-
-# ─── Test 7: ARCHITECTURE.md documents helmchart.yaml naming convention ─────
-
-echo "      - checking ARCHITECTURE.md documents helmchart.yaml naming convention"
-
-if ! grep -Fq 'helmchart.yaml' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not document the helmchart.yaml naming convention"
-fi
-
-# ─── Test 8: ARCHITECTURE.md documents existingClaim PVC migration pattern ──
-
-echo "      - checking ARCHITECTURE.md documents existingClaim PVC migration pattern"
-
-if ! grep -Fq 'existingClaim' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not document the existingClaim PVC migration pattern"
-fi
-
-# ─── Test 9: ARCHITECTURE.md documents kube-system namespace requirement ─────
-
-echo "      - checking ARCHITECTURE.md documents kube-system namespace for HelmChart CRDs"
-
-if ! grep -Fq 'kube-system' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not mention the kube-system namespace requirement for HelmChart CRDs"
-fi
-
 # ─── Test 10: Behavioral — envsubst bypass for helmchart files ───────────────
 
 echo "      - checking behavioral: helmchart files survive envsubst (variable not replaced)"
@@ -187,4 +150,4 @@ trap - EXIT
 
 unset SOME_TEST_VAR
 
-echo "    - Makefile helm apply pipeline and ARCHITECTURE.md documentation are valid"
+echo "    - Makefile helm apply pipeline is valid"

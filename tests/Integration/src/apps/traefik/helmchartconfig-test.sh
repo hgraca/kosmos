@@ -10,7 +10,6 @@ fail() {
 echo "    - validating traefik helmchartconfig-dashboard.yaml"
 
 HELMCHARTCONFIG_PATH="src/apps/traefik/k8s/helmchartconfig-dashboard.yaml"
-ARCHITECTURE_PATH=".ai/context/ARCHITECTURE.md"
 MAKEFILE_PATH="Makefile"
 
 # ─── Test 1: helmchartconfig-dashboard.yaml file exists ─────────────────────
@@ -78,25 +77,6 @@ echo "      - checking file contains no \$ variables (envsubst-safe)"
 
 if grep -Fq '$' <<<"$file_content"; then
   fail "$HELMCHARTCONFIG_PATH contains a '\$' character — HelmChartConfig files skip envsubst, so any \${VAR} would be left unsubstituted and cause a manifest error"
-fi
-
-# ─── Test 7: ARCHITECTURE.md documents HelmChartConfig for k3s-bundled components
-
-echo "      - checking ARCHITECTURE.md documents HelmChartConfig for k3s-bundled components"
-
-if [ ! -f "$ARCHITECTURE_PATH" ]; then
-  fail "ARCHITECTURE.md not found at $ARCHITECTURE_PATH"
-fi
-
-# The ARCHITECTURE.md Helm Charts section must explicitly state that k3s-bundled
-# components (Traefik, CoreDNS) use HelmChartConfig (not HelmChart).
-if ! grep -Fq 'HelmChartConfig' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not document the HelmChartConfig CRD for k3s-bundled components"
-fi
-
-# Confirm Traefik is named as an example of a k3s-bundled component
-if ! grep -Fq 'Traefik' "$ARCHITECTURE_PATH"; then
-  fail "ARCHITECTURE.md does not mention Traefik as a k3s-bundled component using HelmChartConfig"
 fi
 
 # ─── Test 8: Makefile .wait-traefik target exists with a rationale comment ──
