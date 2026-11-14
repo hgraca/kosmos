@@ -8,6 +8,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-kosmos-sso-errors@kubernetescrd,kosmos-kosmos-sso@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

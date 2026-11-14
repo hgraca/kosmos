@@ -82,6 +82,30 @@
         "email",
         "groups"
       ]
+    },
+    {
+      "clientId": "oauth2-proxy",
+      "name": "Admin panels",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "__OAUTH2_PROXY_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://garage.kosmos.local/oauth2/callback",
+        "https://traefik.kosmos.local/oauth2/callback"
+      ],
+      "webOrigins": [
+        "https://garage.kosmos.local",
+        "https://traefik.kosmos.local"
+      ],
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "groups",
+        "roles"
+      ]
     }
   ],
   "clientScopes": [

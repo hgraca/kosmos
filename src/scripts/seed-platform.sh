@@ -157,6 +157,30 @@ else
     echo "WARN: could not reach the Keycloak admin API; account console scopes not reconciled" >&2
 fi
 
+# --- 3d. the oauth2-proxy client, for the admin panels ---------------------
+#
+# Confidential, one redirect URI per protected host. The realm template carries
+# it too; this reconciles a realm that was imported before it existed.
+if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
+    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" '{
+        clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
+        protocol: "openid-connect", publicClient: false, secret: $secret,
+        standardFlowEnabled: true, directAccessGrantsEnabled: false,
+        redirectUris: ["https://garage.kosmos.local/oauth2/callback",
+                       "https://traefik.kosmos.local/oauth2/callback"],
+        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
+        defaultClientScopes: ["profile", "email", "groups", "roles"]
+    }')"
+    panel_id="$(kc "${KADMIN}/clients?clientId=oauth2-proxy" | jq -r '.[0].id // empty')"
+    if [ -z "${panel_id}" ]; then
+        kc -X POST "${KADMIN}/clients" -o /dev/null -d "${panel_body}"
+        echo "    created the oauth2-proxy client"
+    else
+        kc -X PUT "${KADMIN}/clients/${panel_id}" -o /dev/null -d "${panel_body}"
+        echo "    oauth2-proxy client current"
+    fi
+fi
+
 # --- 4. the public OAuth2 application Decap signs in with -------------------
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
 if [ -z "${app_json}" ]; then
