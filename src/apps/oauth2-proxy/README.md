@@ -3,7 +3,7 @@
 Puts the platform's admin surfaces behind Keycloak: Traefik's dashboard and the
 Garage Web UI answer only to members of the `kosmos-admins` group.
 
-Image: `quay.io/oauth2-proxy/oauth2-proxy:v7.6.0` (MIT)
+Image: `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` (MIT)
 
 ## How it works
 

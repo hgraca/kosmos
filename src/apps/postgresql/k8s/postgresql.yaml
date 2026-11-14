@@ -64,7 +64,7 @@ spec:
               mountPath: /var/lib/postgresql/data
       containers:
         - name: postgresql
-          image: postgres:17.6
+          image: postgres:17.12
           imagePullPolicy: IfNotPresent
           ports:
             - name: postgres

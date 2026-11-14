@@ -2,7 +2,7 @@
 
 Shared PostgreSQL instance for the apps that need a relational database.
 
-Image: `postgres:17.6` (PostgreSQL licence)
+Image: `postgres:17.12` (PostgreSQL licence)
 
 ## Role in the Kosmos stack
 

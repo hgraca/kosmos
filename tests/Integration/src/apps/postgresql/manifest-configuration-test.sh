@@ -19,8 +19,8 @@ for file in "$WORKLOAD" "$STORAGE"; do
 done
 
 echo "      - checking the image is pinned"
-if ! grep -Fq 'image: postgres:17.6' "$WORKLOAD"; then
-  fail "postgresql must run the pinned postgres:17.6 image"
+if ! grep -Eq 'image:[[:space:]]*postgres:17\.[0-9]+([[:space:]]|$)' "$WORKLOAD"; then
+  fail "postgresql must run an explicitly pinned postgres 17.x image — a floating tag moves the data store under the cluster"
 fi
 
 echo "      - checking the superuser password comes from a secret"
