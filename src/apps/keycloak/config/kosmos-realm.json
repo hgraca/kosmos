@@ -1,0 +1,61 @@
+{
+  "realm": "kosmos",
+  "enabled": true,
+  "displayName": "Kosmos",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "groups": [{ "name": "kosmos-admins" }, { "name": "kosmos-users" }],
+  "users": [
+    {
+      "username": "__ADMIN_USERNAME__",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "__ADMIN_EMAIL__",
+      "firstName": "Kosmos",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__ADMIN_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "groups": ["/kosmos-admins"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "forgejo",
+      "name": "Forgejo",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "__FORGEJO_OIDC_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://forgejo.kosmos.local/user/oauth2/keycloak/callback"
+      ],
+      "webOrigins": ["https://forgejo.kosmos.local"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

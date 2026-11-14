@@ -97,6 +97,9 @@ user2_password="${AUTHENTIK_USER2_PASSWORD:-}"
 postgresql_username="$(value_or_fallback "$(get_secret_value "postgresql-credentials" "user")" "postgres")"
 postgresql_password="$(value_or_fallback "$(get_secret_value "postgresql-credentials" "password")" "${POSTGRESQL_PASSWORD:-}")"
 
+keycloak_admin_username="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "username")" "${KEYCLOAK_ADMIN_USERNAME:-}")"
+keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "password")" "${KEYCLOAK_ADMIN_PASSWORD:-}")"
+
 garage_admin_token_secret_name="garage-credentials"
 garage_admin_token_secret_exists="false"
 if secret_exists "$garage_admin_token_secret_name"; then
@@ -147,6 +150,7 @@ printf 'Service URLs:\n'
 printf '  WordPress:         https://kosmos.local\n'
 printf '  Authentik:         https://authentik.kosmos.local\n'
 printf '  Garage Web UI:     https://garage.kosmos.local\n'
+printf '  Keycloak:          https://keycloak.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
@@ -160,6 +164,7 @@ print_row "WordPress" "OIDC Client ID" "$wordpress_oidc_client_id" "<set in secr
 print_row "WordPress" "OIDC Client Secret" "<set in secret>" "$wordpress_oidc_client_secret"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
+print_row "Keycloak" "Admin" "$keycloak_admin_username" "$keycloak_admin_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
 print_row "Authentik" "User 1" "$user1_email" "$user1_password"
