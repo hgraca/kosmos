@@ -43,7 +43,7 @@ echo "      - checking the CMS points at the platform's forge"
 if ! grep -Fq 'name: forgejo' "$ROOT/site/public/admin/config.yml"; then
   fail "Decap must use the forgejo backend"
 fi
-if ! grep -Fq 'forgejo.kosmos.local' "$ROOT/site/public/admin/config.yml"; then
+if ! grep -Fq 'git.kosmos.local' "$ROOT/site/public/admin/config.yml"; then
   fail "Decap must point at the platform's Forgejo"
 fi
 

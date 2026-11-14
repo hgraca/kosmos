@@ -16,7 +16,7 @@ the CoreDNS hosts block (the discovery URL is the public Keycloak host):
 
 ```
 forgejo admin auth add-oauth --provider openidConnect \
-  --auto-discover-url https://keycloak.kosmos.local/realms/kosmos/.well-known/openid-configuration \
+  --auto-discover-url https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration \
   --scopes "openid email profile" \
   --group-claim-name groups --admin-group kosmos-admins
 ```
@@ -35,7 +35,7 @@ does not. A re-apply is therefore safe and idempotent.
 The issuer must be the public URL, so the token exchange goes out through
 Traefik (egress to `kube-system:443`) rather than to the Keycloak Service. The
 pod trusts the local CA through `SSL_CERT_FILE`, mounted from the `mkcert-ca`
-ConfigMap. In-cluster name resolution of `keycloak.kosmos.local` comes from the
+ConfigMap. In-cluster name resolution of `auth.kosmos.local` comes from the
 CoreDNS custom block that `make apply` builds from the Ingresses.
 
 ## Configuration
@@ -63,9 +63,9 @@ Git over SSH is served by Forgejo itself (`START_SSH_SERVER`), listening on 22 i
 the pod and advertised as port **2222**:
 
 ```sh
-git clone ssh://git@forgejo.kosmos.local:2222/<owner>/<repo>.git
-# or, with the port in ~/.ssh/config for forgejo.kosmos.local: Port 2222
-git clone git@forgejo.kosmos.local:<owner>/<repo>.git
+git clone ssh://git@git.kosmos.local:2222/<owner>/<repo>.git
+# or, with the port in ~/.ssh/config for git.kosmos.local: Port 2222
+git clone git@git.kosmos.local:<owner>/<repo>.git
 ```
 
 The host keys live in `/data/ssh` on the data volume, so they survive a pod

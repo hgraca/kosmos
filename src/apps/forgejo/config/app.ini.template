@@ -5,13 +5,13 @@ RUN_MODE = prod
 
 [server]
 PROTOCOL = http
-DOMAIN = forgejo.kosmos.local
-ROOT_URL = https://forgejo.kosmos.local/
+DOMAIN = git.kosmos.local
+ROOT_URL = https://git.kosmos.local/
 HTTP_PORT = 3000
 START_SSH_SERVER = true
 SSH_LISTEN_PORT = 22
 SSH_PORT = 2222
-SSH_DOMAIN = forgejo.kosmos.local
+SSH_DOMAIN = git.kosmos.local
 LFS_START_SERVER = true
 LFS_JWT_SECRET = __LFS_JWT_SECRET__
 OFFLINE_MODE = true

@@ -20,6 +20,8 @@ ifneq (,$(wildcard .env))
 endif
 
 KOSMOS_NAMESPACE ?= kosmos
+# dev | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
+KOSMOS_ENV ?= dev
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 
 # The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
@@ -57,6 +59,14 @@ up:
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
 	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
+	# Images built on the host do not survive a purge: the cluster's image store
+	# goes with it, so every app that ships a build script is re-imported here.
+	for app_dir in src/apps/*/; do \
+		app="$${app_dir#src/apps/}"; app="$${app%/}"; \
+		if [ -x "src/apps/$$app/scripts/build-image.sh" ]; then \
+			src/apps/$$app/scripts/build-image.sh; \
+		fi; \
+	done
 	@printf "Cluster is up and all services are ready\n"
 
 .wait-traefik:
@@ -143,6 +153,7 @@ ifeq ($(strip $(APP)),)
 		app="$${app%/k8s}"; \
 		if [ "$$app" = "_template" ]; then continue; fi; \
 		if [ -f "src/apps/$$app/DISABLED" ]; then continue; fi; \
+		if [ -f "src/apps/$$app/ENVIRONMENTS" ] && ! grep -qw "$(KOSMOS_ENV)" "src/apps/$$app/ENVIRONMENTS"; then continue; fi; \
 		$(MAKE) .apply APP="$$app"; \
 	done
 else

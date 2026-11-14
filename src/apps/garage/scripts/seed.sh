@@ -19,6 +19,12 @@ fail() {
 # Wait for Garage pod to be Running (Initialized) so we can exec into it.
 # We wait for Running, not Ready, because the readiness probe (/health) returns
 # 503 until layout is applied — creating a chicken-and-egg dependency.
+# The StatefulSet was applied in the same pass, so the pod may not exist yet;
+# a wait on a missing pod fails immediately instead of waiting.
+for _ in $(seq 1 60); do
+  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get pod garage-0 >/dev/null 2>&1 && break
+  sleep 2
+done
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" \
   wait --for=jsonpath='{.status.phase}'=Running pod/garage-0 --timeout=120s >/dev/null
 

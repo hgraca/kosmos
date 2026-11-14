@@ -53,7 +53,7 @@ spec:
               protocol: TCP
           env:
             - name: FORGEJO_URL
-              value: https://forgejo.kosmos.local
+              value: https://git.kosmos.local
             - name: DATA_DIR
               value: /data
             - name: SYNC_INTERVAL_SECONDS

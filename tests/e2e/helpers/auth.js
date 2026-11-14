@@ -43,13 +43,13 @@ async function loginViaKeycloak(page, user, options = {}) {
 
   // The browser is now on the identity provider: a different origin, so this
   // also proves the OIDC redirect and the locally-trusted TLS chain.
-  await expect(page).toHaveURL(/keycloak\.kosmos\.local\/realms\/kosmos\//);
+  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//);
 
   await page.fill('#username', user.username);
   await page.fill('#password', user.password);
   await page.click('#kc-login');
 
-  await expect(page).toHaveURL(/forgejo\.kosmos\.local/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/git\.kosmos\.local/, { timeout: 30_000 });
 }
 
 /**
@@ -58,7 +58,7 @@ async function loginViaKeycloak(page, user, options = {}) {
  */
 async function expectSignedIn(page) {
   await page.goto('/user/login');
-  await expect(page).toHaveURL(/forgejo\.kosmos\.local\/$/);
+  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
 }
 
 module.exports = { credentials, loginViaKeycloak, expectSignedIn };

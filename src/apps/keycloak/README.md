@@ -33,12 +33,12 @@ rewrite a live realm.
 
 Secrets reach the pod as `keycloak-db-credentials` and
 `keycloak-bootstrap-credentials`. `KEYCLOAK_HOSTNAME` is not configurable on
-purpose: the issuer must be `https://keycloak.kosmos.local` so tokens carry the
+purpose: the issuer must be `https://auth.kosmos.local` so tokens carry the
 same `iss` that clients validate.
 
 ## Routing
 
-`https://keycloak.kosmos.local` through Traefik (`KC_HOSTNAME` +
+`https://auth.kosmos.local` through Traefik (`KC_HOSTNAME` +
 `KC_PROXY_HEADERS=xforwarded`). The host machine needs the matching `/etc/hosts`
 entry — the in-cluster CoreDNS block is built from the Ingress automatically, but
 the browser resolves through the host file.

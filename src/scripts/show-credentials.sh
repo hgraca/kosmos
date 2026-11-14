@@ -94,8 +94,8 @@ fi
 printf 'Service URLs:\n'
 
 printf '  Garage Web UI:     https://garage.kosmos.local\n'
-printf '  Keycloak:          https://keycloak.kosmos.local\n'
-printf '  Forgejo:           https://forgejo.kosmos.local\n'
+printf '  Keycloak:          https://auth.kosmos.local\n'
+printf '  Forgejo:           https://git.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"

@@ -13,10 +13,19 @@ const run = promisify(execFile);
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
-const FORGEJO = process.env.FORGEJO_URL || 'https://forgejo.kosmos.local';
+const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
 const TOKEN = process.env.SYNC_TOKEN || '';
 const TOKEN_USER = process.env.SYNC_USER || 'seed-bootstrap';
-const USERS = (process.env.USERS || '').split(' ').filter(Boolean);
+// "<user>=<slug>" pairs: the slug is the hostname, the user is the directory.
+const SITES = new Map(
+  (process.env.USERS || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((pair) => {
+      const [user, slug] = pair.split('=');
+      return [slug || user, user];
+    }),
+);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 
 const MIME = {
@@ -64,7 +73,7 @@ async function syncUser(user) {
 }
 
 async function syncAll() {
-  for (const user of USERS) {
+  for (const user of SITES.values()) {
     try {
       await syncUser(user);
     } catch (error) {
@@ -90,7 +99,6 @@ function resolveFile(root, requestPath) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  const [, user, ...rest] = url.pathname.split('/');
 
   if (url.pathname === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' });
@@ -98,15 +106,20 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (!USERS.includes(user)) {
+  // <slug>.kosmos.local -> that user's build. The host is the site's identity;
+  // the path is the file inside it.
+  const host = (req.headers.host || '').split(':')[0].toLowerCase();
+  const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
+  const user = SITES.get(slug);
+  if (!user) {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('no such site');
     return;
   }
 
   const root = path.resolve(DATA_DIR, user, 'repo', 'dist');
-  const relative = rest.length === 0 || rest.join('/') === '' ? 'index.html' : rest.join('/');
-  const file = resolveFile(root, relative.startsWith('/') ? relative.slice(1) : relative);
+  const relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+  const file = resolveFile(root, relative);
 
   if (!file) {
     res.writeHead(404, { 'content-type': 'text/plain' });
@@ -119,7 +132,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[sites] listening on ${PORT} for: ${USERS.join(', ') || '<nobody yet>'}`);
+  console.log(`[sites] listening on ${PORT} for: ${[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`).join(', ') || '<nobody yet>'}`);
   syncAll();
   setInterval(syncAll, INTERVAL_MS).unref();
 });

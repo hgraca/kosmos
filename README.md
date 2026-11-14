@@ -35,7 +35,7 @@ Pods inside k3s cannot resolve `*.kosmos.local` hostnames because those records 
 During `make apply`, after all apps are deployed, the script `src/apps/coredns/scripts/set-coredns-hosts.sh` runs automatically. It:
 
 1. Discovers the Traefik reverse proxy's ClusterIP
-2. Discovers all Ingress hostnames across the cluster (e.g., `keycloak.kosmos.local`, `forgejo.kosmos.local`)
+2. Discovers all Ingress hostnames across the cluster (e.g., `auth.kosmos.local`, `git.kosmos.local`)
 3. Generates a CoreDNS server block mapping every hostname to Traefik's ClusterIP
 4. Writes it to a `coredns-custom` ConfigMap in `kube-system`
 5. Restarts CoreDNS to pick up the changes
@@ -46,4 +46,4 @@ Adding a new app with an Ingress resource automatically gets DNS coverage on the
 
 ### Why this is needed
 
-Forgejo's OIDC integration needs to call Keycloak's token endpoint at `https://keycloak.kosmos.local/`. The JWT `iss` claim must match this public URL exactly, so the call must go through Traefik's HTTPS ingress — not directly to the Keycloak service. Without CoreDNS custom config, the hostname wouldn't resolve inside the cluster.
+Forgejo's OIDC integration needs to call Keycloak's token endpoint at `https://auth.kosmos.local/`. The JWT `iss` claim must match this public URL exactly, so the call must go through Traefik's HTTPS ingress — not directly to the Keycloak service. Without CoreDNS custom config, the hostname wouldn't resolve inside the cluster.

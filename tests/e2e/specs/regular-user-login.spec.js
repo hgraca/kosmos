@@ -6,7 +6,7 @@ const { credentials, loginViaKeycloak, expectSignedIn } = require('../helpers/au
 test('regular user signs in through keycloak and is denied administration', async ({ page }) => {
   await loginViaKeycloak(page, credentials('user'));
 
-  await expect(page).toHaveURL(/forgejo\.kosmos\.local\/$/);
+  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
   await expect(page.locator('body')).not.toContainText('There was an error processing the authorization request');
 
   await expectSignedIn(page);

@@ -46,8 +46,8 @@ if grep -A1 -Fq 'name: KC_BOOTSTRAP_ADMIN_PASSWORD' "$WORKLOAD" | grep -Fq 'valu
 fi
 
 echo "      - checking the issuer stays the public URL"
-if ! grep -Fq 'value: https://keycloak.kosmos.local' "$WORKLOAD"; then
-  fail "KC_HOSTNAME must be https://keycloak.kosmos.local so the iss claim matches"
+if ! grep -Fq 'value: https://auth.kosmos.local' "$WORKLOAD"; then
+  fail "KC_HOSTNAME must be https://auth.kosmos.local so the iss claim matches"
 fi
 if ! grep -Fq 'value: xforwarded' "$WORKLOAD"; then
   fail "KC_PROXY_HEADERS must be xforwarded behind Traefik"
@@ -78,8 +78,8 @@ if ! grep -Fq 'cpu: 1000m' "$WORKLOAD" || ! grep -Fq 'memory: 1Gi' "$WORKLOAD"; 
 fi
 
 echo "      - checking the ingress"
-if ! grep -Fq 'host: keycloak.kosmos.local' "$INGRESS"; then
-  fail "ingress must route keycloak.kosmos.local"
+if ! grep -Fq 'host: auth.kosmos.local' "$INGRESS"; then
+  fail "ingress must route auth.kosmos.local"
 fi
 if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then
   fail "ingress must use the traefik class"

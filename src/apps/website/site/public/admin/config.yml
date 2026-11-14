@@ -15,7 +15,7 @@ backend:
   # (redirect URI https://kosmos.local/admin/). Not a secret, so it is committed;
   # the seed regenerates it and rewrites this file.
   app_id: __WEBSITE_OAUTH_APP_ID__
-  api_root: https://forgejo.kosmos.local/api/v1
+  api_root: https://git.kosmos.local/api/v1
 
 media_folder: src/content/pages
 public_folder: /images

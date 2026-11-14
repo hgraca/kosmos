@@ -4,13 +4,13 @@
 const { test, expect } = require('@playwright/test');
 const { credentials } = require('../helpers/auth');
 
-// The config's baseURL is Forgejo; the sites live on the main hostname.
-const SITE_BASE = 'https://kosmos.local';
-const FORGEJO_ADMIN = 'https://forgejo.kosmos.local/admin';
+// Every user's site answers on their own hostname: the email local part,
+// sluggified. The config's baseURL is Forgejo, so these are absolute.
+const FORGEJO_ADMIN = 'https://git.kosmos.local/admin';
 
 // Decap opens its OAuth flow in a popup: Keycloak's form, then Forgejo's consent.
-async function loginToCms(page, user, sitePath) {
-  await page.goto(`${SITE_BASE}${sitePath}/admin/`);
+async function loginToCms(page, user, siteHost) {
+  await page.goto(`https://${siteHost}/admin/`);
 
   // The forgejo backend may open a popup or redirect in place; accept either.
   const popupPromise = page.waitForEvent('popup', { timeout: 8_000 }).catch(() => null);
@@ -44,14 +44,14 @@ async function loginToCms(page, user, sitePath) {
 }
 
 test('admin signs in to the cms and reaches forgejo administration', async ({ page }) => {
-  await loginToCms(page, credentials('admin'), '/kosmos-admin');
+  await loginToCms(page, credentials('admin'), 'admin.kosmos.local');
 
   const response = await page.goto(FORGEJO_ADMIN);
   expect(response.status()).toBe(200);
 });
 
 test('regular user signs in to their own cms and is denied forgejo administration', async ({ page }) => {
-  await loginToCms(page, credentials('user'), '/user1');
+  await loginToCms(page, credentials('user'), 'user1.kosmos.local');
 
   const response = await page.goto(FORGEJO_ADMIN);
   expect(response.status()).toBe(403);

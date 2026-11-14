@@ -9,7 +9,7 @@
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
-FORGEJO_URL="${FORGEJO_URL:-https://forgejo.kosmos.local}"
+FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
 TEMPLATE_DIR="src/apps/website/site"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
@@ -62,6 +62,13 @@ if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
     fail "could not read the realm's users"
 fi
 
+# my.username@kosmos.local -> my-username: the local part, lowercased and
+# reduced to letters, digits and dashes.
+slugify_user() {
+    local local_part="${1%@*}"
+    printf '%s' "${local_part}" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
+}
+
 echo "==> Accounts"
 while IFS=$'\t' read -r username email subject; do
     [ -n "${username}" ] || continue
@@ -77,8 +84,13 @@ while IFS=$'\t' read -r username email subject; do
     esac
 done < <(jq -r '.[] | "\(.username)\t\(.email)\t\(.id)"' <<<"${users_json}")
 
+# slug per user, used for the hostname, the admin URL and the redirect URI
+slugs="$(jq -r '.[] | "\(.username)\t\(.email)"' <<<"${users_json}" | while IFS=$'\t' read -r user email; do
+    printf '%s\t%s\n' "${user}" "$(slugify_user "${email}")"
+done)"
+redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
+
 # --- 4. the public OAuth2 application Decap signs in with -------------------
-redirects="$(jq -r '[.[] | "https://kosmos.local/\(.username)/admin/"] | join(",")' <<<"${users_json}")"
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
 if [ -z "${app_json}" ]; then
     app_json="$(api -X POST "${FORGEJO_URL}/api/v1/user/applications/oauth2" \
@@ -137,18 +149,18 @@ done
     printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: sites-users\n  namespace: %s\n' "${KOSMOS_NAMESPACE}"
     printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'
     printf 'spec:\n  ingressClassName: traefik\n  rules:\n'
-    for username in $(jq -r '.[].username' <<<"${users_json}"); do
-        printf '    - host: kosmos.local\n      http:\n        paths:\n'
-        printf '          - path: /%s\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n' "${username}"
-    done
+    while IFS=$'\t' read -r user slug; do
+        printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${slug}"
+        printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
+    done <<<"${slugs}"
 } | "${KUBECTL[@]}" apply -f - >/dev/null
-echo "==> ingress rules for $(jq -r '[.[].username] | join(", ")' <<<"${users_json}")"
+echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}")"
 
 # --- 6. hand the sync token and the user list to the sites app --------------
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
     --from-literal=token="${TOKEN}" \
     --from-literal=username=seed-bootstrap \
-    --from-literal=users="$(jq -r '[.[].username] | join(" ")' <<<"${users_json}")" \
+    --from-literal=users="$(awk '{printf "%s=%s ", $1, $2}' <<<"${slugs}")" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "==> sites-sync secret updated"
 

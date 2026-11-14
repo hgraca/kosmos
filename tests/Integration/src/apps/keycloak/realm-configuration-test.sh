@@ -51,7 +51,7 @@ fi
 if [ "$(jq -r '.clients[0].publicClient' "$REALM")" != "false" ]; then
   fail "the forgejo client must be confidential"
 fi
-if [ "$(jq -r '.clients[0].redirectUris | index("https://forgejo.kosmos.local/user/oauth2/keycloak/callback") // empty' "$REALM")" = "" ]; then
+if [ "$(jq -r '.clients[0].redirectUris | index("https://git.kosmos.local/user/oauth2/keycloak/callback") // empty' "$REALM")" = "" ]; then
   fail "the forgejo redirect URI is missing"
 fi
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups") | .protocolMappers[]? | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then

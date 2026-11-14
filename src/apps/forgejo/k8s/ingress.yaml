@@ -11,7 +11,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: forgejo.kosmos.local
+    - host: git.kosmos.local
       http:
         paths:
           - path: /

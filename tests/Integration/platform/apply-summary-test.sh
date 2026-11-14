@@ -62,8 +62,8 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 required_urls=(
-  'https://keycloak.kosmos.local'
-  'https://forgejo.kosmos.local'
+  'https://auth.kosmos.local'
+  'https://git.kosmos.local'
   'https://traefik.kosmos.local/dashboard/'
 )
 
@@ -130,7 +130,7 @@ fi
 echo "      - checking URLs section appears before credentials table in output"
 
 # Find the line number of the first URL and the header row
-first_url_line="$(grep -n 'https://keycloak\.kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
+first_url_line="$(grep -n 'https://auth\.kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 header_line="$(grep -in 'application.*credential.*username.*password' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 
 if [ -z "$first_url_line" ]; then

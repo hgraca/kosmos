@@ -8,7 +8,7 @@ test('admin signs in through keycloak and reaches site administration', async ({
   await loginViaKeycloak(page, credentials('admin'));
 
   // Landing page: the forge home, not the login page.
-  await expect(page).toHaveURL(/forgejo\.kosmos\.local\/$/);
+  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
   await expect(page.locator('body')).not.toContainText('There was an error processing the authorization request');
 
   // Session is real: the login page bounces back to the landing page.

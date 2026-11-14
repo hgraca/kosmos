@@ -63,10 +63,10 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "https://forgejo.kosmos.local/user/oauth2/keycloak/callback"
+        "https://git.kosmos.local/user/oauth2/keycloak/callback"
       ],
       "webOrigins": [
-        "https://forgejo.kosmos.local"
+        "https://git.kosmos.local"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"

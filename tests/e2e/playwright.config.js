@@ -12,7 +12,7 @@ module.exports = defineConfig({
   reporter: 'list',
   outputDir: '/tmp/kosmos-playwright-test-results',
   use: {
-    baseURL: 'https://forgejo.kosmos.local',
+    baseURL: 'https://git.kosmos.local',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },
@@ -21,7 +21,16 @@ module.exports = defineConfig({
       name: 'chromium',
       // The full Chromium build, not the headless shell: the shell is a
       // separate ~100MB download and is not always present on a dev machine.
-      use: { browserName: 'chromium', channel: 'chromium' },
+      use: {
+        browserName: 'chromium',
+        channel: 'chromium',
+        launchOptions: {
+          // Every *.kosmos.local name, including per-user ones, is the same
+          // ingress IP. Mapping it here keeps the suite independent of how the
+          // host resolves wildcard names.
+          args: ['--host-resolver-rules=MAP *.kosmos.local 127.0.0.2'],
+        },
+      },
     },
   ],
 });

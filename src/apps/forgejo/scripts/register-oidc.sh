@@ -23,7 +23,7 @@ done
 code=""
 for _ in $(seq 1 60); do
     code="$(curl -s -o /dev/null -w '%{http_code}' \
-        https://keycloak.kosmos.local/realms/kosmos/.well-known/openid-configuration 2>/dev/null || true)"
+        https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration 2>/dev/null || true)"
     if [ "${code}" = "200" ]; then break; fi
     sleep 5
 done
@@ -53,7 +53,7 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     --provider openidConnect \
     --key "$FORGEJO_OIDC_CLIENT_ID" \
     --secret "$FORGEJO_OIDC_CLIENT_SECRET" \
-    --auto-discover-url "https://keycloak.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
+    --auto-discover-url "https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
     --scopes "openid email profile groups" \
     --group-claim-name groups \
     --admin-group "$ADMIN_GROUP" 2>&1)"; then
