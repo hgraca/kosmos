@@ -56,9 +56,6 @@ wordpress_oidc_issuer="$(value_or_fallback "$(get_secret_value "wordpress-oidc-c
 wordpress_oidc_client_id="$(value_or_fallback "$(get_secret_value "wordpress-oidc-credentials" "clientId")" "${WORDPRESS_OIDC_CLIENT_ID:-}")"
 wordpress_oidc_client_secret="$(value_or_fallback "$(get_secret_value "wordpress-oidc-credentials" "clientSecret")" "${WORDPRESS_OIDC_CLIENT_SECRET:-}")"
 
-mariadb_root_username="root"
-mariadb_root_password="$(value_or_fallback "$(get_secret_value "mariadb-root-credentials" "root-password")" "${MARIADB_ROOT_PASSWORD:-}")"
-
 valkey_admin_username="$(value_or_fallback "$(get_secret_value "valkey-admin-credentials" "username")" "admin")"
 valkey_admin_password="$(value_or_fallback "$(get_secret_value "valkey-admin-credentials" "password")" "${VALKEY_ADMIN_PASSWORD:-}")"
 
@@ -96,33 +93,6 @@ user1_email="${AUTHENTIK_USER1_EMAIL:-}"
 user1_password="${AUTHENTIK_USER1_PASSWORD:-}"
 user2_email="${AUTHENTIK_USER2_EMAIL:-}"
 user2_password="${AUTHENTIK_USER2_PASSWORD:-}"
-
-grafana_admin_secret_name="grafana-admin-credentials"
-grafana_admin_secret_exists="false"
-if secret_exists "$grafana_admin_secret_name"; then
-  grafana_admin_secret_exists="true"
-fi
-
-grafana_admin_username_secret="$(get_secret_value "$grafana_admin_secret_name" "username")"
-grafana_admin_password_secret="$(get_secret_value "$grafana_admin_secret_name" "password")"
-grafana_admin_username_fallback="${GRAFANA_ADMIN_USER:-}"
-grafana_admin_password_fallback="${GRAFANA_ADMIN_PASSWORD:-}"
-
-if [ -n "$grafana_admin_username_secret" ]; then
-  grafana_admin_username="$grafana_admin_username_secret"
-elif [ "$grafana_admin_secret_exists" != "true" ] || is_placeholder_value "$grafana_admin_username_fallback"; then
-  grafana_admin_username="<set in secret>"
-else
-  grafana_admin_username="$grafana_admin_username_fallback"
-fi
-
-if [ -n "$grafana_admin_password_secret" ]; then
-  grafana_admin_password="$grafana_admin_password_secret"
-elif [ "$grafana_admin_secret_exists" != "true" ] || is_placeholder_value "$grafana_admin_password_fallback"; then
-  grafana_admin_password="<set in secret>"
-else
-  grafana_admin_password="$grafana_admin_password_fallback"
-fi
 
 garage_admin_token_secret_name="garage-credentials"
 garage_admin_token_secret_exists="false"
@@ -174,7 +144,6 @@ printf 'Service URLs:\n'
 printf '  WordPress:         https://kosmos.local\n'
 printf '  Authentik:         https://authentik.kosmos.local\n'
 printf '  Garage Web UI:     https://garage.kosmos.local\n'
-printf '  Grafana:           https://grafana.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
@@ -186,7 +155,6 @@ print_row "WordPress" "Valkey" "$wordpress_valkey_username" "$wordpress_valkey_p
 print_row "WordPress" "OIDC Issuer" "$wordpress_oidc_issuer" "<set in secret>"
 print_row "WordPress" "OIDC Client ID" "$wordpress_oidc_client_id" "<set in secret>"
 print_row "WordPress" "OIDC Client Secret" "<set in secret>" "$wordpress_oidc_client_secret"
-print_row "MariaDB" "root" "$mariadb_root_username" "$mariadb_root_password"
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "Authentik" "PostgreSQL" "$authentik_postgresql_username" "$authentik_postgresql_password"
 print_row "Authentik" "Bootstrap" "$authentik_bootstrap_email" "$authentik_bootstrap_password"
@@ -194,4 +162,3 @@ print_row "Authentik" "User 1" "$user1_email" "$user1_password"
 print_row "Authentik" "User 2" "$user2_email" "$user2_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 print_row "Garage UI" "Admin" "$garage_webui_username" "$garage_webui_password"
-print_row "Grafana" "Admin" "$grafana_admin_username" "$grafana_admin_password"

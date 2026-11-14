@@ -280,7 +280,7 @@ fi
 # ============================================================================
 echo "      - checking restartPolicy: Always is NOT explicitly set (omit convention for StatefulSets)"
 if grep -Eq 'restartPolicy:[[:space:]]*Always([[:space:]]|$)' "$MANIFEST"; then
-  fail "StatefulSet must NOT explicitly set restartPolicy: Always — omit it (project convention: Valkey, MariaDB, OpenBao all omit it)"
+  fail "StatefulSet must NOT explicitly set restartPolicy: Always — omit it (project convention: Valkey and OpenBao both omit it)"
 fi
 
 echo "    - garage StatefulSet manifest is valid"

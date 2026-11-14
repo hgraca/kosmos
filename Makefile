@@ -156,6 +156,7 @@ ifeq ($(strip $(APP)),)
 		app="$${app_k8s_dir#src/apps/}"; \
 		app="$${app%/k8s}"; \
 		if [ "$$app" = "_template" ]; then continue; fi; \
+		if [ -f "src/apps/$$app/DISABLED" ]; then continue; fi; \
 		$(MAKE) .apply APP="$$app"; \
 	done
 else
@@ -251,7 +252,7 @@ set-certificates-secret:
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
-	if [ "$(APP)" != "valkey" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
+	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
 set-secrets:
 	$(MAKE) .apply-app-secrets APP="$(APP)"

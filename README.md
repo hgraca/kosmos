@@ -1,4 +1,5 @@
 # Kosmos
+
 Self-hosted cloud backed by nextcloud
 
 ## Applications
@@ -11,21 +12,18 @@ Self-hosted cloud backed by nextcloud
 - [x] Authentik: SSO provider
 - [ ] NextCloud: Cloud office suite
 - [ ] Forgejo: GitHub clone
-- [ ] Coolify: PaaS, GitOps manager, alternative to Heroku 
+- [ ] Coolify: PaaS, GitOps manager, alternative to Heroku
 - [x] OpenBao: secrets management (FOSS fork of HashiCorp Vault)
-- [ ] Ofelia:  job scheduler designed for use with Docker
+- [ ] Ofelia: job scheduler designed for use with Docker
 - [ ] Mailpit:
 
 ## Infrastructure services
 
-- [x] MariaDB
 - [ ] PostgreSQL
 - [x] ValKey: Redis caching
 - [ ] Minio: S3 DB
 - [ ] Registry: Docker container registry
-- [x] vector: Logs aggregator
-- [x] Loki: Logs database
-- [x] Grafana: Logs visualizer
+- [ ] SigNoz: Logs, metrics and traces (replaces Vector, Loki and Grafana)
 
 ## Security services
 

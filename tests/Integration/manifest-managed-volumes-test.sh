@@ -13,7 +13,7 @@ fail() {
 echo "    - validating manifest managed volumes implementation"
 
 # Test that all apps with persistent storage have storage manifests or storage defined appropriately
-apps_with_storage=("mariadb" "valkey" "openbao" "wordpress")
+apps_with_storage=("valkey" "openbao" "wordpress")
 
 for app in "${apps_with_storage[@]}"; do
   echo "      - checking storage configuration for $app"

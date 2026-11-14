@@ -96,7 +96,6 @@ script_output="$({
   WORDPRESS_DB_PASSWORD="wp-db-pass" \
   WORDPRESS_VALKEY_USERNAME="wp-valkey-user" \
   WORDPRESS_VALKEY_PASSWORD="wp-valkey-pass" \
-  MARIADB_ROOT_PASSWORD="mariadb-root-pass" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
   AUTHENTIK_POSTGRESQL_USERNAME="authentik-pg-user" \
   AUTHENTIK_POSTGRESQL_PASSWORD="authentik-pg-pass" \
