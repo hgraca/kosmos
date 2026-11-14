@@ -21,9 +21,9 @@ forgejo admin auth add-oauth --provider openidConnect \
   --group-claim-name groups --admin-group kosmos-admins
 ```
 
-`groups` is **not** requested as a scope: Keycloak does not know it as a client
-scope and rejects the request. The `groups` claim comes from the client's group
-membership mapper, which applies to every token issued for the client.
+`groups` is requested like any other scope: the realm declares it as a client
+scope carrying the group-membership mapper, and the Forgejo client has it as a
+default scope. Without that, Keycloak answers `invalid_scope`.
 
 Members of the Keycloak group `kosmos-admins` become Forgejo administrators.
 Because the source lives in Forgejo's database rather than in `app.ini`, the

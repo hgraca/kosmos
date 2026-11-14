@@ -51,6 +51,20 @@ an overlay there would hide it. A custom image built with `kc.sh build` plus
 Health is served on the management port 9000 (`/health/started`, `/health/ready`,
 `/health/live`), which is not routed.
 
+## Client scopes
+
+A realm imported from JSON does **not** get Keycloak's built-in client scopes, so
+`config/kosmos-realm.json` declares the ones this platform needs: `profile`
+(`preferred_username`, full name), `email` (`email`, `email_verified`) and `groups`
+(group membership). The `forgejo` client lists all three as default scopes.
+
+Two import traps worth remembering:
+
+- Declaring `clientScopes` replaces the built-ins: anything a client requests and
+  the realm does not declare comes back as `invalid_scope`.
+- A group-membership mapper must set `claim.name` explicitly. Imported without it,
+  the mapper runs but emits no claim at all.
+
 ## Adding a client
 
 Add it to `config/kosmos-realm.json` — client id, redirect URIs, and the

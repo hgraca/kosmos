@@ -39,6 +39,11 @@ if [ "$(jq -r '.users[0].groups | index("/kosmos-admins") // empty' "$REALM")" =
   fail "the admin user must be in /kosmos-admins"
 fi
 
+echo "      - checking the regular user is a kosmos-users member"
+if [ "$(jq -r '.users[1].groups | index("/kosmos-users") // empty' "$REALM")" = "" ]; then
+  fail "the regular user must be in /kosmos-users"
+fi
+
 echo "      - checking the forgejo client contract"
 if [ "$(jq -r '.clients[0].clientId' "$REALM")" != "forgejo" ]; then
   fail "the realm must declare the forgejo client"
@@ -49,12 +54,28 @@ fi
 if [ "$(jq -r '.clients[0].redirectUris | index("https://forgejo.kosmos.local/user/oauth2/keycloak/callback") // empty' "$REALM")" = "" ]; then
   fail "the forgejo redirect URI is missing"
 fi
-if [ "$(jq -r '[.clients[0].protocolMappers[] | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then
-  fail "the forgejo client must map group membership into its tokens"
+if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups") | .protocolMappers[]? | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then
+  fail "the groups client scope must map group membership into its tokens"
 fi
 if [ "$(jq -r '.clients[0].attributes["pkce.code.challenge.method"]' "$REALM")" != "S256" ]; then
   fail "the forgejo client must require PKCE (S256)"
 fi
+
+echo "      - checking the groups client scope is declared and requested"
+if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must declare a groups client scope"
+fi
+if [ "$(jq -r '[.clientScopes[] | select(.name == "groups") | .protocolMappers[] | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then
+  fail "the groups client scope must carry the group membership mapper"
+fi
+for required in profile email groups; do
+  if [ "$(jq -r --arg n "$required" '[.clientScopes[]? | select(.name == $n)] | length' "$REALM")" -ne 1 ]; then
+    fail "the realm must declare the $required client scope"
+  fi
+  if [ "$(jq -r --arg n "$required" '.clients[0].defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
+    fail "the forgejo client must include the $required scope by default"
+  fi
+done
 
 echo "      - checking no secret is committed in the template"
 if ! grep -Fq '__FORGEJO_OIDC_CLIENT_SECRET__' "$REALM"; then

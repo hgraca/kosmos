@@ -25,11 +25,8 @@ done
 if ! grep -Fq 'realms/kosmos/.well-known/openid-configuration' "$bootstrap"; then
   fail "the discovery URL must target the kosmos realm"
 fi
-if ! grep -Fq 'openid email profile' "$bootstrap"; then
-  fail "the openid, email and profile scopes must be requested"
-fi
-if grep -Fq 'groups' <<<"$(grep -- '--scopes' "$bootstrap")"; then
-  fail "groups is not a Keycloak client scope; the client mapper carries the claim"
+if ! grep -Fq 'openid email profile groups' "$bootstrap"; then
+  fail "the groups scope must be requested — it is a client scope in the realm"
 fi
 
 echo "      - checking registration is idempotent"

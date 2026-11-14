@@ -39,7 +39,7 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     --key "$FORGEJO_OIDC_CLIENT_ID" \
     --secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --auto-discover-url "https://keycloak.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
-    --scopes "openid email profile" \
+    --scopes "openid email profile groups" \
     --group-claim-name groups \
     --admin-group "$ADMIN_GROUP" 2>&1)"; then
     if grep -Fq 'already exists' <<<"$out"; then

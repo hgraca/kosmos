@@ -7,6 +7,8 @@ KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 TEMPLATE="src/apps/keycloak/config/kosmos-realm.json"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL \
+    KEYCLOAK_REALM_ADMIN_USERNAME \
+    KEYCLOAK_USER_USERNAME KEYCLOAK_USER_PASSWORD KEYCLOAK_USER_EMAIL \
     FORGEJO_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
@@ -23,13 +25,19 @@ rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.json")"
 trap 'rm -f "$rendered"' EXIT
 
 jq \
-    --arg admin_username "$KEYCLOAK_ADMIN_USERNAME" \
+    --arg admin_username "${KEYCLOAK_REALM_ADMIN_USERNAME:-$KEYCLOAK_ADMIN_USERNAME}" \
     --arg admin_password "$KEYCLOAK_ADMIN_PASSWORD" \
     --arg admin_email "$KEYCLOAK_ADMIN_EMAIL" \
+    --arg user_username "$KEYCLOAK_USER_USERNAME" \
+    --arg user_password "$KEYCLOAK_USER_PASSWORD" \
+    --arg user_email "$KEYCLOAK_USER_EMAIL" \
     --arg forgejo_secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     '.users[0].username = $admin_username
      | .users[0].credentials[0].value = $admin_password
      | .users[0].email = $admin_email
+     | .users[1].username = $user_username
+     | .users[1].credentials[0].value = $user_password
+     | .users[1].email = $user_email
      | .clients[0].secret = $forgejo_secret' "$TEMPLATE" > "$rendered" || {
     echo "Could not render ${TEMPLATE} with jq" >&2
     exit 1
