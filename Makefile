@@ -17,14 +17,33 @@ endif
 KOSMOS_NAMESPACE ?= kosmos
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 
+# The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
+# Traefik and CoreDNS all behave exactly as they do under systemd k3s.
+K3D_CLUSTER ?= kosmos
+K3D_API_HOST ?= 127.0.0.2
+K3D_API_PORT ?= 6443
+
 reset: purge up apply test creds
 
 up:
 	@printf "\n==> Bringing cluster up\n"
-	sudo systemctl start k3s
+	mkdir -p storage/logs .kube
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then \
+		k3d cluster start "$(K3D_CLUSTER)"; \
+	else \
+		k3d cluster create "$(K3D_CLUSTER)" \
+			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \
+			--port "$(K3D_API_HOST):80:80@loadbalancer" \
+			--port "$(K3D_API_HOST):443:443@loadbalancer" \
+			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
+			--wait; \
+	fi
+	k3d kubeconfig get "$(K3D_CLUSTER)" > .kube/config
+	chmod 600 .kube/config
+	$(MAKE) .ensure-kosmos-namespace
 	@printf "Waiting for Kubernetes API and core services...\n"
 	for i in {1..60}; do kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 && break; sleep 2; done
-	kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 || (printf "K3s API did not become ready in time\n"; exit 1)
+	kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 || (printf "K3d API did not become ready in time\n"; exit 1)
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
@@ -114,22 +133,15 @@ endif
 
 down:
 	@printf "\n==> Bringing cluster down\n"
-	sudo systemctl stop k3s
-	if [ -x /usr/local/bin/k3s-killall.sh ]; then mkdir -p storage/logs && if ! sudo /usr/local/bin/k3s-killall.sh > storage/logs/k3s-killall-down.log 2>&1; then printf "k3s-killall.sh failed, check storage/logs/k3s-killall-down.log\n"; exit 1; fi; fi
-	@printf "Systemd k3s is down\n"
-	@printf "k3s-killall output saved to storage/logs/k3s-killall.log\n"
-	if command -v k3d >/dev/null 2>&1; then k3d cluster delete kosmos-local >/dev/null 2>&1 || true; fi
-	ids="$$(docker ps -aq --filter 'name=^k3d-kosmos-local-')"; if [ -n "$$ids" ]; then docker rm -f $$ids >/dev/null 2>&1 || true; fi
-	docker rm -f registry >/dev/null 2>&1 || true
-	@printf "Project cluster and related runtimes are down\n"
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster stop "$(K3D_CLUSTER)"; fi
+	@printf "Cluster %s is stopped; state is kept for the next 'make up'\n" "$(K3D_CLUSTER)"
 
 purge:
 	@printf "\n==> Purging the cluster\n"
 	$(MAKE) down
-	@printf "\n"
-	if [ -d /var/lib/rancher/k3s/server/db ] || [ -d /var/lib/rancher/k3s/storage ]; then sudo rm -rf /var/lib/rancher/k3s/server/db /var/lib/rancher/k3s/storage; fi
-	if [ -d /var/lib/rancher/k3s/agent/containerd ]; then sudo rm -rf /var/lib/rancher/k3s/agent/containerd; fi
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster delete "$(K3D_CLUSTER)"; fi
 	@printf "Cluster state has been purged\n"
+	rm -rf .kube
 	sudo rm -rf storage/*
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
