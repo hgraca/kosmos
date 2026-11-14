@@ -57,6 +57,9 @@ async function syncUser(user) {
   if (!fs.existsSync(path.join(repo, '.git'))) {
     await run('git', ['clone', '--quiet', '--depth', '1', await cloneURL(user), repo]);
   } else {
+    // The remote URL carries the token, and the token is rotated by the seed:
+    // refresh it before pulling or every later sync fails authentication.
+    await run('git', ['-C', repo, 'remote', 'set-url', 'origin', await cloneURL(user)]);
     await run('git', ['-C', repo, 'pull', '--quiet', '--ff-only']);
   }
 

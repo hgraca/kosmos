@@ -35,14 +35,24 @@ if [ -z "${SOURCE_ID}" ]; then
     fail "the keycloak login source is not registered; run 'make apply' first"
 fi
 
-# --- 2. a bootstrap admin, only used to call the admin API -------------------
-if forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx seed-bootstrap; then
-    :
-else
-    forgejo admin user create --username seed-bootstrap --admin --random-password \
-        --must-change-password=false --email seed-bootstrap@kosmos.local >/dev/null
+# --- 2. an admin token, from the realm admin when it exists -----------------
+#
+# seed-bootstrap is a local account with a password, so it is created only when
+# no OIDC-linked admin exists yet and removed again once one does.
+forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "seed-bootstrap" \
+    && bootstrap_exists=1 || bootstrap_exists=0
+forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" \
+    && admin_exists=1 || admin_exists=0
+
+token_user="${KEYCLOAK_REALM_ADMIN_USERNAME}"
+if [ "${admin_exists}" -eq 0 ]; then
+    if [ "${bootstrap_exists}" -eq 0 ]; then
+        forgejo admin user create --username seed-bootstrap --admin --random-password \
+            --must-change-password=false --email seed-bootstrap@kosmos.local >/dev/null
+    fi
+    token_user="seed-bootstrap"
 fi
-TOKEN="$(forgejo admin user generate-access-token --username seed-bootstrap \
+TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
     --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 
@@ -220,5 +230,18 @@ echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}
     --from-literal=users="$(awk '{printf "%s=%s ", $1, $2}' <<<"${slugs}")" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "==> sites-sync secret updated"
+
+# The sites server reads the token at start-up; a new one (or a removed bootstrap
+# user) only takes effect after a restart.
+if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites --timeout=180s >/dev/null
+    echo "==> sites restarted with the new token"
+fi
+
+if [ "${bootstrap_exists}" -eq 1 ] && [ "${admin_exists}" -eq 1 ]; then
+    forgejo admin user delete --username seed-bootstrap >/dev/null 2>&1 || true
+    echo "==> removed the seed-bootstrap account"
+fi
 
 echo "==> Done"

@@ -17,6 +17,11 @@ function credentials(kind) {
       username: process.env.KEYCLOAK_USER_USERNAME,
       password: process.env.KEYCLOAK_USER_PASSWORD,
     },
+    // The master-realm console user: same password, different realm.
+    console: {
+      username: process.env.KEYCLOAK_ADMIN_USERNAME,
+      password: process.env.KEYCLOAK_ADMIN_PASSWORD,
+    },
   };
   const chosen = map[kind];
   if (!chosen) {
