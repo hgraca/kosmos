@@ -69,31 +69,9 @@ else
   garage_admin_token="$garage_admin_token_fallback"
 fi
 
-garage_webui_secret_name="garage-webui-credentials"
-garage_webui_auth_secret="$(get_secret_value "$garage_webui_secret_name" "auth-user-pass")"
-garage_webui_username_fallback="${GARAGE_WEBUI_AUTH_USER:-}"
-garage_webui_password_fallback="${GARAGE_WEBUI_AUTH_PASSWORD:-}"
-
-if [ -n "$garage_webui_auth_secret" ] && [[ "$garage_webui_auth_secret" == *:* ]]; then
-  # Secret contains a full htpasswd string (user:bcrypt-hash) — extract just the username
-  garage_webui_username="${garage_webui_auth_secret%%:*}"
-  garage_webui_password="<bcrypt hash>"
-elif [ -n "$garage_webui_auth_secret" ]; then
-  # Secret exists but is not in user:hash format — show it as-is for username
-  garage_webui_username="$garage_webui_auth_secret"
-  garage_webui_password="<bcrypt hash>"
-else
-  garage_webui_username="${garage_webui_username_fallback:-<set in secret>}"
-  if is_placeholder_value "$garage_webui_password_fallback" || [ -z "$garage_webui_password_fallback" ]; then
-    garage_webui_password="<set in secret>"
-  else
-    garage_webui_password="$garage_webui_password_fallback"
-  fi
-fi
-
 printf 'Service URLs:\n'
 
-printf '  Garage Web UI:     https://garage.kosmos.local\n'
+printf '  Garage Web UI:     https://garage.kosmos.local (SSO — kosmos-admins only)\n'
 printf '  Keycloak:          https://auth.kosmos.local\n'
 printf '  Forgejo:           https://git.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
@@ -108,4 +86,3 @@ print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin}" "$keycloak_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
-print_row "Garage UI" "Admin" "$garage_webui_username" "$garage_webui_password"

@@ -55,19 +55,26 @@ if ! grep -Eq '^[[:space:]]*-[[:space:]]*host:[[:space:]]*garage\.kosmos\.local(
 fi
 
 # ============================================================================
-# Test 5: Backend service is garage-webui on port 3909
 # ============================================================================
-echo "      - checking backend service name is garage-webui"
-if ! grep -Eq 'name:[[:space:]]*garage-webui([[:space:]]|$)' "$INGRESS_MANIFEST"; then
-  fail "Ingress backend service must be named 'garage-webui'"
+# Test 5: Backend is oauth2-proxy on port 4180 (proxy mode, not forwardAuth)
+#         Traefik 2.11 answers a forwardAuth 401 without following it to the
+#         login, so the console must be proxied through oauth2-proxy instead.
+# ============================================================================
+echo "      - checking backend service name is oauth2-proxy"
+if ! grep -Eq 'name:[[:space:]]*oauth2-proxy([[:space:]]|$)' "$INGRESS_MANIFEST"; then
+  fail "Ingress backend service must be 'oauth2-proxy' — the console is gated by a proxy, not by forwardAuth"
 fi
 
-echo "      - checking backend service port is 3909"
-if ! grep -Eq 'number:[[:space:]]*3909([[:space:]]|$)' "$INGRESS_MANIFEST"; then
-  fail "Ingress backend service port must be 3909 — Garage Web UI's HTTP port"
+echo "      - checking backend service port is 4180"
+if ! grep -Eq 'number:[[:space:]]*4180([[:space:]]|$)' "$INGRESS_MANIFEST"; then
+  fail "Ingress backend service port must be 4180 — oauth2-proxy's HTTP port"
 fi
 
-# ============================================================================
+echo "      - checking the auth middleware is not attached to this route"
+if grep -Eq 'oauth2-proxy@kubernetescrd|middleware' "$INGRESS_MANIFEST"; then
+  fail "Ingress must not reference an auth middleware — proxy mode carries the gate"
+fi
+
 # Test 6: Label app.kubernetes.io/name: garage-webui is present
 # ============================================================================
 echo "      - checking label app.kubernetes.io/name: garage-webui is present"

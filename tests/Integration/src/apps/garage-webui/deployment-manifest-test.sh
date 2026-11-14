@@ -160,16 +160,13 @@ if ! grep -Eq 'key:[[:space:]]*admin-token([[:space:]]|$)' "$MANIFEST"; then
 fi
 
 # ============================================================================
-# Test 10: secretKeyRef references to garage-webui-credentials (auth-user-pass)
+# Test 10: the console must not carry its own login
+#          Keycloak is the only identity source; a built-in basic auth would
+#          ask for a second password behind oauth2-proxy.
 # ============================================================================
-echo "      - checking secretKeyRef references to garage-webui-credentials"
-if ! grep -Eq 'name:[[:space:]]*garage-webui-credentials([[:space:]]|$)' "$MANIFEST"; then
-  fail "Deployment must reference K8s Secret 'garage-webui-credentials' via secretKeyRef — Garage Web UI's own auth credentials"
-fi
-
-echo "      - checking secretKeyRef key auth-user-pass is referenced"
-if ! grep -Eq 'key:[[:space:]]*auth-user-pass([[:space:]]|$)' "$MANIFEST"; then
-  fail "Deployment must reference key 'auth-user-pass' from garage-webui-credentials Secret"
+echo "      - checking the built-in basic auth is not configured"
+if grep -Eq 'AUTH_USER_PASS|garage-webui-credentials|auth-user-pass' "$MANIFEST"; then
+  fail "Deployment must not define AUTH_USER_PASS — the console is SSO-gated by oauth2-proxy"
 fi
 
 # ============================================================================
@@ -188,11 +185,6 @@ fi
 echo "      - checking env var API_ADMIN_KEY is present"
 if ! grep -Eq 'name:[[:space:]]*API_ADMIN_KEY([[:space:]]|$)' "$MANIFEST"; then
   fail "Deployment must define env var API_ADMIN_KEY — wrong name silently breaks Garage admin API authentication"
-fi
-
-echo "      - checking env var AUTH_USER_PASS is present"
-if ! grep -Eq 'name:[[:space:]]*AUTH_USER_PASS([[:space:]]|$)' "$MANIFEST"; then
-  fail "Deployment must define env var AUTH_USER_PASS — wrong name silently breaks Garage Web UI authentication"
 fi
 
 # ============================================================================

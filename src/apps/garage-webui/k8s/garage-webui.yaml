@@ -54,11 +54,6 @@ spec:
                 secretKeyRef:
                   name: garage-credentials
                   key: admin-token
-            - name: AUTH_USER_PASS
-              valueFrom:
-                secretKeyRef:
-                  name: garage-webui-credentials
-                  key: auth-user-pass
           startupProbe:
             httpGet:
               path: /

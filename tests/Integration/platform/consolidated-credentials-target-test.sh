@@ -50,7 +50,6 @@ required_secret_tokens=(
   'keycloak-bootstrap-credentials'
   'postgresql-credentials'
   'garage-credentials'
-  'garage-webui-credentials'
 )
 
 for token in "${required_secret_tokens[@]}"; do
@@ -65,8 +64,6 @@ required_env_fallback_keys=(
   'KEYCLOAK_ADMIN_PASSWORD'
   'POSTGRESQL_PASSWORD'
   'GARAGE_ADMIN_TOKEN'
-  'GARAGE_WEBUI_AUTH_USER'
-  'GARAGE_WEBUI_AUTH_PASSWORD'
 )
 
 for key in "${required_env_fallback_keys[@]}"; do
@@ -91,8 +88,6 @@ script_output="$({
   KOSMOS_NAMESPACE="kosmos" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
   GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
-  GARAGE_WEBUI_AUTH_USER="garage-webui-user-fallback" \
-  GARAGE_WEBUI_AUTH_PASSWORD="CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD" \
   "$CONSOLIDATED_SCRIPT"
 } || true)"
 
@@ -121,7 +116,6 @@ required_row_labels=(
   'Keycloak.*Admin'
   'PostgreSQL.*Superuser'
   'Garage.*Admin Token'
-  'Garage UI.*Admin'
 )
 
 for row_pattern in "${required_row_labels[@]}"; do
@@ -132,7 +126,6 @@ done
 
 required_fallback_values=(
   'valkey-admin-pass-fallback'
-  'garage-webui-user-fallback'
 )
 
 for value in "${required_fallback_values[@]}"; do
@@ -141,14 +134,10 @@ for value in "${required_fallback_values[@]}"; do
   fi
 done
 
-
-if grep -Fq 'CHANGE_ME_GARAGE_WEBUI_AUTH_PASSWORD' <<<"$script_output"; then
-  fail "Garage UI admin row must not expose placeholder fallback password"
+if grep -Eiq 'Garage UI' <<<"$script_output"; then
+  fail "Consolidated output must not list a Garage UI credential — the console signs in through Keycloak"
 fi
 
-if ! grep -Eiq 'Garage UI.*Admin.*<set in secret>' <<<"$script_output"; then
-  fail "Garage UI admin row must be explicitly marked non-operational when secret is missing"
-fi
 
 if grep -Fq 'CHANGE_ME_GARAGE_ADMIN_TOKEN' <<<"$script_output"; then
   fail "Garage admin token row must not expose placeholder fallback value"
