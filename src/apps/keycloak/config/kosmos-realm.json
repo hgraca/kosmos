@@ -31,6 +31,9 @@
       ],
       "groups": [
         "/kosmos-admins"
+      ],
+      "realmRoles": [
+        "default-roles-kosmos"
       ]
     },
     {
@@ -49,6 +52,9 @@
       ],
       "groups": [
         "/kosmos-users"
+      ],
+      "realmRoles": [
+        "default-roles-kosmos"
       ]
     }
   ],
@@ -174,6 +180,63 @@
           }
         }
       ]
+    },
+    {
+      "name": "roles",
+      "description": "Realm and client roles, as claims",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "client roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "claim.name": "resource_access.${client_id}.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "defaultRole": {
+    "name": "default-roles-kosmos",
+    "description": "Roles every kosmos user gets: the account console needs them",
+    "composite": true,
+    "clientRole": false,
+    "composites": {
+      "client": {
+        "account": [
+          "manage-account",
+          "view-profile",
+          "view-applications",
+          "view-consent",
+          "manage-consent",
+          "manage-account-links",
+          "view-groups",
+          "delete-account"
+        ]
+      }
+    }
+  }
 }

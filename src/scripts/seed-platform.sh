@@ -90,6 +90,63 @@ slugs="$(jq -r '.[] | "\(.username)\t\(.email)"' <<<"${users_json}" | while IFS=
 done)"
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
+# --- 3b. the account console needs the default role ------------------------
+#
+# The account REST API requires the account client's roles, which reach a user
+# through the realm's default role. An imported realm leaves that composite
+# empty, so the console loads and then fails every call with 401.
+usernames="$(jq -r '[.[].username] | join(" ")' <<<"${users_json}")"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c "
+    export HOME=/tmp
+    K=/opt/keycloak/bin/kcadm.sh
+    \$K config credentials --server http://localhost:8080 --realm master \
+        --user \"\$KC_BOOTSTRAP_ADMIN_USERNAME\" --password \"\$KC_BOOTSTRAP_ADMIN_PASSWORD\" >/dev/null 2>&1
+    \$K add-roles -r kosmos --rname default-roles-kosmos --cclientid account \
+        --rolename view-profile --rolename manage-account --rolename view-applications \
+        --rolename view-consent --rolename manage-consent --rolename manage-account-links \
+        --rolename view-groups --rolename delete-account >/dev/null 2>&1 || true
+    for u in ${usernames}; do
+        \$K add-roles -r kosmos --uusername \"\$u\" --rolename default-roles-kosmos >/dev/null 2>&1 || true
+    done
+" || true
+echo "==> default role wired for ${usernames}"
+
+# --- 3c. the scopes the account console signs its token with ----------------
+#
+# `roles` too: without it the access token carries no role claims, and the
+# console's profile call answers 403 even though the user holds the roles. The
+# two account clients keep whatever scopes existed at import time, which is why
+# they have to be attached explicitly here.
+KADMIN_TOKEN="$(curl -sS -X POST "https://auth.kosmos.local/realms/master/protocol/openid-connect/token" \
+    -d client_id=admin-cli -d "username=${KEYCLOAK_ADMIN_USERNAME}" \
+    -d "password=${KEYCLOAK_ADMIN_PASSWORD}" -d grant_type=password 2>/dev/null | jq -r '.access_token // empty')"
+if [ -n "${KADMIN_TOKEN}" ]; then
+    kc() { curl -sS -H "Authorization: Bearer ${KADMIN_TOKEN}" -H 'Content-Type: application/json' "$@"; }
+    KADMIN="https://auth.kosmos.local/admin/realms/kosmos"
+
+    if [ -z "$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')" ]; then
+        kc -X POST "${KADMIN}/client-scopes" -o /dev/null -d '{"name":"roles","protocol":"openid-connect","attributes":{"include.in.token.scope":"true","display.on.consent.screen":"false"}}'
+        rid="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')"
+        kc -X POST "${KADMIN}/client-scopes/${rid}/protocol-mappers/models" -o /dev/null -d '{"name":"realm roles","protocol":"openid-connect","protocolMapper":"oidc-usermodel-realm-role-mapper","config":{"claim.name":"realm_access.roles","jsonType.label":"String","multivalued":"true","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"false"}}'
+        kc -X POST "${KADMIN}/client-scopes/${rid}/protocol-mappers/models" -o /dev/null -d '{"name":"client roles","protocol":"openid-connect","protocolMapper":"oidc-usermodel-client-role-mapper","config":{"claim.name":"resource_access.${client_id}.roles","jsonType.label":"String","multivalued":"true","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"false"}}'
+        echo "    created the roles client scope"
+    fi
+
+    for client in account account-console; do
+        cid="$(kc "${KADMIN}/clients?clientId=${client}" | jq -r '.[0].id // empty')"
+        [ -n "${cid}" ] || continue
+        for scope in roles profile email; do
+            sid="$(kc "${KADMIN}/client-scopes" | jq -r --arg n "${scope}" '.[] | select(.name==$n) | .id')"
+            if [ -n "${sid}" ]; then
+                kc -X PUT "${KADMIN}/clients/${cid}/default-client-scopes/${sid}" -o /dev/null
+            fi
+        done
+    done
+    echo "==> account console scopes attached"
+else
+    echo "WARN: could not reach the Keycloak admin API; account console scopes not reconciled" >&2
+fi
+
 # --- 4. the public OAuth2 application Decap signs in with -------------------
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
 if [ -z "${app_json}" ]; then

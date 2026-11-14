@@ -9,12 +9,15 @@ const { credentials, loginToCms, loginToKeycloak } = require('../helpers/auth');
 const FORGEJO_ADMIN = 'https://git.kosmos.local/admin';
 
 test('the admin signs in to keycloak itself', async ({ page }) => {
-  await loginToKeycloak(page, credentials('admin'));
+  const admin = credentials('admin');
+  await loginToKeycloak(page, admin);
 
-  // The account console renders for the realm user — the identity every
-  // application signs in as, not the master-realm console user.
-  await expect(page.locator('body')).toContainText(/account|personal info/i, { timeout: 20_000 });
-  await expect(page.locator('body')).not.toContainText(/invalid username or password/i);
+  // The console renders for the realm user — the identity every application
+  // signs in as, not the master-realm console user. Assert the content, not just
+  // the URL: an unreachable account API renders an error page at the same URL.
+  await expect(page.getByText(/personal info/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('body')).not.toContainText(/something went wrong/i);
+  await expect(page.locator('body')).toContainText(admin.username);
 });
 
 test('the admin signs in to the cms and reaches forgejo administration', async ({ page }) => {
