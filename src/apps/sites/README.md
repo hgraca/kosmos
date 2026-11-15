@@ -14,7 +14,7 @@ There is no separate website application: the platform's own site is a site like
 the rest, held in its own repository.
 
 Each user owns a `<user>/site` repository (seeded from `template/`) and edits it
-through Decap at `/admin/`, signed in with their own Forgejo account.
+through Decap at `/admin/`, signed in with their own Kosmos account.
 
 ## The CMS sign-in
 
@@ -26,7 +26,7 @@ platform's own session cookie:
 
 | Endpoint               | Does                                                                                                                             |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `/admin/auth/start`    | sends the browser to the forge's authorize endpoint, with a state cookie                                                         |
+| `/admin/auth/start`    | sends the browser to the identity provider's authorize endpoint, with a state cookie                                             |
 | `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
 | `/admin/auth/session`  | returns the token to the page, or `401`                                                                                          |
 
@@ -83,6 +83,13 @@ The seed writes `kosmos/website` from `platform/` **only while that content file
 is absent**, then leaves the repository alone. From the first seed on, the
 repository is the source: an edit made through the CMS or straight out of git is
 never overwritten by a later `make seed`.
+
+That guard freezes the whole project, not only the copy: a change to the layout,
+the stylesheet or a dependency does not reach `kosmos.local` from this repository
+either. To ship one, delete `src/content/site/index.md` in `kosmos/website` and
+re-run `make seed`. The re-seed replaces the live project whole, so restore the
+previous content from the repository's history and re-apply any CMS edits made
+since.
 
 ## How it works
 

@@ -1,4 +1,4 @@
-// Serves one static site per Forgejo user at /<user>/.
+// Serves each site host from its owner's repository, built once per commit.
 //
 // Each user's repository is cloned, built with Astro and cached on a volume. The
 // loop re-syncs on an interval so a CMS publish becomes visible without a deploy.
