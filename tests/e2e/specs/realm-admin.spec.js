@@ -35,6 +35,20 @@ test('the realm admin reaches the keycloak console and nothing else', async ({ p
   await page.click('#kc-login');
   await expect(page.locator('body')).toContainText(/invalid|incorrect|error/i, { timeout: 20_000 });
 
+  // ── the panels and the CMS refuse them as well ─────────────────────────────
+  // They hold no `kosmos` account, so every surface that trusts that realm ends
+  // at a login they cannot pass.
+  await page.goto('https://user1.kosmos.local/admin/');
+  await expect(page).toHaveURL(/git\.kosmos\.local\/user\/login|auth\.kosmos\.local\/realms\/kosmos\//, {
+    timeout: 20_000,
+  });
+  await expect(page.getByText(/^pages$/i)).toHaveCount(0);
+
+  for (const panel of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {
+    await page.goto(panel);
+    await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//, { timeout: 20_000 });
+  }
+
   // The break-glass dashboard still accepts their credential: it is basic auth,
   // not the identity provider, which is the point of keeping it.
   const basic = 'Basic ' + Buffer.from(`${realmAdmin.username}:${realmAdmin.password}`).toString('base64');

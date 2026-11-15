@@ -36,6 +36,36 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // ── own site's CMS ─────────────────────────────────────────────────────────
   await loginToCms(page, member, `${slug}.kosmos.local`);
 
+  // Editing is what the CMS is for, so the credential it is handed must be able
+  // to write — and only to this repository. The page is added and removed again.
+  const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`);
+  expect(session.status()).toBe(200);
+  const { token } = await session.json();
+  const repo = `https://git.kosmos.local/api/v1/repos/${member.username}/site/contents`;
+  const auth = { Authorization: `token ${token}` };
+
+  const created = await page.request.post(`${repo}/kosmos-write-probe.md`, {
+    headers: auth,
+    data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: write probe' },
+    failOnStatusCode: false,
+  });
+  expect([200, 201]).toContain(created.status());
+
+  const removed = await page.request.delete(`${repo}/kosmos-write-probe.md`, {
+    headers: auth,
+    data: { message: 'test: drop the probe', sha: (await created.json()).content.sha },
+    failOnStatusCode: false,
+  });
+  expect(removed.status()).toBe(200);
+
+  // The same credential cannot write into someone else's repository.
+  const foreign = await page.request.put('https://git.kosmos.local/api/v1/repos/kosmos-admin/site/contents/probe.md', {
+    headers: auth,
+    data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' },
+    failOnStatusCode: false,
+  });
+  expect([403, 404]).toContain(foreign.status());
+
   // ── admin panels: signed in, still refused ─────────────────────────────────
   for (const url of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {
     await page.goto(url);

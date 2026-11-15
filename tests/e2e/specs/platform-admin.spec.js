@@ -21,6 +21,12 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   expect(instance.status()).toBe(200);
   await expect(page.locator('body')).toContainText(/site administration/i);
 
+  // An action, not just the panel: the user table is the instance administrator's
+  // view, and it lists the accounts the seed created.
+  await page.goto('https://git.kosmos.local/admin/users');
+  await expect(page.locator('body')).toContainText(/user1/i, { timeout: 20_000 });
+  await expect(page.locator('body')).toContainText(/user2/i);
+
   await page.goto(`https://git.kosmos.local/org/${admin.username}-org/dashboard`);
   await expect(page).not.toHaveURL(/user\/login/);
 
