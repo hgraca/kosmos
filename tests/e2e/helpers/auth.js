@@ -14,6 +14,15 @@ function passwordFor(username, envVar) {
   return isDev ? username : process.env[envVar];
 }
 
+// The hostname and the bucket follow the email's local part, not the login.
+function slugFor(email) {
+  return String(email || '')
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 function credentials(kind) {
   const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin';
   const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'admin';
@@ -48,14 +57,17 @@ async function loginViaKeycloak(page, user, options = {}) {
 
   await page.goto(loginPath);
   await page.getByRole('link', { name: /sign in with kosmos/i }).click();
+  await page.waitForLoadState('domcontentloaded');
 
-  // The browser is now on the identity provider: a different origin, so this
-  // also proves the OIDC redirect and the locally-trusted TLS chain.
-  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//);
-
-  await page.fill('#username', user.username);
-  await page.fill('#password', user.password);
-  await page.click('#kc-login');
+  // A browser without a Keycloak session lands on the provider's form, which is
+  // also the proof that the redirect and the locally-trusted TLS chain work.
+  // With a session already open the provider returns to the application instead.
+  if (await page.locator('#username').count()) {
+    await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//);
+    await page.fill('#username', user.username);
+    await page.fill('#password', user.password);
+    await page.click('#kc-login');
+  }
 
   await expect(page).toHaveURL(/git\.kosmos\.local/, { timeout: 30_000 });
 }
@@ -122,5 +134,12 @@ async function loginToKeycloak(page, user) {
   await expect(page).toHaveURL(/\/realms\/kosmos\/account/, { timeout: 30_000 });
 }
 
-module.exports = { credentials, loginViaKeycloak, loginToCms, loginToKeycloak, expectSignedIn };
+module.exports = {
+  credentials,
+  loginViaKeycloak,
+  loginToCms,
+  loginToKeycloak,
+  expectSignedIn,
+  slugFor,
+};
 

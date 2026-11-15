@@ -1,0 +1,47 @@
+// Persona: Platform admin — `kosmos-admin`, the `kosmos-admins` group.
+//
+// The only non-realm persona that reaches the administration surfaces: the
+// storage console, the ingress dashboard and the forge's instance admin. It
+// still cannot open the Keycloak console, which belongs to the master realm.
+const { test, expect } = require('@playwright/test');
+const { credentials, loginViaKeycloak, loginToCms, loginToKeycloak } = require('../helpers/auth');
+
+test('the platform admin reaches the panels and owns the forge', async ({ page }) => {
+  const admin = credentials('admin');
+
+  // ── own account ────────────────────────────────────────────────────────────
+  await loginToKeycloak(page, admin);
+  await expect(page.getByRole('heading', { name: /personal info/i })).toBeVisible();
+
+  // ── the forge: instance administrator and org owner ───────────────────────
+  await loginViaKeycloak(page, admin);
+  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
+
+  const instance = await page.goto('https://git.kosmos.local/admin');
+  expect(instance.status()).toBe(200);
+  await expect(page.locator('body')).toContainText(/site administration/i);
+
+  await page.goto(`https://git.kosmos.local/org/${admin.username}-org/dashboard`);
+  await expect(page).not.toHaveURL(/user\/login/);
+
+  // ── own site's CMS ─────────────────────────────────────────────────────────
+  await loginToCms(page, admin, 'admin.kosmos.local');
+
+  // ── the storage console, through the group gate ────────────────────────────
+  await page.goto('https://garage.kosmos.local/');
+  await expect(page.getByText(/dashboard/i).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('body')).not.toContainText(/403|forbidden/i);
+
+  // ── the ingress dashboard, through the same identity ───────────────────────
+  await page.goto('https://traefik.kosmos.local/dashboard/');
+  await expect(page.getByText(/routers/i).first()).toBeVisible({ timeout: 30_000 });
+
+  // ── but not the Keycloak console: that is the master realm's ───────────────
+  // The console authenticates against `master`, where this account does not
+  // exist, so the login is refused rather than granted.
+  await page.goto('https://auth.kosmos.local/admin/');
+  await page.fill('#username', admin.username);
+  await page.fill('#password', admin.password);
+  await page.click('#kc-login');
+  await expect(page.locator('body')).toContainText(/invalid|incorrect|error/i, { timeout: 20_000 });
+});
