@@ -27,18 +27,18 @@ rewrite a live realm.
 
 | Variable                                           | Purpose                                                                                  |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `realm-admin`: the Keycloak **server** administrator, in the master realm                |
-| `KEYCLOAK_REALM_ADMIN_*`                           | `admin`: the **platform** administrator, a user of the `kosmos` realm in `kosmos-admins` |
+| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm                      |
+| `KEYCLOAK_REALM_ADMIN_*`                           | `kosmos-admin`: the **platform** administrator, a user of the `kosmos` realm             |
 | `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `kosmos` realm                                                     |
 | `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                                    |
 | `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                                  |
 
-Two administrators, deliberately different identities: `realm-admin` governs
-Keycloak itself and cannot sign in to any application; `admin` uses the
-platform and cannot open the Keycloak console.
+Two administrators, deliberately different identities: `admin` governs Keycloak
+itself and cannot sign in to any application; `kosmos-admin` uses the platform
+and cannot open the Keycloak console.
 
 In development (`KOSMOS_ENV=dev`, the default) every password **is** its
-username — `realm-admin`/`realm-admin`, `admin`/`admin`, `user1`/`user1`,
+username — `admin`/`admin`, `kosmos-admin`/`kosmos-admin`, `user1`/`user1`,
 `user2`/`user2`. `scripts/set-config.sh` applies that, and the seeder enforces it
 on users that already exist.
 

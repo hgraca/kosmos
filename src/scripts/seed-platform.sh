@@ -13,6 +13,15 @@ FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
 TEMPLATE_DIR="src/apps/website/site"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
+KOSMOS_ENV="${KOSMOS_ENV:-dev}"
+# kcadm logs in with the bootstrap credentials; in development the password is
+# the username, so the fallback covers a Secret that has not caught up yet.
+if [ "${KOSMOS_ENV}" = "dev" ]; then
+    seed_master_pass="${KEYCLOAK_ADMIN_USERNAME}"
+else
+    seed_master_pass="${KEYCLOAK_ADMIN_PASSWORD}"
+fi
+
 fail() {
     echo "SEED FAILED: $1" >&2
     exit 1
@@ -30,18 +39,6 @@ api() {
     curl -sS -H "Authorization: token ${TOKEN}" -H 'Content-Type: application/json' "$@"
 }
 
-# Forgejo reserves some logins (`admin` among them), so the account name is read
-# back from the instance by email instead of assumed to match Keycloak.
-forgejo_login() {
-    local email="$1" login
-    login="$(forgejo admin user list 2>/dev/null | awk -v e="${email}" 'NR>1 && $3 == e {print $2; exit}')"
-    printf '%s' "${login}"
-}
-
-# Names from the first layout of the platform. The seed renames them once, so a
-# cluster created before the rename converges on the current ones.
-LEGACY_MASTER_ADMIN="admin"
-LEGACY_REALM_ADMIN="kosmos-admin"
 
 # Runs a script inside the Keycloak pod with kcadm already authenticated. The
 # script arrives on stdin, which keeps the pod-side variables free of escaping.
@@ -71,46 +68,7 @@ if [ -z "${SOURCE_ID}" ]; then
     fail "the keycloak login source is not registered; run 'make apply' first"
 fi
 
-# --- 2. the identities carry their role in the name -------------------------
-#
-# An earlier layout called the master-realm administrator `admin` and the
-# platform administrator `kosmos-admin`. Both are renamed once; on a cluster
-# created from the current template this whole step is a no-op.
-echo "==> Identity names"
-if [ "${KOSMOS_ENV}" = "dev" ]; then
-    seed_master_pass="${KEYCLOAK_ADMIN_USERNAME}"
-else
-    seed_master_pass="${KEYCLOAK_ADMIN_PASSWORD}"
-fi
-
-keycloak_script MASTER_ADMIN="${KEYCLOAK_ADMIN_USERNAME}" REALM_ADMIN="${KEYCLOAK_REALM_ADMIN_USERNAME}" \
-    LEGACY_MASTER_ADMIN="${LEGACY_MASTER_ADMIN}" LEGACY_REALM_ADMIN="${LEGACY_REALM_ADMIN}" \
-    SEED_ENV="${KOSMOS_ENV}" <<'EOS'
-rename_user() {
-    realm="$1" old="$2" new="$3"
-    [ -n "$($K get users -r "$realm" -q username="$new" --fields id --format csv --noquotes 2>/dev/null)" ] && return 0
-    uid="$($K get users -r "$realm" -q username="$old" --fields id --format csv --noquotes 2>/dev/null)"
-    [ -n "$uid" ] || return 0
-    $K update "users/$uid" -r "$realm" -s username="$new" >/dev/null || exit 1
-    echo "    renamed $old -> $new ($realm)"
-}
-
-# Keycloak refuses a username change while the realm reports
-# editUsernameAllowed=false, so both realms are opened for the duration of the
-# rename and closed again. Without this the update answers
-# "error-user-attribute-read-only".
-for r in master kosmos; do $K update "realms/$r" -s editUsernameAllowed=true >/dev/null 2>&1 || true; done
-rename_user master "$LEGACY_MASTER_ADMIN" "$MASTER_ADMIN"
-rename_user kosmos "$LEGACY_REALM_ADMIN" "$REALM_ADMIN"
-for r in master kosmos; do $K update "realms/$r" -s editUsernameAllowed=false >/dev/null 2>&1 || true; done
-
-# Development runs on guessable credentials: password equals username.
-if [ "$SEED_ENV" = dev ]; then
-    $K set-password -r master --username "$MASTER_ADMIN" --new-password "$MASTER_ADMIN" >/dev/null || exit 1
-fi
-EOS
-
-# --- 3. an admin token, from the realm admin when it exists -----------------
+# --- 2. an admin token, from the realm admin when it exists -----------------
 #
 # seed-bootstrap is a local account with a password, so it is created only when
 # no OIDC-linked admin exists yet and removed again once one does.
@@ -119,14 +77,7 @@ forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "seed-boo
 forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" \
     && admin_exists=1 || admin_exists=0
 
-# A cluster seeded before the rename still has the account under its old name.
 token_user="${KEYCLOAK_REALM_ADMIN_USERNAME}"
-if [ "${admin_exists}" -eq 0 ] \
-    && forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${LEGACY_REALM_ADMIN}"; then
-    token_user="${LEGACY_REALM_ADMIN}"
-    admin_exists=1
-fi
-
 if [ "${admin_exists}" -eq 0 ]; then
     if [ "${bootstrap_exists}" -eq 0 ]; then
         forgejo admin user create --username seed-bootstrap --admin --random-password \
@@ -138,7 +89,7 @@ TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
     --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 
-# --- 4. the realm's declared users exist in the live realm ------------------
+# --- 3. the realm's declared users exist in the live realm ------------------
 #
 # The realm JSON is only imported when the realm is created, so a user added to
 # the template never reaches a realm that already exists. Reconciling here keeps
@@ -198,7 +149,7 @@ EOS
     esac
 done <<<"${declared_users}"
 
-# --- 5. one Keycloak identity per user, with its OIDC subject ---------------
+# --- 4. one Keycloak identity per user, with its OIDC subject ---------------
 #
 # Forgejo matches an external login on (provider, external id); the external id is
 # the OIDC subject, which is the Keycloak user id. Creating the account with that
@@ -224,13 +175,6 @@ slugify_user() {
 echo "==> Accounts"
 while IFS=$'\t' read -r username email subject; do
     [ -n "${username}" ] || continue
-    existing_login="$(forgejo_login "${email}")"
-    if [ -n "${existing_login}" ]; then
-        echo "    exists  ${existing_login}"
-        continue
-    fi
-    # A reserved login (Forgejo keeps `admin` for itself) gets a suffix so the
-    # account still exists and stays bound to the same OIDC subject.
     payload="$(jq -nc --argjson source "${SOURCE_ID}" --arg login "${subject}" \
         --arg user "${username}" --arg email "${email}" \
         '{source_id: $source, login_name: $login, username: $user, email: $email,
@@ -243,18 +187,13 @@ while IFS=$'\t' read -r username email subject; do
     esac
 done < <(jq -r '.[] | "\(.username)\t\(.email)\t\(.id)"' <<<"${users_json}")
 
-# Everything user-visible — hostname, admin URL, bucket — follows the email's
-# slug, so it stays independent of the login Forgejo happened to grant.
-
-# login, slug — used for the repository path, the hostname and the redirect URI
+# slug per user, used for the hostname, the admin URL and the redirect URI
 slugs="$(jq -r '.[] | "\(.username)\t\(.email)"' <<<"${users_json}" | while IFS=$'\t' read -r user email; do
-    login="$(forgejo_login "${email}")"
-    [ -n "${login}" ] || login="${user}"
-    printf '%s\t%s\n' "${login}" "$(slugify_user "${email}")"
+    printf '%s\t%s\n' "${user}" "$(slugify_user "${email}")"
 done)"
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
-# --- 6. the account console needs the default role ------------------------
+# --- 5. the account console needs the default role ------------------------
 #
 # The account REST API requires the account client's roles, which reach a user
 # through the realm's default role. An imported realm leaves that composite
@@ -275,7 +214,7 @@ usernames="$(jq -r '[.[].username] | join(" ")' <<<"${users_json}")"
 " || true
 echo "==> default role wired for ${usernames}"
 
-# --- 7. the scopes the account console signs its token with ----------------
+# --- 6. the scopes the account console signs its token with ----------------
 #
 # `roles` too: without it the access token carries no role claims, and the
 # console's profile call answers 403 even though the user holds the roles. The
@@ -311,7 +250,7 @@ else
     echo "WARN: could not reach the Keycloak admin API; account console scopes not reconciled" >&2
 fi
 
-# --- 8. the oauth2-proxy client, for the admin panels ---------------------
+# --- 7. the oauth2-proxy client, for the admin panels ---------------------
 #
 # Confidential, one redirect URI per protected host. The realm template carries
 # it too; this reconciles a realm that was imported before it existed.
@@ -341,7 +280,7 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     fi
 fi
 
-# --- 9. the public OAuth2 application Decap signs in with -------------------
+# --- 8. the public OAuth2 application Decap signs in with -------------------
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
 if [ -z "${app_json}" ]; then
     app_json="$(api -X POST "${FORGEJO_URL}/api/v1/user/applications/oauth2" \
@@ -352,7 +291,7 @@ APP_ID="$(jq -r '.client_id' <<<"${app_json}")"
 [ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not create the Decap OAuth2 application"
 echo "==> Decap application ${APP_ID}"
 
-# --- 10. one site repository per user, seeded from the website template -------
+# --- 9. one site repository per user, seeded from the website template -------
 echo "==> Sites"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -391,7 +330,7 @@ while IFS=$'\t' read -r username slug; do
     fi
 done <<<"${slugs}"
 
-# --- 11. route /<user>/ to the sites service --------------------------------
+# --- 10. route /<user>/ to the sites service --------------------------------
 #
 # The user list is data rather than configuration, so these rules are generated
 # here instead of living in the app's manifests. A longer prefix wins in Traefik,
@@ -407,7 +346,7 @@ done <<<"${slugs}"
 } | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}")"
 
-# --- 12. hand the sync token and the user list to the sites app --------------
+# --- 11. hand the sync token and the user list to the sites app --------------
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
     --from-literal=token="${TOKEN}" \
     --from-literal=username=seed-bootstrap \
@@ -423,7 +362,7 @@ if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; 
     echo "==> sites restarted with the new token"
 fi
 
-# --- 13. one S3 bucket and key per user -------------------------------------
+# --- 12. one S3 bucket and key per user -------------------------------------
 #
 # The console is a platform-operator tool and sees every bucket. A user reaches
 # storage through an S3 key scoped to a bucket of their own, so the seed creates

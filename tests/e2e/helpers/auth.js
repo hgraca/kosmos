@@ -15,8 +15,8 @@ function passwordFor(username, envVar) {
 }
 
 function credentials(kind) {
-  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'admin';
-  const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'realm-admin';
+  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin';
+  const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'admin';
   const user = process.env.KEYCLOAK_USER_USERNAME || 'user1';
 
   const map = {

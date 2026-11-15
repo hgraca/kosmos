@@ -34,7 +34,7 @@ test('user1 signs in at keycloak, then reaches their own cms but not forgejo adm
   await expect(page.locator('body')).not.toContainText(/site administration/i);
 });
 
-test('realm-admin signs in to the master console only, not to the kosmos realm', async ({ page }) => {
+test('admin signs in to the master console only, not to the kosmos realm', async ({ page }) => {
   const master = credentials('console');
 
   await page.goto(MASTER_CONSOLE);
