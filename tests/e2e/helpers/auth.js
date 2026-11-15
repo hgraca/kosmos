@@ -82,10 +82,10 @@ async function expectSignedIn(page) {
 }
 
 /**
- * Signs in to a user's Decap CMS through their Forgejo account.
+ * Opens a user's Decap CMS.
  *
- * The forgejo backend sends the browser to Forgejo's authorize endpoint; without
- * a Forgejo session that is its login page, which offers the Keycloak button.
+ * The site server performs the OAuth exchange and hands Decap a token, so the
+ * forge is asked for a login at most — never for consent to the application.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
@@ -94,32 +94,24 @@ async function expectSignedIn(page) {
 async function loginToCms(page, user, siteHost) {
   await page.goto(`https://${siteHost}/admin/`);
 
-  // A popup or an in-place redirect, depending on the backend build.
-  const popupPromise = page.waitForEvent('popup', { timeout: 8_000 }).catch(() => null);
-  await page.getByRole('button', { name: /login with forgejo/i }).click();
-  const popup = await popupPromise;
-  const oauth = popup ?? page;
-  await oauth.waitForLoadState('domcontentloaded').catch(() => {});
-
-  const keycloak = oauth.getByRole('link', { name: /sign in with kosmos/i });
-  if (await keycloak.count()) {
-    await keycloak.click();
-    await oauth.waitForLoadState('domcontentloaded').catch(() => {});
+  // The shim redirects to the forge; without a forge session that is its login
+  // page, which offers the identity provider.
+  const entry = page.getByRole('link', { name: /sign in with kosmos/i });
+  if (await entry.count()) {
+    await entry.click();
+    await page.waitForLoadState('domcontentloaded');
   }
 
-  if (await oauth.locator('#username').count()) {
-    await oauth.fill('#username', user.username);
-    await oauth.fill('#password', user.password);
-    await oauth.click('#kc-login');
+  if (await page.locator('#username').count()) {
+    await page.fill('#username', user.username);
+    await page.fill('#password', user.password);
+    await page.click('#kc-login');
   }
 
-  // Consent is asked once per application per user.
-  const authorize = oauth.getByRole('button', { name: /authorize|allow|grant/i });
-  if (await authorize.count()) {
-    await authorize.first().click();
-  }
+  // Consent is the symptom this replaced: fail loudly if it ever comes back.
+  await expect(page.getByRole('heading', { name: /authorize/i })).toHaveCount(0, { timeout: 5_000 });
 
-  // Back in the CMS: the collection list means the repository was opened.
+  // The collection list means the repository was opened.
   await expect(page.getByText(/pages/i).first()).toBeVisible({ timeout: 30_000 });
 }
 

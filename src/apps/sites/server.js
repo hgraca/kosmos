@@ -2,6 +2,7 @@
 //
 // Each user's repository is cloned, built with Astro and cached on a volume. The
 // loop re-syncs on an interval so a CMS publish becomes visible without a deploy.
+const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const fs = require('node:fs');
@@ -27,6 +28,58 @@ const SITES = new Map(
     }),
 );
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
+
+// The CMS signs in through the forge, but Forgejo shows a consent page on every
+// login for a public client. Doing the exchange here, with a confidential
+// client, makes the first authorisation the last one: the browser never holds
+// the secret, and the token it needs is handed over on each visit.
+const OAUTH_CLIENT_ID = process.env.DECAP_CLIENT_ID || '';
+const OAUTH_CLIENT_SECRET = process.env.DECAP_CLIENT_SECRET || '';
+const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
+const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
+
+// user -> { token, obtained }. In memory on purpose: a restart costs one silent
+// re-authorisation, since the grant already exists.
+const sessions = new Map();
+
+function signValue(value) {
+  return crypto.createHmac('sha256', CMS_COOKIE_SECRET).update(value).digest('base64url');
+}
+
+function issueCookie(user) {
+  const value = `${user}.${Date.now()}`;
+  return `kosmos_cms=${value}.${signValue(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
+}
+
+function cookieUser(req) {
+  const header = req.headers.cookie || '';
+  const match = /(?:^|;\s*)kosmos_cms=([^;]+)/.exec(header);
+  if (!match || !CMS_COOKIE_SECRET) return null;
+  const parts = match[1].split('.');
+  if (parts.length !== 3) return null;
+  const [user, issued, signature] = parts;
+  const value = `${user}.${issued}`;
+  if (signValue(value) !== signature) return null;
+  if (Date.now() - Number(issued) > TOKEN_TTL_MS) return null;
+  return user;
+}
+
+function sendJSON(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { location });
+  res.end();
+}
+
+function fetchJSON(url, init) {
+  return fetch(url, init).then(async (response) => ({
+    status: response.status,
+    body: await response.json().catch(() => ({})),
+  }));
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -100,7 +153,7 @@ function resolveFile(root, requestPath) {
   return fs.existsSync(index) ? index : null;
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (url.pathname === '/healthz') {
@@ -109,11 +162,102 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // <slug>.kosmos.local -> that user's build. The host is the site's identity;
-  // the path is the file inside it.
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
   const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
   const user = SITES.get(slug);
+  const origin = `https://${host}`;
+
+  // ── CMS sign-in ────────────────────────────────────────────────────────────
+  // Three endpoints, no session of our own to look up beyond a cookie.
+  if (url.pathname === '/admin/auth/start') {
+    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET || !user) {
+      sendJSON(res, 503, { error: 'the CMS is not configured on this site' });
+      return;
+    }
+    const state = crypto.randomBytes(16).toString('base64url');
+    const target = new URL(`${FORGEJO}/login/oauth/authorize`);
+    target.searchParams.set('client_id', OAUTH_CLIENT_ID);
+    target.searchParams.set('redirect_uri', `${origin}/admin/auth/callback`);
+    target.searchParams.set('response_type', 'code');
+    target.searchParams.set('state', state);
+    res.writeHead(302, {
+      location: target.toString(),
+      'set-cookie': `kosmos_cms_state=${state}; Path=/admin/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/admin/auth/callback') {
+    const state = url.searchParams.get('state') || '';
+    const code = url.searchParams.get('code') || '';
+    const expected = /(?:^|;\s*)kosmos_cms_state=([^;]+)/.exec(req.headers.cookie || '');
+    if (!code || !expected || state !== expected[1]) {
+      sendJSON(res, 400, { error: 'invalid state' });
+      return;
+    }
+
+    // Exchange the code with the secret: this is what skips the consent page on
+    // every later login. A failure answers instead of rejecting, which would
+    // take the whole static server down.
+    let exchanged;
+    try {
+      exchanged = await fetchJSON(`${FORGEJO}/login/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({
+          client_id: OAUTH_CLIENT_ID,
+          client_secret: OAUTH_CLIENT_SECRET,
+          code,
+          grant_type: 'authorization_code',
+          redirect_uri: `${origin}/admin/auth/callback`,
+        }),
+      });
+    } catch (error) {
+      console.error('[cms] the forge is unreachable:', error.message);
+      sendJSON(res, 502, { error: 'the forge is unreachable' });
+      return;
+    }
+    const token = exchanged.body.access_token;
+    if (!token) {
+      console.error('[cms] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
+      sendJSON(res, 502, { error: 'the forge refused the code exchange' });
+      return;
+    }
+
+    const who = await fetchJSON(`${FORGEJO}/api/v1/user`, {
+      headers: { authorization: `token ${token}` },
+    });
+    const login = who.body.login;
+    if (!login || !user || SITES.get(slug) !== user) {
+      sendJSON(res, 403, { error: 'unknown user' });
+      return;
+    }
+    // A token for one account must never open another account's site.
+    if (login !== user) {
+      sendJSON(res, 403, { error: 'this account does not own this site' });
+      return;
+    }
+
+    sessions.set(login, { token, obtained: Date.now() });
+    res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login) });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/admin/auth/session') {
+    const owner = cookieUser(req);
+    const session = owner && sessions.get(owner);
+    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    sendJSON(res, 200, { token: session.token, user: owner });
+    return;
+  }
+
+  // <slug>.kosmos.local -> that user's build. The host is the site's identity;
+  // the path is the file inside it.
   if (!user) {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('no such site');

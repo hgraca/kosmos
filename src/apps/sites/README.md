@@ -6,6 +6,23 @@ Each user owns a `<user>/site` repository (seeded from the website template) and
 edits it through Decap at `/<user>/admin/`, signed in with their own Forgejo
 account.
 
+## The CMS sign-in
+
+The forge shows an OAuth consent page on every login for a *public* client, and
+reuses a grant only for a confidential one. So the CMS application is
+confidential, its secret stays here, and this server performs the exchange:
+
+| Endpoint | Does |
+| --- | --- |
+| `/admin/auth/start` | sends the browser to the forge's authorize endpoint, with a state cookie |
+| `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
+| `/admin/auth/session` | returns the token to the page, or `401` |
+
+`public/admin/index.html` calls the last one before Decap initialises and seeds
+Decap's own session storage, so the CMS opens already signed in. The token is
+kept in memory: a restart costs one silent re-authorisation, because the grant
+already exists.
+
 ## How it works
 
 `server.js` runs a single process that does three things on a loop

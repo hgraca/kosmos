@@ -28,10 +28,13 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   await expect(page.locator('body')).not.toContainText(/user1\/site/);
 
   // ── every privileged surface challenges ────────────────────────────────────
-  // The CMS asks its own backend to authorise, never opening the repository.
+  // The CMS sends an anonymous visitor to the forge to sign in — the site server
+  // never hands out a token without one — and opens no repository.
   await page.goto('https://user1.kosmos.local/admin/');
-  await expect(page.getByRole('button', { name: /login with forgejo/i })).toBeVisible();
-  await expect(page.getByText(/pages/i)).toHaveCount(0);
+  await expect(page).toHaveURL(/git\.kosmos\.local\/user\/login|auth\.kosmos\.local\/realms\//, {
+    timeout: 20_000,
+  });
+  await expect(page.getByText(/^pages$/i)).toHaveCount(0);
 
   // Panels behind the identity provider send the browser there.
   for (const host of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {

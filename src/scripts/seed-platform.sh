@@ -308,16 +308,83 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     fi
 fi
 
-# --- 8. the public OAuth2 application Decap signs in with -------------------
+# --- 8. the CMS application, and the token the site server exchanges --------
+#
+# The CMS talks to the forge directly, but it must not ask for consent on every
+# login: Forgejo shows that page for a public client, and reuses a grant only for
+# a confidential one. So the application is confidential, its secret stays in
+# the cluster, and `sites` performs the code exchange — the browser never holds
+# the secret and only receives the resulting token.
+echo "==> CMS application"
+cms_callbacks="$(while IFS=$'\t' read -r user slug; do
+    printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
+done <<<"${slugs}" | paste -sd, -)"
+
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
+
+# An application registered as a public client cannot skip the consent page, so
+# one left from an earlier layout is replaced.
+if [ -n "${app_json}" ] && [ "$(jq -r '.confidential_client' <<<"${app_json}")" != "true" ]; then
+    app_id="$(jq -r '.id' <<<"${app_json}")"
+    api -o /dev/null -X DELETE "${FORGEJO_URL}/api/v1/user/applications/oauth2/${app_id}"
+    echo "    replaced the public application with a confidential one"
+    app_json=""
+fi
+
 if [ -z "${app_json}" ]; then
     app_json="$(api -X POST "${FORGEJO_URL}/api/v1/user/applications/oauth2" \
-        -d "$(jq -nc --arg redirects "${redirects}" \
-            '{name: "decap", redirect_uris: ($redirects | split(",")), confidential_client: false}')")"
+        -d "$(jq -nc --arg redirects "${cms_callbacks}" \
+            '{name: "decap", redirect_uris: ($redirects | split(",")), confidential_client: true}')")"
 fi
+
 APP_ID="$(jq -r '.client_id' <<<"${app_json}")"
-[ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not create the Decap OAuth2 application"
-echo "==> Decap application ${APP_ID}"
+app_row_id="$(jq -r '.id' <<<"${app_json}")"
+APP_SECRET="$(jq -r '.client_secret // empty' <<<"${app_json}")"
+[ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not create the CMS OAuth2 application"
+
+# The forge returns the secret only when the application is created; a later run
+# reads it back from the Secret this seed wrote.
+if [ -z "${APP_SECRET}" ]; then
+    APP_SECRET="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
+        -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+fi
+[ -n "${APP_SECRET}" ] || fail "the CMS application has no secret and none is stored"
+
+# A stable cookie secret, so a re-seed does not sign every session out.
+cookie_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
+    -o jsonpath='{.data.cookie-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+[ -n "${cookie_secret}" ] || cookie_secret="$(openssl rand -base64 32 | tr -d '\n')"
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic decap-oauth \
+    --from-literal=client-id="${APP_ID}" \
+    --from-literal=client-secret="${APP_SECRET}" \
+    --from-literal=cookie-secret="${cookie_secret}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+echo "==> Decap application ${APP_ID} (confidential)"
+
+# Forgejo reuses a grant only for a confidential client, and only when a grant
+# row exists; the first visit would otherwise still ask. The platform's own CMS
+# is not a third-party application, so the consent is recorded here instead of
+# interrupting the user. A failure leaves the consent page in place, which is
+# correct behaviour, so it does not fail the seed.
+if [ -n "${app_row_id}" ] && [ "${app_row_id}" != "null" ] && [ -n "${FORGEJO_POSTGRESQL_PASSWORD:-}" ]; then
+    users_sql="$(while IFS=$'\t' read -r u slug; do printf "'%s'," "${u}"; done <<<"${slugs}" | sed 's/,$//')"
+    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec postgresql-0 -- \
+        env PGPASSWORD="${FORGEJO_POSTGRESQL_PASSWORD}" \
+        psql -U "${FORGEJO_POSTGRESQL_USERNAME}" -d "${FORGEJO_POSTGRESQL_DATABASE}" -q -c "
+            INSERT INTO oauth2_grant (user_id, application_id, counter, created_unix, updated_unix)
+            SELECT u.id, ${app_row_id}, 1,
+                   EXTRACT(EPOCH FROM now())::bigint, EXTRACT(EPOCH FROM now())::bigint
+            FROM \"user\" u
+            WHERE u.lower_name IN (${users_sql})
+              AND NOT EXISTS (SELECT 1 FROM oauth2_grant g
+                              WHERE g.user_id = u.id AND g.application_id = ${app_row_id});
+        " >/dev/null 2>&1; then
+        echo "    consent recorded for ${users_sql}"
+    else
+        echo "    could not record the consent; the CMS will ask once"
+    fi
+fi
 
 # --- 9. one site repository per user, seeded from the website template -------
 echo "==> Sites"

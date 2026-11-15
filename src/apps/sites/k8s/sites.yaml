@@ -41,6 +41,10 @@ spec:
               drop: [ALL]
               add: [CHOWN, DAC_OVERRIDE]
           volumeMounts:
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
             - name: data
               mountPath: /data
       containers:
@@ -63,6 +67,31 @@ spec:
                 secretKeyRef:
                   name: sites-sync
                   key: token
+            # The CMS signs in through the forge. The seed creates this secret
+            # after registering the application, so it is optional at boot: the
+            # pod starts, and the seed restarts it once the values exist.
+            - name: DECAP_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: decap-oauth
+                  key: client-id
+                  optional: true
+            - name: DECAP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: decap-oauth
+                  key: client-secret
+                  optional: true
+            - name: CMS_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: decap-oauth
+                  key: cookie-secret
+                  optional: true
+            # The exchange calls the forge over https, which is signed by the
+            # platform CA. Node reads this variable, not SSL_CERT_FILE.
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/ssl/certs/mkcert-rootCA.pem
             - name: USERS
               valueFrom:
                 secretKeyRef:
@@ -117,6 +146,9 @@ spec:
               subPath: rootCA.pem
               readOnly: true
       volumes:
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
         - name: data
           persistentVolumeClaim:
             claimName: sites-data-pvc

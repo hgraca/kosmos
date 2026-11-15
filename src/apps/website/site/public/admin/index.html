@@ -7,6 +7,38 @@
     <title>Content — Kosmos</title>
   </head>
   <body>
+    <!--
+      The CMS is signed in before Decap starts.
+
+      Decap restores its session from localStorage and never calls its own OAuth
+      flow when one is there. The site server does the code exchange with the
+      forge's confidential client, so the consent page appears once and the
+      browser never holds the client secret.
+
+      This has to run before decap-cms.js: Decap initialises on DOMContentLoaded.
+    -->
+    <script>
+      (async () => {
+        try {
+          const response = await fetch('/admin/auth/session', { credentials: 'same-origin' });
+          if (response.status === 401) {
+            // No session yet: ask the forge, which returns here with a token.
+            window.location.replace('/admin/auth/start');
+            return;
+          }
+          if (!response.ok) return;
+          const { token } = await response.json();
+          if (token) {
+            localStorage.setItem(
+              'decap-cms-user',
+              JSON.stringify({ token, backendName: 'forgejo' }),
+            );
+          }
+        } catch (error) {
+          console.error('[cms] could not restore the session', error);
+        }
+      })();
+    </script>
     <script src="https://unpkg.com/decap-cms@^3.17.3/dist/decap-cms.js"></script>
   </body>
 </html>
