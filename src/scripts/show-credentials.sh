@@ -52,6 +52,15 @@ postgresql_password="$(value_or_fallback "$(get_secret_value "postgresql-credent
 keycloak_admin_username="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "username")" "${KEYCLOAK_ADMIN_USERNAME:-}")"
 keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "password")" "${KEYCLOAK_ADMIN_PASSWORD:-}")"
 
+# Development passwords are the usernames themselves.
+if [ "${KOSMOS_ENV:-dev}" = "dev" ]; then
+  keycloak_realm_admin_password="${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}"
+  keycloak_admin_password="${KEYCLOAK_ADMIN_USERNAME:-realm-admin}"
+else
+  keycloak_realm_admin_password="$(value_or_fallback "" "${KEYCLOAK_REALM_ADMIN_PASSWORD:-}")"
+  [ -n "$keycloak_realm_admin_password" ] || keycloak_realm_admin_password="<set in .env>"
+fi
+
 garage_admin_token_secret_name="garage-credentials"
 garage_admin_token_secret_exists="false"
 if secret_exists "$garage_admin_token_secret_name"; then
@@ -81,9 +90,9 @@ printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "-------------------
 
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
 print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
-# Two identities share one password: the master-realm admin opens the Keycloak
-# console, the realm admin is the platform user every application signs in as.
-print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin}" "$keycloak_admin_password"
+# Two identities: the master-realm admin opens the Keycloak console, the realm
+# admin is the platform user every application signs in as.
+print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}" "$keycloak_realm_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 

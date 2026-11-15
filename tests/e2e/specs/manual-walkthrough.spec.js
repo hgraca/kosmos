@@ -7,7 +7,7 @@ const FORGEJO_ADMIN = 'https://git.kosmos.local/admin';
 const MASTER_CONSOLE = 'https://auth.kosmos.local/admin/';
 const ACCOUNT_CONSOLE = 'https://auth.kosmos.local/realms/kosmos/account/';
 
-test('kosmos-admin signs in at keycloak, then reaches the cms and forgejo admin', async ({ page }) => {
+test('the platform admin signs in at keycloak, then reaches the cms and forgejo admin', async ({ page }) => {
   const admin = credentials('admin');
 
   await loginToKeycloak(page, admin);
@@ -34,7 +34,7 @@ test('user1 signs in at keycloak, then reaches their own cms but not forgejo adm
   await expect(page.locator('body')).not.toContainText(/site administration/i);
 });
 
-test('admin signs in to the master console only, not to the kosmos realm', async ({ page }) => {
+test('realm-admin signs in to the master console only, not to the kosmos realm', async ({ page }) => {
   const master = credentials('console');
 
   await page.goto(MASTER_CONSOLE);

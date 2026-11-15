@@ -6,9 +6,15 @@ set -euo pipefail
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 USER="${TRAEFIK_DASHBOARD_USER:-admin}"
 
-if [ -z "${KEYCLOAK_ADMIN_PASSWORD:-}" ]; then
-    echo "KEYCLOAK_ADMIN_PASSWORD must be set in .env" >&2
-    exit 1
+# Development runs on guessable credentials: password equals username.
+if [ "${KOSMOS_ENV:-dev}" = "dev" ]; then
+    PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-${USER}}"
+else
+    PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-}"
+    if [ -z "${PASSWORD}" ]; then
+        echo "TRAEFIK_DASHBOARD_PASSWORD must be set in .env outside development" >&2
+        exit 1
+    fi
 fi
 
 bcrypt_hash() {
@@ -33,7 +39,7 @@ print(f\"{os.environ['U']}:{bcrypt.hashpw(os.environ['P'].encode(), bcrypt.gensa
 
 # kube-system: Traefik resolves a middleware's secret in the route's namespace.
 kubectl --kubeconfig ".kube/config" -n kube-system create secret generic traefik-dashboard-basic-auth \
-    --from-literal=users="$(bcrypt_hash "${USER}" "${KEYCLOAK_ADMIN_PASSWORD}")" \
+    --from-literal=users="$(bcrypt_hash "${USER}" "${PASSWORD}")" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added the Traefik dashboard credentials (user: ${USER})"

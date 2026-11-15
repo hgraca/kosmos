@@ -1,49 +1,99 @@
 # Kosmos
 
-Self-hosted cloud backed by nextcloud
+A self-hosted, EU-sovereign alternative to Google, built from free software. One
+account on one instance gives a person email, a website, git hosting and file
+sync — without handing their data to a hyperscaler.
+
+Today the platform is the substrate for that: an identity provider every
+application trusts, per-user git and web hosting, per-user object storage, and one
+ingress controller in front of all of it. Everything runs as a single-node k3d
+cluster driven by one `Makefile`.
+
+## Seeded users
+
+`make seed` creates the realm, its users and everything attached to them, so
+these accounts work on a fresh cluster with no manual setup.
+
+| User          | Password      | Group            | Can                                                                                                                 |
+| ------------- | ------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `admin`       | `admin`       | `kosmos-admins`  | the platform administrator: Garage console, Forgejo administration, own site at `admin.kosmos.local`, own S3 bucket |
+| `user1`       | `user1`       | `kosmos-users`   | own site at `user1.kosmos.local` with its CMS, own `user1/site` repository, own S3 bucket — no admin surfaces       |
+| `user2`       | `user2`       | `kosmos-users`   | same as `user1`, at `user2.kosmos.local`                                                                            |
+| `realm-admin` | `realm-admin` | — (master realm) | Keycloak's own console at `auth.kosmos.local/admin/`; **not** a user of any application                             |
+
+Two administrators, deliberately different identities: `admin` uses the platform
+and cannot open the Keycloak console, `realm-admin` governs Keycloak and cannot
+sign in to any application. `make creds` prints them, plus the Traefik dashboard's
+basic-auth pair (`admin` / `admin`).
+
+**These passwords exist because `KOSMOS_ENV=dev` is the default: in development
+every password is its own username.** Any other environment takes real secrets
+from `.env` and the seeder stops applying that rule. Two details worth knowing
+before the first login:
+
+- The platform administrator's **Forgejo login is `kosmos-admin`**, not `admin` —
+  Forgejo reserves `admin` as a login name. Hostnames, buckets and the Keycloak
+  user all follow the email, so nothing else is affected.
+- `realm-admin` signs in at `/admin/` (the console); `admin` signs in at the
+  account console or any application.
+
+Add a user by declaring it in `src/apps/keycloak/config/kosmos-realm.json` and
+running `make seed`: its Forgejo account, site repository, ingress rule and S3
+bucket follow automatically.
 
 ## Applications
 
-- [x] Traefik: Reverse proxy
-- [ ] Astro+Decap: Website builder
-- [x] Keycloak: Identity and SSO provider
-- [x] Forgejo: GitHub clone
-- [ ] NextCloud: Cloud office suite
-- [ ] Coolify: PaaS, GitOps manager, alternative to Heroku
-- [x] OpenBao: secrets management (FOSS fork of HashiCorp Vault)
-- [ ] Ofelia: job scheduler designed for use with Docker
-- [ ] Mailpit:
+| App            | What                                                   | Reached at                          |
+| -------------- | ------------------------------------------------------ | ----------------------------------- |
+| `traefik`      | ingress, TLS, dashboards                               | `traefik.kosmos.local` (basic auth) |
+| `keycloak`     | identity and SSO, realm `kosmos`                       | `auth.kosmos.local`                 |
+| `forgejo`      | git hosting, OIDC client                               | `git.kosmos.local`, SSH on `2222`   |
+| `website`      | the public site, Astro + Decap CMS                     | `kosmos.local`, `www.kosmos.local`  |
+| `sites`        | one static site per user, built from their `site` repo | `<slug>.kosmos.local`               |
+| `garage`       | S3 object storage; one bucket and key per user         | `s3.kosmos.local` (region `garage`) |
+| `garage-webui` | storage console, `kosmos-admins` only                  | `garage.kosmos.local`               |
+| `oauth2-proxy` | puts the admin surfaces behind Keycloak                | internal                            |
+| `postgresql`   | database for Keycloak and Forgejo                      | internal                            |
+| `mailpit`      | catch-all SMTP for development, never shipped          | `mailpit.kosmos.local`              |
+| `coredns`      | in-cluster resolution of `*.kosmos.local`              | internal                            |
 
-## Infrastructure services
+`openbao` and `valkey` are parked in the tree with a `DISABLED` marker: they are
+not applied and hold no data.
 
-- [x] PostgreSQL
-- [x] ValKey: Redis caching
-- [ ] Minio: S3 DB
-- [ ] Registry: Docker container registry
-- [ ] SigNoz: Logs, metrics and traces (replaces Vector, Loki and Grafana)
+## Running it
 
-## Security services
+```sh
+make up        # create the cluster, install ingress, import local images
+make apply     # apply every app
+make seed      # realm users, Forgejo accounts, sites, S3 buckets and keys
+make creds     # the credentials above, read from the cluster
+make test      # integration suite + browser end-to-end flows
+```
 
-- [ ] Blocklist:
-- [ ] Crowdsec:
-- [ ] ip-reputation-filter:
+`make reset` does all of it from scratch; `make purge` deletes the cluster and the
+data under `storage/`.
 
-## In-cluster DNS (CoreDNS)
+Everything answers on `*.kosmos.local` at `127.0.0.2` with locally-trusted mkcert
+TLS. Per-user sites need a wildcard name, which `/etc/hosts` cannot express, so
+host DNS goes through the packaged dnsmasq — `scripts/install-host-dns.sh`
+installs it and `make host-dns-check` verifies it.
 
-Pods inside k3s cannot resolve `*.kosmos.local` hostnames because those records only exist in the host machine's `/etc/hosts`. To fix this, the platform uses a custom CoreDNS configuration.
+## In-cluster DNS
 
-During `make apply`, after all apps are deployed, the script `src/apps/coredns/scripts/set-coredns-hosts.sh` runs automatically. It:
+Pods cannot use the host's `/etc/hosts`, so during `make apply`
+`src/apps/coredns/scripts/set-coredns-hosts.sh` maps every Ingress hostname to
+Traefik's ClusterIP in the `coredns-custom` ConfigMap. This is not cosmetic:
+Forgejo calls Keycloak's token endpoint at `https://auth.kosmos.local`, and the
+issuer must match the public URL exactly, so that call has to traverse Traefik
+rather than the service. A new app with an Ingress gets coverage on the next
+apply.
 
-1. Discovers the Traefik reverse proxy's ClusterIP
-2. Discovers all Ingress hostnames across the cluster (e.g., `auth.kosmos.local`, `git.kosmos.local`)
-3. Generates a CoreDNS server block mapping every hostname to Traefik's ClusterIP
-4. Writes it to a `coredns-custom` ConfigMap in `kube-system`
-5. Restarts CoreDNS to pick up the changes
+## Where to look next
 
-This means any pod can resolve `*.kosmos.local` hostnames and reach other services through Traefik's ingress routing — just like external browser requests do.
-
-Adding a new app with an Ingress resource automatically gets DNS coverage on the next `make apply`. No manual configuration is needed.
-
-### Why this is needed
-
-Forgejo's OIDC integration needs to call Keycloak's token endpoint at `https://auth.kosmos.local/`. The JWT `iss` claim must match this public URL exactly, so the call must go through Traefik's HTTPS ingress — not directly to the Keycloak service. Without CoreDNS custom config, the hostname wouldn't resolve inside the cluster.
+| Question                                  | Go to                                                       |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| what an app deploys and needs             | `src/apps/<app>/README.md`                                  |
+| apply order, hooks, per-app special cases | `Makefile`                                                  |
+| routing, TLS, ingress contracts           | `src/apps/traefik/`                                         |
+| users, groups, SSO contracts              | `src/apps/keycloak/README.md`, `src/apps/forgejo/README.md` |
+| test conventions                          | `tests/Integration/` (mirrors `src/`), `tests/e2e/`         |

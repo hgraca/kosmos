@@ -39,9 +39,14 @@ if ! grep -Fq 'users/$uid/groups/$gid' "$SEED"; then
   fail "group membership must use the user/groups endpoint — the groups field on a user is read-only"
 fi
 
-echo "      - checking exec does not consume the loop's stdin"
-if grep -Eq 'exec -i deployment/keycloak' "$SEED"; then
-  fail "reconcile with 'kubectl exec' minus -i, or the first iteration swallows stdin and ends the loop"
+echo "      - checking the loop never hands its stdin to the pod"
+# The helper pipes its script into `bash -s`, so the pod's stdin is the script
+# and not the loop's input; the loop itself must go through that helper.
+if ! grep -Fq 'raw="$(keycloak_script' "$SEED"; then
+  fail "the reconcile loop must call keycloak_script, which owns the pod's stdin"
+fi
+if ! grep -Fq 'bash -s' "$SEED"; then
+  fail "keycloak_script must run the script as 'bash -s' from a pipe"
 fi
 
 echo "      - checking every declared user is rendered with its own password"

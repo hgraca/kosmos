@@ -7,21 +7,24 @@
 
 const { expect } = require('@playwright/test');
 
+// Development runs on guessable credentials: every password is its username.
+const isDev = (process.env.KOSMOS_ENV || 'dev') === 'dev';
+
+function passwordFor(username, envVar) {
+  return isDev ? username : process.env[envVar];
+}
+
 function credentials(kind) {
+  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'admin';
+  const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'realm-admin';
+  const user = process.env.KEYCLOAK_USER_USERNAME || 'user1';
+
   const map = {
-    admin: {
-      username: process.env.KEYCLOAK_REALM_ADMIN_USERNAME || process.env.KEYCLOAK_ADMIN_USERNAME,
-      password: process.env.KEYCLOAK_ADMIN_PASSWORD,
-    },
-    user: {
-      username: process.env.KEYCLOAK_USER_USERNAME,
-      password: process.env.KEYCLOAK_USER_PASSWORD,
-    },
-    // The master-realm console user: same password, different realm.
-    console: {
-      username: process.env.KEYCLOAK_ADMIN_USERNAME,
-      password: process.env.KEYCLOAK_ADMIN_PASSWORD,
-    },
+    // The platform administrator: a user of the kosmos realm.
+    admin: { username: realmAdmin, password: passwordFor(realmAdmin, 'KEYCLOAK_REALM_ADMIN_PASSWORD') },
+    user: { username: user, password: passwordFor(user, 'KEYCLOAK_USER_PASSWORD') },
+    // The master-realm console user: a different identity, a different realm.
+    console: { username: consoleAdmin, password: passwordFor(consoleAdmin, 'KEYCLOAK_ADMIN_PASSWORD') },
   };
   const chosen = map[kind];
   if (!chosen) {
