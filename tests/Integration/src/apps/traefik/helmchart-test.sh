@@ -58,8 +58,15 @@ echo "      - checking the internal API is what the proxy reaches"
 if ! grep -Fq -- '--api.insecure=true' <<<"$file_content"; then
   fail "the dashboard and API must be served on the internal entrypoint the proxy uses"
 fi
-if ! grep -A8 'traefik:' <<<"$file_content" | grep -Eq 'default:[[:space:]]*true'; then
-  fail "ports.traefik.expose.default must be true so the proxy can reach port 8080"
+if ! grep -A8 'web:' <<<"$file_content" | grep -Eq 'default:[[:space:]]*false'; then
+  fail "the web port must stay off the ingress service — nothing routes over plain HTTP"
+fi
+API_SERVICE="src/apps/traefik/k8s/api-service.yaml"
+if [ ! -f "$API_SERVICE" ]; then
+  fail "Missing $API_SERVICE — the proxy needs an in-cluster endpoint for the API"
+fi
+if ! grep -Eq 'port:[[:space:]]*80' "$API_SERVICE" || ! grep -Eq 'targetPort:[[:space:]]*8080' "$API_SERVICE"; then
+  fail "the API service must listen on 80 and target the internal entrypoint on 8080"
 fi
 echo "      - checking the default certificate comes from the mkcert secret"
 if ! grep -Fq 'traefik-dashboard-tls' <<<"$file_content"; then
@@ -87,6 +94,9 @@ if [ ! -f "$SSO_ROUTE" ]; then
 fi
 if ! grep -Fq 'traefik.kosmos.local' "$SSO_ROUTE"; then
   fail "the SSO route must answer on traefik.kosmos.local"
+fi
+if ! grep -Fq 'api.traefik.kosmos.local' "$SSO_ROUTE"; then
+  fail "the API must answer under api.traefik.kosmos.local"
 fi
 if ! grep -Fq 'oauth2-proxy-traefik' "$SSO_ROUTE"; then
   fail "the SSO route must target the dashboard's own proxy instance"

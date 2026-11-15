@@ -52,11 +52,16 @@ if [ ! -f "$DASHBOARD" ]; then
   fail "Missing $DASHBOARD — the Traefik dashboard needs its own proxy instance"
 fi
 echo "      - checking the dashboard proxy forwards to Traefik's internal API"
-if ! grep -Fq 'traefik.kube-system.svc.cluster.local:8080' "$DASHBOARD"; then
-  fail "the dashboard proxy must forward to Traefik's internal API on 8080"
+if ! grep -Fq 'traefik-api.kube-system.svc.cluster.local:80' "$DASHBOARD"; then
+  fail "the dashboard proxy must forward to the API service on plain 80"
 fi
-if ! grep -Fq -- '--redirect-url=https://traefik.kosmos.local/oauth2/callback' "$DASHBOARD"; then
-  fail "the dashboard proxy must declare its own callback URL"
+# Two hosts go through this instance, so the callback comes from the host that
+# started the login instead of a fixed URL.
+if ! grep -Fq -- '--whitelist-domain=.kosmos.local' "$DASHBOARD"; then
+  fail "the dashboard proxy must derive its callback from the requesting host"
+fi
+if grep -Fq -- '--redirect-url' "$DASHBOARD"; then
+  fail "a fixed --redirect-url would break the second hostname"
 fi
 if ! grep -Fq -- '--allowed-group=kosmos-admins' "$DASHBOARD"; then
   fail "the dashboard must stay restricted to kosmos-admins"

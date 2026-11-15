@@ -1,11 +1,12 @@
-// A member of Keycloak's kosmos-admins group signs in and lands as an
-// administrator. The group claim is what grants it: Forgejo's OIDC source maps
-// `kosmos-admins` to its admin flag.
+// A member of Keycloak's kosmos-admins group signs in to the forge as a normal
+// user. Instance administration is operator work — done through the CLI — so the
+// group grants nothing here; the user administers their own organisation.
 const { test, expect } = require('@playwright/test');
 const { credentials, loginViaKeycloak, expectSignedIn } = require('../helpers/auth');
 
-test('admin signs in through keycloak and reaches site administration', async ({ page }) => {
-  await loginViaKeycloak(page, credentials('admin'));
+test('admin signs in through keycloak and reaches their organisation', async ({ page }) => {
+  const admin = credentials('admin');
+  await loginViaKeycloak(page, admin);
 
   // Landing page: the forge home, not the login page.
   await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
@@ -14,8 +15,12 @@ test('admin signs in through keycloak and reaches site administration', async ({
   // Session is real: the login page bounces back to the landing page.
   await expectSignedIn(page);
 
-  // Authority is real: site administration is reachable.
-  const response = await page.goto('/admin');
-  expect(response.status()).toBe(200);
-  await expect(page.locator('body')).toContainText(/site administration/i);
+  // The user owns their organisation and can open its dashboard.
+  const org = await page.goto(`/org/${admin.username}-org/dashboard`);
+  expect(org.status()).toBe(200);
+  await expect(page.locator('body')).not.toContainText(/sign in/i);
+
+  // Instance administration is not a platform function.
+  const denied = await page.goto('/admin');
+  expect(denied.status()).toBe(403);
 });

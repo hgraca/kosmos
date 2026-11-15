@@ -114,10 +114,12 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
+        "https://api.traefik.kosmos.local/oauth2/callback",
         "https://garage.kosmos.local/oauth2/callback",
         "https://traefik.kosmos.local/oauth2/callback"
       ],
       "webOrigins": [
+        "https://api.traefik.kosmos.local",
         "https://garage.kosmos.local",
         "https://traefik.kosmos.local"
       ],

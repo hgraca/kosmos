@@ -2,11 +2,13 @@
 # Registers Keycloak as Forgejo's OAuth2 source. Idempotent: an existing source
 # named keycloak is left alone, because Forgejo stores it in the database rather
 # than in app.ini — changing it is `forgejo admin auth update-oauth`.
+#
+# No group grants instance administration: running the forge is operator work,
+# done through the CLI. A platform user administers their own organisation.
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"
 
 for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
@@ -56,7 +58,7 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     --auto-discover-url "https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
     --scopes "openid email profile groups" \
     --group-claim-name groups \
-    --admin-group "$ADMIN_GROUP" 2>&1)"; then
+    --admin-group "" 2>&1)"; then
     if grep -Fq 'already exists' <<<"$out"; then
         echo "Keycloak authentication source already registered"
         exit 0

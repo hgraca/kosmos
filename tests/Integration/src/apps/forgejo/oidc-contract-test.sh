@@ -91,3 +91,26 @@ for placeholder in __DB_NAME__ __DB_USER__ __DB_PASSWORD__ __SECRET_KEY__ __INTE
 done
 
 echo "    - forgejo OIDC contract is valid"
+
+# ============================================================================
+# Instance administration is operator work, not a platform group
+# ============================================================================
+echo "      - checking no Keycloak group grants forge administration"
+if grep -Eq -- '--admin-group[[:space:]]+"?kosmos-admins' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the OIDC source must not map kosmos-admins to the admin flag — instance administration belongs to the operator"
+fi
+if ! grep -Fq -- '--admin-group ""' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the OIDC source must register with an empty --admin-group"
+fi
+
+echo "      - checking the seeder gives every user an organisation"
+SEED="src/scripts/seed-platform.sh"
+if ! grep -Fq 'org="${member}-org"' "$SEED"; then
+  fail "the seed must create one organisation per user, suffixed because Forgejo shares the user namespace"
+fi
+if ! grep -Fq '/api/v1/admin/users/${member}/orgs' "$SEED"; then
+  fail "the organisation must be created under the user, so that user owns it"
+fi
+if ! grep -Fq 'PATCH' "$SEED" || ! grep -Fq "'{\"admin\": false}'" "$SEED"; then
+  fail "the seed must hand the forge back by demoting the platform account"
+fi

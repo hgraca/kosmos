@@ -70,20 +70,26 @@ fi
 
 # --- 2. an admin token, from the realm admin when it exists -----------------
 #
-# seed-bootstrap is a local account with a password, so it is created only when
-# no OIDC-linked admin exists yet and removed again once one does.
-forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "seed-bootstrap" \
-    && bootstrap_exists=1 || bootstrap_exists=0
-forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" \
-    && admin_exists=1 || admin_exists=0
-
-token_user="${KEYCLOAK_REALM_ADMIN_USERNAME}"
-if [ "${admin_exists}" -eq 0 ]; then
-    if [ "${bootstrap_exists}" -eq 0 ]; then
-        forgejo admin user create --username seed-bootstrap --admin --random-password \
-            --must-change-password=false --email seed-bootstrap@kosmos.local >/dev/null
+# Instance administration is operator work, not a platform account: no Keycloak
+# group grants it. The seed borrows an admin for the run and hands the forge back
+# to the operator afterwards.
+admin_users="$(forgejo admin user list 2>/dev/null | awk 'NR>1 && $5 == "true" {print $2}')"
+# The forge keeps one operator account, and it is the only administrator: no
+# Keycloak group grants that flag, so platform users cannot reach the admin panel.
+# Its password is generated and never stored — it exists for the CLI and for the
+# API token this seed uses, not for signing in.
+OPS_USER="kosmos-ops"
+token_user="$(grep -vx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${admin_users}" | head -n1 || true)"
+if [ -z "${token_user}" ]; then
+    if forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${OPS_USER}"; then
+        # It exists but lost the flag (the last admin can be neither demoted nor
+        # deleted, so this only happens if it was removed by hand).
+        token_user="${OPS_USER}"
+    else
+        forgejo admin user create --username "${OPS_USER}" --admin --random-password \
+            --must-change-password=false --email "${OPS_USER}@kosmos.local" >/dev/null 2>&1 || true
+        token_user="${OPS_USER}"
     fi
-    token_user="seed-bootstrap"
 fi
 TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
     --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
@@ -193,6 +199,29 @@ slugs="$(jq -r '.[] | "\(.username)\t\(.email)"' <<<"${users_json}" | while IFS=
 done)"
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
+# --- 4b. one organisation per user, administered by that user ---------------
+#
+# Forgejo shares one namespace between users and organisations, so an org cannot
+# carry the user's own name; it takes a suffix. The user owns it and administers
+# it — instance administration stays with the operator.
+echo "==> Organizations"
+while IFS=$'\t' read -r member slug; do
+    [ -n "${member}" ] || continue
+    org="${member}-org"
+    if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${org}")" = "200" ]; then
+        echo "    current ${org}"
+        continue
+    fi
+    code="$(api -o /dev/null -w '%{http_code}' -X POST \
+        "${FORGEJO_URL}/api/v1/admin/users/${member}/orgs" \
+        -d "$(jq -nc --arg o "${org}" '{username: $o, visibility: "private"}')")"
+    case "${code}" in
+        201|200) echo "    created ${org}" ;;
+        *) fail "creating the organisation ${org} returned ${code}" ;;
+    esac
+done <<<"${slugs}"
+
+
 # --- 5. the account console needs the default role ------------------------
 #
 # The account REST API requires the account client's roles, which reach a user
@@ -260,8 +289,10 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         protocol: "openid-connect", publicClient: false, secret: $secret,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
         redirectUris: ["https://garage.kosmos.local/oauth2/callback",
-                       "https://traefik.kosmos.local/oauth2/callback"],
-        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
+                       "https://traefik.kosmos.local/oauth2/callback",
+                       "https://api.traefik.kosmos.local/oauth2/callback"],
+        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local",
+                     "https://api.traefik.kosmos.local"],
         defaultClientScopes: ["profile", "email", "groups", "roles"],
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",
@@ -408,9 +439,20 @@ while IFS=$'\t' read -r user slug; do
         || fail "could not grant ${key} access to ${bucket}"
 done <<<"${slugs}"
 
-if [ "${bootstrap_exists}" -eq 1 ] && [ "${admin_exists}" -eq 1 ]; then
-    forgejo admin user delete --username seed-bootstrap >/dev/null 2>&1 || true
-    echo "==> removed the seed-bootstrap account"
+# --- 13. the forge goes back to the operator ------------------------------
+#
+# Dropping the group mapping stops the next sign-in from re-granting the flag;
+# demoting the account removes what an earlier mapping already set.
+if api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/admin/users" | grep -qx "200"; then
+    current_admin="$(forgejo admin user list 2>/dev/null | awk 'NR>1 && $5 == "true" {print $2}')"
+    if grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${current_admin}"; then
+        api -o /dev/null -X PATCH "${FORGEJO_URL}/api/v1/admin/users/${KEYCLOAK_REALM_ADMIN_USERNAME}" \
+            -d '{"admin": false}'
+        echo "==> ${KEYCLOAK_REALM_ADMIN_USERNAME} is not a forge administrator"
+    fi
 fi
+
+# The operator account stays: Forgejo refuses to demote or delete the last admin,
+# and without it the next run could not create organisations or sites.
 
 echo "==> Done"

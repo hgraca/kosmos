@@ -37,11 +37,11 @@ spec:
         publishedService:
           enabled: true
     ports:
-      traefik:
-        # The internal API has to be reachable in-cluster for the proxy. The
-        # chart takes an object here, not a boolean.
+      # Port 80 carries no router: every route is on websecure. Exposing it only
+      # widened the Service, so it stays off. The API gets its own Service.
+      web:
         expose:
-          default: true
+          default: false
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which

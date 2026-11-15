@@ -17,15 +17,21 @@ the CoreDNS hosts block (the discovery URL is the public Keycloak host):
 ```
 forgejo admin auth add-oauth --provider openidConnect \
   --auto-discover-url https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration \
-  --scopes "openid email profile" \
-  --group-claim-name groups --admin-group kosmos-admins
+  --scopes "openid email profile groups" \
+  --group-claim-name groups --admin-group ""
 ```
 
 `groups` is requested like any other scope: the realm declares it as a client
 scope carrying the group-membership mapper, and the Forgejo client has it as a
 default scope. Without that, Keycloak answers `invalid_scope`.
 
-Members of the Keycloak group `kosmos-admins` become Forgejo administrators.
+**No Keycloak group grants instance administration.** Running the forge is
+operator work: `kosmos-ops` is a local account whose password is generated and
+never stored, used by the CLI and by the seeder's API token. A platform user
+administers their own organisation instead — `make seed` creates `<user>-org`
+and leaves that user as its owner (Forgejo shares one namespace between users and
+organisations, which is why the suffix is needed).
+
 Because the source lives in Forgejo's database rather than in `app.ini`, the
 script converges it: `update-oauth --id <n>` when it exists, `add-oauth` when it
 does not. A re-apply is therefore safe and idempotent.
@@ -46,7 +52,6 @@ CoreDNS custom block that `make apply` builds from the Ingresses.
 | `FORGEJO_SECRET_KEY`                                      | instance secret key                           |
 | `FORGEJO_INTERNAL_TOKEN`                                  | internal API token                            |
 | `FORGEJO_OIDC_CLIENT_ID` / `_CLIENT_SECRET`               | the Keycloak client                           |
-| `FORGEJO_ADMIN_GROUP`                                     | defaults to `kosmos-admins`                   |
 
 `scripts/set-config.sh` renders `config/app.ini.template` into the
 `forgejo-config` ConfigMap: the template is committed, the rendered file (which

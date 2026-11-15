@@ -50,10 +50,12 @@ spec:
             - --cookie-expire=8h
             # A distinct cookie name keeps the two instances' sessions apart.
             - --cookie-name=_traefik_oauth2
-            - --redirect-url=https://traefik.kosmos.local/oauth2/callback
+            # Both the dashboard and the API host go through this instance, so
+            # the callback is derived from the host that started the login.
+            - --whitelist-domain=.kosmos.local
             # Proxy mode: Traefik serves the dashboard and its API on the
             # internal `traefik` entrypoint.
-            - --upstream=http://traefik.kube-system.svc.cluster.local:8080/
+            - --upstream=http://traefik-api.kube-system.svc.cluster.local:80/
             - --keycloak-group=kosmos-admins
             - --allowed-group=kosmos-admins
           env:

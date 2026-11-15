@@ -1,0 +1,20 @@
+# The dashboard and API listen on Traefik's internal entrypoint. They are
+# reached through a Service of their own instead of widening the ingress
+# Service: nothing routes traffic here except the proxy in front of them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-api
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: traefik-kube-system
+  ports:
+    - name: api
+      port: 80
+      targetPort: 8080
+      protocol: TCP
