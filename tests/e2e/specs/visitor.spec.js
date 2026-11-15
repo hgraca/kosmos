@@ -19,6 +19,11 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   await page.goto('https://user1.kosmos.local/');
   await expect(page.locator('body')).toContainText(/kosmos/i);
 
+  // The platform's own site has no repository behind it, so it publishes no CMS:
+  // a door to nothing is worse than no door.
+  const platformCms = await page.goto('https://kosmos.local/admin/');
+  expect(platformCms.status()).toBe(404);
+
   await page.goto('https://mailpit.kosmos.local/');
   await expect(page).toHaveURL(/mailpit\.kosmos\.local/);
 

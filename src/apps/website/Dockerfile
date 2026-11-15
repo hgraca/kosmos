@@ -8,6 +8,10 @@ RUN npm run build
 
 FROM nginx:1.28.3-alpine
 COPY --from=build /site/dist /usr/share/nginx/html
+# public/admin ships the CMS template that every user site is seeded from; the
+# platform's own site has no repository behind it, so publishing it here would be
+# a door to nothing.
+RUN rm -rf /usr/share/nginx/html/admin
 # The admin UI calls the API on another host, so a permissive CORS-free static
 # server is enough; no runtime configuration is needed.
 EXPOSE 8080
