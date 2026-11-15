@@ -46,4 +46,24 @@ if ! grep -Fq 'wait-for-issuer' "$DEPLOYMENT"; then
   fail "the initContainer must be named wait-for-issuer"
 fi
 
+# ─── The dashboard has its own instance ────────────────────────────────────
+DASHBOARD="src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml"
+if [ ! -f "$DASHBOARD" ]; then
+  fail "Missing $DASHBOARD — the Traefik dashboard needs its own proxy instance"
+fi
+echo "      - checking the dashboard proxy forwards to Traefik's internal API"
+if ! grep -Fq 'traefik.kube-system.svc.cluster.local:8080' "$DASHBOARD"; then
+  fail "the dashboard proxy must forward to Traefik's internal API on 8080"
+fi
+if ! grep -Fq -- '--redirect-url=https://traefik.kosmos.local/oauth2/callback' "$DASHBOARD"; then
+  fail "the dashboard proxy must declare its own callback URL"
+fi
+if ! grep -Fq -- '--allowed-group=kosmos-admins' "$DASHBOARD"; then
+  fail "the dashboard must stay restricted to kosmos-admins"
+fi
+echo "      - checking the proxy is allowed to reach that API"
+if ! grep -Fq 'port: 8080' src/apps/oauth2-proxy/k8s/network-policy.yaml; then
+  fail "the proxy's egress policy must allow port 8080 towards Traefik"
+fi
+
 echo "    oauth2-proxy deployment is valid"

@@ -8,21 +8,14 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
-    # No auth middleware here: this is the login/callback surface itself.
+    # No auth middleware here: this is the login/callback surface itself. Only
+    # the console host needs it — the dashboard host is served by its own proxy
+    # instance, whose IngressRoute takes the whole host.
+
 spec:
   ingressClassName: traefik
   rules:
     - host: garage.kosmos.local
-      http:
-        paths:
-          - path: /oauth2
-            pathType: Prefix
-            backend:
-              service:
-                name: oauth2-proxy
-                port:
-                  number: 4180
-    - host: traefik.kosmos.local
       http:
         paths:
           - path: /oauth2

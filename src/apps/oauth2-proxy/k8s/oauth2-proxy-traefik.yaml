@@ -1,0 +1,137 @@
+# The Traefik dashboard is an operator surface, so it is reached through its own
+# proxy instance: proxy mode forwards to Traefik's internal API, and the proxy
+# redirects an anonymous browser to Keycloak instead of answering 401.
+#
+# Break-glass stays available on traefik-fallback.kosmos.local with basic auth,
+# because a dashboard you cannot open while the identity provider is down is not
+# much of a diagnostic tool.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy-traefik
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: oauth2-proxy-traefik
+    app.kubernetes.io/part-of: oauth2-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy-traefik
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oauth2-proxy-traefik
+        app.kubernetes.io/part-of: oauth2-proxy
+    spec:
+      initContainers:
+        - name: wait-for-issuer
+          image: busybox:1.37
+          command:
+            - sh
+            - -c
+            - >-
+              until wget -q -O /dev/null --no-check-certificate
+              https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration;
+              do echo "waiting for the issuer"; sleep 3; done
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          imagePullPolicy: IfNotPresent
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url=https://auth.kosmos.local/realms/kosmos
+            - --client-id=oauth2-proxy
+            - --email-domain=*
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+            - --cookie-secure=true
+            - --cookie-expire=8h
+            # A distinct cookie name keeps the two instances' sessions apart.
+            - --cookie-name=_traefik_oauth2
+            - --redirect-url=https://traefik.kosmos.local/oauth2/callback
+            # Proxy mode: Traefik serves the dashboard and its API on the
+            # internal `traefik` entrypoint.
+            - --upstream=http://traefik.kube-system.svc.cluster.local:8080/
+            - --keycloak-group=kosmos-admins
+            - --allowed-group=kosmos-admins
+          env:
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oauth2-proxy-secrets
+                  key: client-secret
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oauth2-proxy-secrets
+                  key: cookie-secret
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/mkcert-rootCA.pem
+          ports:
+            - name: http
+              containerPort: 4180
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 2000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy-traefik
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: oauth2-proxy-traefik
+    app.kubernetes.io/part-of: oauth2-proxy
+spec:
+  selector:
+    app.kubernetes.io/name: oauth2-proxy-traefik
+  ports:
+    - name: http
+      port: 4180
+      targetPort: http

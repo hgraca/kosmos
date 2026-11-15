@@ -47,21 +47,49 @@ if ! grep -Eq 'tag:[[:space:]]*"?v3\.[0-9]+\.[0-9]+"?' <<<"$file_content"; then
   fail "helmchart.yaml must pin image.tag to an explicit Traefik 3 release"
 fi
 
-# ─── Test 4: the dashboard keeps its route and its gate ─────────────────────
-echo "      - checking the dashboard route is enabled on websecure"
-if ! grep -Eq 'enabled:[[:space:]]*true' <<<"$file_content"; then
-  fail "helmchart.yaml must enable ingressRoute.dashboard"
+# ─── Test 4: the chart does not own the dashboard route ─────────────────────
+# The dashboard host is served by oauth2-proxy; the chart's own IngressRoute
+# cannot point at another service, so it is disabled and ours take over.
+echo "      - checking the chart's dashboard route is disabled"
+if ! grep -A8 'dashboard:' <<<"$file_content" | grep -Eq 'enabled:[[:space:]]*false'; then
+  fail "ingressRoute.dashboard must be disabled — the dashboard is served through oauth2-proxy"
 fi
-if ! grep -Fq 'traefik.kosmos.local' <<<"$file_content"; then
-  fail "the dashboard route must answer on traefik.kosmos.local"
+echo "      - checking the internal API is what the proxy reaches"
+if ! grep -Fq -- '--api.insecure=true' <<<"$file_content"; then
+  fail "the dashboard and API must be served on the internal entrypoint the proxy uses"
 fi
-echo "      - checking the dashboard keeps its basic-auth middleware"
-if ! grep -Fq 'traefik-dashboard-auth' <<<"$file_content"; then
-  fail "the dashboard route must keep the traefik-dashboard-auth middleware — the console is never public"
+if ! grep -A8 'traefik:' <<<"$file_content" | grep -Eq 'default:[[:space:]]*true'; then
+  fail "ports.traefik.expose.default must be true so the proxy can reach port 8080"
 fi
 echo "      - checking the default certificate comes from the mkcert secret"
 if ! grep -Fq 'traefik-dashboard-tls' <<<"$file_content"; then
-  fail "tlsStore and the dashboard route must use the traefik-dashboard-tls secret"
+  fail "tlsStore must use the traefik-dashboard-tls secret"
+fi
+
+# ─── Test 4b: break-glass keeps a basic-auth route ──────────────────────────
+echo "      - checking the fallback route keeps basic auth"
+FALLBACK="src/apps/traefik/k8s/ingressroute-fallback.yaml"
+if [ ! -f "$FALLBACK" ]; then
+  fail "Missing $FALLBACK — a dashboard you cannot open while Keycloak is down is not a diagnostic tool"
+fi
+if ! grep -Fq 'traefik-dashboard-auth' "$FALLBACK"; then
+  fail "the fallback route must carry the basic-auth middleware"
+fi
+if ! grep -Fq 'api@internal' "$FALLBACK"; then
+  fail "the fallback route must serve Traefik's internal API"
+fi
+
+# ─── Test 4c: the dashboard host goes through the proxy ─────────────────────
+echo "      - checking the dashboard host is served by oauth2-proxy"
+SSO_ROUTE="src/apps/oauth2-proxy/k8s/ingressroute-dashboard.yaml"
+if [ ! -f "$SSO_ROUTE" ]; then
+  fail "Missing $SSO_ROUTE — the dashboard host must be served through the proxy"
+fi
+if ! grep -Fq 'traefik.kosmos.local' "$SSO_ROUTE"; then
+  fail "the SSO route must answer on traefik.kosmos.local"
+fi
+if ! grep -Fq 'oauth2-proxy-traefik' "$SSO_ROUTE"; then
+  fail "the SSO route must target the dashboard's own proxy instance"
 fi
 
 # ─── Test 5: it is applied as-is, so no template variables ──────────────────

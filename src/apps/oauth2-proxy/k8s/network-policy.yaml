@@ -50,6 +50,17 @@ spec:
   policyTypes:
     - Egress
   egress:
+    # Traefik's internal dashboard and API.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8080
+          protocol: TCP
     # The console the proxy forwards authenticated requests to.
     - to:
         - podSelector:

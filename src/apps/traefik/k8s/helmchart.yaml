@@ -36,11 +36,23 @@ spec:
       kubernetesIngress:
         publishedService:
           enabled: true
+    ports:
+      traefik:
+        # The internal API has to be reachable in-cluster for the proxy. The
+        # chart takes an object here, not a boolean.
+        expose:
+          default: true
     additionalArguments:
       - --api.dashboard=true
+      # Serves the dashboard and API on the internal `traefik` entrypoint, which
+      # is what the proxy's upstream reaches. Port 8080 is cluster-internal only:
+      # the Service exposes it, Traefik's public listeners stay 80/443.
+      - --api.insecure=true
     ingressRoute:
       dashboard:
-        enabled: true
+        # The route to the dashboard is ours (see ingressroute-fallback.yaml and
+        # the oauth2-proxy app): the chart's version cannot point at the proxy.
+        enabled: false
         entryPoints:
           - websecure
         matchRule: Host(`traefik.kosmos.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
