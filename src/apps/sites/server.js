@@ -176,6 +176,56 @@ async function mayEdit(owner, login, email) {
   return false;
 }
 
+// The realm's signing keys, cached until a token arrives with an unknown kid.
+let jwks = null;
+
+async function realmKeys() {
+  if (jwks) return jwks;
+  const response = await fetch(`${ISSUER}/protocol/openid-connect/certs`).catch(() => null);
+  if (!response || !response.ok) return [];
+  const body = await response.json().catch(() => ({ keys: [] }));
+  jwks = body.keys || [];
+  return jwks;
+}
+
+// A back-channel logout token is a JWT with the logout event claim, no nonce, and
+// either a session id or a subject. Only a token that verifies against the
+// realm's keys may end a session.
+async function verifyLogoutToken(token) {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  const keys = await realmKeys();
+  const jwk = keys.find((key) => key.kid === header.kid);
+  if (!jwk) {
+    jwks = null; // the realm rotated keys; fetch them again next time
+    return null;
+  }
+  const verified = crypto.verify(
+    'RSA-SHA256',
+    Buffer.from(`${parts[0]}.${parts[1]}`),
+    crypto.createPublicKey({ key: jwk, format: 'jwk' }),
+    Buffer.from(parts[2], 'base64url'),
+  );
+  if (!verified) return null;
+
+  const events = payload.events || {};
+  const isLogout = Object.keys(events).includes('http://schemas.openid.net/event/backchannel-logout');
+  const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  const fresh = Math.abs(Date.now() / 1000 - Number(payload.iat || 0)) < 300;
+  if (!isLogout || payload.iss !== ISSUER || !audience.includes(KC_CLIENT_ID)) return null;
+  if (!fresh || payload.nonce || (!payload.sid && !payload.sub)) return null;
+  return payload;
+}
+
 async function syncUser(owner) {
   const dir = path.join(DATA_DIR, ownerKey(owner));
   const repo = path.join(dir, 'repo');
@@ -339,6 +389,8 @@ const server = http.createServer(async (req, res) => {
     sessions.set(login, {
       login,
       email,
+      sub: claims.sub,
+      sid: claims.sid,
       owner,
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
@@ -366,6 +418,27 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // The provider's back-channel: it posts a signed logout token when the session
+  // ends anywhere, and this server drops the session it names. No browser is
+  // involved, so signing out elsewhere ends this one too.
+  if (url.pathname === '/admin/auth/backchannel') {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const token = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('logout_token');
+    const claims = token ? await verifyLogoutToken(token) : null;
+    if (!claims) {
+      sendJSON(res, 400, { error: 'invalid logout token' });
+      return;
+    }
+    for (const [login, session] of sessions) {
+      if ((claims.sid && session.sid === claims.sid) || (!claims.sid && session.sub === claims.sub)) {
+        sessions.delete(login);
+      }
+    }
+    sendJSON(res, 200, { ok: true });
+    return;
+  }
+
   if (url.pathname === '/admin/auth/session') {
     const login = cookieUser(req);
     const session = login && sessions.get(login);
@@ -376,6 +449,19 @@ const server = http.createServer(async (req, res) => {
     // Decap only needs to believe it is authenticated; the credential that
     // reaches the forge is this server's, never the browser's.
     sendJSON(res, 200, { token: 'session', user: session.login, email: session.email });
+    return;
+  }
+
+  // The provider can only register one front-channel URL per client, and two
+  // proxies share one client — so the provider iframes this page, and it iframes
+  // each proxy's own sign-out. Each ends its session on a GET.
+  if (url.pathname === '/sso/signout') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`<!doctype html><html><head><title>Signing out</title></head><body>
+${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
+  .map((host) => `<iframe src="${host}/oauth2/sign_out" style="display:none"></iframe>`)
+  .join('')}
+</body></html>`);
     return;
   }
 

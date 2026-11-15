@@ -298,6 +298,8 @@ fi
 # Confidential, one redirect URI per protected host. The realm template carries
 # it too; this reconciles a realm that was imported before it existed.
 if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
+    # One front-channel URL per client, and both proxies share this one: it names
+    # a page here that iframes each proxy sign-out endpoint.
     panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" '{
         clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: $secret,
@@ -306,6 +308,9 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
                        "https://traefik.kosmos.local/oauth2/callback"],
         webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
         defaultClientScopes: ["profile", "email", "groups", "roles"],
+        attributes: {
+            "frontchannel.logout.url": "https://kosmos.local/sso/signout"
+        },
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",
             protocolMapper: "oidc-audience-mapper",
@@ -326,7 +331,7 @@ fi
 # --- 8. the CMS signs in at the identity provider ---------------------------
 #
 # The CMS is a client of the realm, not of the forge: signing out then ends the
-# provider's session silently (we hold its ID token) and no forge session is
+# provider session silently (we hold its ID token) and no forge session is
 # involved. The site server keeps the client secret and does the exchange; the
 # browser only ever sees this platform's own session.
 echo "==> CMS client"
@@ -357,7 +362,11 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         protocol: "openid-connect", publicClient: false, secret: null,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
         redirectUris: ($r | split(",")),
-        attributes: {"post.logout.redirect.uris": $l},
+        attributes: {
+            "post.logout.redirect.uris": $l,
+            "backchannel.logout.url": "https://kosmos.local/admin/auth/backchannel",
+            "backchannel.logout.session.required": "true"
+        },
         defaultClientScopes: ["profile", "email", "groups"]
     }' | jq 'del(.secret)')"
 

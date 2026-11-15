@@ -31,6 +31,22 @@ browser never holds a forge credential.
 
 Sessions live in memory, so a restart costs one silent re-authorisation.
 
+## Signing out
+
+One sign-out ends every session the platform can reach, without the person
+visiting each app:
+
+| Step | What ends it |
+| --- | --- |
+| CMS | `/admin/auth/logout` clears the cookie and drops the token |
+| Provider session | the same redirect carries the ID token, so Keycloak ends it silently and returns to the site |
+| Garage console, dashboard | Keycloak iframes the single front-channel URL registered for the admin proxies — `/sso/signout` here — which iframes each `/oauth2/sign_out` |
+| CMS again | Keycloak also POSTs a logout token to `/admin/auth/backchannel`, so the session dies even with no browser involved |
+
+**Forgejo is not included, and cannot be.** Its logout is a CSRF-protected POST
+and it has no front- or back-channel endpoint, so only a person can end that
+session; it expires with `SESSION_LIFE_TIME` otherwise.
+
 ## Organisation sites
 
 A host can belong to a person or to an organisation. A person's site is built
