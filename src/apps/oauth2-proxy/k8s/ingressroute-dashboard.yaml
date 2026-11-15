@@ -17,11 +17,4 @@ spec:
       services:
         - name: oauth2-proxy-traefik
           port: 4180
-    # The API answers under its own name; the dashboard's own calls keep going to
-    # the same origin.
-    - match: Host(`api.traefik.kosmos.local`)
-      kind: Rule
-      services:
-        - name: oauth2-proxy-traefik
-          port: 4180
   tls: {}

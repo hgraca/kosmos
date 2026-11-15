@@ -288,10 +288,8 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         protocol: "openid-connect", publicClient: false, secret: $secret,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
         redirectUris: ["https://garage.kosmos.local/oauth2/callback",
-                       "https://traefik.kosmos.local/oauth2/callback",
-                       "https://api.traefik.kosmos.local/oauth2/callback"],
-        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local",
-                     "https://api.traefik.kosmos.local"],
+                       "https://traefik.kosmos.local/oauth2/callback"],
+        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
         defaultClientScopes: ["profile", "email", "groups", "roles"],
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",

@@ -44,6 +44,31 @@ Forgejo signs in through Keycloak only — its own username/password form is
 disabled and the button reads "Sign in with Kosmos". Members of `kosmos-admins`
 are the instance administrators; every user additionally owns `<user>-org`.
 
+## Who can do what
+
+Four personas, from the outside in:
+
+| Persona            | Identity                          | Signs in at                        |
+| ------------------ | --------------------------------- | ---------------------------------- |
+| **Visitor**        | anonymous                         | nothing                            |
+| **Member**         | `user1`, `user2` — `kosmos-users` | any app, through Keycloak          |
+| **Platform admin** | `kosmos-admin` — `kosmos-admins`  | any app, plus the admin panels     |
+| **Realm admin**    | `admin` — master realm only       | the Keycloak console, nothing else |
+
+| Surface                                          | Visitor           | Member                        | Platform admin                 | Realm admin          |
+| ------------------------------------------------ | ----------------- | ----------------------------- | ------------------------------ | -------------------- |
+| `kosmos.local`, `www.kosmos.local` — public site | read              | read                          | read                           | read                 |
+| `<slug>.kosmos.local` — a user's site            | read              | read                          | read                           | read                 |
+| `<slug>.kosmos.local/admin/` — that site's CMS   | ✗                 | own site                      | own site                       | ✗                    |
+| `git.kosmos.local` — forge                       | public repos only | own repos, own `<user>-org`   | everything, incl. `/-/admin`   | ✗                    |
+| `auth.kosmos.local` — own account                | ✗                 | own profile, sessions, groups | same                           | ✗                    |
+| `auth.kosmos.local/admin/` — Keycloak console    | ✗                 | ✗                             | ✗                              | full                 |
+| `garage.kosmos.local` — storage console          | ✗                 | 403                           | all buckets                    | ✗                    |
+| `s3.kosmos.local` — object storage               | ✗                 | own bucket, read/write        | own bucket                     | ✗                    |
+| `traefik.kosmos.local` — dashboard               | ✗                 | 403                           | routing, services, middlewares | ✗                    |
+| `traefik-fallback.kosmos.local` — break-glass    | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
+| `mailpit.kosmos.local` — dev mail                | read              | read                          | read                           | read                 |
+
 ## Applications
 
 | App            | What                                                   | Reached at                                                                 |

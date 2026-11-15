@@ -246,7 +246,7 @@ certificates:
 	# Installing the CA needs root on Linux. When the trust store already accepts
 	# it, this is a no-op — and that is the only reason an apply ever needed sudo.
 	if ! openssl verify "$$(mkcert -CAROOT)/rootCA.pem" >/dev/null 2>&1; then mkcert -install; fi
-	mkcert -cert-file ".certs/kosmos.local-cert.pem" -key-file ".certs/kosmos.local-key.pem" *.kosmos.local *.traefik.kosmos.local kosmos.local localhost2 127.0.0.2
+	mkcert -cert-file ".certs/kosmos.local-cert.pem" -key-file ".certs/kosmos.local-key.pem" *.kosmos.local kosmos.local localhost2 127.0.0.2
 
 set-certificates-secret:
 	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/kosmos.local-cert.pem" --key=".certs/kosmos.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -

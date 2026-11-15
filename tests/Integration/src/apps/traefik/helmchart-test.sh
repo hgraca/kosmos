@@ -105,8 +105,8 @@ fi
 if ! grep -Fq 'traefik.kosmos.local' "$SSO_ROUTE"; then
   fail "the SSO route must answer on traefik.kosmos.local"
 fi
-if ! grep -Fq 'api.traefik.kosmos.local' "$SSO_ROUTE"; then
-  fail "the API must answer under api.traefik.kosmos.local"
+if grep -Fq 'api.traefik.kosmos.local' "$SSO_ROUTE"; then
+  fail "api.traefik.kosmos.local has no consumer — an unused route is attack surface"
 fi
 if ! grep -Fq 'oauth2-proxy-traefik' "$SSO_ROUTE"; then
   fail "the SSO route must target the dashboard's own proxy instance"
