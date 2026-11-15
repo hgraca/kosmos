@@ -27,6 +27,16 @@ const SITES = new Map(
       return [slug || user, user];
     }),
 );
+// "<slug>=<org>" pairs: an organisation's site, built from <org>/website.
+const ORGS = new Map(
+  (process.env.ORGS || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((pair) => {
+      const [org, slug] = pair.split('=');
+      return [slug || org, org];
+    }),
+);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 
 // The CMS signs in through the forge, but Forgejo shows a consent page on every
@@ -95,24 +105,36 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-async function cloneURL(user) {
-  const url = new URL(`${FORGEJO}/${user}/site.git`);
+// A host names its owner: a user's `site` repository, or an organisation's
+// `website` repository. Everything downstream works on the owner, not the host.
+function ownerFor(slug) {
+  if (SITES.has(slug)) return { kind: 'user', name: SITES.get(slug), repo: 'site' };
+  if (ORGS.has(slug)) return { kind: 'org', name: ORGS.get(slug), repo: 'website' };
+  return null;
+}
+
+function ownerKey(owner) {
+  return owner.kind === 'user' ? owner.name : `org-${owner.name}`;
+}
+
+async function cloneURL(owner) {
+  const url = new URL(`${FORGEJO}/${owner.name}/${owner.repo}.git`);
   url.username = TOKEN_USER;
   url.password = TOKEN;
   return url.toString();
 }
 
-async function syncUser(user) {
-  const dir = path.join(DATA_DIR, user);
+async function syncUser(owner) {
+  const dir = path.join(DATA_DIR, ownerKey(owner));
   const repo = path.join(dir, 'repo');
   await fsp.mkdir(dir, { recursive: true });
 
   if (!fs.existsSync(path.join(repo, '.git'))) {
-    await run('git', ['clone', '--quiet', '--depth', '1', await cloneURL(user), repo]);
+    await run('git', ['clone', '--quiet', '--depth', '1', await cloneURL(owner), repo]);
   } else {
     // The remote URL carries the token, and the token is rotated by the seed:
     // refresh it before pulling or every later sync fails authentication.
-    await run('git', ['-C', repo, 'remote', 'set-url', 'origin', await cloneURL(user)]);
+    await run('git', ['-C', repo, 'remote', 'set-url', 'origin', await cloneURL(owner)]);
     await run('git', ['-C', repo, 'pull', '--quiet', '--ff-only']);
   }
 
@@ -125,17 +147,21 @@ async function syncUser(user) {
   await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: repo });
   await run('npm', ['run', 'build'], { cwd: repo });
   await fsp.writeFile(stamp, `${head}\n`);
-  console.log(`[sites] built ${user} at ${head.slice(0, 8)}`);
+  console.log(`[sites] built ${owner.name} (${owner.kind}) at ${head.slice(0, 8)}`);
 }
 
 async function syncAll() {
-  for (const user of SITES.values()) {
+  const owners = [
+    ...[...SITES.values()].map((name) => ({ kind: 'user', name, repo: 'site' })),
+    ...[...ORGS.values()].map((name) => ({ kind: 'org', name, repo: 'website' })),
+  ];
+  for (const owner of owners) {
     try {
-      await syncUser(user);
+      await syncUser(owner);
     } catch (error) {
       // The clone URL carries the token; never let it reach the logs.
-      const reason = error.message.split('\n')[0].replace(/\/\/[^@\s]*@/, '//***@');
-      console.error(`[sites] ${user}: ${reason}`);
+      const reason = error.message.split('\n')[0].replace(/\/\/[@^\s]*@/, '//***@');
+      console.error(`[sites] ${owner.name}: ${reason}`);
     }
   }
 }
@@ -164,13 +190,13 @@ const server = http.createServer(async (req, res) => {
 
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
   const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
-  const user = SITES.get(slug);
+  const owner = ownerFor(slug);
   const origin = `https://${host}`;
 
   // ── CMS sign-in ────────────────────────────────────────────────────────────
   // Three endpoints, no session of our own to look up beyond a cookie.
   if (url.pathname === '/admin/auth/start') {
-    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET || !user) {
+    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET || !owner) {
       sendJSON(res, 503, { error: 'the CMS is not configured on this site' });
       return;
     }
@@ -229,14 +255,26 @@ const server = http.createServer(async (req, res) => {
       headers: { authorization: `token ${token}` },
     });
     const login = who.body.login;
-    if (!login || !user || SITES.get(slug) !== user) {
+    if (!login || !owner) {
       sendJSON(res, 403, { error: 'unknown user' });
       return;
     }
-    // A token for one account must never open another account's site.
-    if (login !== user) {
+
+    // A personal site belongs to exactly one account. An organisation's site
+    // belongs to whoever the forge says may write to its repository — that is
+    // where the org's admins grant permissions, so it stays the source of truth.
+    if (owner.kind === 'user' && login !== owner.name) {
       sendJSON(res, 403, { error: 'this account does not own this site' });
       return;
+    }
+    if (owner.kind === 'org') {
+      const repo = await fetchJSON(`${FORGEJO}/api/v1/repos/${owner.name}/${owner.repo}`, {
+        headers: { authorization: `token ${token}` },
+      }).catch(() => ({ status: 0, body: {} }));
+      if (repo.status !== 200 || !repo.body.permissions || !repo.body.permissions.push) {
+        sendJSON(res, 403, { error: 'this account may not edit this organisation site' });
+        return;
+      }
     }
 
     sessions.set(login, { token, obtained: Date.now() });
@@ -258,13 +296,13 @@ const server = http.createServer(async (req, res) => {
 
   // <slug>.kosmos.local -> that user's build. The host is the site's identity;
   // the path is the file inside it.
-  if (!user) {
+  if (!owner) {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('no such site');
     return;
   }
 
-  const root = path.resolve(DATA_DIR, user, 'repo', 'dist');
+  const root = path.resolve(DATA_DIR, ownerKey(owner), 'repo', 'dist');
   const relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = resolveFile(root, relative);
 
@@ -279,7 +317,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`[sites] listening on ${PORT} for: ${[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`).join(', ') || '<nobody yet>'}`);
+  const hosts = [
+    ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),
+    ...[...ORGS.entries()].map(([s, o]) => `${s}.kosmos.local -> org ${o}`),
+  ];
+  console.log(`[sites] listening on ${PORT} for: ${hosts.join(', ') || '<nobody yet>'}`);
   syncAll();
   setInterval(syncAll, INTERVAL_MS).unref();
 });

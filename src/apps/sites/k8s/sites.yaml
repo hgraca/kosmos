@@ -92,6 +92,12 @@ spec:
             # platform CA. Node reads this variable, not SSL_CERT_FILE.
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/ssl/certs/mkcert-rootCA.pem
+            - name: ORGS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: orgs
+                  optional: true
             - name: USERS
               valueFrom:
                 secretKeyRef:

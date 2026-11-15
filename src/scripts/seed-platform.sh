@@ -177,6 +177,21 @@ slugify_user() {
     printf '%s' "${local_part}" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
 }
 
+# An organisation's hostname comes from its realm group name.
+slugify_name() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
+}
+
+# Organisations declared in the realm: a `<name>-admins` group defines one. The
+# platform's own organisation is left out — kosmos.local is served by the
+# deployment, not by a repository.
+declared_orgs() {
+    [ -n "${KADMIN_TOKEN:-}" ] || return 0
+    kc "${KADMIN}/groups?briefRepresentation=true&max=200" \
+        | jq -r '.[].name' 2>/dev/null | grep -- '-admins$' \
+        | sed 's/-admins$//' | grep -vx 'kosmos' || true
+}
+
 echo "==> Accounts"
 while IFS=$'\t' read -r username email subject; do
     [ -n "${username}" ] || continue
@@ -316,38 +331,56 @@ fi
 # the cluster, and `sites` performs the code exchange — the browser never holds
 # the secret and only receives the resulting token.
 echo "==> CMS application"
-cms_callbacks="$(while IFS=$'\t' read -r user slug; do
-    printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
-done <<<"${slugs}" | paste -sd, -)"
+cms_callbacks="$({
+    while IFS=$'\t' read -r user slug; do
+        printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
+    done <<<"${slugs}"
+    while IFS= read -r org; do
+        [ -n "${org}" ] && printf 'https://%s.kosmos.local/admin/auth/callback\n' "$(slugify_name "${org}")"
+    done < <(declared_orgs)
+} | paste -sd, -)"
 
+stored_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
+    -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
 app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
 
-# An application registered as a public client cannot skip the consent page, so
-# one left from an earlier layout is replaced.
-if [ -n "${app_json}" ] && [ "$(jq -r '.confidential_client' <<<"${app_json}")" != "true" ]; then
-    app_id="$(jq -r '.id' <<<"${app_json}")"
-    api -o /dev/null -X DELETE "${FORGEJO_URL}/api/v1/user/applications/oauth2/${app_id}"
-    echo "    replaced the public application with a confidential one"
-    app_json=""
+# Updating an application through the API is a trap: omitting the confidential
+# flag makes it public again (and the consent page returns), and omitting the
+# secret regenerates it (and every exchange starts failing). So an application
+# that is not exactly right is replaced, and the only reliable way to tell
+# whether its secret still matches is to ask the token endpoint.
+recreate=0
+[ -n "${app_json}" ] || recreate=1
+if [ "${recreate}" -eq 0 ]; then
+    [ "$(jq -r '.confidential_client' <<<"${app_json}")" = "true" ] || recreate=1
+    [ "$(jq -r '.redirect_uris | join(",")' <<<"${app_json}")" = "${cms_callbacks}" ] || recreate=1
+fi
+if [ "${recreate}" -eq 0 ] && [ -n "${stored_secret}" ]; then
+    probe="$(curl -sS -X POST "${FORGEJO_URL}/login/oauth/access_token" \
+        -d "client_id=$(jq -r '.client_id' <<<"${app_json}")" \
+        -d "client_secret=${stored_secret}" -d grant_type=authorization_code \
+        -d code=probe -d "redirect_uri=${cms_callbacks%%,*}" 2>/dev/null || true)"
+    if grep -q 'invalid client secret' <<<"${probe}"; then
+        echo "    the stored secret no longer matches; replacing the application"
+        recreate=1
+    fi
 fi
 
-if [ -z "${app_json}" ]; then
+if [ "${recreate}" -eq 1 ]; then
+    [ -n "${app_json}" ] && api -o /dev/null -X DELETE \
+        "${FORGEJO_URL}/api/v1/user/applications/oauth2/$(jq -r '.id' <<<"${app_json}")"
     app_json="$(api -X POST "${FORGEJO_URL}/api/v1/user/applications/oauth2" \
         -d "$(jq -nc --arg redirects "${cms_callbacks}" \
             '{name: "decap", redirect_uris: ($redirects | split(",")), confidential_client: true}')")"
+    echo "    registered the CMS application"
 fi
 
 APP_ID="$(jq -r '.client_id' <<<"${app_json}")"
 app_row_id="$(jq -r '.id' <<<"${app_json}")"
 APP_SECRET="$(jq -r '.client_secret // empty' <<<"${app_json}")"
-[ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not create the CMS OAuth2 application"
-
-# The forge returns the secret only when the application is created; a later run
-# reads it back from the Secret this seed wrote.
-if [ -z "${APP_SECRET}" ]; then
-    APP_SECRET="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
-        -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
-fi
+# The forge returns the secret only when the application is created.
+[ -n "${APP_SECRET}" ] || APP_SECRET="${stored_secret}"
+[ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not register the CMS OAuth2 application"
 [ -n "${APP_SECRET}" ] || fail "the CMS application has no secret and none is stored"
 
 # A stable cookie secret, so a re-seed does not sign every session out.
@@ -391,39 +424,115 @@ echo "==> Sites"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
+# Writes the site template into a repository: the same content for a person's
+# site and an organisation's, differing only in the repository it points at.
+seed_site() {
+    local dir="$1" remote="$2" owner="$3" repo_name="$4" label="$5"
+    if [ -d "${dir}/.git" ]; then
+        git -C "${dir}" pull --quiet --ff-only origin main || true
+    else
+        git clone --quiet "${remote}" "${dir}" 2>/dev/null || {
+            echo "    cannot clone ${label}; leaving the repository empty"
+            return 0
+        }
+    fi
+
+    rm -rf "${dir:?}/src" "${dir:?}/public"
+    cp -r "${TEMPLATE_DIR}/src" "${TEMPLATE_DIR}/public" "${dir}/"
+    cp "${TEMPLATE_DIR}/package.json" "${TEMPLATE_DIR}/astro.config.mjs" "${dir}/"
+    [ -f "${TEMPLATE_DIR}/package-lock.json" ] && cp "${TEMPLATE_DIR}/package-lock.json" "${dir}/"
+
+    sed -i "s|app_id: .*|app_id: ${APP_ID}|" "${dir}/public/admin/config.yml"
+    sed -i "s|repo: .*|repo: ${owner}/${repo_name}|" "${dir}/public/admin/config.yml"
+
+    if git -C "${dir}" status --porcelain | grep -q .; then
+        git -C "${dir}" add -A
+        git -C "${dir}" -c user.name=seed -c user.email=seed@kosmos.local \
+            commit --quiet -m "chore: seed the site"
+        git -C "${dir}" push --quiet origin main
+        echo "    seeded  ${label}"
+    else
+        echo "    current ${label}"
+    fi
+}
+
 while IFS=$'\t' read -r username slug; do
     api -o /dev/null -X POST "${FORGEJO_URL}/api/v1/admin/users/${username}/repos" \
         -d '{"name":"site","private":true,"auto_init":true,"default_branch":"main"}' || true
 
     repo="${work}/${username}"
     remote="https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${username}/site.git"
-    if [ -d "${repo}/.git" ]; then
-        git -C "${repo}" pull --quiet --ff-only origin main || true
-    else
-        git clone --quiet "${remote}" "${repo}" 2>/dev/null || {
-            echo "    cannot clone ${username}/site; leaving the repo empty"
-            continue
-        }
-    fi
-
-    rm -rf "${repo:?}/src" "${repo:?}/public"
-    cp -r "${TEMPLATE_DIR}/src" "${TEMPLATE_DIR}/public" "${repo}/"
-    cp "${TEMPLATE_DIR}/package.json" "${TEMPLATE_DIR}/astro.config.mjs" "${repo}/"
-    [ -f "${TEMPLATE_DIR}/package-lock.json" ] && cp "${TEMPLATE_DIR}/package-lock.json" "${repo}/"
-
-    sed -i "s|app_id: .*|app_id: ${APP_ID}|" "${repo}/public/admin/config.yml"
-    sed -i "s|repo: .*|repo: ${username}/site|" "${repo}/public/admin/config.yml"
-
-    if git -C "${repo}" status --porcelain | grep -q .; then
-        git -C "${repo}" add -A
-        git -C "${repo}" -c user.name=seed -c user.email=seed@kosmos.local \
-            commit --quiet -m "chore: seed the site"
-        git -C "${repo}" push --quiet origin main
-        echo "    seeded  ${username}/site"
-    else
-        echo "    current ${username}/site"
-    fi
+    seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site"
 done <<<"${slugs}"
+
+# --- 9b. one site per organisation ------------------------------------------
+#
+# An organisation is a pair of realm groups, `<name>-admins` and `<name>-users`;
+# the platform's own organisation is skipped, because `kosmos.local` is served by
+# the deployment rather than by a repository. Each org gets a Forgejo
+# organisation holding a `website` repository, its admins own that organisation,
+# and the site is served at `<org>.kosmos.local`.
+echo "==> Organisation sites"
+org_slugs=""
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    org_names="$(declared_orgs)"
+
+    while IFS= read -r org; do
+        [ -n "${org}" ] || continue
+        org_slug="$(slugify_name "${org}")"
+
+        # The admins of the organisation, by username.
+        admin_group_id="$(kc "${KADMIN}/groups?briefRepresentation=true&max=200" \
+            | jq -r --arg n "${org}-admins" '.[] | select(.name == $n) | .id' | head -1)"
+        org_admins="$(kc "${KADMIN}/groups/${admin_group_id}/members?briefRepresentation=true" \
+            | jq -r '.[].username' 2>/dev/null || true)"
+        first_admin="$(head -n1 <<<"${org_admins}")"
+
+        if [ -z "${first_admin}" ]; then
+            echo "    ${org}: no admins, skipped"
+            continue
+        fi
+
+        # The Forgejo organisation is created under its first admin, so that
+        # account owns it and can grant the rest.
+        if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${org}")" != "200" ]; then
+            code="$(api -o /dev/null -w '%{http_code}' -X POST \
+                "${FORGEJO_URL}/api/v1/admin/users/${first_admin}/orgs" \
+                -d "$(jq -nc --arg o "${org}" '{username: $o, visibility: "private"}')")"
+            case "${code}" in
+                201|200) echo "    created org ${org} (owner ${first_admin})" ;;
+                *) fail "creating the Forgejo organisation ${org} returned ${code}" ;;
+            esac
+        fi
+
+        # The rest of the admins join the Owners team, so they can manage it too.
+        owners_team="$(api "${FORGEJO_URL}/api/v1/orgs/${org}/teams" \
+            | jq -r '.[] | select(.name == "Owners") | .id' | head -1)"
+        while IFS= read -r member; do
+            [ -n "${member}" ] && [ "${member}" != "${first_admin}" ] || continue
+            api -o /dev/null -X PUT \
+                "${FORGEJO_URL}/api/v1/orgs/${org}/teams/${owners_team}/members/${member}" || true
+        done <<<"${org_admins}"
+
+        # The website repository, seeded from the same template as a user's.
+        code="$(api -o /dev/null -w '%{http_code}' -X POST \
+            "${FORGEJO_URL}/api/v1/orgs/${org}/repos" \
+            -d '{"name":"website","private":true,"auto_init":true,"default_branch":"main"}')"
+        case "${code}" in
+            201) echo "    created ${org}/website" ;;
+            409) ;;
+            *) [ "${code}" = "200" ] || fail "creating ${org}/website returned ${code}" ;;
+        esac
+
+        # The site itself, seeded exactly as a user's repository is.
+        seed_site "${work}/org-${org}" \
+            "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${org}/website.git" \
+            "${org}" "website" "${org}/website"
+
+        org_slugs="${org_slugs}${org}=${org_slug} "
+    done <<<"${org_names}"
+fi
+[ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= '{printf "%s.kosmos.local ", $2}')" || echo "    none declared"
 
 # --- 10. route /<user>/ to the sites service --------------------------------
 #
@@ -438,6 +547,10 @@ done <<<"${slugs}"
         printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${slug}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done <<<"${slugs}"
+    for pair in ${org_slugs}; do
+        printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${pair#*=}"
+        printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
+    done
 } | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}")"
 
@@ -446,6 +559,7 @@ echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}
     --from-literal=token="${TOKEN}" \
     --from-literal=username=seed-bootstrap \
     --from-literal=users="$(awk '{printf "%s=%s ", $1, $2}' <<<"${slugs}")" \
+    --from-literal=orgs="${org_slugs}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "==> sites-sync secret updated"
 

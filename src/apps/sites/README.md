@@ -23,6 +23,20 @@ Decap's own session storage, so the CMS opens already signed in. The token is
 kept in memory: a restart costs one silent re-authorisation, because the grant
 already exists.
 
+## Organisation sites
+
+A host can belong to a person or to an organisation. A person's site is built
+from `<user>/site` and only that account may edit it; an organisation's site is
+built from `<org>/website` and **whoever the forge grants push on that repository
+may edit it** — so the organisation's admins manage access with teams, and this
+server simply asks.
+
+An organisation is declared by a `<name>-admins` group in the realm. `make seed`
+creates the Forgejo organisation under its first admin, puts the other admins in
+the Owners team, creates and seeds `<org>/website`, and serves it at
+`<org>.kosmos.local`. The platform's own organisation is skipped: `kosmos.local`
+comes from the deployment, not from a repository.
+
 ## How it works
 
 `server.js` runs a single process that does three things on a loop
