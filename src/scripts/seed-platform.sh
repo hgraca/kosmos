@@ -422,6 +422,39 @@ if [ -n "${app_row_id}" ] && [ "${app_row_id}" != "null" ] && [ -n "${FORGEJO_PO
     fi
 fi
 
+# The organisation list is filled in later; the logout hosts below need it.
+org_slugs=""
+
+# --- 8b. let the provider return a signed-out browser to its site ----------
+#
+# Signing out of the CMS ends this platform's session and then visits the
+# provider's logout. Keycloak only redirects back where the client declares, and
+# the forge client mirrors its own redirect URIs by default, so every site host
+# is listed here — that is what makes the logout silent instead of a page asking
+# whether to log out.
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    logout_hosts="$( {
+        printf 'https://kosmos.local/\nhttps://www.kosmos.local/\n'
+        while IFS=$'\t' read -r user slug; do
+            printf 'https://%s.kosmos.local/\n' "${slug}"
+        done <<<"${slugs}"
+        for pair in ${org_slugs}; do
+            printf 'https://%s.kosmos.local/\n' "${pair#*=}"
+        done
+    } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
+
+    forgejo_client_id="$(kc "${KADMIN}/clients?clientId=forgejo" | jq -r '.[0].id // empty')"
+    if [ -n "${forgejo_client_id}" ]; then
+        current_uris="$(kc "${KADMIN}/clients/${forgejo_client_id}" | jq -r '.attributes["post.logout.redirect.uris"] // ""')"
+        if [ "${current_uris}" != "${logout_hosts}" ]; then
+            kc -o /dev/null -X PUT "${KADMIN}/clients/${forgejo_client_id}" \
+                -d "$(kc "${KADMIN}/clients/${forgejo_client_id}" \
+                    | jq -c --arg u "${logout_hosts}" '.attributes["post.logout.redirect.uris"] = $u')"
+            echo "==> logout returns to $(tr '#' '\n' <<<"${logout_hosts}" | grep -c . ) site hosts"
+        fi
+    fi
+fi
+
 # --- 9. one site repository per user, seeded from the website template -------
 echo "==> Sites"
 work="$(mktemp -d)"

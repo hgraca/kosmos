@@ -30,8 +30,12 @@
           if (seeded && !localStorage.getItem('decap-cms-user') && response.ok) {
             localStorage.removeItem('kosmos-cms-session');
             await fetch('/admin/auth/logout', { method: 'POST' });
+            // The provider needs to know where it may send the browser back;
+            // the forge client carries every site host for exactly this.
+            const back = `${window.location.origin}/`;
             window.location.replace(
-              'https://auth.kosmos.local/realms/kosmos/protocol/openid-connect/logout',
+              'https://auth.kosmos.local/realms/kosmos/protocol/openid-connect/logout' +
+                `?client_id=forgejo&post_logout_redirect_uri=${encodeURIComponent(back)}`,
             );
             return;
           }
