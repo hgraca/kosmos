@@ -27,9 +27,11 @@ echo "      - checking the platform site is styled by daisyUI and nothing else i
 for dep in daisyui tailwindcss @tailwindcss/vite; do
   grep -Fq "\"$dep\"" "$SITE/package.json" || fail "$dep must be a dependency of the platform site"
 done
-if grep -Fq 'daisyui' "$TEMPLATE/package.json"; then
-  fail "daisyUI belongs to the platform site alone, not to every site's template"
-fi
+for dep in daisyui tailwindcss @tailwindcss/vite; do
+  if grep -Fq "\"$dep\"" "$TEMPLATE/package.json"; then
+    fail "$dep belongs to the platform site alone, not to every site's template"
+  fi
+done
 grep -Fq '@tailwindcss/vite' "$SITE/astro.config.mjs" ||
   fail "Tailwind must be built through the Vite plugin"
 grep -Fq 'dracula' "$CSS" || fail "the dracula theme must be enabled"
@@ -54,5 +56,9 @@ for key in tagline lead status stats accounts launch later principles footer; do
   grep -Eq "name: ${key}(,|$)" "$DECAP" || fail "the CMS must expose a '$key' field"
 done
 grep -Eq '^[[:space:]]*repo: ' "$DECAP" || fail "the seed rewrites the CMS repository, so it must be declared"
+# Decap refuses to load a config without these, so the page would be un-editable.
+for key in media_folder public_folder; do
+  grep -Eq "^${key}: " "$DECAP" || fail "the CMS config needs a top-level '$key'"
+done
 
 echo "    platform site contract is valid"

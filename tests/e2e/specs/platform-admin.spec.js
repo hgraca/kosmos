@@ -34,6 +34,11 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await loginToCms(page, admin, 'admin.kosmos.local');
   await loginToCms(page, admin, 'kosmos.local');
 
+  // The platform page is one editable document: open it and expect its form, so
+  // a collection the CMS cannot read fails here rather than on a first edit.
+  await page.getByText(/home page/i).first().click();
+  await expect(page.getByText(/key numbers/i).first()).toBeVisible({ timeout: 20_000 });
+
   // ── the storage console, through the group gate ────────────────────────────
   await page.goto('https://garage.kosmos.local/');
   await expect(page.getByText(/dashboard/i).first()).toBeVisible({ timeout: 30_000 });

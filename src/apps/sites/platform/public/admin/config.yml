@@ -12,6 +12,10 @@ backend:
   # credential, and the sign-in is the platform's own.
   api_root: /admin/api
 
+# Decap refuses to load a configuration without these, even with no image field.
+media_folder: public/images
+public_folder: /images
+
 collections:
   - name: pages
     label: Pages
