@@ -162,9 +162,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: sites-data-pvc
-        - name: mkcert-ca
-          configMap:
-            name: mkcert-ca
 ---
 apiVersion: v1
 kind: Service
