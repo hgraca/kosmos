@@ -47,7 +47,7 @@ async function loginViaKeycloak(page, user, options = {}) {
   const loginPath = options.loginPath ?? '/user/login';
 
   await page.goto(loginPath);
-  await page.getByRole('link', { name: /sign in with keycloak/i }).click();
+  await page.getByRole('link', { name: /sign in with kosmos/i }).click();
 
   // The browser is now on the identity provider: a different origin, so this
   // also proves the OIDC redirect and the locally-trusted TLS chain.
@@ -89,7 +89,7 @@ async function loginToCms(page, user, siteHost) {
   const oauth = popup ?? page;
   await oauth.waitForLoadState('domcontentloaded').catch(() => {});
 
-  const keycloak = oauth.getByRole('link', { name: /sign in with keycloak/i });
+  const keycloak = oauth.getByRole('link', { name: /sign in with kosmos/i });
   if (await keycloak.count()) {
     await keycloak.click();
     await oauth.waitForLoadState('domcontentloaded').catch(() => {});

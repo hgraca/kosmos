@@ -9,6 +9,10 @@ set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
+# The sign-in button reads "Sign in with <this>": the organisation the user
+# belongs to, not the product behind it.
+IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-Kosmos}"
+ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"
 
 for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
@@ -35,7 +39,9 @@ if [ "${code}" != "200" ]; then
 fi
 
 existing="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data admin auth list 2>/dev/null || true)"
-source_id="$(awk '/keycloak/ {print $1; exit}' <<<"$existing")"
+source_id="$(awk -v n="${IDENTITY_NAME}" '$2 == n {print $1; exit}' <<<"$existing")"
+# A cluster registered under the earlier name is renamed in place.
+[ -n "${source_id}" ] || source_id="$(awk '$2 == "keycloak" {print $1; exit}' <<<"$existing")"
 
 # Editing app.ini cannot change a source Forgejo keeps in its database, so an
 # existing one is updated in place. `add` is the fallback when the list raced a
@@ -51,14 +57,14 @@ fi
 
 if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     forgejo -w /data admin auth "$ACTION" "${ID_ARGS[@]}" \
-    --name keycloak \
+    --name "${IDENTITY_NAME}" \
     --provider openidConnect \
     --key "$FORGEJO_OIDC_CLIENT_ID" \
     --secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --auto-discover-url "https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
     --scopes "openid email profile groups" \
     --group-claim-name groups \
-    --admin-group "" 2>&1)"; then
+    --admin-group "${ADMIN_GROUP}" 2>&1)"; then
     if grep -Fq 'already exists' <<<"$out"; then
         echo "Keycloak authentication source already registered"
         exit 0

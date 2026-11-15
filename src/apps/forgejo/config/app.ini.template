@@ -35,6 +35,9 @@ INTERNAL_TOKEN = __INTERNAL_TOKEN__
 [service]
 DISABLE_REGISTRATION = true
 ALLOW_ONLY_EXTERNAL_REGISTRATION = true
+# The sign-in page offers the identity provider only: no platform user has a
+# forge password, and the operator account is used through the CLI.
+ENABLE_INTERNAL_SIGNIN = false
 
 [oauth2]
 JWT_SECRET = __JWT_SECRET__

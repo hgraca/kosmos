@@ -51,7 +51,9 @@ fi
 if [ "$(jq -r '.clients[0].publicClient' "$REALM")" != "false" ]; then
   fail "the forgejo client must be confidential"
 fi
-if [ "$(jq -r '.clients[0].redirectUris | index("https://git.kosmos.local/user/oauth2/keycloak/callback") // empty' "$REALM")" = "" ]; then
+# The callback path carries the OIDC source's name, which is the organisation's,
+# so the client allows the whole path rather than one provider name.
+if [ "$(jq -r '.clients[0].redirectUris | map(select(startswith("https://git.kosmos.local/user/oauth2/"))) | length' "$REALM")" -eq 0 ]; then
   fail "the forgejo redirect URI is missing"
 fi
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups") | .protocolMappers[]? | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then

@@ -93,14 +93,29 @@ done
 echo "    - forgejo OIDC contract is valid"
 
 # ============================================================================
-# Instance administration is operator work, not a platform group
 # ============================================================================
-echo "      - checking no Keycloak group grants forge administration"
-if grep -Eq -- '--admin-group[[:space:]]+"?kosmos-admins' src/apps/forgejo/scripts/register-oidc.sh; then
-  fail "the OIDC source must not map kosmos-admins to the admin flag — instance administration belongs to the operator"
+# The provider is named after the organisation, and the platform admin keeps the
+# instance flag only while there is one organisation.
+# ============================================================================
+echo "      - checking the provider is named after the organisation"
+if ! grep -Fq 'IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-Kosmos}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the OIDC source must take its name from the organisation, defaulting to Kosmos"
 fi
-if ! grep -Fq -- '--admin-group ""' src/apps/forgejo/scripts/register-oidc.sh; then
-  fail "the OIDC source must register with an empty --admin-group"
+if ! grep -Fq -- '--name "${IDENTITY_NAME}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the source must be registered under that name — it is what the sign-in button shows"
+fi
+
+echo "      - checking the group mapping that grants administration"
+if ! grep -Fq 'ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the members of the platform organisation must reach the instance admin flag"
+fi
+if ! grep -Fq -- '--admin-group "${ADMIN_GROUP}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the admin group must be passed to the OIDC source"
+fi
+
+echo "      - checking the sign-in page offers no local login"
+if ! grep -Fq 'ENABLE_INTERNAL_SIGNIN = false' src/apps/forgejo/config/app.ini.template; then
+  fail "the forge must not offer a username/password form — every user signs in through the identity provider"
 fi
 
 echo "      - checking the seeder gives every user an organisation"
@@ -110,7 +125,4 @@ if ! grep -Fq 'org="${member}-org"' "$SEED"; then
 fi
 if ! grep -Fq '/api/v1/admin/users/${member}/orgs' "$SEED"; then
   fail "the organisation must be created under the user, so that user owns it"
-fi
-if ! grep -Fq 'PATCH' "$SEED" || ! grep -Fq "'{\"admin\": false}'" "$SEED"; then
-  fail "the seed must hand the forge back by demoting the platform account"
 fi

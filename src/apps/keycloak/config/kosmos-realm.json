@@ -90,7 +90,7 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "https://git.kosmos.local/user/oauth2/keycloak/callback"
+        "https://git.kosmos.local/user/oauth2/*"
       ],
       "webOrigins": [
         "https://git.kosmos.local"

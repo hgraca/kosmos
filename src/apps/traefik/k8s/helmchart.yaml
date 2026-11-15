@@ -37,17 +37,19 @@ spec:
         publishedService:
           enabled: true
     ports:
-      # Port 80 carries no router: every route is on websecure. Exposing it only
-      # widened the Service, so it stays off. The API gets its own Service.
+      # Nothing routes on plain HTTP: port 80 exists only to answer the request
+      # with a redirect to https.
       web:
         expose:
-          default: false
+          default: true
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which
       # is what the proxy's upstream reaches. Port 8080 is cluster-internal only:
       # the Service exposes it, Traefik's public listeners stay 80/443.
       - --api.insecure=true
+      # The redirect to https is a middleware (see ingressroute-web-redirect.yaml):
+      # the entrypoint redirect would name the internal port 8443 in the Location.
     ingressRoute:
       dashboard:
         # The route to the dashboard is ours (see ingressroute-fallback.yaml and

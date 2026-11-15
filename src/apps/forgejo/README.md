@@ -25,12 +25,22 @@ forgejo admin auth add-oauth --provider openidConnect \
 scope carrying the group-membership mapper, and the Forgejo client has it as a
 default scope. Without that, Keycloak answers `invalid_scope`.
 
-**No Keycloak group grants instance administration.** Running the forge is
-operator work: `kosmos-ops` is a local account whose password is generated and
-never stored, used by the CLI and by the seeder's API token. A platform user
-administers their own organisation instead — `make seed` creates `<user>-org`
-and leaves that user as its owner (Forgejo shares one namespace between users and
-organisations, which is why the suffix is needed).
+**Members of `kosmos-admins` are the forge's instance administrators.** That is
+the platform organisation's admin group, and today there is one organisation. When
+more Keycloak organisations are added, only the platform organisation's admins
+keep the instance flag; another organisation's admin gets its own Forgejo
+organisation and nothing more.
+
+Every user also owns a Forgejo organisation of their own — `make seed` creates
+`<user>-org` and leaves that user as its owner (Forgejo shares one namespace
+between users and organisations, which is why the suffix is needed).
+
+**The sign-in page offers the identity provider only.** `ENABLE_INTERNAL_SIGNIN =
+false` removes the username/password form (no platform user has a forge password),
+and the button reads "Sign in with Kosmos" — the source is named after the
+organisation, `FORGEJO_IDENTITY_NAME` (default `Kosmos`). Because that name is
+part of the callback path (`/user/oauth2/<name>/callback`), the Keycloak client
+allows `https://git.kosmos.local/user/oauth2/*`.
 
 Because the source lives in Forgejo's database rather than in `app.ini`, the
 script converges it: `update-oauth --id <n>` when it exists, `add-oauth` when it

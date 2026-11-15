@@ -1,6 +1,6 @@
-// A member of Keycloak's kosmos-admins group signs in to the forge as a normal
-// user. Instance administration is operator work — done through the CLI — so the
-// group grants nothing here; the user administers their own organisation.
+// A member of Keycloak's kosmos-admins group signs in to the forge as its
+// instance administrator — the platform organisation maps to that flag — and
+// also owns the organisation named after them.
 const { test, expect } = require('@playwright/test');
 const { credentials, loginViaKeycloak, expectSignedIn } = require('../helpers/auth');
 
@@ -20,7 +20,8 @@ test('admin signs in through keycloak and reaches their organisation', async ({ 
   expect(org.status()).toBe(200);
   await expect(page.locator('body')).not.toContainText(/sign in/i);
 
-  // Instance administration is not a platform function.
-  const denied = await page.goto('/admin');
-  expect(denied.status()).toBe(403);
+  // The instance flag is real.
+  const instance = await page.goto('/admin');
+  expect(instance.status()).toBe(200);
+  await expect(page.locator('body')).toContainText(/site administration/i);
 });

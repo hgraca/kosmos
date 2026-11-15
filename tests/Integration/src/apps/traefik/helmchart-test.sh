@@ -58,8 +58,18 @@ echo "      - checking the internal API is what the proxy reaches"
 if ! grep -Fq -- '--api.insecure=true' <<<"$file_content"; then
   fail "the dashboard and API must be served on the internal entrypoint the proxy uses"
 fi
-if ! grep -A8 'web:' <<<"$file_content" | grep -Eq 'default:[[:space:]]*false'; then
-  fail "the web port must stay off the ingress service — nothing routes over plain HTTP"
+if ! grep -A8 'web:' <<<"$file_content" | grep -Eq 'default:[[:space:]]*true'; then
+  fail "the web port must be exposed so plain HTTP can answer with a redirect"
+fi
+REDIRECT="src/apps/traefik/k8s/ingressroute-web-redirect.yaml"
+if [ ! -f "$REDIRECT" ]; then
+  fail "Missing $REDIRECT — plain HTTP must redirect to https"
+fi
+if ! grep -Fq 'redirectScheme' "$REDIRECT" || ! grep -Fq 'entryPoints:' "$REDIRECT"; then
+  fail "the redirect must be a middleware on the web entrypoint"
+fi
+if grep -Fq 'redirections.entrypoint.to' "$file_content"; then
+  fail "the entrypoint redirect builds a Location with the internal port; use the middleware instead"
 fi
 API_SERVICE="src/apps/traefik/k8s/api-service.yaml"
 if [ ! -f "$API_SERVICE" ]; then

@@ -1,7 +1,7 @@
 // Sign in once at Keycloak, then reach each app — and prove the realms are
 // separate: `admin` is the master-realm console user, not a platform identity.
-// Forgejo instance administration belongs to the operator, not to a platform
-// group.
+// The platform organisation's admin is the forge instance administrator; a
+// future organisation's admin gets only its own organisation.
 const { test, expect } = require('@playwright/test');
 const { credentials, loginToCms, loginToKeycloak } = require('../helpers/auth');
 
@@ -10,7 +10,7 @@ const FORGEJO_ADMIN = 'https://git.kosmos.local/admin';
 const MASTER_CONSOLE = 'https://auth.kosmos.local/admin/';
 const ACCOUNT_CONSOLE = 'https://auth.kosmos.local/realms/kosmos/account/';
 
-test('the platform admin signs in at keycloak, then reaches the cms and their own org', async ({ page }) => {
+test('the platform admin signs in at keycloak, then reaches the cms, their org and forge admin', async ({ page }) => {
   const admin = credentials('admin');
 
   await loginToKeycloak(page, admin);
@@ -23,10 +23,10 @@ test('the platform admin signs in at keycloak, then reaches the cms and their ow
   const org = await page.goto(`${FORGEJO_URL}/org/${admin.username}-org/dashboard`);
   expect(org.status()).toBe(200);
 
-  // …but running the forge is operator work, so the admin panel is closed.
-  const denied = await page.goto(FORGEJO_ADMIN);
-  expect(denied.status()).toBe(403);
-  await expect(page.locator('body')).not.toContainText(/site administration/i);
+  // …and, as the platform organisation's admin, the instance admin panel.
+  const instance = await page.goto(FORGEJO_ADMIN);
+  expect(instance.status()).toBe(200);
+  await expect(page.locator('body')).toContainText(/site administration/i);
 });
 
 test('user1 signs in at keycloak, then reaches their own cms but not forgejo admin', async ({ page }) => {

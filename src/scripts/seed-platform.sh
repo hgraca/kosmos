@@ -14,6 +14,7 @@ TEMPLATE_DIR="src/apps/website/site"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 KOSMOS_ENV="${KOSMOS_ENV:-dev}"
+OPS_USER="kosmos-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
 # the username, so the fallback covers a Secret that has not caught up yet.
 if [ "${KOSMOS_ENV}" = "dev" ]; then
@@ -63,33 +64,31 @@ echo "==> Seeding the platform"
 
 # --- 1. the OIDC source must exist before accounts can be bound to it ---------
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=300s >/dev/null
-SOURCE_ID="$(forgejo admin auth list 2>/dev/null | awk '/keycloak/ {print $1; exit}')"
+# The source is named after the organisation, so it is found by type: there is
+# one identity provider.
+SOURCE_ID="$(forgejo admin auth list 2>/dev/null | awk '$3 == "OAuth2" {print $1; exit}')"
 if [ -z "${SOURCE_ID}" ]; then
     fail "the keycloak login source is not registered; run 'make apply' first"
 fi
 
 # --- 2. an admin token, from the realm admin when it exists -----------------
 #
-# Instance administration is operator work, not a platform account: no Keycloak
-# group grants it. The seed borrows an admin for the run and hands the forge back
-# to the operator afterwards.
+# The platform administrator is the forge's instance administrator: the org it
+# belongs to maps to that flag through the OIDC source. A cluster with no such
+# admin (or one left behind by an earlier layout) borrows another admin, and only
+# when there is none at all does the seed create one for the run.
 admin_users="$(forgejo admin user list 2>/dev/null | awk 'NR>1 && $5 == "true" {print $2}')"
-# The forge keeps one operator account, and it is the only administrator: no
-# Keycloak group grants that flag, so platform users cannot reach the admin panel.
-# Its password is generated and never stored — it exists for the CLI and for the
-# API token this seed uses, not for signing in.
-OPS_USER="kosmos-ops"
-token_user="$(grep -vx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${admin_users}" | head -n1 || true)"
-if [ -z "${token_user}" ]; then
-    if forgejo admin user list 2>/dev/null | awk 'NR>1 {print $2}' | grep -qx "${OPS_USER}"; then
-        # It exists but lost the flag (the last admin can be neither demoted nor
-        # deleted, so this only happens if it was removed by hand).
-        token_user="${OPS_USER}"
-    else
-        forgejo admin user create --username "${OPS_USER}" --admin --random-password \
-            --must-change-password=false --email "${OPS_USER}@kosmos.local" >/dev/null 2>&1 || true
-        token_user="${OPS_USER}"
-    fi
+token_user=""
+created_bootstrap=0
+if grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${admin_users}"; then
+    token_user="${KEYCLOAK_REALM_ADMIN_USERNAME}"
+elif [ -n "${admin_users}" ]; then
+    token_user="$(head -n1 <<<"${admin_users}")"
+else
+    forgejo admin user create --username "${OPS_USER}" --admin --random-password \
+        --must-change-password=false --email "${OPS_USER}@kosmos.local" >/dev/null 2>&1 || true
+    token_user="${OPS_USER}"
+    created_bootstrap=1
 fi
 TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
     --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
@@ -438,21 +437,5 @@ while IFS=$'\t' read -r user slug; do
     garage bucket allow --read --write "${bucket}" --key "${key}" >/dev/null 2>&1 \
         || fail "could not grant ${key} access to ${bucket}"
 done <<<"${slugs}"
-
-# --- 13. the forge goes back to the operator ------------------------------
-#
-# Dropping the group mapping stops the next sign-in from re-granting the flag;
-# demoting the account removes what an earlier mapping already set.
-if api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/admin/users" | grep -qx "200"; then
-    current_admin="$(forgejo admin user list 2>/dev/null | awk 'NR>1 && $5 == "true" {print $2}')"
-    if grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${current_admin}"; then
-        api -o /dev/null -X PATCH "${FORGEJO_URL}/api/v1/admin/users/${KEYCLOAK_REALM_ADMIN_USERNAME}" \
-            -d '{"admin": false}'
-        echo "==> ${KEYCLOAK_REALM_ADMIN_USERNAME} is not a forge administrator"
-    fi
-fi
-
-# The operator account stays: Forgejo refuses to demote or delete the last admin,
-# and without it the next run could not create organisations or sites.
 
 echo "==> Done"
