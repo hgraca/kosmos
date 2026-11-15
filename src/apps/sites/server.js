@@ -37,6 +37,10 @@ const ORGS = new Map(
       return [slug || org, org];
     }),
 );
+// `kosmos.local` and `www.kosmos.local` are the platform's own site: the same
+// machinery, addressed without a slug.
+const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
+const PLATFORM_HOSTS = new Set(['kosmos.local', 'www.kosmos.local']);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 
 // The CMS signs in through the forge, but Forgejo shows a consent page on every
@@ -107,7 +111,11 @@ const MIME = {
 
 // A host names its owner: a user's `site` repository, or an organisation's
 // `website` repository. Everything downstream works on the owner, not the host.
-function ownerFor(slug) {
+function ownerFor(host) {
+  if (PLATFORM_ORG && PLATFORM_HOSTS.has(host)) {
+    return { kind: 'org', name: PLATFORM_ORG, repo: 'website' };
+  }
+  const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
   if (SITES.has(slug)) return { kind: 'user', name: SITES.get(slug), repo: 'site' };
   if (ORGS.has(slug)) return { kind: 'org', name: ORGS.get(slug), repo: 'website' };
   return null;
@@ -144,17 +152,36 @@ async function syncUser(owner) {
     return;
   }
 
+  // An interrupted install leaves node_modules that `npm ci` refuses to replace
+  // (ENOTEMPTY), and a stale tree outlives a dependency change. Clear it first.
+  await fsp.rm(path.join(repo, 'node_modules'), { recursive: true, force: true });
   await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: repo });
   await run('npm', ['run', 'build'], { cwd: repo });
   await fsp.writeFile(stamp, `${head}\n`);
   console.log(`[sites] built ${owner.name} (${owner.kind}) at ${head.slice(0, 8)}`);
 }
 
+// A build can outlast the interval. Two of them on one repository make npm fight
+// itself (ENOTEMPTY while it is rewriting the same tree), so a run is never
+// started while the previous one is still going.
+let syncing = false;
+
 async function syncAll() {
+  if (syncing) return;
+  syncing = true;
+  try {
+    await syncEveryOwner();
+  } finally {
+    syncing = false;
+  }
+}
+
+async function syncEveryOwner() {
   const owners = [
     ...[...SITES.values()].map((name) => ({ kind: 'user', name, repo: 'site' })),
     ...[...ORGS.values()].map((name) => ({ kind: 'org', name, repo: 'website' })),
-  ];
+    ...(PLATFORM_ORG ? [{ kind: 'org', name: PLATFORM_ORG, repo: 'website' }] : []),
+  ].filter((owner, index, all) => all.findIndex((o) => o.name === owner.name) === index);
   for (const owner of owners) {
     try {
       await syncUser(owner);
@@ -189,8 +216,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
-  const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
-  const owner = ownerFor(slug);
+  const owner = ownerFor(host);
   const origin = `https://${host}`;
 
   // ── CMS sign-in ────────────────────────────────────────────────────────────

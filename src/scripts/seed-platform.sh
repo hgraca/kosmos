@@ -10,7 +10,7 @@ set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
-TEMPLATE_DIR="src/apps/website/site"
+TEMPLATE_DIR="src/apps/sites/template"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 KOSMOS_ENV="${KOSMOS_ENV:-dev}"
@@ -338,6 +338,9 @@ cms_callbacks="$({
     while IFS= read -r org; do
         [ -n "${org}" ] && printf 'https://%s.kosmos.local/admin/auth/callback\n' "$(slugify_name "${org}")"
     done < <(declared_orgs)
+    # The platform's own site: the same application, addressed without a slug.
+    printf 'https://kosmos.local/admin/auth/callback\n'
+    printf 'https://www.kosmos.local/admin/auth/callback\n' 
 } | paste -sd, -)"
 
 stored_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
@@ -465,6 +468,35 @@ while IFS=$'\t' read -r username slug; do
     seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site"
 done <<<"${slugs}"
 
+# --- 9a. the platform's own site --------------------------------------------
+#
+# `kosmos.local` is a site like the others: it lives in the platform
+# organisation's `website` repository, and its administrators edit it through the
+# CMS. Serving it from the deployment instead was the earlier layout, which left
+# the content outside the platform's own tooling.
+echo "==> Platform site"
+PLATFORM_ORG="kosmos"
+platform_owner="${KEYCLOAK_REALM_ADMIN_USERNAME}"
+if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${PLATFORM_ORG}")" != "200" ]; then
+    code="$(api -o /dev/null -w '%{http_code}' -X POST \
+        "${FORGEJO_URL}/api/v1/admin/users/${platform_owner}/orgs" \
+        -d "$(jq -nc --arg o "${PLATFORM_ORG}" '{username: $o, visibility: "private"}')")"
+    case "${code}" in
+        201|200) echo "    created org ${PLATFORM_ORG} (owner ${platform_owner})" ;;
+        *) fail "creating the platform organisation returned ${code}" ;;
+    esac
+fi
+code="$(api -o /dev/null -w '%{http_code}' -X POST \
+    "${FORGEJO_URL}/api/v1/orgs/${PLATFORM_ORG}/repos" \
+    -d '{"name":"website","private":true,"auto_init":true,"default_branch":"main"}')"
+case "${code}" in
+    201|200|409) ;;
+    *) fail "creating ${PLATFORM_ORG}/website returned ${code}" ;;
+esac
+seed_site "${work}/org-${PLATFORM_ORG}" \
+    "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${PLATFORM_ORG}/website.git" \
+    "${PLATFORM_ORG}" "website" "${PLATFORM_ORG}/website"
+
 # --- 9b. one site per organisation ------------------------------------------
 #
 # An organisation is a pair of realm groups, `<name>-admins` and `<name>-users`;
@@ -547,6 +579,10 @@ fi
         printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${slug}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done <<<"${slugs}"
+    for platform_host in kosmos.local www.kosmos.local; do
+        printf '    - host: %s\n      http:\n        paths:\n' "${platform_host}"
+        printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
+    done
     for pair in ${org_slugs}; do
         printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${pair#*=}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'

@@ -1,0 +1,33 @@
+# Decap CMS, editing the site through the platform's own git forge.
+#
+# The Forgejo backend needs an OAuth2 application registered on the instance:
+#   Forgejo -> Site administration -> Applications -> OAuth2 Applications
+#   redirect URI: https://kosmos.local/admin/
+# Its client id goes into the environment as FORGEJO_WEBSITE_OAUTH_CLIENT_ID;
+# set-config.sh would substitute it here, but the id is not a secret and none is
+# committed, so this file ships with a placeholder and `make apply` rewrites the
+# rendered copy.
+backend:
+  name: forgejo
+  repo: kosmos/website
+  branch: main
+  # Client ID of a PUBLIC OAuth2 application registered on the Forgejo instance
+  # (redirect URI https://kosmos.local/admin/). Not a secret, so it is committed;
+  # the seed regenerates it and rewrites this file.
+  app_id: __WEBSITE_OAUTH_APP_ID__
+  api_root: https://git.kosmos.local/api/v1
+
+media_folder: src/content/pages
+public_folder: /images
+
+collections:
+  - name: pages
+    label: Pages
+    folder: src/content/pages
+    extension: md
+    format: frontmatter
+    create: true
+    fields:
+      - { name: title, label: Title, widget: string }
+      - { name: description, label: Description, widget: string, required: false }
+      - { name: body, label: Body, widget: markdown }

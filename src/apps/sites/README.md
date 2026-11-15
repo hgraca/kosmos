@@ -2,7 +2,10 @@
 
 One static site per Forgejo user, served at `https://kosmos.local/<user>/`.
 
-Each user owns a `<user>/site` repository (seeded from the website template) and
+Every site — the platform's, a person's, an organisation's — is built from
+`template/` and served here. There is no separate website application.
+
+Each user owns a `<user>/site` repository (seeded from that template) and
 edits it through Decap at `/<user>/admin/`, signed in with their own Forgejo
 account.
 
@@ -54,7 +57,7 @@ Kubernetes: adding a user re-runs the seed and the next sync picks the site up.
 
 The `sites` service publishes no static Ingress. `seed-platform.sh` applies one
 Ingress rule per user (`PathPrefix /<user>`) pointing at this service, because the
-user list is data, not configuration. Those prefixes win over the website's `/`
+user list is data, not configuration.
 rule, so `kosmos.local/<user>/` resolves here while `kosmos.local/` stays on the
 org site.
 

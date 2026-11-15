@@ -71,19 +71,18 @@ Four personas, from the outside in:
 
 ## Applications
 
-| App            | What                                                   | Reached at                                                                 |
-| -------------- | ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `traefik`      | ingress, TLS, dashboards                               | `traefik.kosmos.local` (SSO), `traefik-fallback.kosmos.local` (basic auth) |
-| `keycloak`     | identity and SSO, realm `kosmos`                       | `auth.kosmos.local`                                                        |
-| `forgejo`      | git hosting, OIDC client                               | `git.kosmos.local`, SSH on `2222`                                          |
-| `website`      | the public site, Astro + Decap CMS                     | `kosmos.local`, `www.kosmos.local`                                         |
-| `sites`        | one static site per user, built from their `site` repo | `<slug>.kosmos.local`                                                      |
-| `garage`       | S3 object storage; one bucket and key per user         | `s3.kosmos.local` (region `garage`)                                        |
-| `garage-webui` | storage console, `kosmos-admins` only                  | `garage.kosmos.local`                                                      |
-| `oauth2-proxy` | puts the admin surfaces behind Keycloak                | internal                                                                   |
-| `postgresql`   | database for Keycloak and Forgejo                      | internal                                                                   |
-| `mailpit`      | catch-all SMTP for development, never shipped          | `mailpit.kosmos.local`                                                     |
-| `coredns`      | in-cluster resolution of `*.kosmos.local`              | internal                                                                   |
+| App            | What                                                                               | Reached at                                                                 |
+| -------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `traefik`      | ingress, TLS, dashboards                                                           | `traefik.kosmos.local` (SSO), `traefik-fallback.kosmos.local` (basic auth) |
+| `keycloak`     | identity and SSO, realm `kosmos`                                                   | `auth.kosmos.local`                                                        |
+| `forgejo`      | git hosting, OIDC client                                                           | `git.kosmos.local`, SSH on `2222`                                          |
+| `sites`        | every site: the platform's, one per user, one per organisation — Astro + Decap CMS | `kosmos.local`, `www.`, `<slug>.`, `<org>.`                                |
+| `garage`       | S3 object storage; one bucket and key per user                                     | `s3.kosmos.local` (region `garage`)                                        |
+| `garage-webui` | storage console, `kosmos-admins` only                                              | `garage.kosmos.local`                                                      |
+| `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                   |
+| `postgresql`   | database for Keycloak and Forgejo                                                  | internal                                                                   |
+| `mailpit`      | catch-all SMTP for development, never shipped                                      | `mailpit.kosmos.local`                                                     |
+| `coredns`      | in-cluster resolution of `*.kosmos.local`                                          | internal                                                                   |
 
 `openbao` and `valkey` are parked in the tree with a `DISABLED` marker: they are
 not applied and hold no data.

@@ -30,8 +30,9 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await page.goto(`https://git.kosmos.local/org/${admin.username}-org/dashboard`);
   await expect(page).not.toHaveURL(/user\/login/);
 
-  // ── own site's CMS ─────────────────────────────────────────────────────────
+  // ── own site's CMS, and the platform's own site ────────────────────────────
   await loginToCms(page, admin, 'admin.kosmos.local');
+  await loginToCms(page, admin, 'kosmos.local');
 
   // ── the storage console, through the group gate ────────────────────────────
   await page.goto('https://garage.kosmos.local/');

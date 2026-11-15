@@ -13,7 +13,7 @@ echo "    - validating the CMS sign-in contract"
 
 SERVER="src/apps/sites/server.js"
 MANIFEST="src/apps/sites/k8s/sites.yaml"
-PAGE="src/apps/website/site/public/admin/index.html"
+PAGE="src/apps/sites/template/public/admin/index.html"
 
 for f in "$SERVER" "$MANIFEST" "$PAGE"; do
   [ -f "$f" ] || fail "missing $f"
