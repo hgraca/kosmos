@@ -1,0 +1,128 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+// The landing page is copy-driven: every word lives in the content file, so the
+// CMS edits the same file the build reads.
+const pages = import.meta.glob('../content/site/*.md', { eager: true });
+const { frontmatter } = Object.values(pages)[0];
+
+const label = 'font-mono text-xs uppercase tracking-[0.2em]';
+const hairline = 'border-base-content/15';
+---
+
+<Layout title={frontmatter.title} description={frontmatter.description}>
+  <header class="mx-auto w-full max-w-5xl px-6">
+    <nav
+      aria-label="Primary"
+      class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 py-7 font-mono text-xs uppercase tracking-widest"
+    >
+      <a href="/" class="text-sm font-semibold tracking-tight normal-case">Kosmos</a>
+      <ul class="flex flex-wrap gap-x-5 gap-y-1 text-base-content/70 sm:gap-x-7">
+        <li><a class="transition-colors hover:text-base-content" href="#accounts">Accounts</a></li>
+        <li><a class="transition-colors hover:text-base-content" href="#platform">Platform</a></li>
+        <li><a class="transition-colors hover:text-base-content" href="#principles">Principles</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main" class="mx-auto w-full max-w-5xl px-6">
+    <section class="pb-14 pt-10 sm:pb-20 sm:pt-14">
+      <p class="flex items-center gap-2.5 font-mono text-xs uppercase tracking-[0.2em] text-info">
+        <span aria-hidden="true" class="inline-block size-1.5 rounded-full bg-info"></span>
+        {frontmatter.status}
+      </p>
+
+      <h1 class="mt-7 max-w-4xl text-balance text-hero font-semibold text-base-content">
+        {frontmatter.tagline}
+      </h1>
+
+      <p class="mt-7 max-w-[42rem] text-pretty text-lg leading-relaxed text-base-content/75 sm:text-xl">
+        {frontmatter.lead}
+      </p>
+
+      <ul class="mt-14 grid gap-6 border-t pt-8 border-base-content/15 sm:mt-16 sm:grid-cols-3">
+        {frontmatter.stats.map((stat) => (
+          <li>
+            <p class="font-mono text-2xl tracking-tight sm:text-3xl">{stat.value}</p>
+            <p class="mt-1 text-sm text-base-content/70">{stat.label}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section id="accounts" class={`border-t py-14 sm:py-20 ${hairline}`}>
+      <h2 class={`${label} text-base-content/70`}>Accounts</h2>
+      <div
+        class={`mt-9 grid gap-px overflow-hidden rounded-box border bg-base-content/20 sm:grid-cols-2 ${hairline}`}
+      >
+        {frontmatter.accounts.map((account) => (
+          <div class="bg-base-100 p-7 sm:p-8">
+            <h3 class="text-xl font-semibold tracking-tight">{account.name}</h3>
+            <p class="mt-2.5 text-pretty text-base-content/75">{account.summary}</p>
+            <ul class="mt-6 space-y-2.5 text-sm text-base-content/70">
+              {account.points.map((point) => (
+                <li class="flex gap-3">
+                  <span aria-hidden="true" class="select-none font-mono text-secondary">—</span>
+                  <span class="text-pretty">{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section id="platform" class={`border-t py-14 sm:py-20 ${hairline}`}>
+      <h2 class={`${label} text-base-content/70`}>Platform</h2>
+
+      <h3 class={`${label} mt-9 text-info`}>At launch</h3>
+      <ul class="mt-4 grid gap-x-12 gap-y-8 sm:grid-cols-2">
+        {frontmatter.launch.map((service) => (
+          <li class={`border-t pt-4 ${hairline}`}>
+            <h4 class="font-medium tracking-tight">{service.name}</h4>
+            <p class="mt-1.5 text-pretty text-sm leading-relaxed text-base-content/70">
+              {service.detail}
+            </p>
+          </li>
+        ))}
+      </ul>
+
+      <h3 class={`${label} mt-14 text-base-content/70`}>Later</h3>
+      <ul class="mt-4 grid gap-x-12 gap-y-8 sm:grid-cols-2">
+        {frontmatter.later.map((service) => (
+          <li class={`border-t pt-4 ${hairline}`}>
+            <h4 class="font-medium tracking-tight text-base-content/85">{service.name}</h4>
+            <p class="mt-1.5 text-pretty text-sm leading-relaxed text-base-content/70">
+              {service.detail}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section id="principles" class={`border-t py-14 sm:py-20 ${hairline}`}>
+      <h2 class={`${label} text-base-content/70`}>Principles</h2>
+      <div class={`mt-9 grid gap-8 sm:grid-cols-3`}>
+        {frontmatter.principles.map((principle) => (
+          <div class={`border-t pt-4 ${hairline}`}>
+            <h3 class="font-medium tracking-tight">{principle.name}</h3>
+            <p class="mt-1.5 text-pretty text-sm leading-relaxed text-base-content/70">
+              {principle.detail}
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  </main>
+
+  <footer class="mx-auto w-full max-w-5xl px-6">
+    <div
+      class={`flex flex-col gap-2 border-t py-10 sm:flex-row sm:items-baseline sm:justify-between ${hairline}`}
+    >
+      <p class="text-sm font-semibold tracking-tight">Kosmos</p>
+      <p class="font-mono text-xs uppercase tracking-[0.18em] text-base-content/70">
+        {frontmatter.footer}
+      </p>
+    </div>
+  </footer>
+</Layout>

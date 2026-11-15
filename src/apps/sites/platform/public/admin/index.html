@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Content — Kosmos</title>
+  </head>
+  <body>
+    <!--
+      The CMS is signed in before Decap starts.
+
+      Decap restores its session from localStorage and never calls its own OAuth
+      flow when one is there. The site server does the code exchange with the
+      forge's confidential client, so the consent page appears once and the
+      browser never holds the client secret.
+
+      This has to run before decap-cms.js: Decap initialises on DOMContentLoaded.
+    -->
+    <script>
+      (async () => {
+        try {
+          const response = await fetch('/admin/auth/session', { credentials: 'same-origin' });
+
+          // Decap's own Logout clears only its storage, leaving this server's
+          // session behind — the next load would sign the same person straight
+          // back in. The marker says a session was seeded here before, which is
+          // what tells "signed out" apart from "just signed in".
+          const seeded = localStorage.getItem('kosmos-cms-session') === '1';
+          if (seeded && !localStorage.getItem('decap-cms-user') && response.ok) {
+            localStorage.removeItem('kosmos-cms-session');
+            // A navigation, not a fetch: the server answers with a redirect to
+            // the provider's logout and back here, and the browser has to follow
+            // it rather than swallow it.
+            window.location.replace('/admin/auth/logout');
+            return;
+          }
+
+          if (response.status === 401) {
+            // No session yet: ask the forge, which returns here with a token.
+            window.location.replace('/admin/auth/start');
+            return;
+          }
+          if (!response.ok) return;
+          const { token } = await response.json();
+          if (token) {
+            localStorage.setItem(
+              'decap-cms-user',
+              JSON.stringify({ token, backendName: 'forgejo' }),
+            );
+            localStorage.setItem('kosmos-cms-session', '1');
+          }
+        } catch (error) {
+          console.error('[cms] could not restore the session', error);
+        }
+      })();
+    </script>
+    <script src="https://unpkg.com/decap-cms@^3.17.3/dist/decap-cms.js"></script>
+  </body>
+</html>

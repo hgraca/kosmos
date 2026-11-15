@@ -1,0 +1,62 @@
+# Decap CMS, editing the platform site through the platform's own git forge.
+#
+# The collection is a single file because the landing page is one document: every
+# word of copy lives in its frontmatter, so nothing about the page is baked into
+# the template the build reads.
+backend:
+  name: forgejo
+  repo: kosmos/website
+  branch: main
+  # The CMS talks to the site server, which forwards to the forge with its own
+  # token and refuses anything outside this site. The browser never holds a forge
+  # credential, and the sign-in is the platform's own.
+  api_root: /admin/api
+
+collections:
+  - name: pages
+    label: Pages
+    files:
+      - name: home
+        label: Home page
+        file: src/content/site/index.md
+        fields:
+          - { name: title, label: Page title, widget: string }
+          - { name: description, label: Meta description, widget: text }
+          - { name: tagline, label: Tagline, widget: string }
+          - { name: lead, label: Introduction, widget: text }
+          - { name: status, label: Status line, widget: string }
+          - name: stats
+            label: Key numbers
+            widget: list
+            fields:
+              - { name: value, label: Value, widget: string }
+              - { name: label, label: Caption, widget: string }
+          - name: accounts
+            label: Accounts
+            widget: list
+            fields:
+              - { name: name, label: Name, widget: string }
+              - { name: summary, label: Summary, widget: text }
+              - name: points
+                label: Details
+                widget: list
+                field: { name: point, label: Detail, widget: string }
+          - name: launch
+            label: Available at launch
+            widget: list
+            fields:
+              - { name: name, label: Name, widget: string }
+              - { name: detail, label: Detail, widget: text }
+          - name: later
+            label: Coming later
+            widget: list
+            fields:
+              - { name: name, label: Name, widget: string }
+              - { name: detail, label: Detail, widget: text }
+          - name: principles
+            label: Principles
+            widget: list
+            fields:
+              - { name: name, label: Name, widget: string }
+              - { name: detail, label: Detail, widget: text }
+          - { name: footer, label: Footer line, widget: string }
