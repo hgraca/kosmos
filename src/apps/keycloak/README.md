@@ -49,6 +49,15 @@ same `iss` that clients validate.
 
 ## Routing
 
+`https://auth.kosmos.local` is the platform's identity page and lands on the
+`kosmos` account console. Keycloak's own root would send a visitor to the
+master-realm admin console, where a `kosmos` user appears signed out and their
+password is refused — that console belongs to `admin` and is reached explicitly
+at `/admin/`. `k8s/ingressroute-account.yaml` carries that redirect, with an
+explicit router priority because the Ingress for the same host outranks it by rule
+length.
+
+
 `https://auth.kosmos.local` through Traefik (`KC_HOSTNAME` +
 `KC_PROXY_HEADERS=xforwarded`). The host machine needs the matching `/etc/hosts`
 entry — the in-cluster CoreDNS block is built from the Ingress automatically, but
