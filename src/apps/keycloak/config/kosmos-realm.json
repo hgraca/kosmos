@@ -56,6 +56,27 @@
       "realmRoles": [
         "default-roles-kosmos"
       ]
+    },
+    {
+      "username": "__USER2_USERNAME__",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "__USER2_EMAIL__",
+      "firstName": "Kosmos",
+      "lastName": "Second User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__USER2_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "groups": [
+        "/kosmos-users"
+      ],
+      "realmRoles": [
+        "default-roles-kosmos"
+      ]
     }
   ],
   "clients": [

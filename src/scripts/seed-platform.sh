@@ -60,6 +60,74 @@ TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
     --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 
+# --- 3. the realm's declared users exist in the live realm ------------------
+#
+# The realm JSON is only imported when the realm is created, so a user added to
+# the template never reaches a realm that already exists. Reconciling here keeps
+# the template the single place a user is declared.
+echo "==> Reconciling realm users"
+declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
+    -o jsonpath='{.data.kosmos-realm\.json}' 2>/dev/null \
+    | jq -c '.users[] | {username, email, password: .credentials[0].value,
+                          groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
+[ -n "${declared_users}" ] || fail "could not read the declared users from the keycloak-realm configmap"
+
+# Runs inside the Keycloak pod; kcadm needs a HOME it can write to.
+realm_script() {
+    # No -i: exec would consume the caller's stdin and end the loop after one user.
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- \
+        env SEED_USER="$1" SEED_EMAIL="$2" SEED_PASS="$3" SEED_GROUPS="$4" \
+        bash -c '
+            export HOME=/tmp
+            K=/opt/keycloak/bin/kcadm.sh
+            $K config credentials --server http://localhost:8080 --realm master \
+                --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
+
+            uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
+            if [ -z "$uid" ]; then
+                $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
+                    -s enabled=true -s emailVerified=true \
+                    -s firstName=Kosmos -s lastName=User >/dev/null || exit 1
+                $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
+                echo created
+            else
+                echo exists
+            fi
+
+            # Membership goes through the user/groups sub-resource: a groups
+            # field on the user itself is read-only and silently ignored.
+            uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)"
+            for g in $SEED_GROUPS; do
+                # The Keycloak image has no awk; match the name column in bash.
+                gid=""
+                while IFS=, read -r cand cname; do
+                    [ "$cname" = "$g" ] && { gid="$cand"; break; }
+                done < <($K get groups -r kosmos -q search="$g" --fields id,name \
+                    --format csv --noquotes 2>/dev/null)
+                [ -n "$gid" ] || { echo "missing group $g" >&2; exit 1; }
+                $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
+            done
+        '
+}
+
+while IFS= read -r declared; do
+    [ -n "${declared}" ] || continue
+    d_user="$(jq -r '.username' <<<"${declared}")"
+    d_email="$(jq -r '.email' <<<"${declared}")"
+    d_pass="$(jq -r '.password' <<<"${declared}")"
+    d_groups="$(jq -r '.groups | join(" ")' <<<"${declared}")"
+    [ -n "${d_user}" ] && [ "${d_user}" != "null" ] || continue
+
+    raw="$(realm_script "${d_user}" "${d_email}" "${d_pass}" "${d_groups}")" \
+        || fail "could not reconcile the realm user ${d_user}"
+    result="$(printf '%s\n' "${raw}" | grep -E '^(created|exists)$' | tail -n1)"
+    case "${result}" in
+        created) echo "    created ${d_user}" ;;
+        exists) echo "    exists  ${d_user}" ;;
+        *) fail "unexpected result reconciling ${d_user}: ${result}" ;;
+    esac
+done <<<"${declared_users}"
+
 # --- 3. one Keycloak identity per user, with its OIDC subject ---------------
 #
 # Forgejo matches an external login on (provider, external id); the external id is

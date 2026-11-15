@@ -9,6 +9,7 @@ TEMPLATE="src/apps/keycloak/config/kosmos-realm.json"
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL \
     KEYCLOAK_REALM_ADMIN_USERNAME \
     KEYCLOAK_USER_USERNAME KEYCLOAK_USER_PASSWORD KEYCLOAK_USER_EMAIL \
+    KEYCLOAK_USER2_USERNAME KEYCLOAK_USER2_PASSWORD KEYCLOAK_USER2_EMAIL \
     FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
@@ -31,6 +32,9 @@ jq \
     --arg user_username "$KEYCLOAK_USER_USERNAME" \
     --arg user_password "$KEYCLOAK_USER_PASSWORD" \
     --arg user_email "$KEYCLOAK_USER_EMAIL" \
+    --arg user2_username "$KEYCLOAK_USER2_USERNAME" \
+    --arg user2_password "$KEYCLOAK_USER2_PASSWORD" \
+    --arg user2_email "$KEYCLOAK_USER2_EMAIL" \
     --arg forgejo_secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --arg oauth2_secret "$OAUTH2_PROXY_CLIENT_SECRET" \
     '.users[0].username = $admin_username
@@ -39,6 +43,9 @@ jq \
      | .users[1].username = $user_username
      | .users[1].credentials[0].value = $user_password
      | .users[1].email = $user_email
+     | .users[2].username = $user2_username
+     | .users[2].credentials[0].value = $user2_password
+     | .users[2].email = $user2_email
      | .clients[0].secret = $forgejo_secret
      | .clients[1].secret = $oauth2_secret' "$TEMPLATE" > "$rendered" || {
     echo "Could not render ${TEMPLATE} with jq" >&2
