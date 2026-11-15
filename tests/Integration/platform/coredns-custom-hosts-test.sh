@@ -159,4 +159,13 @@ if [ -f "src/scripts/set-coredns-hosts.sh" ]; then
   fail "Old CoreDNS script path 'src/scripts/set-coredns-hosts.sh' still exists — it must be removed after relocation to src/apps/coredns/scripts/"
 fi
 
+# ============================================================================
+# (11) IngressRoute hosts are discovered too
+# ============================================================================
+echo "      - (11) checking IngressRoute hosts are discovered"
+
+if ! grep -Fq 'ingressroutes.traefik.io' src/apps/coredns/scripts/set-coredns-hosts.sh; then
+  fail "set-coredns-hosts.sh must read IngressRoute hostnames — the dashboards are served that way and would not resolve in-cluster"
+fi
+
 echo "    - CoreDNS custom hosts script and Makefile wiring are valid"

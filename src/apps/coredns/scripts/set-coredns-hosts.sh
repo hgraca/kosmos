@@ -40,6 +40,15 @@ printf "  [coredns] Discovering ingress hostnames...\n"
 
 raw_hosts="$(kubectl --kubeconfig "$KUBECONFIG_PATH" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[*].host}{" "}{end}')"
 
+# IngressRoutes carry their host inside the match rule, and Traefik serves more
+# than one thing that way (the dashboards, for instance) — those hosts need
+# resolution inside the cluster too.
+raw_router_hosts="$(kubectl --kubeconfig "$KUBECONFIG_PATH" get ingressroutes.traefik.io \
+  -A -o jsonpath='{range .items[*]}{.spec.routes[*].match}{" "}{end}' 2>/dev/null \
+  | grep -oE 'Host\(`[^`]+`\)' | sed -e 's/^Host(`//' -e 's/`)$//' | tr '\n' ' ' || true)"
+
+raw_hosts="${raw_hosts} ${raw_router_hosts}"
+
 # Split space-separated hosts into an array and deduplicate
 declare -A seen_hosts
 unique_hosts=()
