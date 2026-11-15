@@ -36,35 +36,31 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // ── own site's CMS ─────────────────────────────────────────────────────────
   await loginToCms(page, member, `${slug}.kosmos.local`);
 
-  // Editing is what the CMS is for, so the credential it is handed must be able
-  // to write — and only to this repository. The page is added and removed again.
+  // Editing is what the CMS is for. The browser holds no forge credential: the
+  // site server performs the write with its own, refusing anything outside this
+  // site — so both halves are asserted here.
   const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`);
   expect(session.status()).toBe(200);
-  const { token } = await session.json();
-  const repo = `https://git.kosmos.local/api/v1/repos/${member.username}/site/contents`;
-  const auth = { Authorization: `token ${token}` };
+  const api = `https://${slug}.kosmos.local/admin/api/repos/${member.username}/site/contents`;
 
-  const created = await page.request.post(`${repo}/kosmos-write-probe.md`, {
-    headers: auth,
+  const created = await page.request.post(`${api}/kosmos-write-probe.md`, {
     data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: write probe' },
     failOnStatusCode: false,
   });
   expect([200, 201]).toContain(created.status());
 
-  const removed = await page.request.delete(`${repo}/kosmos-write-probe.md`, {
-    headers: auth,
+  const removed = await page.request.delete(`${api}/kosmos-write-probe.md`, {
     data: { message: 'test: drop the probe', sha: (await created.json()).content.sha },
     failOnStatusCode: false,
   });
   expect(removed.status()).toBe(200);
 
-  // The same credential cannot write into someone else's repository.
-  const foreign = await page.request.put('https://git.kosmos.local/api/v1/repos/kosmos-admin/site/contents/probe.md', {
-    headers: auth,
-    data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' },
-    failOnStatusCode: false,
-  });
-  expect([403, 404]).toContain(foreign.status());
+  // The proxy refuses a repository this session does not own.
+  const foreign = await page.request.put(
+    `https://${slug}.kosmos.local/admin/api/repos/kosmos-admin/site/contents/probe.md`,
+    { data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' }, failOnStatusCode: false },
+  );
+  expect(foreign.status()).toBe(403);
 
   // ── admin panels: signed in, still refused ─────────────────────────────────
   for (const url of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {

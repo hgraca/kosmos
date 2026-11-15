@@ -70,17 +70,17 @@ spec:
             # The CMS signs in through the forge. The seed creates this secret
             # after registering the application, so it is optional at boot: the
             # pod starts, and the seed restarts it once the values exist.
-            - name: DECAP_CLIENT_ID
+            - name: KC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
                   name: decap-oauth
-                  key: client-id
+                  key: kc-client-id
                   optional: true
-            - name: DECAP_CLIENT_SECRET
+            - name: KC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
                   name: decap-oauth
-                  key: client-secret
+                  key: kc-client-secret
                   optional: true
             - name: CMS_COOKIE_SECRET
               valueFrom:

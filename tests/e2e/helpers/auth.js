@@ -114,8 +114,8 @@ async function expectSignedIn(page) {
 /**
  * Opens a user's Decap CMS.
  *
- * The site server performs the OAuth exchange and hands Decap a token, so the
- * forge is asked for a login at most — never for consent to the application.
+ * The CMS signs in at the identity provider directly, so this is the platform's
+ * own login — no forge page, and no consent to an application.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
@@ -123,23 +123,13 @@ async function expectSignedIn(page) {
  */
 async function loginToCms(page, user, siteHost) {
   await page.goto(`https://${siteHost}/admin/`);
+  await page.waitForLoadState('networkidle').catch(() => {});
 
-  // The shim redirects to the forge; without a forge session that is its login
-  // page, which offers the identity provider.
-  const entry = page.getByRole('link', { name: /sign in with kosmos/i });
-  if (await entry.count()) {
-    await entry.click();
-    await page.waitForLoadState('domcontentloaded');
-  }
-
-  if (await page.locator('#username').count()) {
+  if (/\/protocol\/openid-connect\/auth/.test(page.url())) {
     await page.fill('#username', user.username);
     await page.fill('#password', user.password);
     await page.click('#kc-login');
   }
-
-  // Consent is the symptom this replaced: fail loudly if it ever comes back.
-  await expect(page.getByRole('heading', { name: /authorize/i })).toHaveCount(0, { timeout: 5_000 });
 
   // The collection list means the repository was opened.
   await expect(page.getByText(/pages/i).first()).toBeVisible({ timeout: 30_000 });

@@ -47,8 +47,9 @@ const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 // login for a public client. Doing the exchange here, with a confidential
 // client, makes the first authorisation the last one: the browser never holds
 // the secret, and the token it needs is handed over on each visit.
-const OAUTH_CLIENT_ID = process.env.DECAP_CLIENT_ID || '';
-const OAUTH_CLIENT_SECRET = process.env.DECAP_CLIENT_SECRET || '';
+const ISSUER = process.env.KC_ISSUER || 'https://auth.kosmos.local/realms/kosmos';
+const KC_CLIENT_ID = process.env.KC_CLIENT_ID || '';
+const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 
@@ -145,6 +146,36 @@ async function cloneURL(owner) {
   return url.toString();
 }
 
+// The same rule the seed uses for hostnames, so an account is matched to its own
+// site by the email it signed in with.
+function slugify(value) {
+  return String(value || '')
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+// A personal site belongs to the account whose email names it. An organisation's
+// belongs to whoever the forge grants write on its repository — that is where the
+// org's admins hand out access.
+async function mayEdit(owner, login, email) {
+  if (owner.kind === 'user') return slugify(email) === slugify(owner.name) || login === owner.name;
+  const teams = await fetchJSON(`${FORGEJO}/api/v1/orgs/${owner.name}/teams`, {
+    headers: { authorization: `token ${TOKEN}` },
+  }).catch(() => ({ status: 0, body: [] }));
+  if (teams.status !== 200 || !Array.isArray(teams.body)) return false;
+  for (const team of teams.body) {
+    // Forgejo ranks teams read < write < admin < owner; all but read may edit.
+    if (!['write', 'admin', 'owner'].includes(team.permission)) continue;
+    const members = await fetchJSON(`${FORGEJO}/api/v1/teams/${team.id}/members`, {
+      headers: { authorization: `token ${TOKEN}` },
+    }).catch(() => ({ status: 0, body: [] }));
+    if ((members.body || []).some((member) => member.login === login)) return true;
+  }
+  return false;
+}
+
 async function syncUser(owner) {
   const dir = path.join(DATA_DIR, ownerKey(owner));
   const repo = path.join(dir, 'repo');
@@ -233,17 +264,20 @@ const server = http.createServer(async (req, res) => {
   const origin = `https://${host}`;
 
   // ── CMS sign-in ────────────────────────────────────────────────────────────
-  // Three endpoints, no session of our own to look up beyond a cookie.
+  // The CMS signs in at the identity provider itself, not through the forge.
+  // That is what makes signing out complete: we hold an ID token, so Keycloak
+  // ends the session without asking anyone, and no forge session is involved.
   if (url.pathname === '/admin/auth/start') {
-    if (!OAUTH_CLIENT_ID || !OAUTH_CLIENT_SECRET || !owner) {
+    if (!KC_CLIENT_ID || !KC_CLIENT_SECRET || !owner) {
       sendJSON(res, 503, { error: 'the CMS is not configured on this site' });
       return;
     }
     const state = crypto.randomBytes(16).toString('base64url');
-    const target = new URL(`${FORGEJO}/login/oauth/authorize`);
-    target.searchParams.set('client_id', OAUTH_CLIENT_ID);
+    const target = new URL(`${ISSUER}/protocol/openid-connect/auth`);
+    target.searchParams.set('client_id', KC_CLIENT_ID);
     target.searchParams.set('redirect_uri', `${origin}/admin/auth/callback`);
     target.searchParams.set('response_type', 'code');
+    target.searchParams.set('scope', 'openid profile email groups');
     target.searchParams.set('state', state);
     res.writeHead(302, {
       location: target.toString(),
@@ -262,77 +296,70 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Exchange the code with the secret: this is what skips the consent page on
-    // every later login. A failure answers instead of rejecting, which would
-    // take the whole static server down.
     let exchanged;
     try {
-      exchanged = await fetchJSON(`${FORGEJO}/login/oauth/access_token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      exchanged = await fetchJSON(`${ISSUER}/protocol/openid-connect/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: new URLSearchParams({
-          client_id: OAUTH_CLIENT_ID,
-          client_secret: OAUTH_CLIENT_SECRET,
-          code,
           grant_type: 'authorization_code',
+          client_id: KC_CLIENT_ID,
+          client_secret: KC_CLIENT_SECRET,
+          code,
           redirect_uri: `${origin}/admin/auth/callback`,
         }),
       });
     } catch (error) {
-      console.error('[cms] the forge is unreachable:', error.message);
-      deny(res, 'The forge is unreachable. Try again in a moment.', 502);
+      console.error('[cms] the identity provider is unreachable:', error.message);
+      deny(res, 'The identity provider is unreachable. Try again in a moment.', 502);
       return;
     }
-    const token = exchanged.body.access_token;
-    if (!token) {
+    if (!exchanged.body.id_token) {
       console.error('[cms] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
-      deny(res, 'The forge refused the sign-in. Try again in a moment.', 502);
+      deny(res, 'Signing in failed. Try again in a moment.', 502);
       return;
     }
 
-    const who = await fetchJSON(`${FORGEJO}/api/v1/user`, {
-      headers: { authorization: `token ${token}` },
+    // The claims are the authority: who is this, and may they edit this site.
+    const claims = JSON.parse(
+      Buffer.from(exchanged.body.id_token.split('.')[1], 'base64url').toString('utf8'),
+    );
+    const login = claims.preferred_username || '';
+    const email = claims.email || '';
+    if (!login || !(await mayEdit(owner, login, email))) {
+      deny(
+        res,
+        owner.kind === 'user'
+          ? 'This is a personal site: only its owner can edit it.'
+          : `This site belongs to an organisation. Ask one of its administrators to grant you access to <code>${owner.name}/${owner.repo}</code>.`,
+      );
+      return;
+    }
+
+    sessions.set(login, {
+      login,
+      email,
+      owner,
+      idToken: exchanged.body.id_token,
+      obtained: Date.now(),
     });
-    const login = who.body.login;
-    if (!login || !owner) {
-      deny(res, 'This site does not exist, or its owner is unknown.');
-      return;
-    }
-
-    // A personal site belongs to exactly one account. An organisation's site
-    // belongs to whoever the forge says may write to its repository — that is
-    // where the org's admins grant permissions, so it stays the source of truth.
-    if (owner.kind === 'user' && login !== owner.name) {
-      deny(res, 'This is a personal site: only its owner can edit it.');
-      return;
-    }
-    if (owner.kind === 'org') {
-      const repo = await fetchJSON(`${FORGEJO}/api/v1/repos/${owner.name}/${owner.repo}`, {
-        headers: { authorization: `token ${token}` },
-      }).catch(() => ({ status: 0, body: {} }));
-      if (repo.status !== 200 || !repo.body.permissions || !repo.body.permissions.push) {
-        deny(
-          res,
-          `This site belongs to an organisation. Ask one of its administrators to grant you access to <code>${owner.name}/${owner.repo}</code>.`,
-        );
-        return;
-      }
-    }
-
-    sessions.set(login, { token, obtained: Date.now() });
     res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login) });
     res.end();
     return;
   }
 
   if (url.pathname === '/admin/auth/logout') {
-    // Ends the CMS session here. The identity provider's session is a separate
-    // thing — Forgejo keeps one too — so the page that calls this also visits
-    // Keycloak's logout.
-    const owner = cookieUser(req);
-    if (owner) sessions.delete(owner);
+    // We hold the ID token, so the provider ends its session without a question
+    // and returns the browser to this site.
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
+    if (login) sessions.delete(login);
+    const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
+    target.searchParams.set('client_id', KC_CLIENT_ID);
+    target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
+    if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
     res.writeHead(302, {
-      location: '/',
+      location: target.toString(),
       'set-cookie': 'kosmos_cms=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
     });
     res.end();
@@ -340,13 +367,60 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/admin/auth/session') {
-    const owner = cookieUser(req);
-    const session = owner && sessions.get(owner);
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
     if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
-    sendJSON(res, 200, { token: session.token, user: owner });
+    // Decap only needs to believe it is authenticated; the credential that
+    // reaches the forge is this server's, never the browser's.
+    sendJSON(res, 200, { token: 'session', user: session.login, email: session.email });
+    return;
+  }
+
+  // ── the forge API, on the session's behalf ─────────────────────────────────
+  // Decap talks to this origin and this server forwards to the forge with its own
+  // token, refusing anything outside the site the session may edit.
+  if (url.pathname.startsWith('/admin/api/')) {
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const rest = url.pathname.slice('/admin/api/'.length);
+    if (rest === 'user') {
+      sendJSON(res, 200, { login: session.login, email: session.email });
+      return;
+    }
+    const scoped = /^repos\/([^/]+)\/([^/]+)(\/|$)/.exec(rest);
+    if (!scoped || scoped[1] !== session.owner.name || scoped[2] !== session.owner.repo) {
+      sendJSON(res, 403, { error: 'this session may not touch that repository' });
+      return;
+    }
+
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const upstream = await fetch(`${FORGEJO}/api/v1/${rest}${url.search}`, {
+      method: req.method,
+      headers: {
+        authorization: `token ${TOKEN}`,
+        accept: req.headers.accept || 'application/json',
+        ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}),
+      },
+      ...(chunks.length ? { body: Buffer.concat(chunks) } : {}),
+    }).catch(() => null);
+    if (!upstream) {
+      sendJSON(res, 502, { error: 'the forge is unreachable' });
+      return;
+    }
+    const body = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(upstream.status, {
+      'content-type': upstream.headers.get('content-type') || 'application/json',
+      'cache-control': 'no-store',
+    });
+    res.end(body);
     return;
   }
 

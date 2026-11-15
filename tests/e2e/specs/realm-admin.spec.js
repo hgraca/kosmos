@@ -39,9 +39,9 @@ test('the realm admin reaches the keycloak console and nothing else', async ({ p
   // They hold no `kosmos` account, so every surface that trusts that realm ends
   // at a login they cannot pass.
   await page.goto('https://user1.kosmos.local/admin/');
-  await expect(page).toHaveURL(/git\.kosmos\.local\/user\/login|auth\.kosmos\.local\/realms\/kosmos\//, {
-    timeout: 20_000,
-  });
+  // The CMS sends a signed-out browser to the provider; under load the inline
+  // script plus the redirect chain can take a while.
+  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//, { timeout: 45_000 });
   await expect(page.getByText(/^pages$/i)).toHaveCount(0);
 
   for (const panel of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {

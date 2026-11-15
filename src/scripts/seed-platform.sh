@@ -323,14 +323,13 @@ if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     fi
 fi
 
-# --- 8. the CMS application, and the token the site server exchanges --------
+# --- 8. the CMS signs in at the identity provider ---------------------------
 #
-# The CMS talks to the forge directly, but it must not ask for consent on every
-# login: Forgejo shows that page for a public client, and reuses a grant only for
-# a confidential one. So the application is confidential, its secret stays in
-# the cluster, and `sites` performs the code exchange — the browser never holds
-# the secret and only receives the resulting token.
-echo "==> CMS application"
+# The CMS is a client of the realm, not of the forge: signing out then ends the
+# provider's session silently (we hold its ID token) and no forge session is
+# involved. The site server keeps the client secret and does the exchange; the
+# browser only ever sees this platform's own session.
+echo "==> CMS client"
 cms_callbacks="$({
     while IFS=$'\t' read -r user slug; do
         printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
@@ -338,121 +337,60 @@ cms_callbacks="$({
     while IFS= read -r org; do
         [ -n "${org}" ] && printf 'https://%s.kosmos.local/admin/auth/callback\n' "$(slugify_name "${org}")"
     done < <(declared_orgs)
-    # The platform's own site: the same application, addressed without a slug.
     printf 'https://kosmos.local/admin/auth/callback\n'
-    printf 'https://www.kosmos.local/admin/auth/callback\n' 
+    printf 'https://www.kosmos.local/admin/auth/callback\n'
 } | paste -sd, -)"
 
-stored_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
-    -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
-app_json="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -c '.[]? | select(.name == "decap")' | head -1)"
+logout_hosts="$({
+    printf 'https://kosmos.local/\nhttps://www.kosmos.local/\n'
+    while IFS=$'\t' read -r user slug; do
+        printf 'https://%s.kosmos.local/\n' "${slug}"
+    done <<<"${slugs}"
+    while IFS= read -r org; do
+        [ -n "${org}" ] && printf 'https://%s.kosmos.local/\n' "$(slugify_name "${org}")"
+    done < <(declared_orgs)
+} | sort -u | paste -sd'#' - | sed 's/#/##/g')"
 
-# Updating an application through the API is a trap: omitting the confidential
-# flag makes it public again (and the consent page returns), and omitting the
-# secret regenerates it (and every exchange starts failing). So an application
-# that is not exactly right is replaced, and the only reliable way to tell
-# whether its secret still matches is to ask the token endpoint.
-recreate=0
-[ -n "${app_json}" ] || recreate=1
-if [ "${recreate}" -eq 0 ]; then
-    [ "$(jq -r '.confidential_client' <<<"${app_json}")" = "true" ] || recreate=1
-    [ "$(jq -r '.redirect_uris | join(",")' <<<"${app_json}")" = "${cms_callbacks}" ] || recreate=1
-fi
-if [ "${recreate}" -eq 0 ] && [ -n "${stored_secret}" ]; then
-    probe="$(curl -sS -X POST "${FORGEJO_URL}/login/oauth/access_token" \
-        -d "client_id=$(jq -r '.client_id' <<<"${app_json}")" \
-        -d "client_secret=${stored_secret}" -d grant_type=authorization_code \
-        -d code=probe -d "redirect_uri=${cms_callbacks%%,*}" 2>/dev/null || true)"
-    if grep -q 'invalid client secret' <<<"${probe}"; then
-        echo "    the stored secret no longer matches; replacing the application"
-        recreate=1
-    fi
-fi
-
-if [ "${recreate}" -eq 1 ]; then
-    [ -n "${app_json}" ] && api -o /dev/null -X DELETE \
-        "${FORGEJO_URL}/api/v1/user/applications/oauth2/$(jq -r '.id' <<<"${app_json}")"
-    app_json="$(api -X POST "${FORGEJO_URL}/api/v1/user/applications/oauth2" \
-        -d "$(jq -nc --arg redirects "${cms_callbacks}" \
-            '{name: "decap", redirect_uris: ($redirects | split(",")), confidential_client: true}')")"
-    echo "    registered the CMS application"
-fi
-
-APP_ID="$(jq -r '.client_id' <<<"${app_json}")"
-app_row_id="$(jq -r '.id' <<<"${app_json}")"
-APP_SECRET="$(jq -r '.client_secret // empty' <<<"${app_json}")"
-# The forge returns the secret only when the application is created.
-[ -n "${APP_SECRET}" ] || APP_SECRET="${stored_secret}"
-[ -n "${APP_ID}" ] && [ "${APP_ID}" != "null" ] || fail "could not register the CMS OAuth2 application"
-[ -n "${APP_SECRET}" ] || fail "the CMS application has no secret and none is stored"
-
-# A stable cookie secret, so a re-seed does not sign every session out.
-cookie_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
-    -o jsonpath='{.data.cookie-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
-[ -n "${cookie_secret}" ] || cookie_secret="$(openssl rand -base64 32 | tr -d '\n')"
-
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic decap-oauth \
-    --from-literal=client-id="${APP_ID}" \
-    --from-literal=client-secret="${APP_SECRET}" \
-    --from-literal=cookie-secret="${cookie_secret}" \
-    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
-echo "==> Decap application ${APP_ID} (confidential)"
-
-# Forgejo reuses a grant only for a confidential client, and only when a grant
-# row exists; the first visit would otherwise still ask. The platform's own CMS
-# is not a third-party application, so the consent is recorded here instead of
-# interrupting the user. A failure leaves the consent page in place, which is
-# correct behaviour, so it does not fail the seed.
-if [ -n "${app_row_id}" ] && [ "${app_row_id}" != "null" ] && [ -n "${FORGEJO_POSTGRESQL_PASSWORD:-}" ]; then
-    users_sql="$(while IFS=$'\t' read -r u slug; do printf "'%s'," "${u}"; done <<<"${slugs}" | sed 's/,$//')"
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec postgresql-0 -- \
-        env PGPASSWORD="${FORGEJO_POSTGRESQL_PASSWORD}" \
-        psql -U "${FORGEJO_POSTGRESQL_USERNAME}" -d "${FORGEJO_POSTGRESQL_DATABASE}" -q -c "
-            INSERT INTO oauth2_grant (user_id, application_id, counter, created_unix, updated_unix)
-            SELECT u.id, ${app_row_id}, 1,
-                   EXTRACT(EPOCH FROM now())::bigint, EXTRACT(EPOCH FROM now())::bigint
-            FROM \"user\" u
-            WHERE u.lower_name IN (${users_sql})
-              AND NOT EXISTS (SELECT 1 FROM oauth2_grant g
-                              WHERE g.user_id = u.id AND g.application_id = ${app_row_id});
-        " >/dev/null 2>&1; then
-        echo "    consent recorded for ${users_sql}"
-    else
-        echo "    could not record the consent; the CMS will ask once"
-    fi
-fi
-
-# The organisation list is filled in later; the logout hosts below need it.
-org_slugs=""
-
-# --- 8b. let the provider return a signed-out browser to its site ----------
-#
-# Signing out of the CMS ends this platform's session and then visits the
-# provider's logout. Keycloak only redirects back where the client declares, and
-# the forge client mirrors its own redirect URIs by default, so every site host
-# is listed here — that is what makes the logout silent instead of a page asking
-# whether to log out.
 if [ -n "${KADMIN_TOKEN:-}" ]; then
-    logout_hosts="$( {
-        printf 'https://kosmos.local/\nhttps://www.kosmos.local/\n'
-        while IFS=$'\t' read -r user slug; do
-            printf 'https://%s.kosmos.local/\n' "${slug}"
-        done <<<"${slugs}"
-        for pair in ${org_slugs}; do
-            printf 'https://%s.kosmos.local/\n' "${pair#*=}"
-        done
-    } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
+    cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" '{
+        clientId: "sites", name: "Sites CMS", enabled: true,
+        protocol: "openid-connect", publicClient: false, secret: null,
+        standardFlowEnabled: true, directAccessGrantsEnabled: false,
+        redirectUris: ($r | split(",")),
+        attributes: {"post.logout.redirect.uris": $l},
+        defaultClientScopes: ["profile", "email", "groups"]
+    }' | jq 'del(.secret)')"
 
-    forgejo_client_id="$(kc "${KADMIN}/clients?clientId=forgejo" | jq -r '.[0].id // empty')"
-    if [ -n "${forgejo_client_id}" ]; then
-        current_uris="$(kc "${KADMIN}/clients/${forgejo_client_id}" | jq -r '.attributes["post.logout.redirect.uris"] // ""')"
-        if [ "${current_uris}" != "${logout_hosts}" ]; then
-            kc -o /dev/null -X PUT "${KADMIN}/clients/${forgejo_client_id}" \
-                -d "$(kc "${KADMIN}/clients/${forgejo_client_id}" \
-                    | jq -c --arg u "${logout_hosts}" '.attributes["post.logout.redirect.uris"] = $u')"
-            echo "==> logout returns to $(tr '#' '\n' <<<"${logout_hosts}" | grep -c . ) site hosts"
-        fi
+    cms_client_uuid="$(kc "${KADMIN}/clients?clientId=sites" | jq -r '.[0].id // empty')"
+    if [ -z "${cms_client_uuid}" ]; then
+        kc -o /dev/null -X POST "${KADMIN}/clients" -d "${cms_client_body}"
+        cms_client_uuid="$(kc "${KADMIN}/clients?clientId=sites" | jq -r '.[0].id')"
+        echo "    created the sites client"
+    else
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${cms_client_uuid}" -d "${cms_client_body}"
     fi
+
+    cms_secret="$(kc "${KADMIN}/clients/${cms_client_uuid}/client-secret" | jq -r '.value // empty')"
+    cookie_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
+        -o jsonpath='{.data.cookie-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+    [ -n "${cookie_secret}" ] || cookie_secret="$(openssl rand -base64 32 | tr -d '\n')"
+    if [ -n "${cms_secret}" ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic decap-oauth \
+            --from-literal=kc-client-id=sites \
+            --from-literal=kc-client-secret="${cms_secret}" \
+            --from-literal=cookie-secret="${cookie_secret}" \
+            --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+        echo "==> CMS client ready ($(tr '#' '\n' <<<"${logout_hosts}" | grep -c .) hosts)"
+    else
+        echo "    could not read the client secret; the CMS will not sign in"
+    fi
+fi
+
+# The forge OAuth application this used to need is no longer a door.
+old_app_id="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -r '.[]? | select(.name == "decap") | .id' | head -1)"
+if [ -n "${old_app_id}" ]; then
+    api -o /dev/null -X DELETE "${FORGEJO_URL}/api/v1/user/applications/oauth2/${old_app_id}"
+    echo "    removed the unused forge OAuth application"
 fi
 
 # --- 9. one site repository per user, seeded from the website template -------
@@ -478,7 +416,6 @@ seed_site() {
     cp "${TEMPLATE_DIR}/package.json" "${TEMPLATE_DIR}/astro.config.mjs" "${dir}/"
     [ -f "${TEMPLATE_DIR}/package-lock.json" ] && cp "${TEMPLATE_DIR}/package-lock.json" "${dir}/"
 
-    sed -i "s|app_id: .*|app_id: ${APP_ID}|" "${dir}/public/admin/config.yml"
     sed -i "s|repo: .*|repo: ${owner}/${repo_name}|" "${dir}/public/admin/config.yml"
 
     if git -C "${dir}" status --porcelain | grep -q .; then

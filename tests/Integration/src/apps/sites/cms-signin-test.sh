@@ -19,22 +19,31 @@ for f in "$SERVER" "$MANIFEST" "$PAGE"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
-echo "      - checking the server performs the exchange, not the browser"
+echo "      - checking the CMS signs in at the identity provider, not the forge"
 for route in '/admin/auth/start' '/admin/auth/callback' '/admin/auth/session'; do
   if ! grep -Fq "$route" "$SERVER"; then
     fail "the server must serve $route"
   fi
 done
-if ! grep -Fq 'login/oauth/access_token' "$SERVER"; then
-  fail "the server must exchange the code with the forge"
+if ! grep -Fq 'protocol/openid-connect/token' "$SERVER"; then
+  fail "the server must exchange the code at the identity provider"
 fi
-if ! grep -Fq 'OAUTH_CLIENT_SECRET' "$SERVER"; then
-  fail "the exchange needs the client secret — that is what skips the consent page"
+if ! grep -Fq 'KC_CLIENT_SECRET' "$SERVER"; then
+  fail "the exchange needs the client secret, which stays in the cluster"
+fi
+if ! grep -Fq 'id_token_hint' "$SERVER"; then
+  fail "a silent logout needs the ID token handed back to the provider"
+fi
+if ! grep -Fq "pathname.startsWith('/admin/api/')" "$SERVER"; then
+  fail "the CMS must reach the forge through this server, not with a browser token"
 fi
 
 echo "      - checking the secret never reaches the page"
 if grep -Eq 'client_secret|clientSecret' "$PAGE"; then
   fail "the admin page must never carry the client secret"
+fi
+if ! grep -Fq 'api_root: /admin/api' src/apps/sites/template/public/admin/config.yml; then
+  fail "the CMS must talk to this origin, so the forge credential never reaches the browser"
 fi
 
 echo "      - checking a refusal is a page, not an API error"
@@ -52,8 +61,8 @@ fi
 if ! grep -Fq "Max-Age=0" "$SERVER"; then
   fail "logging out must clear the session cookie"
 fi
-if ! grep -Fq 'protocol/openid-connect/logout' "$PAGE"; then
-  fail "Decap's own logout clears only its storage; the page must also end the SSO session"
+if ! grep -Fq "/admin/auth/logout" "$PAGE"; then
+  fail "Decap's own logout clears only its storage; the page must end the session too"
 fi
 
 echo "      - checking the token is bound to the host's owner"
@@ -76,7 +85,7 @@ if ! grep -Fq "decap-cms-user" "$PAGE"; then
 fi
 
 echo "      - checking the deployment receives the values"
-for key in DECAP_CLIENT_ID DECAP_CLIENT_SECRET CMS_COOKIE_SECRET NODE_EXTRA_CA_CERTS; do
+for key in KC_CLIENT_ID KC_CLIENT_SECRET CMS_COOKIE_SECRET NODE_EXTRA_CA_CERTS; do
   if ! grep -Fq "name: $key" "$MANIFEST"; then
     fail "the sites deployment must receive $key"
   fi
@@ -95,8 +104,8 @@ if ! grep -Fq 'process.env.ORGS' "$SERVER"; then
 fi
 
 echo "      - checking the forge decides who may edit an organisation site"
-if ! grep -Fq 'permissions.push' "$SERVER"; then
-  fail "an organisation site must be editable by whoever the forge grants push on its repository"
+if ! grep -Fq "'owner'" "$SERVER"; then
+  fail "an organisation site must be editable by whoever the forge grants write on its repository"
 fi
 if ! grep -Fq 'Ask one of its administrators' "$SERVER"; then
   fail "a refused organisation editor must be told what to do, not shown an empty page"
@@ -125,8 +134,8 @@ echo "      - checking the CMS application covers organisation hosts"
 if ! grep -Fq 'declared_orgs' "$SEED" || ! grep -Fq 'cms_callbacks' "$SEED"; then
   fail "the application's callbacks must include the organisation hosts"
 fi
-if ! grep -Fq 'confidential_client: true' "$SEED"; then
-  fail "updating the application must keep it confidential, or the consent page returns"
+if ! grep -Fq 'publicClient: false' "$SEED"; then
+  fail "the CMS client must be confidential: its secret stays in the cluster"
 fi
 
 echo "      - checking the deployment receives the organisation mapping"

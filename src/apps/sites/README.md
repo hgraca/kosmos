@@ -11,9 +11,11 @@ account.
 
 ## The CMS sign-in
 
-The forge shows an OAuth consent page on every login for a *public* client, and
-reuses a grant only for a confidential one. So the CMS application is
-confidential, its secret stays here, and this server performs the exchange:
+The CMS is a client of the **realm**, not of the forge, which is what makes
+signing out complete: this server holds the ID token, so the identity provider
+ends the session silently — no consent page, no confirmation, and no forge
+session in between. The secret stays here and the browser only ever holds this
+platform's own session cookie:
 
 | Endpoint | Does |
 | --- | --- |
@@ -21,10 +23,13 @@ confidential, its secret stays here, and this server performs the exchange:
 | `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
 | `/admin/auth/session` | returns the token to the page, or `401` |
 
-`public/admin/index.html` calls the last one before Decap initialises and seeds
-Decap's own session storage, so the CMS opens already signed in. The token is
-kept in memory: a restart costs one silent re-authorisation, because the grant
-already exists.
+`public/admin/index.html` calls the session endpoint before Decap initialises and
+seeds Decap's own session storage, so the CMS opens already signed in. Decap then
+talks to `/admin/api/…` on this origin: the server forwards to the forge with
+**its own** token, refusing any path outside the site the session may edit. The
+browser never holds a forge credential.
+
+Sessions live in memory, so a restart costs one silent re-authorisation.
 
 ## Organisation sites
 
