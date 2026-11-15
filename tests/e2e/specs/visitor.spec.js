@@ -18,17 +18,17 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
 
   await page.goto('https://user1.kosmos.local/');
   await expect(page.locator('body')).toContainText(/kosmos/i);
-  // A person's site carries their content, never the platform's landing page.
-  await expect(page.locator('body')).not.toContainText(/more than a cloud/i);
+  // A person's site is the template, never the platform's landing page.
+  await expect(page.locator('#accounts')).toHaveCount(0);
 
-  // The platform site is one document served on both platform hosts.
+  // The platform site is one document on both platform hosts. Assert the shell
+  // the build hardcodes, not the copy an editor owns through the CMS.
   for (const host of ['https://kosmos.local/', 'https://www.kosmos.local/']) {
     await page.goto(host);
-    await expect(page.locator('h1')).toContainText(/more than a cloud/i);
-    await expect(page.locator('body')).toContainText(/personal/i);
-    await expect(page.locator('body')).toContainText(/organisation/i);
-    for (const service of [/single sign-on/i, /git hosting/i, /nextcloud/i, /coolify/i]) {
-      await expect(page.locator('body')).toContainText(service);
+    await expect(page.locator('h1')).not.toBeEmpty();
+    await expect(page.getByRole('navigation', { name: /primary/i })).toBeVisible();
+    for (const section of ['#accounts', '#platform', '#principles']) {
+      await expect(page.locator(section)).toBeVisible();
     }
     await expect(page.locator('body')).toContainText(/at launch/i);
     await expect(page.locator('body')).toContainText(/later/i);
