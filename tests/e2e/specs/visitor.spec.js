@@ -18,6 +18,21 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
 
   await page.goto('https://user1.kosmos.local/');
   await expect(page.locator('body')).toContainText(/kosmos/i);
+  // A person's site carries their content, never the platform's landing page.
+  await expect(page.locator('body')).not.toContainText(/more than a cloud/i);
+
+  // The platform site is one document served on both platform hosts.
+  for (const host of ['https://kosmos.local/', 'https://www.kosmos.local/']) {
+    await page.goto(host);
+    await expect(page.locator('h1')).toContainText(/more than a cloud/i);
+    await expect(page.locator('body')).toContainText(/personal/i);
+    await expect(page.locator('body')).toContainText(/organisation/i);
+    for (const service of [/single sign-on/i, /git hosting/i, /nextcloud/i, /coolify/i]) {
+      await expect(page.locator('body')).toContainText(service);
+    }
+    await expect(page.locator('body')).toContainText(/at launch/i);
+    await expect(page.locator('body')).toContainText(/later/i);
+  }
 
   // The platform's own site has a CMS too, and it challenges like the rest.
   await page.goto('https://kosmos.local/admin/');

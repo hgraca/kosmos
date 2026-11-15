@@ -11,6 +11,7 @@ set -euo pipefail
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
 TEMPLATE_DIR="src/apps/sites/template"
+PLATFORM_DIR="src/apps/sites/platform"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 KOSMOS_ENV="${KOSMOS_ENV:-dev}"
@@ -407,10 +408,17 @@ echo "==> Sites"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
-# Writes the site template into a repository: the same content for a person's
+# Writes a site template into a repository: the same content for a person's
 # site and an organisation's, differing only in the repository it points at.
+#
+# seed_site <dir> <remote> <owner> <repo> <label> [template] [seed-marker]
+#
+# The template defaults to the shared one. A seed marker names a file whose
+# presence means the site already carries its own content: the platform site is
+# seeded that way, because from then on it is maintained in its repository.
 seed_site() {
     local dir="$1" remote="$2" owner="$3" repo_name="$4" label="$5"
+    local tpl="${6:-${TEMPLATE_DIR}}" marker="${7:-}"
     if [ -d "${dir}/.git" ]; then
         git -C "${dir}" pull --quiet --ff-only origin main || true
     else
@@ -420,10 +428,15 @@ seed_site() {
         }
     fi
 
+    if [ -n "${marker}" ] && [ -e "${dir}/${marker}" ]; then
+        echo "    keep    ${label} (maintained in its repository)"
+        return 0
+    fi
+
     rm -rf "${dir:?}/src" "${dir:?}/public"
-    cp -r "${TEMPLATE_DIR}/src" "${TEMPLATE_DIR}/public" "${dir}/"
-    cp "${TEMPLATE_DIR}/package.json" "${TEMPLATE_DIR}/astro.config.mjs" "${dir}/"
-    [ -f "${TEMPLATE_DIR}/package-lock.json" ] && cp "${TEMPLATE_DIR}/package-lock.json" "${dir}/"
+    cp -r "${tpl}/src" "${tpl}/public" "${dir}/"
+    cp "${tpl}/package.json" "${tpl}/astro.config.mjs" "${dir}/"
+    [ -f "${tpl}/package-lock.json" ] && cp "${tpl}/package-lock.json" "${dir}/"
 
     sed -i "s|repo: .*|repo: ${owner}/${repo_name}|" "${dir}/public/admin/config.yml"
 
@@ -474,7 +487,8 @@ case "${code}" in
 esac
 seed_site "${work}/org-${PLATFORM_ORG}" \
     "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${PLATFORM_ORG}/website.git" \
-    "${PLATFORM_ORG}" "website" "${PLATFORM_ORG}/website"
+    "${PLATFORM_ORG}" "website" "${PLATFORM_ORG}/website" \
+    "${PLATFORM_DIR}" "src/content/site/index.md"
 
 # --- 9b. one site per organisation ------------------------------------------
 #
