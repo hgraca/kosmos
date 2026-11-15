@@ -46,7 +46,37 @@ function credentials(kind) {
 }
 
 /**
- * Signs in to an application through the Keycloak form.
+ * Signs in at the platform's identity page.
+ *
+ * Every persona starts here: `https://auth.kosmos.local` is the front door, and
+ * a test that deep-links into an application or an account URL never exercises
+ * it. The page lands on the `kosmos` account console, asking for credentials
+ * only when there is no session yet.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {{username: string, password: string}} user
+ */
+async function signInAtIdentity(page, user) {
+  await page.goto('https://auth.kosmos.local/');
+
+  // The bare host redirects to the account console, which redirects again to the
+  // realm's form when there is no session. Letting the chain settle means the URL
+  // tells the truth, instead of racing a locator against a navigation.
+  await page.waitForLoadState('networkidle').catch(() => {});
+
+  if (/\/realms\/kosmos\/protocol\/openid-connect\/auth/.test(page.url())) {
+    await page.fill('#username', user.username);
+    await page.fill('#password', user.password);
+    await page.click('#kc-login');
+  }
+
+  await expect(page.getByRole('heading', { name: /personal info/i })).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/realms\/kosmos\/account/);
+}
+
+/**
+ * Signs in to an application through the Keycloak form, after signing in at the
+ * identity page — the same journey a person makes.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
@@ -55,15 +85,15 @@ function credentials(kind) {
 async function loginViaKeycloak(page, user, options = {}) {
   const loginPath = options.loginPath ?? '/user/login';
 
-  await page.goto(loginPath);
+  await signInAtIdentity(page, user);
+
+  await page.goto(`https://git.kosmos.local${loginPath}`);
   await page.getByRole('link', { name: /sign in with kosmos/i }).click();
   await page.waitForLoadState('domcontentloaded');
 
-  // A browser without a Keycloak session lands on the provider's form, which is
-  // also the proof that the redirect and the locally-trusted TLS chain work.
-  // With a session already open the provider returns to the application instead.
+  // An existing session returns to the application without a form; a fresh one
+  // shows it.
   if (await page.locator('#username').count()) {
-    await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//);
     await page.fill('#username', user.username);
     await page.fill('#password', user.password);
     await page.click('#kc-login');
@@ -116,18 +146,15 @@ async function loginToCms(page, user, siteHost) {
 }
 
 /**
- * Signs in to Keycloak's own account console, with no application in between.
+ * Signs in to Keycloak's own account console — the identity page.
  */
 async function loginToKeycloak(page, user) {
-  await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
-  await page.fill('#username', user.username);
-  await page.fill('#password', user.password);
-  await page.click('#kc-login');
-  await expect(page).toHaveURL(/\/realms\/kosmos\/account/, { timeout: 30_000 });
+  await signInAtIdentity(page, user);
 }
 
 module.exports = {
   credentials,
+  signInAtIdentity,
   loginViaKeycloak,
   loginToCms,
   loginToKeycloak,
