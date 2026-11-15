@@ -83,6 +83,19 @@ function sendJSON(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// A refusal is for a person, not for a machine: the CMS callback is where a
+// browser lands, so it explains itself and offers the way back.
+function deny(res, message, status = 403) {
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Not allowed — Kosmos</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;line-height:1.6">
+  <h1 style="font-size:1.25rem;margin-bottom:.5rem">You cannot edit this site</h1>
+  <p style="color:#444">${message}</p>
+  <p><a href="/">Back to the site</a></p>
+</body></html>`);
+}
+
 function redirect(res, location) {
   res.writeHead(302, { location });
   res.end();
@@ -245,7 +258,7 @@ const server = http.createServer(async (req, res) => {
     const code = url.searchParams.get('code') || '';
     const expected = /(?:^|;\s*)kosmos_cms_state=([^;]+)/.exec(req.headers.cookie || '');
     if (!code || !expected || state !== expected[1]) {
-      sendJSON(res, 400, { error: 'invalid state' });
+      deny(res, 'The sign-in link has expired or was tampered with. Start again from the CMS.', 400);
       return;
     }
 
@@ -267,13 +280,13 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (error) {
       console.error('[cms] the forge is unreachable:', error.message);
-      sendJSON(res, 502, { error: 'the forge is unreachable' });
+      deny(res, 'The forge is unreachable. Try again in a moment.', 502);
       return;
     }
     const token = exchanged.body.access_token;
     if (!token) {
       console.error('[cms] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
-      sendJSON(res, 502, { error: 'the forge refused the code exchange' });
+      deny(res, 'The forge refused the sign-in. Try again in a moment.', 502);
       return;
     }
 
@@ -282,7 +295,7 @@ const server = http.createServer(async (req, res) => {
     });
     const login = who.body.login;
     if (!login || !owner) {
-      sendJSON(res, 403, { error: 'unknown user' });
+      deny(res, 'This site does not exist, or its owner is unknown.');
       return;
     }
 
@@ -290,7 +303,7 @@ const server = http.createServer(async (req, res) => {
     // belongs to whoever the forge says may write to its repository — that is
     // where the org's admins grant permissions, so it stays the source of truth.
     if (owner.kind === 'user' && login !== owner.name) {
-      sendJSON(res, 403, { error: 'this account does not own this site' });
+      deny(res, 'This is a personal site: only its owner can edit it.');
       return;
     }
     if (owner.kind === 'org') {
@@ -298,13 +311,30 @@ const server = http.createServer(async (req, res) => {
         headers: { authorization: `token ${token}` },
       }).catch(() => ({ status: 0, body: {} }));
       if (repo.status !== 200 || !repo.body.permissions || !repo.body.permissions.push) {
-        sendJSON(res, 403, { error: 'this account may not edit this organisation site' });
+        deny(
+          res,
+          `This site belongs to an organisation. Ask one of its administrators to grant you access to <code>${owner.name}/${owner.repo}</code>.`,
+        );
         return;
       }
     }
 
     sessions.set(login, { token, obtained: Date.now() });
     res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login) });
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/admin/auth/logout') {
+    // Ends the CMS session here. The identity provider's session is a separate
+    // thing — Forgejo keeps one too — so the page that calls this also visits
+    // Keycloak's logout.
+    const owner = cookieUser(req);
+    if (owner) sessions.delete(owner);
+    res.writeHead(302, {
+      location: '/',
+      'set-cookie': 'kosmos_cms=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+    });
     res.end();
     return;
   }

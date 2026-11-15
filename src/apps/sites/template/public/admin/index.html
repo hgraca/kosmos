@@ -21,6 +21,21 @@
       (async () => {
         try {
           const response = await fetch('/admin/auth/session', { credentials: 'same-origin' });
+
+          // Decap's own Logout clears only its storage, leaving this server's
+          // session behind — the next load would sign the same person straight
+          // back in. The marker says a session was seeded here before, which is
+          // what tells "signed out" apart from "just signed in".
+          const seeded = localStorage.getItem('kosmos-cms-session') === '1';
+          if (seeded && !localStorage.getItem('decap-cms-user') && response.ok) {
+            localStorage.removeItem('kosmos-cms-session');
+            await fetch('/admin/auth/logout', { method: 'POST' });
+            window.location.replace(
+              'https://auth.kosmos.local/realms/kosmos/protocol/openid-connect/logout',
+            );
+            return;
+          }
+
           if (response.status === 401) {
             // No session yet: ask the forge, which returns here with a token.
             window.location.replace('/admin/auth/start');
@@ -33,6 +48,7 @@
               'decap-cms-user',
               JSON.stringify({ token, backendName: 'forgejo' }),
             );
+            localStorage.setItem('kosmos-cms-session', '1');
           }
         } catch (error) {
           console.error('[cms] could not restore the session', error);

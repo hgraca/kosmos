@@ -37,11 +37,30 @@ if grep -Eq 'client_secret|clientSecret' "$PAGE"; then
   fail "the admin page must never carry the client secret"
 fi
 
+echo "      - checking a refusal is a page, not an API error"
+if ! grep -Fq 'function deny' "$SERVER"; then
+  fail "a refused CMS sign-in lands in a browser; it must answer with a page"
+fi
+if grep -Fq "sendJSON(res, 403, { error: 'this account does not own" "$SERVER"; then
+  fail "the callback must not answer a browser with raw JSON"
+fi
+
+echo "      - checking the CMS session can be ended"
+if ! grep -Fq "'/admin/auth/logout'" "$SERVER"; then
+  fail "the CMS needs a logout route, or a session outlives the identity provider"
+fi
+if ! grep -Fq "Max-Age=0" "$SERVER"; then
+  fail "logging out must clear the session cookie"
+fi
+if ! grep -Fq 'protocol/openid-connect/logout' "$PAGE"; then
+  fail "Decap's own logout clears only its storage; the page must also end the SSO session"
+fi
+
 echo "      - checking the token is bound to the host's owner"
-if ! grep -Fq 'does not own this site' "$SERVER"; then
+if ! grep -Fq 'only its owner can edit it' "$SERVER"; then
   fail "a token for another account must not open this site"
 fi
-if ! grep -Fq 'invalid state' "$SERVER"; then
+if ! grep -Fq 'expired or was tampered with' "$SERVER"; then
   fail "the callback must reject a state that does not match the cookie"
 fi
 
@@ -79,8 +98,8 @@ echo "      - checking the forge decides who may edit an organisation site"
 if ! grep -Fq 'permissions.push' "$SERVER"; then
   fail "an organisation site must be editable by whoever the forge grants push on its repository"
 fi
-if ! grep -Fq 'may not edit this organisation site' "$SERVER"; then
-  fail "a refused organisation editor must be told, not shown an empty page"
+if ! grep -Fq 'Ask one of its administrators' "$SERVER"; then
+  fail "a refused organisation editor must be told what to do, not shown an empty page"
 fi
 
 echo "      - checking the seed derives organisations from the realm"
