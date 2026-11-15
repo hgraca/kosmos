@@ -559,11 +559,11 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
 fi
 [ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= '{printf "%s.kosmos.local ", $2}')" || echo "    none declared"
 
-# --- 10. route /<user>/ to the sites service --------------------------------
+# --- 10. route every site host to the sites service -------------------------
 #
-# The user list is data rather than configuration, so these rules are generated
-# here instead of living in the app's manifests. A longer prefix wins in Traefik,
-# which keeps kosmos.local/ itself on the website.
+# The host list is data rather than configuration, so these rules are generated
+# here instead of living in the app's manifests: one rule per user, organisation
+# and platform host.
 {
     printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: sites-users\n  namespace: %s\n' "${KOSMOS_NAMESPACE}"
     printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'

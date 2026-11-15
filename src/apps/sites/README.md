@@ -1,13 +1,20 @@
 # Sites
 
-One static site per Forgejo user, served at `https://kosmos.local/<user>/`.
+One static site per Forgejo user or organisation, served at
+`https://<slug>.kosmos.local/`.
 
-Every site — the platform's, a person's, an organisation's — is built from
-`template/` and served here. There is no separate website application.
+Two Astro projects feed it, and neither is shared with the other:
 
-Each user owns a `<user>/site` repository (seeded from that template) and
-edits it through Decap at `/<user>/admin/`, signed in with their own Forgejo
-account.
+| Project     | Repository                     | Serves                             |
+| ----------- | ------------------------------ | ---------------------------------- |
+| `template/` | `<user>/site`, `<org>/website` | `<slug>.kosmos.local`              |
+| `platform/` | `kosmos/website`               | `kosmos.local`, `www.kosmos.local` |
+
+There is no separate website application: the platform's own site is a site like
+the rest, held in its own repository.
+
+Each user owns a `<user>/site` repository (seeded from `template/`) and edits it
+through Decap at `/admin/`, signed in with their own Forgejo account.
 
 ## The CMS sign-in
 
@@ -17,11 +24,11 @@ ends the session silently — no consent page, no confirmation, and no forge
 session in between. The secret stays here and the browser only ever holds this
 platform's own session cookie:
 
-| Endpoint | Does |
-| --- | --- |
-| `/admin/auth/start` | sends the browser to the forge's authorize endpoint, with a state cookie |
+| Endpoint               | Does                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `/admin/auth/start`    | sends the browser to the forge's authorize endpoint, with a state cookie                                                         |
 | `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
-| `/admin/auth/session` | returns the token to the page, or `401` |
+| `/admin/auth/session`  | returns the token to the page, or `401`                                                                                          |
 
 `public/admin/index.html` calls the session endpoint before Decap initialises and
 seeds Decap's own session storage, so the CMS opens already signed in. Decap then
@@ -36,12 +43,12 @@ Sessions live in memory, so a restart costs one silent re-authorisation.
 One sign-out ends every session the platform can reach, without the person
 visiting each app:
 
-| Step | What ends it |
-| --- | --- |
-| CMS | `/admin/auth/logout` clears the cookie and drops the token |
-| Provider session | the same redirect carries the ID token, so Keycloak ends it silently and returns to the site |
+| Step                      | What ends it                                                                                                                                 |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| CMS                       | `/admin/auth/logout` clears the cookie and drops the token                                                                                   |
+| Provider session          | the same redirect carries the ID token, so Keycloak ends it silently and returns to the site                                                 |
 | Garage console, dashboard | Keycloak iframes the single front-channel URL registered for the admin proxies — `/sso/signout` here — which iframes each `/oauth2/sign_out` |
-| CMS again | Keycloak also POSTs a logout token to `/admin/auth/backchannel`, so the session dies even with no browser involved |
+| CMS again                 | Keycloak also POSTs a logout token to `/admin/auth/backchannel`, so the session dies even with no browser involved                           |
 
 **Forgejo is not included, and cannot be.** Its logout is a CSRF-protected POST
 and it has no front- or back-channel endpoint, so only a person can end that
@@ -58,17 +65,33 @@ server simply asks.
 An organisation is declared by a `<name>-admins` group in the realm. `make seed`
 creates the Forgejo organisation under its first admin, puts the other admins in
 the Owners team, creates and seeds `<org>/website`, and serves it at
-`<org>.kosmos.local`. The platform's own organisation is skipped: `kosmos.local`
-comes from the deployment, not from a repository.
+`<org>.kosmos.local`. The platform's own organisation is skipped by that loop:
+its site is seeded separately, from `platform/`.
+
+## The platform site
+
+`platform/` is the Kosmos landing page — its own Astro project, with its own
+dependencies: Tailwind 4 through `@tailwindcss/vite` and daisyUI 5 on the
+`dracula` theme, dark only. The user-site template keeps none of that.
+
+Every word of copy lives in `src/content/site/index.md` frontmatter, and
+`public/admin/config.yml` exposes each field to Decap, so the page is editable
+end to end — the collection is a single file because the landing page is a single
+document.
+
+The seed writes `kosmos/website` from `platform/` **only while that content file
+is absent**, then leaves the repository alone. From the first seed on, the
+repository is the source: an edit made through the CMS or straight out of git is
+never overwritten by a later `make seed`.
 
 ## How it works
 
 `server.js` runs a single process that does three things on a loop
 (`SYNC_INTERVAL_SECONDS`, 60s by default):
 
-1. `git pull` every user's `site` repository into `/data/<user>/repo`;
+1. `git pull` every site's repository into `/data/<owner>/repo`;
 2. when the HEAD moved, `npm ci && npm run build` it in place;
-3. serve `/<user>/…` from `/data/<user>/repo/dist`.
+3. serve `/data/<owner>/repo/dist` for that host.
 
 The user list and a Forgejo access token arrive through the `sites-sync` secret,
 which `src/scripts/seed-platform.sh` writes. Nothing here is per-user state in
@@ -76,11 +99,10 @@ Kubernetes: adding a user re-runs the seed and the next sync picks the site up.
 
 ## Routing
 
-The `sites` service publishes no static Ingress. `seed-platform.sh` applies one
-Ingress rule per user (`PathPrefix /<user>`) pointing at this service, because the
-user list is data, not configuration.
-rule, so `kosmos.local/<user>/` resolves here while `kosmos.local/` stays on the
-org site.
+The `sites` service publishes no static Ingress. `seed-platform.sh` generates one
+Ingress (`sites-users`) that routes every site **by host** to this service — one
+rule each for `<slug>.kosmos.local`, `kosmos.local` and `www.kosmos.local` —
+because the host list is data, not configuration.
 
 ## Egress
 
