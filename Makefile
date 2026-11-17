@@ -47,7 +47,7 @@ up:
 		# a duplicate add is refused and harmless. \
 		k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_API_HOST):2222:22@loadbalancer" >/dev/null 2>&1 || true; \
 	else \
-		bash scripts/check-subnet.sh "$(K3D_SUBNET)" || exit 1; \
+		bash scripts/check-subnet.sh "$(K3D_SUBNET)" "$(K3D_CLUSTER)" || exit 1; \
 		k3d cluster create "$(K3D_CLUSTER)" \
 			--subnet "$(K3D_SUBNET)" \
 			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \

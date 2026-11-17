@@ -34,12 +34,13 @@ done
 echo "      - checking the configured subnet passes the same guard"
 subnet="$(sed -n 's/^K3D_SUBNET ?= //p' "$MAKEFILE")"
 [ -n "$subnet" ] || fail "the Makefile must declare K3D_SUBNET"
-bash "$GUARD" "$subnet" >/dev/null || fail "the configured subnet $subnet is not clear"
+bash "$GUARD" "$subnet" "$(sed -n 's/^K3D_CLUSTER ?= //p' "$MAKEFILE")" >/dev/null ||
+  fail "the configured subnet $subnet is not clear"
 
 echo "      - checking the cluster is created on that subnet, guarded"
 grep -Fq -- '--subnet "$(K3D_SUBNET)"' "$MAKEFILE" ||
   fail "k3d cluster create must pass --subnet"
-if ! grep -Fq 'bash scripts/check-subnet.sh "$(K3D_SUBNET)"' "$MAKEFILE"; then
+if ! grep -Fq 'bash scripts/check-subnet.sh "$(K3D_SUBNET)" "$(K3D_CLUSTER)"' "$MAKEFILE"; then
   fail "make up must run the guard before creating the cluster"
 fi
 
