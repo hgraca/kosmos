@@ -2,6 +2,7 @@
 title: Kosmos — more than a cloud
 description: An EU-sovereign, open-source cloud. One account for identity, websites, git hosting, files, mail and office — hosted in Europe and yours to audit.
 badge: Built in Europe
+status: In development
 headline: Kosmos — more than a cloud
 intro: One account for everything you need to work. Email, a website, git
   hosting and a complete office suite, hosted in Europe and built entirely on
@@ -138,10 +139,10 @@ compare:
   heading: Kosmos, Google Workspace, Microsoft 365
   intro: The differences are structural, not cosmetic.
   rows:
-    - feature: Who owns the infrastructure
-      kosmos: EU-owned
-      google: US-owned
-      microsoft: US-owned
+    - feature: Infrastructure jurisdiction
+      kosmos: European
+      google: US
+      microsoft: US
     - feature: Source code
       kosmos: Open, auditable
       google: Proprietary
@@ -154,8 +155,8 @@ compare:
       kosmos: None
       google: Exposed
       microsoft: Exposed
-    - feature: Signing out everywhere
-      kosmos: One action
+    - feature: Signing out across apps
+      kosmos: One action, most apps
       google: Per app
       microsoft: Per app
     - feature: Leaving with your data
@@ -180,7 +181,7 @@ faq:
     - question: What is Kosmos?
       answer: Kosmos is a European cloud platform. One account gives a person or
         an organisation identity, a website, git hosting and a full office suite,
-        all running on infrastructure we operate.
+        all running on European infrastructure, under European law.
     - question: What do I get with one account?
       answer: Single sign-on across every app, a website at your own address,
         repositories with review and CI, files and sync, email and calendar, and
@@ -194,13 +195,14 @@ faq:
         access to your data, which is why it is the first question we answer
         rather than the last.
     - question: Is Kosmos GDPR-compliant?
-      answer: Yes — compliance is designed in, not bolted on. Data minimisation,
-        export and deletion are part of how the platform works.
+      answer: GDPR by design — data minimisation, export and deletion are part of how
+        the platform works, not a policy bolted on afterwards.
     - question: Can I use my own domain?
-      answer: Yes. A website and mail both live on the domain you bring.
+      answer: Not yet. Sites answer at your own kosmos.local address today; a domain
+        of your own is planned for after launch.
     - question: Can I share files with people outside Kosmos?
-      answer: Yes. Sharing is explicit, scoped and revocable, and it works for
-        people who do not have an account.
+      answer: Sharing is part of the plan — explicit, scoped and revocable, and it
+        works for people who do not have an account.
     - question: When can I start using Kosmos?
       answer: Kosmos is in development. The site you are reading will say so until
         it is not, and we would rather under-promise than publish a date we then

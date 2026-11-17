@@ -27,6 +27,7 @@ collections:
           - { name: title, label: Page title, widget: string }
           - { name: description, label: Meta description, widget: text }
           - { name: badge, label: Hero badge, widget: string }
+          - { name: status, label: Status line, widget: string }
           - { name: headline, label: Headline, widget: string }
           - { name: intro, label: Introduction, widget: text }
           - name: primaryCta

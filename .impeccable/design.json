@@ -1,0 +1,559 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-17T21:37:14Z",
+  "title": "Design System: Kosmos",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "oklch(97.5% 0.008 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0036 240)",
+          "oklch(25% 0.0052 240)",
+          "oklch(35% 0.0068 240)",
+          "oklch(45% 0.008 240)",
+          "oklch(55% 0.008 240)",
+          "oklch(65% 0.0072 240)",
+          "oklch(78% 0.0048 240)",
+          "oklch(92% 0.0024 240)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Band",
+        "canonical": "oklch(94.5% 0.011 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0049 240)",
+          "oklch(25% 0.0072 240)",
+          "oklch(35% 0.0093 240)",
+          "oklch(45% 0.011 240)",
+          "oklch(55% 0.011 240)",
+          "oklch(65% 0.0099 240)",
+          "oklch(78% 0.0066 240)",
+          "oklch(92% 0.0033 240)"
+        ]
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "oklch(99.5% 0.004 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0018 240)",
+          "oklch(25% 0.0026 240)",
+          "oklch(35% 0.0034 240)",
+          "oklch(45% 0.004 240)",
+          "oklch(55% 0.004 240)",
+          "oklch(65% 0.0036 240)",
+          "oklch(78% 0.0024 240)",
+          "oklch(92% 0.0012 240)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(28% 0.03 245)",
+        "tonalRamp": [
+          "oklch(15% 0.0135 245)",
+          "oklch(25% 0.0195 245)",
+          "oklch(35% 0.0255 245)",
+          "oklch(45% 0.03 245)",
+          "oklch(55% 0.03 245)",
+          "oklch(65% 0.027 245)",
+          "oklch(78% 0.018 245)",
+          "oklch(92% 0.009 245)"
+        ]
+      },
+      "foreground-muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "oklch(46% 0.03 245)",
+        "tonalRamp": [
+          "oklch(15% 0.0135 245)",
+          "oklch(25% 0.0195 245)",
+          "oklch(35% 0.0255 245)",
+          "oklch(45% 0.03 245)",
+          "oklch(55% 0.03 245)",
+          "oklch(65% 0.027 245)",
+          "oklch(78% 0.018 245)",
+          "oklch(92% 0.009 245)"
+        ]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Nordic Blue",
+        "canonical": "oklch(46% 0.1 245)",
+        "tonalRamp": [
+          "oklch(15% 0.045 245)",
+          "oklch(25% 0.065 245)",
+          "oklch(35% 0.085 245)",
+          "oklch(45% 0.1 245)",
+          "oklch(55% 0.1 245)",
+          "oklch(65% 0.09 245)",
+          "oklch(78% 0.06 245)",
+          "oklch(92% 0.03 245)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "On Nordic Blue",
+        "canonical": "oklch(99% 0.005 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0023 240)",
+          "oklch(25% 0.0033 240)",
+          "oklch(35% 0.0043 240)",
+          "oklch(45% 0.005 240)",
+          "oklch(55% 0.005 240)",
+          "oklch(65% 0.0045 240)",
+          "oklch(78% 0.003 240)",
+          "oklch(92% 0.0015 240)"
+        ]
+      },
+      "primary-muted": {
+        "role": "primary",
+        "displayName": "Nordic Blue Wash",
+        "canonical": "oklch(92% 0.02 240)",
+        "tonalRamp": [
+          "oklch(15% 0.009 240)",
+          "oklch(25% 0.013 240)",
+          "oklch(35% 0.017 240)",
+          "oklch(45% 0.02 240)",
+          "oklch(55% 0.02 240)",
+          "oklch(65% 0.018 240)",
+          "oklch(78% 0.012 240)",
+          "oklch(92% 0.006 240)"
+        ]
+      },
+      "accent": {
+        "role": "secondary",
+        "displayName": "Frost Teal",
+        "canonical": "oklch(52% 0.07 200)",
+        "tonalRamp": [
+          "oklch(15% 0.0315 200)",
+          "oklch(25% 0.0455 200)",
+          "oklch(35% 0.0595 200)",
+          "oklch(45% 0.07 200)",
+          "oklch(55% 0.07 200)",
+          "oklch(65% 0.063 200)",
+          "oklch(78% 0.042 200)",
+          "oklch(92% 0.021 200)"
+        ]
+      },
+      "accent-foreground": {
+        "role": "secondary",
+        "displayName": "On Frost Teal",
+        "canonical": "oklch(99% 0.005 200)",
+        "tonalRamp": [
+          "oklch(15% 0.0023 200)",
+          "oklch(25% 0.0033 200)",
+          "oklch(35% 0.0043 200)",
+          "oklch(45% 0.005 200)",
+          "oklch(55% 0.005 200)",
+          "oklch(65% 0.0045 200)",
+          "oklch(78% 0.003 200)",
+          "oklch(92% 0.0015 200)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(88% 0.012 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0054 240)",
+          "oklch(25% 0.0078 240)",
+          "oklch(35% 0.0102 240)",
+          "oklch(45% 0.012 240)",
+          "oklch(55% 0.012 240)",
+          "oklch(65% 0.0108 240)",
+          "oklch(78% 0.0072 240)",
+          "oklch(92% 0.0036 240)"
+        ]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(60% 0.02 240)",
+        "tonalRamp": [
+          "oklch(15% 0.009 240)",
+          "oklch(25% 0.013 240)",
+          "oklch(35% 0.017 240)",
+          "oklch(45% 0.02 240)",
+          "oklch(55% 0.02 240)",
+          "oklch(65% 0.018 240)",
+          "oklch(78% 0.012 240)",
+          "oklch(92% 0.006 240)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Field Surface",
+        "canonical": "oklch(99% 0.004 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0018 240)",
+          "oklch(25% 0.0026 240)",
+          "oklch(35% 0.0034 240)",
+          "oklch(45% 0.004 240)",
+          "oklch(55% 0.004 240)",
+          "oklch(65% 0.0036 240)",
+          "oklch(78% 0.0024 240)",
+          "oklch(92% 0.0012 240)"
+        ]
+      },
+      "ring": {
+        "role": "neutral",
+        "displayName": "Focus Ring",
+        "canonical": "oklch(50% 0.1 245)",
+        "tonalRamp": [
+          "oklch(15% 0.045 245)",
+          "oklch(25% 0.065 245)",
+          "oklch(35% 0.085 245)",
+          "oklch(45% 0.1 245)",
+          "oklch(55% 0.1 245)",
+          "oklch(65% 0.09 245)",
+          "oklch(78% 0.06 245)",
+          "oklch(92% 0.03 245)"
+        ]
+      },
+      "success": {
+        "role": "neutral",
+        "displayName": "Success",
+        "canonical": "oklch(48% 0.09 170)",
+        "tonalRamp": [
+          "oklch(15% 0.0405 170)",
+          "oklch(25% 0.0585 170)",
+          "oklch(35% 0.0765 170)",
+          "oklch(45% 0.09 170)",
+          "oklch(55% 0.09 170)",
+          "oklch(65% 0.081 170)",
+          "oklch(78% 0.054 170)",
+          "oklch(92% 0.027 170)"
+        ]
+      },
+      "success-foreground": {
+        "role": "neutral",
+        "displayName": "On Success",
+        "canonical": "oklch(99% 0.005 170)",
+        "tonalRamp": [
+          "oklch(15% 0.0023 170)",
+          "oklch(25% 0.0033 170)",
+          "oklch(35% 0.0043 170)",
+          "oklch(45% 0.005 170)",
+          "oklch(55% 0.005 170)",
+          "oklch(65% 0.0045 170)",
+          "oklch(78% 0.003 170)",
+          "oklch(92% 0.0015 170)"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Warning",
+        "canonical": "oklch(70% 0.12 80)",
+        "tonalRamp": [
+          "oklch(15% 0.054 80)",
+          "oklch(25% 0.078 80)",
+          "oklch(35% 0.102 80)",
+          "oklch(45% 0.12 80)",
+          "oklch(55% 0.12 80)",
+          "oklch(65% 0.108 80)",
+          "oklch(78% 0.072 80)",
+          "oklch(92% 0.036 80)"
+        ]
+      },
+      "warning-foreground": {
+        "role": "neutral",
+        "displayName": "On Warning",
+        "canonical": "oklch(22% 0.04 80)",
+        "tonalRamp": [
+          "oklch(15% 0.018 80)",
+          "oklch(25% 0.026 80)",
+          "oklch(35% 0.034 80)",
+          "oklch(45% 0.04 80)",
+          "oklch(55% 0.04 80)",
+          "oklch(65% 0.036 80)",
+          "oklch(78% 0.024 80)",
+          "oklch(92% 0.012 80)"
+        ]
+      },
+      "danger": {
+        "role": "neutral",
+        "displayName": "Danger",
+        "canonical": "oklch(50% 0.16 25)",
+        "tonalRamp": [
+          "oklch(15% 0.072 25)",
+          "oklch(25% 0.104 25)",
+          "oklch(35% 0.136 25)",
+          "oklch(45% 0.16 25)",
+          "oklch(55% 0.16 25)",
+          "oklch(65% 0.144 25)",
+          "oklch(78% 0.096 25)",
+          "oklch(92% 0.048 25)"
+        ]
+      },
+      "danger-foreground": {
+        "role": "neutral",
+        "displayName": "On Danger",
+        "canonical": "oklch(99% 0.005 25)",
+        "tonalRamp": [
+          "oklch(15% 0.0023 25)",
+          "oklch(25% 0.0033 25)",
+          "oklch(35% 0.0043 25)",
+          "oklch(45% 0.005 25)",
+          "oklch(55% 0.005 25)",
+          "oklch(65% 0.0045 25)",
+          "oklch(78% 0.003 25)",
+          "oklch(92% 0.0015 25)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Sidebar",
+        "canonical": "oklch(95% 0.01 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0045 240)",
+          "oklch(25% 0.0065 240)",
+          "oklch(35% 0.0085 240)",
+          "oklch(45% 0.01 240)",
+          "oklch(55% 0.01 240)",
+          "oklch(65% 0.009 240)",
+          "oklch(78% 0.006 240)",
+          "oklch(92% 0.003 240)"
+        ]
+      },
+      "sidebar-foreground": {
+        "role": "neutral",
+        "displayName": "Sidebar Ink",
+        "canonical": "oklch(30% 0.03 245)",
+        "tonalRamp": [
+          "oklch(15% 0.0135 245)",
+          "oklch(25% 0.0195 245)",
+          "oklch(35% 0.0255 245)",
+          "oklch(45% 0.03 245)",
+          "oklch(55% 0.03 245)",
+          "oklch(65% 0.027 245)",
+          "oklch(78% 0.018 245)",
+          "oklch(92% 0.009 245)"
+        ]
+      },
+      "sidebar-border": {
+        "role": "neutral",
+        "displayName": "Sidebar Hairline",
+        "canonical": "oklch(88% 0.012 240)",
+        "tonalRamp": [
+          "oklch(15% 0.0054 240)",
+          "oklch(25% 0.0078 240)",
+          "oklch(35% 0.0102 240)",
+          "oklch(45% 0.012 240)",
+          "oklch(55% 0.012 240)",
+          "oklch(65% 0.0108 240)",
+          "oklch(78% 0.0072 240)",
+          "oklch(92% 0.0036 240)"
+        ]
+      },
+      "chart-1": {
+        "role": "primary",
+        "displayName": "Chart One",
+        "canonical": "oklch(52% 0.1 245)",
+        "tonalRamp": [
+          "oklch(15% 0.045 245)",
+          "oklch(25% 0.065 245)",
+          "oklch(35% 0.085 245)",
+          "oklch(45% 0.1 245)",
+          "oklch(55% 0.1 245)",
+          "oklch(65% 0.09 245)",
+          "oklch(78% 0.06 245)",
+          "oklch(92% 0.03 245)"
+        ]
+      },
+      "chart-2": {
+        "role": "secondary",
+        "displayName": "Chart Two",
+        "canonical": "oklch(58% 0.07 200)",
+        "tonalRamp": [
+          "oklch(15% 0.0315 200)",
+          "oklch(25% 0.0455 200)",
+          "oklch(35% 0.0595 200)",
+          "oklch(45% 0.07 200)",
+          "oklch(55% 0.07 200)",
+          "oklch(65% 0.063 200)",
+          "oklch(78% 0.042 200)",
+          "oklch(92% 0.021 200)"
+        ]
+      },
+      "chart-3": {
+        "role": "tertiary",
+        "displayName": "Chart Three",
+        "canonical": "oklch(55% 0.08 300)",
+        "tonalRamp": [
+          "oklch(15% 0.036 300)",
+          "oklch(25% 0.052 300)",
+          "oklch(35% 0.068 300)",
+          "oklch(45% 0.08 300)",
+          "oklch(55% 0.08 300)",
+          "oklch(65% 0.072 300)",
+          "oklch(78% 0.048 300)",
+          "oklch(92% 0.024 300)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero headline only."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Card and section names."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All running text."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Captions and secondary detail."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Section labels, statuses, machine data."
+      }
+    },
+    "shadows": [
+      {
+        "name": "raised",
+        "value": "0 1px 2px oklch(0% 0 0 / 0.06), 0 4px 12px oklch(0% 0 0 / 0.05)",
+        "purpose": "Cards and surfaces sitting above a band."
+      },
+      {
+        "name": "header",
+        "value": "0 1px 0 oklch(0% 0 0 / 0.05), 0 6px 16px oklch(0% 0 0 / 0.06)",
+        "purpose": "The sticky bar only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "0.15s ease",
+        "purpose": "Colour, ring and border transitions on interactive elements."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single action on a surface.",
+      "html": "<button class=\"ds-btn\">See what you get</button>",
+      "css": ".ds-btn{background:var(--primary);color:var(--primary-foreground);border:0;border-radius:var(--radius-md);padding:.625rem 1.25rem;font:500 .875rem/1.4 inherit;transition:opacity .15s}.ds-btn:hover{opacity:.9}.ds-btn:focus-visible{outline:2px solid var(--ring);outline-offset:3px}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "The quieter alternative beside a primary action.",
+      "html": "<button class=\"ds-btn-2\">Why Kosmos</button>",
+      "css": ".ds-btn-2{background:var(--surface-raised);color:var(--foreground);border:0;box-shadow:inset 0 0 0 1px var(--border);border-radius:var(--radius-md);padding:.625rem 1.25rem;font:500 .875rem/1.4 inherit;transition:box-shadow .15s}.ds-btn-2:hover{box-shadow:inset 0 0 0 1px var(--border-strong)}.ds-btn-2:focus-visible{outline:2px solid var(--ring);outline-offset:3px}"
+    },
+    {
+      "name": "Segmented control",
+      "kind": "chip",
+      "refersTo": "chip-segment",
+      "description": "Variant picker: one rail, pressed segment raised.",
+      "html": "<div class=\"ds-rail\"><button class=\"ds-seg\" aria-pressed=\"true\">Nord</button><button class=\"ds-seg\" aria-pressed=\"false\">Zinc</button></div>",
+      "css": ".ds-rail{display:inline-flex;gap:.125rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:.125rem}.ds-seg{background:transparent;color:var(--foreground-muted);border:0;border-radius:var(--radius-sm);padding:.25rem .5rem;font:400 .65rem/1.4 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}.ds-seg[aria-pressed=true]{background:var(--surface-raised);color:var(--foreground);box-shadow:0 1px 2px oklch(0% 0 0 / .06)}.ds-seg:focus-visible{outline:2px solid var(--ring);outline-offset:2px}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Product or audience container on a band.",
+      "html": "<div class=\"ds-card\"><strong>Kosmos Git</strong><p style=\"margin:.35rem 0 0;color:var(--foreground-muted);font-size:.875rem\">Repositories and review, on terms you can read.</p></div>",
+      "css": ".ds-card{background:var(--surface-raised);border-radius:var(--radius-lg);padding:1.25rem;box-shadow:0 0 0 1px var(--border),0 1px 2px oklch(0% 0 0 / .06),0 4px 12px oklch(0% 0 0 / .05);color:var(--foreground)}"
+    },
+    {
+      "name": "Text input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Field surface with a boundary visible before focus.",
+      "html": "<input class=\"ds-input\" placeholder=\"you@kosmos.local\" />",
+      "css": ".ds-input{width:100%;background:var(--surface-raised);color:var(--foreground);border:1px solid var(--border-strong);border-radius:var(--radius-md);padding:.5rem .75rem;font:400 .875rem/1.4 inherit}.ds-input::placeholder{color:var(--foreground-muted)}.ds-input:focus-visible{outline:2px solid var(--ring);outline-offset:2px}"
+    },
+    {
+      "name": "Navigation link",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Mono uppercase, ruled on hover without shifting layout.",
+      "html": "<nav class=\"ds-nav\"><a href=\"#\">Suite</a></nav>",
+      "css": ".ds-nav a{color:var(--foreground-muted);text-decoration:none;border-bottom:1px solid transparent;padding-bottom:.125rem;font:400 .75rem/1.4 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;transition:color .15s,border-color .15s}.ds-nav a:hover{color:var(--foreground);border-bottom-color:var(--border-strong)}.ds-nav a:focus-visible{outline:2px solid var(--ring);outline-offset:3px}"
+    },
+    {
+      "name": "Product mock",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "A miniature application in real markup; the system's signature.",
+      "html": "<div class=\"ds-win\"><div class=\"ds-win-bar\"><span class=\"ds-dot\"></span><span class=\"ds-dot\"></span><span class=\"ds-dot\"></span><span class=\"ds-url\">git.kosmos.local</span></div><div class=\"ds-win-body\">main \u00b7 12 commits</div></div>",
+      "css": ".ds-win{overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--foreground);font-size:.55rem}.ds-win-bar{display:flex;gap:.375rem;align-items:center;border-bottom:1px solid var(--border);padding:.375rem .625rem}.ds-dot{width:6px;height:6px;border-radius:9999px;background:color-mix(in oklab,var(--foreground) 20%,transparent)}.ds-url{margin-left:.375rem;flex:1;border-radius:var(--radius-sm);background:color-mix(in oklab,var(--foreground) 8%,transparent);padding:.125rem .375rem;color:var(--foreground-muted);font-family:ui-monospace,monospace}.ds-win-body{padding:.625rem}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Public Utility",
+    "overview": "Kosmos should read like infrastructure a country relies on: calm, accountable, and unremarkable in the way a good utility is unremarkable. Restraint reads as competence and novelty reads as risk. The system is dense but quiet: information carries the weight, colour is structural, and the one place boldness is spent is the product mock, rendered in real markup at real density.",
+    "keyCharacteristics": [
+      "Semantic tokens only; no component restates a colour.",
+      "One action blue, used rarely and consistently.",
+      "Depth from surface tone first, a soft shadow second.",
+      "Type does the hierarchy work: one sans, one mono for data.",
+      "Every variant shares the structure and changes only token values."
+    ],
+    "rules": [
+      {
+        "name": "The One Voice Rule",
+        "body": "The primary blue is used on roughly one element per screen. Its rarity is what makes it read as a command.",
+        "section": "colors"
+      },
+      {
+        "name": "The Jurisdiction Rule",
+        "body": "Colour never carries a claim. Status, severity and state are always written as words; colour only reinforces what the text says.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Faces Rule",
+        "body": "Sans for everything a person reads; mono for everything a machine would print. Mono as a mood is not permitted.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Glow Rule",
+        "body": "Shadows have an offset and a blur. A zero-offset coloured halo is decoration, and this system does not decorate.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do reach for a semantic utility before writing a colour by hand.",
+      "Do keep body text at or above 4.5:1 and boundaries at or above 3:1 in both modes.",
+      "Do let a band, a hairline and one shadow do the separation before adding a border.",
+      "Do state status in words; colour reinforces, never decides.",
+      "Do keep the mono for data: shas, sizes, labels, measurements."
+    ],
+    "donts": [
+      "Don't add a second accent colour to the page chrome; Frost Teal belongs to the mocks.",
+      "Don't use a shadow without an offset \u2014 that is a glow.",
+      "Don't fully round a container, or mix radii within one component.",
+      "Don't hardcode a hex, rgb or oklch value in application code.",
+      "Don't put a price, a customer count or a testimonial anywhere until the product has one to defend."
+    ]
+  }
+}

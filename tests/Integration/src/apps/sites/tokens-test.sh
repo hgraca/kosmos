@@ -44,7 +44,7 @@ if [ "${#names[@]}" -gt 1 ]; then
 fi
 
 echo "      - checking the app consumes tokens, not raw palette classes"
-if grep -rqE 'bg-base-|text-base-content|border-base-content' \
+if grep -rqE 'base-(100|200|300|content)' \
   "$APP/src/pages" "$APP/src/components" "$APP/src/layouts"; then
   fail "application code must use semantic tokens, not palette classes"
 fi
