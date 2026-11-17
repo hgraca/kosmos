@@ -3,18 +3,18 @@ import Layout from '../layouts/Layout.astro';
 import AppWindow from '../components/AppWindow.astro';
 import { frontmatter } from '../content/site/index.md';
 
-const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-base-content/60';
-const section = 'border-t border-base-content/15 py-16 sm:py-24';
-const card = 'rounded-box border border-base-content/15 bg-base-200/40 p-6';
-const reach = 'transition-colors hover:text-base-content';
+const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
+const section = 'py-10 sm:py-14';
+const card = 'rounded-lg bg-background p-5 ring-1 ring-border';
+const reach = 'transition-colors hover:text-foreground';
 ---
 
 <Layout title={frontmatter.title} description={frontmatter.description}>
-  <header class="z-40 border-b border-base-content/15 bg-base-100/85 backdrop-blur sm:sticky sm:top-0">
-    <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-6 py-4">
+  <header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
+    <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-6 py-3.5">
       <a href="/" class="text-sm font-semibold tracking-tight">Kosmos</a>
       <nav aria-label="Primary">
-        <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-base-content/70">
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
           <li><a class={reach} href="#suite">Suite</a></li>
           <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
           <li><a class={reach} href="#migration">Moving over</a></li>
@@ -26,82 +26,101 @@ const reach = 'transition-colors hover:text-base-content';
   </header>
 
   <main>
-    <section class="mx-auto w-full max-w-6xl px-6">
-      <div class="grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-12">
-        <div class="lg:col-span-7">
-          <p class="inline-flex items-center gap-2 rounded-full border border-base-content/15 bg-base-200/60 px-3 py-1 font-mono text-[0.65rem] uppercase tracking-[0.18em] text-info">
-            <span aria-hidden="true" class="inline-block size-1.5 rounded-full bg-info"></span>
-            {frontmatter.badge}
-          </p>
+    <section class="bg-background">
+      <div class="mx-auto w-full max-w-7xl px-6">
+        <div class="grid items-center gap-10 py-9 sm:py-12 lg:grid-cols-12">
+          <div class="lg:col-span-7">
+            <p class="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 font-mono text-[0.65rem] uppercase tracking-[0.18em] text-primary">
+              <span aria-hidden="true" class="inline-block size-1.5 rounded-full bg-primary"></span>
+              {frontmatter.badge}
+            </p>
 
-          <h1 class="mt-6 max-w-[34rem] text-balance text-hero font-semibold text-base-content">
-            {frontmatter.headline}
-          </h1>
+            <h1 class="mt-5 max-w-[34rem] text-balance text-hero font-semibold text-foreground">
+              {frontmatter.headline}
+            </h1>
 
-          <p class="mt-6 max-w-[38rem] text-pretty text-lg leading-relaxed text-base-content/75">
-            {frontmatter.intro}
-          </p>
+            <p class="mt-5 max-w-[38rem] text-pretty text-lg leading-relaxed text-foreground-muted">
+              {frontmatter.intro}
+            </p>
 
-          <div class="mt-8 flex flex-wrap gap-3">
-            <a
-              href={frontmatter.primaryCta.href}
-              class="rounded-field bg-info px-5 py-2.5 text-sm font-medium text-info-content transition-opacity hover:opacity-90"
-            >
-              {frontmatter.primaryCta.label}
-            </a>
-            <a
-              href={frontmatter.secondaryCta.href}
-              class="rounded-field border border-base-content/20 px-5 py-2.5 text-sm font-medium transition-colors hover:bg-base-200"
-            >
-              {frontmatter.secondaryCta.label}
-            </a>
+            <div class="mt-7 flex flex-wrap gap-3">
+              <a
+                href={frontmatter.primaryCta.href}
+                class="rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+              >
+                {frontmatter.primaryCta.label}
+              </a>
+              <a
+                href={frontmatter.secondaryCta.href}
+                class="rounded-md bg-background px-5 py-2.5 text-sm font-medium ring-1 ring-base-content/15 transition-colors hover:bg-surface-raised"
+              >
+                {frontmatter.secondaryCta.label}
+              </a>
+            </div>
           </div>
-        </div>
 
-        <div class="lg:col-span-5">
-          <div class="relative">
-            <div class="absolute -inset-6 -z-10 rounded-full bg-secondary/10 blur-2xl"></div>
-            <AppWindow label="kosmos.local" variant="web" accent="secondary" />
+          <div class="lg:col-span-5">
+            <AppWindow label="kosmos.local" variant="web" accent="primary" />
             <div class="mt-3 grid grid-cols-2 gap-3">
               <AppWindow label="identity" variant="identity" accent="info" />
-              <AppWindow label="mail" variant="mail" accent="primary" />
+              <AppWindow label="mail" variant="mail" accent="secondary" />
             </div>
           </div>
         </div>
-      </div>
 
-      <ul class="grid gap-6 border-t border-base-content/15 py-10 sm:grid-cols-2 lg:grid-cols-4">
-        {frontmatter.stats.map((stat) => (
-          <li>
-            <p class="font-mono text-3xl tracking-tight sm:text-4xl">{stat.value}</p>
-            <p class="mt-1 text-sm text-base-content/70">{stat.label}</p>
-          </li>
-        ))}
-      </ul>
+        <ul class="grid gap-6 border-t border-border py-8 sm:grid-cols-2 lg:grid-cols-4">
+          {frontmatter.stats.map((stat) => (
+            <li>
+              <p class="font-mono text-2xl tracking-tight sm:text-3xl">{stat.value}</p>
+              <p class="mt-1 text-sm text-foreground-muted">{stat.label}</p>
+            </li>
+          ))}
+        </ul>
+
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border py-4">
+          <span class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">
+            Built on
+          </span>
+          <p class="text-sm text-foreground-muted">{frontmatter.stack}</p>
+        </div>
+      </div>
     </section>
 
-    <section id="suite" class={`${section}`}>
-      <div class="mx-auto w-full max-w-6xl px-6">
+    <section class="border-y border-border bg-surface">
+      <div class="mx-auto w-full max-w-7xl px-6">
+        <ul class="flex flex-wrap items-center gap-x-8 gap-y-2 py-4">
+          {frontmatter.assurances.map((item) => (
+            <li class="flex items-center gap-2 text-sm text-foreground-muted">
+              <span aria-hidden="true" class="font-mono text-success">&#10003;</span>
+              <span>{item.text}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+
+    <section id="suite" class={`bg-background ${section}`}>
+      <div class="mx-auto w-full max-w-7xl px-6">
         <p class={eyebrow}>{frontmatter.suite.label}</p>
-        <h2 class="mt-4 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h2 class="mt-3 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.suite.heading}
         </h2>
-        <p class="mt-4 max-w-[42rem] text-pretty text-base-content/70">{frontmatter.suite.intro}</p>
+        <p class="mt-3 max-w-[42rem] text-pretty text-foreground-muted">{frontmatter.suite.intro}</p>
 
-        <ul class="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <ul class="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {frontmatter.suite.products.map((product) => (
             <li class={card}>
               <AppWindow label={product.name} variant={product.variant} accent={product.accent} />
-              <h3 class="mt-5 font-medium tracking-tight">{product.name}</h3>
+              <h3 class="mt-4 font-medium tracking-tight">{product.name}</h3>
               <p
                 class:list={[
-                  'mt-1.5 font-mono text-[0.6rem] uppercase tracking-[0.14em]',
-                  product.live ? 'text-success' : 'text-base-content/60',
+                  'mt-1 font-mono text-[0.6rem] uppercase tracking-[0.14em]',
+                  product.live ? 'text-foreground-muted' : 'text-foreground-muted',
                 ]}
               >
                 {product.status}
               </p>
-              <p class="mt-3 text-pretty text-sm leading-relaxed text-base-content/70">
+              <p class="mt-2.5 text-pretty text-sm leading-relaxed text-foreground-muted">
                 {product.summary}
               </p>
             </li>
@@ -110,100 +129,104 @@ const reach = 'transition-colors hover:text-base-content';
       </div>
     </section>
 
-    <section id="audience" class={section}>
-      <div class="mx-auto w-full max-w-6xl px-6">
+    <section id="audience" class={`bg-surface ${section}`}>
+      <div class="mx-auto w-full max-w-7xl px-6">
         <p class={eyebrow}>{frontmatter.audience.label}</p>
-        <h2 class="mt-4 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h2 class="mt-3 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.audience.heading}
         </h2>
-        <p class="mt-4 max-w-[42rem] text-pretty text-base-content/70">{frontmatter.audience.intro}</p>
+        <p class="mt-3 max-w-[42rem] text-pretty text-foreground-muted">{frontmatter.audience.intro}</p>
 
-        <ul class="mt-12 grid gap-6 lg:grid-cols-2">
+        <ul class="mt-7 grid gap-5 lg:grid-cols-2">
           {frontmatter.audience.cards.map((entry) => (
-            <li class={`${card} p-8`}>
+            <li class={`${card} p-7`}>
               <AppWindow label={entry.name} variant={entry.variant} accent={entry.accent} />
-              <h3 class="mt-6 text-xl font-semibold tracking-tight">{entry.name}</h3>
-              <p class="mt-3 text-pretty text-base-content/70">{entry.summary}</p>
+              <h3 class="mt-5 text-lg font-semibold tracking-tight">{entry.name}</h3>
+              <p class="mt-2 text-pretty text-foreground-muted">{entry.summary}</p>
             </li>
           ))}
         </ul>
       </div>
     </section>
 
-    <section id="migration" class={section}>
-      <div class="mx-auto w-full max-w-6xl px-6">
-        <p class={eyebrow}>{frontmatter.migration.label}</p>
-        <h2 class="mt-4 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
-          {frontmatter.migration.heading}
-        </h2>
-        <p class="mt-4 max-w-[42rem] text-pretty text-base-content/70">{frontmatter.migration.intro}</p>
+    <section id="migration" class={`bg-background ${section}`}>
+      <div class="mx-auto w-full max-w-7xl px-6">
+        <div class="grid gap-8 lg:grid-cols-12 lg:gap-12">
+          <div class="lg:col-span-4">
+            <p class={eyebrow}>{frontmatter.migration.label}</p>
+            <h2 class="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+              {frontmatter.migration.heading}
+            </h2>
+            <p class="mt-3 text-pretty text-foreground-muted">{frontmatter.migration.intro}</p>
+          </div>
 
-        <ol class="mt-12 grid gap-8 sm:grid-cols-3">
-          {frontmatter.migration.steps.map((step) => (
-            <li class="border-t border-base-content/15 pt-4">
-              <p class="font-mono text-xs tracking-widest text-info">{step.step}</p>
-              <h3 class="mt-3 font-medium tracking-tight">{step.name}</h3>
-              <p class="mt-2 text-pretty text-sm leading-relaxed text-base-content/70">
-                {step.summary}
-              </p>
-            </li>
-          ))}
-        </ol>
-
-        <div class="mt-12 rounded-box border border-base-content/15 bg-base-200/40 p-8 lg:flex lg:items-start lg:gap-12">
-          <h3 class="font-mono text-xs uppercase tracking-[0.2em] text-base-content/60 lg:w-48 lg:shrink-0">
-            {frontmatter.migration.promise.heading}
-          </h3>
-          <div class="mt-6 lg:mt-0">
-            <ul class="grid gap-2 sm:grid-cols-3">
-              {frontmatter.migration.promise.points.map((point) => (
-                <li class="flex gap-2.5 text-sm text-base-content/75">
-                  <span aria-hidden="true" class="font-mono text-success">&#10003;</span>
-                  <span class="text-pretty">{point.text}</span>
+          <div class="lg:col-span-8">
+            <ol class="grid gap-6 sm:grid-cols-3">
+              {frontmatter.migration.steps.map((step) => (
+                <li class="border-t border-border pt-4">
+                  <p class="font-mono text-xs tracking-widest text-primary">{step.step}</p>
+                  <h3 class="mt-2 font-medium tracking-tight">{step.name}</h3>
+                  <p class="mt-1.5 text-pretty text-sm leading-relaxed text-foreground-muted">
+                    {step.summary}
+                  </p>
                 </li>
               ))}
-            </ul>
-            <p class="mt-6 text-pretty text-sm text-base-content/70">{frontmatter.migration.promise.closing}</p>
+            </ol>
+
+            <div class="mt-7 rounded-lg bg-surface-raised p-6 ring-1 ring-border">
+              <h3 class="font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted">
+                {frontmatter.migration.promise.heading}
+              </h3>
+              <ul class="mt-3 grid gap-2 sm:grid-cols-3">
+                {frontmatter.migration.promise.points.map((point) => (
+                  <li class="flex gap-2 text-sm text-foreground">
+                    <span aria-hidden="true" class="font-mono text-success">&#10003;</span>
+                    <span class="text-pretty">{point.text}</span>
+                  </li>
+                ))}
+              </ul>
+              <p class="mt-3 text-pretty text-sm text-foreground-muted">{frontmatter.migration.promise.closing}</p>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="compare" class={section}>
-      <div class="mx-auto w-full max-w-6xl px-6">
+    <section id="compare" class={`bg-surface ${section}`}>
+      <div class="mx-auto w-full max-w-7xl px-6">
         <p class={eyebrow}>{frontmatter.compare.label}</p>
-        <h2 class="mt-4 max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+        <h2 class="mt-3 max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.compare.heading}
         </h2>
-        <p class="mt-4 max-w-[42rem] text-pretty text-base-content/70">{frontmatter.compare.intro}</p>
+        <p class="mt-3 max-w-[42rem] text-pretty text-foreground-muted">{frontmatter.compare.intro}</p>
 
         <div
-          class="mt-10 overflow-x-auto"
+          class="mt-8 overflow-x-auto rounded-lg bg-background shadow-sm ring-1 ring-border"
           role="region"
           aria-label="Comparison table"
           tabindex="0"
         >
-          <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+          <table class="w-full min-w-[36rem] border-collapse px-6 text-left text-sm">
             <caption class="sr-only">
               Kosmos compared with Google Workspace and Microsoft 365
             </caption>
             <thead>
-              <tr class="border-b border-base-content/25">
-                <th scope="col" class="py-3 pr-6 font-mono text-xs font-normal uppercase tracking-widest text-base-content/60">
+              <tr class="border-b border-border">
+                <th scope="col" class="px-5 py-3 font-mono text-xs font-normal uppercase tracking-widest text-foreground-muted">
                   Feature
                 </th>
-                <th scope="col" class="py-3 pr-6 font-medium text-base-content">Kosmos</th>
-                <th scope="col" class="py-3 pr-6 font-normal text-base-content/70">Google Workspace</th>
-                <th scope="col" class="py-3 pr-6 font-normal text-base-content/70">Microsoft 365</th>
+                <th scope="col" class="px-5 py-3 font-semibold text-foreground">Kosmos</th>
+                <th scope="col" class="px-5 py-3 font-normal text-foreground-muted">Google Workspace</th>
+                <th scope="col" class="px-5 py-3 font-normal text-foreground-muted">Microsoft 365</th>
               </tr>
             </thead>
             <tbody>
               {frontmatter.compare.rows.map((row) => (
-                <tr class="border-b border-base-content/10">
-                  <th scope="row" class="py-3.5 pr-6 font-normal text-base-content/75">{row.feature}</th>
-                  <td class="py-3.5 pr-6 font-medium text-info">{row.kosmos}</td>
-                  <td class="py-3.5 pr-6 text-base-content/60">{row.google}</td>
-                  <td class="py-3.5 pr-6 text-base-content/60">{row.microsoft}</td>
+                <tr class="border-b border-border last:border-0">
+                  <th scope="row" class="px-5 py-3 font-normal text-foreground">{row.feature}</th>
+                  <td class="px-5 py-3 font-semibold text-primary">{row.kosmos}</td>
+                  <td class="px-5 py-3 text-foreground-muted">{row.google}</td>
+                  <td class="px-5 py-3 text-foreground-muted">{row.microsoft}</td>
                 </tr>
               ))}
             </tbody>
@@ -212,70 +235,93 @@ const reach = 'transition-colors hover:text-base-content';
       </div>
     </section>
 
-    <section id="commitments" class={section}>
-      <div class="mx-auto w-full max-w-6xl px-6">
-        <p class={eyebrow}>{frontmatter.commitments.label}</p>
-        <h2 class="mt-4 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
-          {frontmatter.commitments.heading}
-        </h2>
-        <p class="mt-4 max-w-[42rem] text-pretty text-base-content/70">{frontmatter.commitments.intro}</p>
+    <section id="commitments" class={`bg-background ${section}`}>
+      <div class="mx-auto w-full max-w-7xl px-6">
+        <div class="grid gap-8 lg:grid-cols-12 lg:gap-12">
+          <div class="lg:col-span-4">
+            <p class={eyebrow}>{frontmatter.commitments.label}</p>
+            <h2 class="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+              {frontmatter.commitments.heading}
+            </h2>
+            <p class="mt-3 text-pretty text-foreground-muted">{frontmatter.commitments.intro}</p>
+          </div>
 
-        <ul class="mt-10 grid gap-x-10 gap-y-5 sm:grid-cols-2">
-          {frontmatter.commitments.points.map((point) => (
-            <li class="flex gap-3 border-t border-base-content/10 pt-4 text-base-content/80">
-              <span aria-hidden="true" class="mt-1.5 inline-block size-1.5 shrink-0 rounded-full bg-secondary"></span>
-              <span class="text-pretty">{point.text}</span>
-            </li>
-          ))}
-        </ul>
+          <ul class="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:col-span-8">
+            {frontmatter.commitments.points.map((point) => (
+              <li class="flex gap-3 border-t border-border pt-3 text-foreground">
+                <span aria-hidden="true" class="mt-1.5 inline-block size-1.5 shrink-0 rounded-full bg-primary"></span>
+                <span class="text-pretty">{point.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </section>
 
-    <section id="faq" class={section}>
+    <section id="faq" class={`bg-surface ${section}`}>
       <div class="mx-auto w-full max-w-3xl px-6">
         <h2 class="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.faq.heading}
         </h2>
-        <div class="mt-8">
+        <div class="mt-7 rounded-lg bg-background px-5 shadow-sm ring-1 ring-border">
           {frontmatter.faq.items.map((item) => (
-            <details class="group border-t border-base-content/15">
-              <summary class="flex cursor-pointer list-none items-center justify-between gap-6 py-4 [&::-webkit-details-marker]:hidden">
+            <details class="group border-t border-border first:border-t-0">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-6 py-3.5 [&::-webkit-details-marker]:hidden">
                 <span class="font-medium tracking-tight">{item.question}</span>
                 <span
                   aria-hidden="true"
-                  class="font-mono text-lg leading-none text-base-content/50 transition-transform group-open:rotate-45"
+                  class="font-mono text-lg leading-none text-foreground-muted transition-transform group-open:rotate-45"
                 >
                   +
                 </span>
               </summary>
-              <p class="max-w-[36rem] pb-5 text-pretty text-base-content/70">{item.answer}</p>
+              <p class="max-w-[36rem] pb-4 text-pretty text-foreground-muted">{item.answer}</p>
             </details>
           ))}
-          <div class="border-t border-base-content/15"></div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="border-t border-base-content/15">
-    <div class="mx-auto w-full max-w-6xl px-6 py-12">
-      <div class="flex flex-col gap-10 sm:flex-row sm:items-start sm:justify-between">
+  <footer class="border-t border-border bg-background">
+    <div class="mx-auto w-full max-w-7xl px-6 py-10">
+      <div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <p class="text-sm font-semibold tracking-tight">Kosmos</p>
-          <p class="mt-2 font-mono text-xs uppercase tracking-[0.18em] text-base-content/60">
+          <p class="mt-2 max-w-[16rem] font-mono text-xs uppercase tracking-[0.16em] text-foreground-muted">
             {frontmatter.footerTagline}
           </p>
         </div>
-        <nav aria-label="Footer">
-          <ul class="flex flex-wrap gap-x-8 gap-y-2 font-mono text-xs uppercase tracking-widest text-base-content/70">
-            <li><a class={reach} href="#suite">Suite</a></li>
-            <li><a class={reach} href="#compare">Compare</a></li>
-            <li><a class={reach} href="#commitments">Commitments</a></li>
-            <li><a class={reach} href="#faq">FAQ</a></li>
+
+        <div>
+          <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Platform</p>
+          <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
+            <li><a class={reach} href="#suite">The suite</a></li>
+            <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
+            <li><a class={reach} href="#migration">Moving over</a></li>
           </ul>
-        </nav>
+        </div>
+
+        <div>
+          <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Compare</p>
+          <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
+            <li><a class={reach} href="#compare">Google Workspace</a></li>
+            <li><a class={reach} href="#compare">Microsoft 365</a></li>
+            <li><a class={reach} href="#commitments">Commitments</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Resources</p>
+          <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
+            <li><a class={reach} href="#faq">FAQ</a></li>
+            <li><a class={reach} href="/admin/">Admin</a></li>
+            <li><a class={reach} href="https://git.kosmos.local/">Source code</a></li>
+          </ul>
+        </div>
       </div>
-      <p class="mt-10 border-t border-base-content/10 pt-6 text-xs text-base-content/60">
+
+      <p class="mt-8 border-t border-border pt-5 text-xs text-foreground-muted">
         {frontmatter.footerNote}
       </p>
     </div>

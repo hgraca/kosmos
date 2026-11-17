@@ -411,14 +411,15 @@ trap 'rm -rf "${work}"' EXIT
 # Writes a site template into a repository: the same content for a person's
 # site and an organisation's, differing only in the repository it points at.
 #
-# seed_site <dir> <remote> <owner> <repo> <label> [template] [seed-marker]
+# seed_site <dir> <remote> <owner> <repo> <label> [template] [seed-marker] [shared-dirs]
 #
 # The template defaults to the shared one. A seed marker names a file whose
 # presence means the site already carries its own content: the platform site is
 # seeded that way, because from then on it is maintained in its repository.
+# Shared dirs are copied verbatim — the design tokens the site builds against.
 seed_site() {
     local dir="$1" remote="$2" owner="$3" repo_name="$4" label="$5"
-    local tpl="${6:-${TEMPLATE_DIR}}" marker="${7:-}"
+    local tpl="${6:-${TEMPLATE_DIR}}" marker="${7:-}" shared="${8:-}"
     if [ -d "${dir}/.git" ]; then
         git -C "${dir}" pull --quiet --ff-only origin main || true
     else
@@ -437,6 +438,10 @@ seed_site() {
     cp -r "${tpl}/src" "${tpl}/public" "${dir}/"
     cp "${tpl}/package.json" "${tpl}/astro.config.mjs" "${dir}/"
     [ -f "${tpl}/package-lock.json" ] && cp "${tpl}/package-lock.json" "${dir}/"
+
+    for entry in ${shared}; do
+        [ -e "${entry}" ] && cp -r "${entry}" "${dir}/"
+    done
 
     sed -i "s|repo: .*|repo: ${owner}/${repo_name}|" "${dir}/public/admin/config.yml"
 
@@ -488,7 +493,7 @@ esac
 seed_site "${work}/org-${PLATFORM_ORG}" \
     "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${PLATFORM_ORG}/website.git" \
     "${PLATFORM_ORG}" "website" "${PLATFORM_ORG}/website" \
-    "${PLATFORM_DIR}" "src/content/site/index.md"
+    "${PLATFORM_DIR}" "src/content/site/index.md" "tokens"
 
 # --- 9b. one site per organisation ------------------------------------------
 #

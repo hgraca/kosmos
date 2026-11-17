@@ -10,20 +10,27 @@ const { title, description } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en" data-theme="dracula">
+<html lang="en" data-kosmos="slate" data-mode="light">
   <head>
+    <script is:inline>
+      // Apply the visitor's saved variant and mode before anything paints.
+      try {
+        var saved = JSON.parse(localStorage.getItem('kosmos-theme') || '{}');
+        if (saved.variant) document.documentElement.dataset.kosmos = saved.variant;
+        if (saved.mode) document.documentElement.dataset.mode = saved.mode;
+      } catch (e) {}
+    </script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#282a36" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
-  <body class="bg-base-100 text-base-content antialiased">
+  <body class="bg-background text-foreground antialiased">
     <a
       href="#main"
-      class="sr-only focus:not-sr-only focus:fixed focus:left-6 focus:top-6 focus:z-50 focus:rounded-field focus:bg-base-200 focus:px-4 focus:py-2"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-surface-raised focus:px-4 focus:py-2"
     >
       Skip to content
     </a>
