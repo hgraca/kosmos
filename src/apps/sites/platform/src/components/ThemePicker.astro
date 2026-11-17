@@ -1,0 +1,71 @@
+---
+// A comparison control, not part of the product's chrome: it exists so the
+// variants can be seen side by side. Removing this import removes the picker.
+const variants = [
+  { id: 'slate', label: 'Slate' },
+  { id: 'zinc', label: 'Zinc' },
+  { id: 'nord', label: 'Nord' },
+];
+const modes = [
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
+const chip =
+  'rounded-sm border border-border px-2 py-1 font-mono text-[0.6rem] uppercase tracking-widest text-foreground-muted transition-colors hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary-muted aria-pressed:text-foreground';
+---
+
+<div
+  data-theme-picker
+  role="group"
+  aria-label="Design variant"
+  class="flex items-center gap-1.5"
+>
+  {variants.map((variant) => (
+    <button type="button" data-variant={variant.id} aria-pressed="false" class={chip}>
+      {variant.label}
+    </button>
+  ))}
+  <span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
+  {modes.map((mode) => (
+    <button type="button" data-mode={mode.id} aria-pressed="false" class={chip}>
+      {mode.label}
+    </button>
+  ))}
+</div>
+
+<script is:inline>
+  (function () {
+    var root = document.documentElement;
+    var picker = document.querySelector('[data-theme-picker]');
+    if (!picker) return;
+
+    function sync() {
+      picker.querySelectorAll('[data-variant]').forEach(function (button) {
+        button.setAttribute('aria-pressed', String(button.dataset.variant === root.dataset.kosmos));
+      });
+      picker.querySelectorAll('[data-mode]').forEach(function (button) {
+        button.setAttribute('aria-pressed', String(button.dataset.mode === root.dataset.mode));
+      });
+    }
+
+    function remember() {
+      try {
+        localStorage.setItem(
+          'kosmos-theme',
+          JSON.stringify({ variant: root.dataset.kosmos, mode: root.dataset.mode }),
+        );
+      } catch (error) {}
+    }
+
+    picker.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      if (!button) return;
+      if (button.dataset.variant) root.dataset.kosmos = button.dataset.variant;
+      if (button.dataset.mode) root.dataset.mode = button.dataset.mode;
+      sync();
+      remember();
+    });
+
+    sync();
+  })();
+</script>

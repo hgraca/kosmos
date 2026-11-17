@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import AppWindow from '../components/AppWindow.astro';
+import ThemePicker from '../components/ThemePicker.astro';
 import { frontmatter } from '../content/site/index.md';
 
 const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
@@ -22,6 +23,7 @@ const reach = 'transition-colors hover:text-foreground';
           <li><a class={reach} href="#faq">FAQ</a></li>
         </ul>
       </nav>
+      <ThemePicker />
     </div>
   </header>
 

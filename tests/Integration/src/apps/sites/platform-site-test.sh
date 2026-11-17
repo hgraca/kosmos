@@ -23,7 +23,7 @@ for f in "$SITE/package.json" "$SITE/astro.config.mjs" "$CONTENT" "$PAGE" "$CSS"
   [ -f "$f" ] || fail "missing $f"
 done
 
-echo "      - checking the platform site is styled by daisyUI and nothing else is"
+echo "      - checking the platform site is built on the shared tokens"
 for dep in daisyui tailwindcss @tailwindcss/vite; do
   grep -Fq "\"$dep\"" "$SITE/package.json" || fail "$dep must be a dependency of the platform site"
 done
@@ -34,10 +34,10 @@ for dep in daisyui tailwindcss @tailwindcss/vite; do
 done
 grep -Fq '@tailwindcss/vite' "$SITE/astro.config.mjs" ||
   fail "Tailwind must be built through the Vite plugin"
-grep -Fq 'dracula' "$CSS" || fail "the dracula theme must be enabled"
-grep -Fq 'themes: dracula --default' "$CSS" ||
-  fail "dracula must be the default theme, so no other theme can win"
 grep -Fq '@import "tailwindcss"' "$CSS" || fail "the stylesheet must import Tailwind"
+grep -Fq 'tokens.generated.css' "$CSS" || fail "the stylesheet must import the generated tokens"
+grep -Fq 'themes: false' "$CSS" ||
+  fail "daisyUI must not ship its own palettes: the tokens own the colour"
 
 echo "      - checking every word of copy lives in the content file"
 for key in title description badge headline intro primaryCta secondaryCta stats suite audience migration compare commitments faq footerTagline footerNote; do
