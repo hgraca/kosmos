@@ -17,7 +17,7 @@ const modes = [
 
 // Segments carry state, so the rail pays for one border instead of seven.
 const segment =
-  'rounded-sm px-2 py-1 font-mono text-[0.6rem] uppercase tracking-[0.1em] text-foreground-muted transition-colors hover:text-foreground aria-pressed:bg-surface-raised aria-pressed:text-foreground aria-pressed:shadow-sm';
+  'rounded-sm px-1.5 py-0.5 font-mono text-[0.6rem] uppercase tracking-[0.06em] text-foreground-muted transition-colors hover:text-foreground aria-pressed:bg-surface-raised aria-pressed:text-foreground aria-pressed:shadow-sm';
 ---
 
 <div
@@ -31,7 +31,7 @@ const segment =
       {variant.label}
     </button>
   ))}
-  <span aria-hidden="true" class="mx-1 hidden h-4 w-px shrink-0 bg-border sm:block"></span>
+  <span aria-hidden="true" class="mx-0.5 hidden h-3 w-px shrink-0 bg-border sm:block"></span>
   {modes.map((mode) => (
     <button type="button" data-mode={mode.id} aria-pressed="false" class={segment}>
       {mode.label}

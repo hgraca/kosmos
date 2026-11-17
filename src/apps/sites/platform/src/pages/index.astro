@@ -16,19 +16,28 @@ const reach =
 <Layout title={frontmatter.title} description={frontmatter.description}>
   <header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
     <div class="mx-auto flex w-full max-w-7xl flex-wrap items-start justify-between gap-x-10 gap-y-2 px-6 py-3">
-      <div class="flex flex-col items-start gap-1.5">
+      <div class="flex flex-col items-start gap-3">
         <a href="/" class="text-lg font-semibold leading-none tracking-[-0.01em]">Kosmos</a>
         <ThemePicker />
       </div>
-      <nav aria-label="Primary" class="pt-0.5">
-        <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
-          <li><a class={reach} href="#suite">Suite</a></li>
-          <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
-          <li><a class={reach} href="#migration">Moving over</a></li>
-          <li><a class={reach} href="#compare">Compare</a></li>
-          <li><a class={reach} href="#faq">FAQ</a></li>
-        </ul>
-      </nav>
+      <div class="flex flex-col items-end gap-3">
+        <nav aria-label="Primary" class="pt-0.5">
+          <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
+            <li><a class={reach} href="#suite">Suite</a></li>
+            <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
+            <li><a class={reach} href="#migration">Moving over</a></li>
+            <li><a class={reach} href="#compare">Compare</a></li>
+            <li><a class={reach} href="#faq">FAQ</a></li>
+          </ul>
+        </nav>
+        {/* Inert until sign-in ships. */}
+        <button
+          type="button"
+          class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
+        >
+          Login
+        </button>
+      </div>
     </div>
   </header>
 
