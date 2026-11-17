@@ -1,9 +1,11 @@
 ---
-// A product mock built from real markup, not an illustration: miniature UI with
-// real labels reads as a screenshot, and it inherits the variant's tokens.
+// A product mock built from real markup, not an illustration: each one follows
+// the structure of the application it stands for, at thumbnail scale.
+import MockIcon from './MockIcon.astro';
+
 interface Props {
   label: string;
-  variant?: 'web' | 'files' | 'mail' | 'office' | 'git' | 'identity';
+  variant?: 'git' | 'files' | 'mail' | 'office' | 'identity' | 'web' | 'deploy' | 'secrets';
   accent?: 'info' | 'secondary' | 'accent' | 'success' | 'primary' | 'warning';
 }
 
@@ -19,7 +21,37 @@ const TONES = {
 };
 const tone = TONES[accent] ?? TONES.info;
 
-const row = 'flex items-center justify-between gap-2 rounded-sm px-1.5 py-1';
+const tiny = 'text-[0.5rem] leading-tight';
+const row = 'flex items-center gap-1.5';
+
+const files = [
+  { name: 'src', dir: true },
+  { name: 'public', dir: true },
+  { name: 'package.json', dir: false },
+  { name: 'README.md', dir: false },
+];
+const drive = [
+  { name: 'Brand assets', size: 'Folder', dir: true },
+  { name: 'Q3 plan.pdf', size: '1.2 MB', dir: false },
+  { name: 'Budget.xlsx', size: '240 KB', dir: false },
+  { name: 'Notes.md', size: '8 KB', dir: false },
+];
+const mailbox = [
+  { from: 'A. Moreau', subject: 'Q3 planning', time: '09:12', unread: true },
+  { from: 'Deploys', subject: 'Window: Thu 14:00', time: '08:40', unread: true },
+  { from: 'K. Lindqvist', subject: 'Re: invoicing', time: 'Yst', unread: false },
+  { from: 'Calendar', subject: 'Standup moved', time: 'Yst', unread: false },
+];
+const apps = [
+  { name: 'kosmos-site', env: 'production', state: 'Running', live: true },
+  { name: 'forgejo', env: 'production', state: 'Running', live: true },
+  { name: 'openbao', env: 'staging', state: 'Stopped', live: false },
+];
+const secrets = [
+  { key: 'DATABASE_URL', mount: 'kv/app' },
+  { key: 'SMTP_PASSWORD', mount: 'kv/mail' },
+  { key: 'SESSION_KEY', mount: 'kv/site' },
+];
 ---
 
 <div
@@ -36,24 +68,166 @@ const row = 'flex items-center justify-between gap-2 rounded-sm px-1.5 py-1';
   </div>
 
   <div class="min-h-44 p-2.5">
+    {variant === 'git' && (
+      <div class="space-y-1.5">
+        <div class={`${row} ${tiny} text-foreground-muted`}>
+          <MockIcon name="repo" class="size-2.5 shrink-0" />
+          <span>kosmos</span><span>/</span>
+          <span class="font-semibold text-foreground">website</span>
+        </div>
+
+        <div class={`${row} gap-2.5 border-b border-border pb-1 ${tiny}`}>
+          <span class="border-b-2 border-primary font-medium text-foreground">Code</span>
+          <span class="text-foreground-muted">Issues</span>
+          <span class="text-foreground-muted">Requests</span>
+          <span class="text-foreground-muted">Actions</span>
+        </div>
+
+        <div class={`${row} justify-between ${tiny}`}>
+          <span class={`${row} rounded-sm bg-foreground/8 px-1.5 py-0.5 font-mono`}>
+            <MockIcon name="branch" class="size-2 shrink-0" />
+            main
+          </span>
+          <span class="text-foreground-muted">12 files</span>
+          <span class="rounded-sm bg-primary px-1.5 py-0.5 text-primary-foreground">Clone</span>
+        </div>
+
+        <div class={`${row} ${tiny}`}>
+          <span class="size-3 shrink-0 rounded-full bg-foreground/15"></span>
+          <span class="min-w-0 flex-1 truncate font-medium">chore: seed the site</span>
+          <span class="shrink-0 font-mono text-foreground-muted">a3f9c21</span>
+        </div>
+
+        {files.slice(0, 3).map((file) => (
+          <div class={`${row} ${tiny}`}>
+            <MockIcon name={file.dir ? 'folder' : 'file'} class="size-2.5 shrink-0 text-foreground-muted" />
+            <span class="min-w-0 flex-1 truncate">{file.name}</span>
+            <span class="shrink-0 text-foreground-muted">{file.dir ? '' : 'edit'}</span>
+          </div>
+        ))}
+
+        <div class={`${row} gap-0.5 pt-0.5`}>
+          <span class="h-1 w-1/2 rounded-full bg-primary"></span>
+          <span class="h-1 w-1/4 rounded-full bg-chart-2"></span>
+          <span class="h-1 w-1/5 rounded-full bg-chart-3"></span>
+        </div>
+      </div>
+    )}
+
+    {variant === 'files' && (
+      <div class="space-y-1.5">
+        <div class={`${row} justify-between ${tiny}`}>
+          <span class={`${row} font-medium`}>
+            <MockIcon name="folder" class="size-2.5 shrink-0" />
+            All files
+          </span>
+          <span class="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-foreground-muted">New</span>
+        </div>
+        <div class={`${row} justify-between border-b border-border pb-1 text-[0.45rem] uppercase tracking-wide text-foreground-muted`}>
+          <span>Name</span><span>Size</span>
+        </div>
+        {drive.map((file, index) => (
+          <div class={`${row} ${tiny}`}>
+            <MockIcon
+              name={file.dir ? 'folder' : 'file'}
+              class={`size-2.5 shrink-0 ${index === 1 ? 'text-foreground' : 'text-foreground-muted'}`}
+            />
+            <span class="min-w-0 flex-1 truncate">{file.name}</span>
+            <span class="shrink-0 text-foreground-muted">{file.size}</span>
+          </div>
+        ))}
+        <div class={`${row} gap-1 pt-0.5 text-[0.45rem] text-foreground-muted`}>
+          <MockIcon name="lock" class="size-2 shrink-0" />
+          Private, held in the EU
+        </div>
+      </div>
+    )}
+
+    {variant === 'mail' && (
+      <div class="space-y-1">
+        <div class={`${row} gap-2.5 border-b border-border pb-1 ${tiny}`}>
+          <span class="border-b-2 border-primary font-medium text-foreground">Inbox</span>
+          <span class="text-foreground-muted">Sent</span>
+          <span class="text-foreground-muted">Drafts</span>
+          <span class="ml-auto text-[0.45rem] text-foreground-muted">4 unread</span>
+        </div>
+        {mailbox.map((message) => (
+          <div class={`${row} rounded-sm px-1 py-0.5`}>
+            <span class={`size-2.5 shrink-0 rounded-full ${message.unread ? tone.solid : 'bg-foreground/20'}`}></span>
+            <span class="min-w-0 flex-1">
+              <span class={`block truncate ${tiny} ${message.unread ? 'font-medium' : ''}`}>{message.from}</span>
+              <span class="block truncate text-[0.45rem] text-foreground-muted">{message.subject}</span>
+            </span>
+            <span class="shrink-0 text-[0.45rem] text-foreground-muted">{message.time}</span>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {variant === 'office' && (
+      <div class="space-y-1.5">
+        <div class={`${row} justify-between border-b border-border pb-1`}>
+          <span class="text-[0.55rem] font-semibold">Migration plan</span>
+          <span class="text-[0.45rem] text-foreground-muted">Saved</span>
+        </div>
+        <div class={row}>
+          {[0, 1, 2, 3, 4].map((index) => (
+            <span class={`size-2 rounded-[2px] ${index === 0 ? tone.solid : 'bg-foreground/15'}`}></span>
+          ))}
+        </div>
+        <div class="rounded-sm border border-border bg-background p-2">
+          <p class="text-[0.55rem] font-semibold leading-tight">Migration plan</p>
+          <p class="mt-1 text-[0.48rem] leading-snug text-foreground-muted">
+            Week 1 — connect and import mail, calendars and files.
+          </p>
+          <p class="mt-1 text-[0.48rem] leading-snug text-foreground-muted">
+            Week 2 — run both systems until you are ready.
+          </p>
+          <div class="mt-1.5 space-y-1">
+            <span class="block h-1 w-full rounded-full bg-foreground/10"></span>
+            <span class="block h-1 w-4/5 rounded-full bg-foreground/10"></span>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {variant === 'identity' && (
+      <div class="flex flex-col items-center gap-1.5 py-1">
+        <span class={`inline-block size-6 rounded-full ${tone.soft}`}></span>
+        <p class="text-[0.55rem] font-semibold leading-tight">Sign in to Kosmos</p>
+        <div class="w-full space-y-1">
+          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.48rem] text-foreground-muted">
+            you@kosmos.local
+          </div>
+          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.48rem] tracking-[0.18em] text-foreground-muted">
+            ••••••••
+          </div>
+          <div class="rounded-sm bg-primary py-1 text-center text-[0.5rem] font-medium text-primary-foreground">
+            Continue
+          </div>
+        </div>
+        <p class="text-[0.42rem] text-foreground-muted">One account for every service</p>
+      </div>
+    )}
+
     {variant === 'web' && (
       <div class="space-y-2">
-        <div class="flex items-center justify-between text-[0.55rem]">
+        <div class="flex items-center justify-between text-[0.52rem]">
           <span class="font-semibold">Kosmos</span>
           <span class="flex gap-2 text-foreground-muted">
             <span>Home</span><span>Updates</span><span>Contact</span>
           </span>
         </div>
-        <div class={`rounded-sm p-2 ${tone.soft}`}>
-          <p class="text-[0.62rem] font-semibold leading-tight">Your site, on your domain</p>
-          <p class="mt-0.5 text-[0.55rem] leading-snug text-foreground-muted">
+        <div class={`space-y-1 rounded-sm p-2 ${tone.soft}`}>
+          <p class="text-[0.6rem] font-semibold leading-tight">Your site, on your domain</p>
+          <p class="text-[0.5rem] leading-snug text-foreground-muted">
             Edited in the browser. Published in a minute.
           </p>
-          <span class={`mt-1.5 inline-block rounded-sm px-1.5 py-0.5 text-[0.5rem] font-medium bg-foreground text-background`}>
+          <span class="inline-block rounded-sm bg-foreground px-1.5 py-0.5 text-[0.45rem] font-medium text-background">
             Publish
           </span>
         </div>
-        <div class="grid grid-cols-3 gap-1.5 text-[0.5rem]">
+        <div class="grid grid-cols-3 gap-1.5 text-[0.45rem]">
           <div class="rounded-sm bg-foreground/8 p-1.5">
             <p class="font-semibold">Posts</p>
             <p class="text-foreground-muted">12</p>
@@ -70,122 +244,44 @@ const row = 'flex items-center justify-between gap-2 rounded-sm px-1.5 py-1';
       </div>
     )}
 
-    {variant === 'files' && (
+    {variant === 'deploy' && (
       <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[0.6rem] font-semibold">My files</span>
-          <span class="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[0.5rem] text-foreground-muted">
-            Search
-          </span>
+        <div class={`${row} justify-between ${tiny}`}>
+          <span class="font-semibold">Applications</span>
+          <span class="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-foreground-muted">+ New</span>
         </div>
-        <div class="flex gap-2 border-b border-border pb-1 text-[0.48rem] uppercase tracking-wide text-foreground-muted">
-          <span class="flex-1">Name</span>
-          <span>Size</span>
-        </div>
-        {[
-          { name: 'Q3 plan.pdf', size: '1.2 MB' },
-          { name: 'Brand assets', size: 'Folder' },
-          { name: 'Budget.xlsx', size: '240 KB' },
-          { name: 'Notes.md', size: '8 KB' },
-        ].map((file, index) => (
-          <div class={row}>
-            <span class="flex min-w-0 items-center gap-1.5">
-              <span class={`inline-block size-2.5 shrink-0 rounded-[2px] ${index === 0 ? tone.solid : 'bg-foreground/25'}`}></span>
-              <span class="truncate text-[0.55rem]">{file.name}</span>
+        {apps.map((app) => (
+          <div class={`${row} justify-between rounded-sm border border-border px-1.5 py-1`}>
+            <span class={`${row} min-w-0`}>
+              <MockIcon name="app" class="size-2.5 shrink-0 text-foreground-muted" />
+              <span class="truncate text-[0.5rem] font-medium">{app.name}</span>
             </span>
-            <span class="shrink-0 text-[0.5rem] text-foreground-muted">{file.size}</span>
-          </div>
-        ))}
-      </div>
-    )}
-
-    {variant === 'mail' && (
-      <div class="space-y-0.5">
-        <div class="flex items-center justify-between pb-1">
-          <span class="text-[0.6rem] font-semibold">Inbox</span>
-          <span class="flex items-center gap-1 text-[0.45rem] text-foreground-muted">
-            <span class="inline-block size-1.5 rounded-full bg-success"></span>
-            Synced
-          </span>
-        </div>
-        {[
-          { from: 'A. Moreau', subject: 'Q3 planning', unread: true },
-          { from: 'Deploys', subject: 'Window: Thu 14:00', unread: true },
-          { from: 'K. Lindqvist', subject: 'Re: invoicing', unread: false },
-          { from: 'Calendar', subject: 'Standup moved', unread: false },
-        ].map((message) => (
-          <div class="flex items-center gap-1.5 rounded-sm px-1.5 py-1">
-            <span class={`size-3 shrink-0 rounded-full ${message.unread ? tone.solid : 'bg-foreground/20'}`}></span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate text-[0.55rem] leading-tight">{message.from}</span>
-              <span class="block truncate text-[0.5rem] leading-tight text-foreground-muted">{message.subject}</span>
+            <span class={`${row} shrink-0 gap-1 text-[0.42rem] text-foreground-muted`}>
+              <span class={`size-1.5 rounded-full ${app.live ? 'bg-success' : 'bg-foreground/25'}`}></span>
+              {app.state}
             </span>
           </div>
         ))}
+        <p class="text-[0.42rem] text-foreground-muted">3 applications · 2 environments</p>
       </div>
     )}
 
-    {variant === 'office' && (
-      <div class="space-y-1.5">
-        <div class="flex items-center gap-1.5 text-[0.48rem] text-foreground-muted">
-          <span class={`inline-block size-1.5 rounded-full ${tone.solid}`}></span>
-          <span>Migration plan · edited just now</span>
-        </div>
-        <div class="rounded-sm border border-border bg-background p-2">
-          <p class="text-[0.62rem] font-semibold leading-tight">Migration plan</p>
-          <p class="mt-1 text-[0.5rem] leading-snug text-foreground-muted">
-            Week 1 — connect and import your mail, calendars and files.
-          </p>
-          <p class="mt-1 text-[0.5rem] leading-snug text-foreground-muted">
-            Week 2 — run both systems in parallel until you are ready.
-          </p>
-          <div class="mt-1.5 space-y-1">
-            <span class="block h-1 w-full rounded-full bg-foreground/10"></span>
-            <span class="block h-1 w-4/5 rounded-full bg-foreground/10"></span>
-          </div>
-        </div>
-      </div>
-    )}
-
-    {variant === 'git' && (
+    {variant === 'secrets' && (
       <div class="space-y-1">
-        <div class="flex items-center gap-1.5 pb-0.5">
-          <span class={`rounded-sm px-1.5 py-0.5 font-mono text-[0.5rem] ${tone.soft} text-foreground`}>
-            main
+        <div class={`${row} justify-between ${tiny}`}>
+          <span class={`${row} font-semibold`}>
+            <MockIcon name="lock" class="size-2.5 shrink-0" />
+            Secrets
           </span>
-          <span class="text-[0.5rem] text-foreground-muted">12 commits</span>
+          <span class="rounded-sm bg-foreground/8 px-1.5 py-0.5 font-mono text-[0.45rem] text-foreground-muted">kv/</span>
         </div>
-        {[
-          { sha: 'a3f9c21', msg: 'fix: seed the site' },
-          { sha: '7b21e04', msg: 'feat: one identity' },
-          { sha: '12cc8de', msg: 'chore: bump deps' },
-          { sha: '9e04b71', msg: 'docs: routing' },
-        ].map((commit, index) => (
-          <div class="flex items-center gap-1.5">
-            <span class="font-mono text-[0.48rem] text-foreground-muted">{commit.sha}</span>
-            <span class="min-w-0 flex-1 truncate text-[0.52rem]">{commit.msg}</span>
-            <span class={`size-1.5 shrink-0 rounded-full ${index === 0 ? tone.solid : 'bg-foreground/20'}`}></span>
+        {secrets.map((secret) => (
+          <div class={`${row} justify-between border-b border-border py-1`}>
+            <span class="min-w-0 flex-1 truncate font-mono text-[0.45rem]">{secret.key}</span>
+            <span class="shrink-0 text-[0.42rem] text-foreground-muted">{secret.mount}</span>
           </div>
         ))}
-      </div>
-    )}
-
-    {variant === 'identity' && (
-      <div class="flex flex-col items-center gap-1.5 py-2">
-        <span class={`inline-block size-7 rounded-full ${tone.soft}`}></span>
-        <p class="text-[0.62rem] font-semibold leading-tight">Sign in to Kosmos</p>
-        <div class="w-full space-y-1">
-          <div class="rounded-sm border border-border-strong/40 bg-background px-1.5 py-1 text-[0.5rem] text-foreground-muted">
-            you@kosmos.local
-          </div>
-          <div class="rounded-sm border border-border-strong/40 bg-background px-1.5 py-1 text-[0.5rem] tracking-[0.2em] text-foreground-muted">
-            ••••••••
-          </div>
-          <div class={`rounded-sm py-1 text-center text-[0.52rem] font-medium bg-foreground text-background`}>
-            Continue
-          </div>
-        </div>
-        <p class="text-[0.45rem] text-foreground-muted">One account for every service</p>
+        <p class="text-[0.42rem] text-foreground-muted">Versioned · sealed · audited</p>
       </div>
     )}
   </div>

@@ -86,13 +86,13 @@ suite:
       status: Later
       live: false
       summary: Deploy and run your own applications from the same platform.
-      variant: git
+      variant: deploy
       accent: secondary
     - name: OpenBao
       status: Later
       live: false
       summary: Secrets management for everything you build and run.
-      variant: identity
+      variant: secrets
       accent: info
 audience:
   label: Who is it for

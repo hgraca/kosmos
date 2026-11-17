@@ -71,7 +71,7 @@ collections:
                   - { name: status, label: Status, widget: string }
                   - { name: live, label: Shipped, widget: boolean }
                   - { name: summary, label: Summary, widget: text }
-                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity] }
+                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity, deploy, secrets] }
                   - { name: accent, label: Accent, widget: select, options: [info, secondary, accent, success, primary, warning] }
           - name: audience
             label: Who it is for
@@ -86,7 +86,7 @@ collections:
                 fields:
                   - { name: name, label: Name, widget: string }
                   - { name: summary, label: Summary, widget: text }
-                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity] }
+                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity, deploy, secrets] }
                   - { name: accent, label: Accent, widget: select, options: [info, secondary, accent, success, primary, warning] }
           - name: migration
             label: Moving over
