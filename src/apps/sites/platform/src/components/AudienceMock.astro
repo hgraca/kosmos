@@ -1,0 +1,50 @@
+---
+// The audience cards answer "who is this for", so they show people rather than a
+// product surface: one figure for a single account, a group for an organisation.
+interface Props {
+  variant?: 'one' | 'group';
+}
+
+const { variant = 'one' } = Astro.props;
+---
+
+<div
+  aria-hidden="true"
+  class="flex min-h-32 items-center justify-center overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border"
+>
+  {variant === 'one' ? (
+    <svg
+      viewBox="0 0 120 72"
+      class="h-20 w-auto text-foreground"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    >
+      <circle cx="60" cy="24" r="11" />
+      <path d="M38 60c0-12.2 9.8-22 22-22s22 9.8 22 22" />
+    </svg>
+  ) : (
+    <svg
+      viewBox="0 0 168 72"
+      class="h-20 w-auto"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+    >
+      <g class="text-foreground-muted" opacity="0.55">
+        <circle cx="34" cy="30" r="8" />
+        <path d="M18 60c0-8.8 7.2-16 16-16s16 7.2 16 16" />
+      </g>
+      <g class="text-foreground-muted" opacity="0.55">
+        <circle cx="134" cy="30" r="8" />
+        <path d="M118 60c0-8.8 7.2-16 16-16s16 7.2 16 16" />
+      </g>
+      <g class="text-foreground">
+        <circle cx="84" cy="26" r="9.5" />
+        <path d="M65 60c0-10.5 8.5-19 19-19s19 8.5 19 19" />
+      </g>
+    </svg>
+  )}
+</div>

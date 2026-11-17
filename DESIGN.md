@@ -270,6 +270,13 @@ tracked wide, in Muted Ink; hover brings them to Ink and draws a one-pixel Rule
 underneath, reserved in layout so nothing shifts. The bar itself sits on the page colour at 90%
 with a backdrop blur and a header shadow, sticky above 640px.
 
+### Audience figure
+
+The two audience cards answer "who is this for", so they show people rather than a
+product surface: one figure for a single account, three overlapping figures for a
+group. They are drawn in one stroke weight from the foreground tokens — no
+illustration, no photography, and nothing else on the page is figurative.
+
 ### Product mock
 
 The signature component: a miniature application built from real markup rather

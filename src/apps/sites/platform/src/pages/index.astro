@@ -2,6 +2,7 @@
 import Layout from '../layouts/Layout.astro';
 import AppWindow from '../components/AppWindow.astro';
 import ThemePicker from '../components/ThemePicker.astro';
+import AudienceMock from '../components/AudienceMock.astro';
 import { frontmatter } from '../content/site/index.md';
 
 const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
@@ -156,7 +157,7 @@ const reach =
         <ul class="mt-7 grid grid-cols-1 gap-5 lg:grid-cols-2">
           {frontmatter.audience.cards.map((entry) => (
             <li class={`${card} p-7`}>
-              <AppWindow label={entry.name} variant={entry.variant} accent={entry.accent} />
+              <AudienceMock variant={entry.variant} />
               <h3 class="mt-5 text-lg font-semibold tracking-tight">{entry.name}</h3>
               <p class="mt-2 text-pretty text-foreground-muted">{entry.summary}</p>
             </li>

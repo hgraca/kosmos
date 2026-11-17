@@ -97,21 +97,16 @@ suite:
 audience:
   label: Who is it for
   heading: One platform, two shapes
-  intro: Kosmos is for people and organisations who refuse to trade convenience
-    for privacy.
+  intro: One person on their own, or a group that holds its people together.
   cards:
-    - name: Individuals & Families
-      summary: One account, and every tool underneath it. A website at your own
-        address, git hosting for what you build, and files, mail and office in
-        one place.
-      variant: files
-      accent: success
-    - name: Businesses & Organisations
-      summary: A place to hold your people. Your own members and their roles,
-        shared websites and repositories, kept apart from every other
-        organisation.
-      variant: identity
-      accent: info
+    - name: Individuals
+      summary: A single account, and every tool underneath it. Your own address,
+        your own files, your own mail — nothing shared unless you choose to.
+      variant: one
+    - name: Families, businesses & organisations
+      summary: A place to hold your people. Members and their roles, shared
+        websites and repositories, kept apart from every other group.
+      variant: group
 migration:
   label: Start in minutes
   heading: Move at your own pace

@@ -507,6 +507,14 @@
       "description": "A miniature application in real markup; the system's signature.",
       "html": "<div class=\"ds-win\"><div class=\"ds-win-bar\"><span class=\"ds-dot\"></span><span class=\"ds-dot\"></span><span class=\"ds-dot\"></span><span class=\"ds-url\">git.kosmos.local</span></div><div class=\"ds-win-body\">main \u00b7 12 commits</div></div>",
       "css": ".ds-win{overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);color:var(--foreground);font-size:.55rem}.ds-win-bar{display:flex;gap:.375rem;align-items:center;border-bottom:1px solid var(--border);padding:.375rem .625rem}.ds-dot{width:6px;height:6px;border-radius:9999px;background:color-mix(in oklab,var(--foreground) 20%,transparent)}.ds-url{margin-left:.375rem;flex:1;border-radius:var(--radius-sm);background:color-mix(in oklab,var(--foreground) 8%,transparent);padding:.125rem .375rem;color:var(--foreground-muted);font-family:ui-monospace,monospace}.ds-win-body{padding:.625rem}"
+    },
+    {
+      "name": "Audience figure",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "One person for a single account, three for a group.",
+      "html": "<svg viewBox=\"0 0 120 72\" width=\"120\" height=\"72\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" style=\"color:var(--foreground)\"><circle cx=\"60\" cy=\"24\" r=\"11\"/><path d=\"M38 60c0-12.2 9.8-22 22-22s22 9.8 22 22\"/></svg>",
+      "css": "svg{display:block}"
     }
   ],
   "narrative": {
