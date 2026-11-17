@@ -1,5 +1,6 @@
 ---
-// A decorative product mock drawn in CSS: no screenshots, no third-party assets.
+// A product mock built from real markup, not an illustration: miniature UI with
+// real labels reads as a screenshot, and it inherits the variant's tokens.
 interface Props {
   label: string;
   variant?: 'web' | 'files' | 'mail' | 'office' | 'git' | 'identity';
@@ -17,113 +18,174 @@ const TONES = {
   warning: { solid: 'bg-warning', soft: 'bg-warning/15' },
 };
 const tone = TONES[accent] ?? TONES.info;
+
+const row = 'flex items-center justify-between gap-2 rounded-sm px-1.5 py-1';
 ---
 
 <div
   aria-hidden="true"
-  class="overflow-hidden rounded-lg border border-border bg-surface"
+  class="overflow-hidden rounded-lg border border-border bg-surface text-foreground"
 >
-  <div class="flex items-center gap-1.5 border-b border-border px-3 py-2.5">
-    <span class="size-1.5 rounded-full bg-foreground/15"></span>
-    <span class="size-1.5 rounded-full bg-foreground/15"></span>
-    <span class="size-1.5 rounded-full bg-foreground/15"></span>
-    <span class="ml-2 min-w-0 truncate font-mono text-[0.6rem] uppercase tracking-[0.18em] text-foreground-muted">
+  <div class="flex items-center gap-1.5 border-b border-border px-2.5 py-1.5">
+    <span class="size-1.5 rounded-full bg-foreground/20"></span>
+    <span class="size-1.5 rounded-full bg-foreground/20"></span>
+    <span class="size-1.5 rounded-full bg-foreground/20"></span>
+    <span class="ml-1.5 min-w-0 flex-1 truncate rounded-sm bg-foreground/8 px-1.5 py-0.5 font-mono text-[0.55rem] text-foreground-muted">
       {label}
     </span>
   </div>
 
-  <div class="min-h-44 p-4">
+  <div class="min-h-44 p-2.5">
     {variant === 'web' && (
-      <div class="space-y-2.5">
-        <div class="flex items-center justify-between">
-          <div class="h-1.5 w-10 rounded-full bg-foreground/20"></div>
-          <div class="flex gap-1">
-            <span class="h-1.5 w-4 rounded-full bg-foreground/12"></span>
-            <span class="h-1.5 w-4 rounded-full bg-foreground/12"></span>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-[0.55rem]">
+          <span class="font-semibold">Kosmos</span>
+          <span class="flex gap-2 text-foreground-muted">
+            <span>Home</span><span>Updates</span><span>Contact</span>
+          </span>
+        </div>
+        <div class={`rounded-sm p-2 ${tone.soft}`}>
+          <p class="text-[0.62rem] font-semibold leading-tight">Your site, on your domain</p>
+          <p class="mt-0.5 text-[0.55rem] leading-snug text-foreground-muted">
+            Edited in the browser. Published in a minute.
+          </p>
+          <span class={`mt-1.5 inline-block rounded-sm px-1.5 py-0.5 text-[0.5rem] font-medium bg-foreground text-background`}>
+            Publish
+          </span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-[0.5rem]">
+          <div class="rounded-sm bg-foreground/8 p-1.5">
+            <p class="font-semibold">Posts</p>
+            <p class="text-foreground-muted">12</p>
           </div>
-        </div>
-        <div class={`space-y-1.5 rounded-md p-3 ${tone.soft}`}>
-          <div class={`h-2 w-2/3 rounded-full ${tone.solid}`}></div>
-          <div class="h-1.5 w-full rounded-full bg-foreground/12"></div>
-          <div class="h-1.5 w-4/5 rounded-full bg-foreground/12"></div>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <div class="h-7 rounded-md bg-foreground/8"></div>
-          <div class="h-7 rounded-md bg-foreground/8"></div>
-          <div class="h-7 rounded-md bg-foreground/8"></div>
+          <div class="rounded-sm bg-foreground/8 p-1.5">
+            <p class="font-semibold">Pages</p>
+            <p class="text-foreground-muted">4</p>
+          </div>
+          <div class="rounded-sm bg-foreground/8 p-1.5">
+            <p class="font-semibold">Media</p>
+            <p class="text-foreground-muted">31</p>
+          </div>
         </div>
       </div>
     )}
 
     {variant === 'files' && (
-      <div class="grid grid-cols-3 gap-2">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div class="space-y-1.5 rounded-md bg-foreground/8 p-2">
-            <div class={`h-4 rounded-sm ${i === 1 ? tone.solid : 'bg-foreground/15'}`}></div>
-            <div class="h-1 w-3/4 rounded-full bg-foreground/15"></div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[0.6rem] font-semibold">My files</span>
+          <span class="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[0.5rem] text-foreground-muted">
+            Search
+          </span>
+        </div>
+        <div class="flex gap-2 border-b border-border pb-1 text-[0.48rem] uppercase tracking-wide text-foreground-muted">
+          <span class="flex-1">Name</span>
+          <span>Size</span>
+        </div>
+        {[
+          { name: 'Q3 plan.pdf', size: '1.2 MB' },
+          { name: 'Brand assets', size: 'Folder' },
+          { name: 'Budget.xlsx', size: '240 KB' },
+          { name: 'Notes.md', size: '8 KB' },
+        ].map((file, index) => (
+          <div class={row}>
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span class={`inline-block size-2.5 shrink-0 rounded-[2px] ${index === 0 ? tone.solid : 'bg-foreground/25'}`}></span>
+              <span class="truncate text-[0.55rem]">{file.name}</span>
+            </span>
+            <span class="shrink-0 text-[0.5rem] text-foreground-muted">{file.size}</span>
           </div>
         ))}
       </div>
     )}
 
     {variant === 'mail' && (
-      <div class="space-y-2">
-        {[0, 1, 2, 3].map((i) => (
-          <div class:list={[
-            'flex items-center gap-2 rounded-md px-1.5 py-1.5',
-            { 'bg-foreground/8': i === 0 },
-          ]}>
-            <span class={`size-4 shrink-0 rounded-full ${i === 0 ? tone.solid : 'bg-foreground/15'}`}></span>
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="h-1.5 w-1/3 rounded-full bg-foreground/20"></div>
-              <div class="h-1.5 w-4/5 rounded-full bg-foreground/12"></div>
-            </div>
+      <div class="space-y-0.5">
+        <div class="flex items-center justify-between pb-1">
+          <span class="text-[0.6rem] font-semibold">Inbox</span>
+          <span class="flex items-center gap-1 text-[0.45rem] text-foreground-muted">
+            <span class="inline-block size-1.5 rounded-full bg-success"></span>
+            Synced
+          </span>
+        </div>
+        {[
+          { from: 'A. Moreau', subject: 'Q3 planning', unread: true },
+          { from: 'Deploys', subject: 'Window: Thu 14:00', unread: true },
+          { from: 'K. Lindqvist', subject: 'Re: invoicing', unread: false },
+          { from: 'Calendar', subject: 'Standup moved', unread: false },
+        ].map((message) => (
+          <div class="flex items-center gap-1.5 rounded-sm px-1.5 py-1">
+            <span class={`size-3 shrink-0 rounded-full ${message.unread ? tone.solid : 'bg-foreground/20'}`}></span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-[0.55rem] leading-tight">{message.from}</span>
+              <span class="block truncate text-[0.5rem] leading-tight text-foreground-muted">{message.subject}</span>
+            </span>
           </div>
         ))}
       </div>
     )}
 
     {variant === 'office' && (
-      <div class="space-y-2">
-        <div class="flex items-center gap-1.5">
-          <span class={`h-1.5 w-6 rounded-full ${tone.solid}`}></span>
-          <span class="h-1.5 w-10 rounded-full bg-foreground/12"></span>
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-1.5 text-[0.48rem] text-foreground-muted">
+          <span class={`inline-block size-1.5 rounded-full ${tone.solid}`}></span>
+          <span>Migration plan · edited just now</span>
         </div>
-        <div class={`h-16 rounded-md border border-border ${tone.soft} p-2.5`}>
-          <div class="h-1.5 w-2/3 rounded-full bg-foreground/20"></div>
-          <div class="mt-2 h-1 w-full rounded-full bg-foreground/12"></div>
-          <div class="mt-1.5 h-1 w-5/6 rounded-full bg-foreground/12"></div>
-          <div class="mt-1.5 h-1 w-3/5 rounded-full bg-foreground/12"></div>
-        </div>
-        <div class="flex gap-1.5">
-          <span class="h-1.5 w-8 rounded-full bg-foreground/12"></span>
-          <span class="h-1.5 w-5 rounded-full bg-foreground/12"></span>
+        <div class="rounded-sm border border-border bg-background p-2">
+          <p class="text-[0.62rem] font-semibold leading-tight">Migration plan</p>
+          <p class="mt-1 text-[0.5rem] leading-snug text-foreground-muted">
+            Week 1 — connect and import your mail, calendars and files.
+          </p>
+          <p class="mt-1 text-[0.5rem] leading-snug text-foreground-muted">
+            Week 2 — run both systems in parallel until you are ready.
+          </p>
+          <div class="mt-1.5 space-y-1">
+            <span class="block h-1 w-full rounded-full bg-foreground/10"></span>
+            <span class="block h-1 w-4/5 rounded-full bg-foreground/10"></span>
+          </div>
         </div>
       </div>
     )}
 
     {variant === 'git' && (
-      <div class="space-y-2">
-        <div class="flex gap-1.5">
-          <span class={`h-4 w-12 rounded-full ${tone.soft}`}></span>
-          <span class="h-4 w-14 rounded-full bg-foreground/8"></span>
+      <div class="space-y-1">
+        <div class="flex items-center gap-1.5 pb-0.5">
+          <span class={`rounded-sm px-1.5 py-0.5 font-mono text-[0.5rem] ${tone.soft} text-foreground`}>
+            main
+          </span>
+          <span class="text-[0.5rem] text-foreground-muted">12 commits</span>
         </div>
-        {[0, 1, 2, 3].map((i) => (
-          <div class="flex items-center gap-2">
-            <span class="font-mono text-[0.6rem] text-foreground-muted">#{i + 1}</span>
-            <div class="h-1.5 flex-1 rounded-full bg-foreground/12"></div>
-            <span class={`size-1.5 rounded-full ${i === 0 ? tone.solid : 'bg-foreground/20'}`}></span>
+        {[
+          { sha: 'a3f9c21', msg: 'fix: seed the site' },
+          { sha: '7b21e04', msg: 'feat: one identity' },
+          { sha: '12cc8de', msg: 'chore: bump deps' },
+          { sha: '9e04b71', msg: 'docs: routing' },
+        ].map((commit, index) => (
+          <div class="flex items-center gap-1.5">
+            <span class="font-mono text-[0.48rem] text-foreground-muted">{commit.sha}</span>
+            <span class="min-w-0 flex-1 truncate text-[0.52rem]">{commit.msg}</span>
+            <span class={`size-1.5 shrink-0 rounded-full ${index === 0 ? tone.solid : 'bg-foreground/20'}`}></span>
           </div>
         ))}
       </div>
     )}
 
     {variant === 'identity' && (
-      <div class="flex flex-col items-center gap-2.5 py-3">
-        <span class={`size-9 rounded-full border border-border ${tone.soft}`}></span>
-        <div class="h-1.5 w-20 rounded-full bg-foreground/20"></div>
-        <div class="h-1.5 w-14 rounded-full bg-foreground/12"></div>
-        <div class={`mt-1 h-5 w-24 rounded-md ${tone.solid}`}></div>
+      <div class="flex flex-col items-center gap-1.5 py-2">
+        <span class={`inline-block size-7 rounded-full ${tone.soft}`}></span>
+        <p class="text-[0.62rem] font-semibold leading-tight">Sign in to Kosmos</p>
+        <div class="w-full space-y-1">
+          <div class="rounded-sm border border-border-strong/40 bg-background px-1.5 py-1 text-[0.5rem] text-foreground-muted">
+            you@kosmos.local
+          </div>
+          <div class="rounded-sm border border-border-strong/40 bg-background px-1.5 py-1 text-[0.5rem] tracking-[0.2em] text-foreground-muted">
+            ••••••••
+          </div>
+          <div class={`rounded-sm py-1 text-center text-[0.52rem] font-medium bg-foreground text-background`}>
+            Continue
+          </div>
+        </div>
+        <p class="text-[0.45rem] text-foreground-muted">One account for every service</p>
       </div>
     )}
   </div>
