@@ -26,41 +26,119 @@ collections:
         fields:
           - { name: title, label: Page title, widget: string }
           - { name: description, label: Meta description, widget: text }
-          - { name: tagline, label: Tagline, widget: string }
-          - { name: lead, label: Introduction, widget: text }
-          - { name: status, label: Status line, widget: string }
+          - { name: badge, label: Hero badge, widget: string }
+          - { name: headline, label: Headline, widget: string }
+          - { name: intro, label: Introduction, widget: text }
+          - name: primaryCta
+            label: Primary button
+            widget: object
+            fields:
+              - { name: label, label: Label, widget: string }
+              - { name: href, label: Link, widget: string }
+          - name: secondaryCta
+            label: Secondary button
+            widget: object
+            fields:
+              - { name: label, label: Label, widget: string }
+              - { name: href, label: Link, widget: string }
           - name: stats
             label: Key numbers
             widget: list
             fields:
               - { name: value, label: Value, widget: string }
               - { name: label, label: Caption, widget: string }
-          - name: accounts
-            label: Accounts
-            widget: list
+          - name: suite
+            label: The suite
+            widget: object
             fields:
-              - { name: name, label: Name, widget: string }
-              - { name: summary, label: Summary, widget: text }
-              - name: points
-                label: Details
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - name: products
+                label: Products
                 widget: list
-                field: { name: point, label: Detail, widget: string }
-          - name: launch
-            label: Available at launch
-            widget: list
+                fields:
+                  - { name: name, label: Name, widget: string }
+                  - { name: status, label: Status, widget: string }
+                  - { name: live, label: Shipped, widget: boolean }
+                  - { name: summary, label: Summary, widget: text }
+                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity] }
+                  - { name: accent, label: Accent, widget: select, options: [info, secondary, accent, success, primary, warning] }
+          - name: audience
+            label: Who it is for
+            widget: object
             fields:
-              - { name: name, label: Name, widget: string }
-              - { name: detail, label: Detail, widget: text }
-          - name: later
-            label: Coming later
-            widget: list
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - name: cards
+                label: Cards
+                widget: list
+                fields:
+                  - { name: name, label: Name, widget: string }
+                  - { name: summary, label: Summary, widget: text }
+                  - { name: variant, label: Mock layout, widget: select, options: [web, files, mail, office, git, identity] }
+                  - { name: accent, label: Accent, widget: select, options: [info, secondary, accent, success, primary, warning] }
+          - name: migration
+            label: Moving over
+            widget: object
             fields:
-              - { name: name, label: Name, widget: string }
-              - { name: detail, label: Detail, widget: text }
-          - name: principles
-            label: Principles
-            widget: list
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - name: steps
+                label: Steps
+                widget: list
+                fields:
+                  - { name: step, label: Number, widget: string }
+                  - { name: name, label: Name, widget: string }
+                  - { name: summary, label: Summary, widget: text }
+              - name: promise
+                label: Promise
+                widget: object
+                fields:
+                  - { name: heading, label: Heading, widget: string }
+                  - name: points
+                    label: Points
+                    widget: list
+                    field: { name: text, label: Point, widget: string }
+                  - { name: closing, label: Closing line, widget: text }
+          - name: compare
+            label: Comparison
+            widget: object
             fields:
-              - { name: name, label: Name, widget: string }
-              - { name: detail, label: Detail, widget: text }
-          - { name: footer, label: Footer line, widget: string }
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - name: rows
+                label: Rows
+                widget: list
+                fields:
+                  - { name: feature, label: Feature, widget: string }
+                  - { name: kosmos, label: Kosmos, widget: string }
+                  - { name: google, label: Google Workspace, widget: string }
+                  - { name: microsoft, label: Microsoft 365, widget: string }
+          - name: commitments
+            label: Commitments
+            widget: object
+            fields:
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - name: points
+                label: Points
+                widget: list
+                field: { name: text, label: Point, widget: string }
+          - name: faq
+            label: FAQ
+            widget: object
+            fields:
+              - { name: heading, label: Heading, widget: string }
+              - name: items
+                label: Questions
+                widget: list
+                fields:
+                  - { name: question, label: Question, widget: string }
+                  - { name: answer, label: Answer, widget: text }
+          - { name: footerTagline, label: Footer tagline, widget: string }
+          - { name: footerNote, label: Footer note, widget: string }

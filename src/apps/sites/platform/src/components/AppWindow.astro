@@ -1,0 +1,130 @@
+---
+// A decorative product mock drawn in CSS: no screenshots, no third-party assets.
+interface Props {
+  label: string;
+  variant?: 'web' | 'files' | 'mail' | 'office' | 'git' | 'identity';
+  accent?: 'info' | 'secondary' | 'accent' | 'success' | 'primary' | 'warning';
+}
+
+const { label, variant = 'web', accent = 'info' } = Astro.props;
+
+const TONES = {
+  info: { solid: 'bg-info', soft: 'bg-info/15' },
+  secondary: { solid: 'bg-secondary', soft: 'bg-secondary/15' },
+  accent: { solid: 'bg-accent', soft: 'bg-accent/15' },
+  success: { solid: 'bg-success', soft: 'bg-success/15' },
+  primary: { solid: 'bg-primary', soft: 'bg-primary/15' },
+  warning: { solid: 'bg-warning', soft: 'bg-warning/15' },
+};
+const tone = TONES[accent] ?? TONES.info;
+---
+
+<div
+  aria-hidden="true"
+  class="overflow-hidden rounded-box border border-base-content/15 bg-base-200"
+>
+  <div class="flex items-center gap-1.5 border-b border-base-content/15 px-3 py-2.5">
+    <span class="size-1.5 rounded-full bg-base-content/20"></span>
+    <span class="size-1.5 rounded-full bg-base-content/20"></span>
+    <span class="size-1.5 rounded-full bg-base-content/20"></span>
+    <span class="ml-2 truncate font-mono text-[0.6rem] uppercase tracking-[0.18em] text-base-content/60">
+      {label}
+    </span>
+  </div>
+
+  <div class="min-h-44 p-4">
+    {variant === 'web' && (
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="h-1.5 w-10 rounded-full bg-base-content/25"></div>
+          <div class="flex gap-1">
+            <span class="h-1.5 w-4 rounded-full bg-base-content/15"></span>
+            <span class="h-1.5 w-4 rounded-full bg-base-content/15"></span>
+          </div>
+        </div>
+        <div class={`space-y-1.5 rounded-field p-3 ${tone.soft}`}>
+          <div class={`h-2 w-2/3 rounded-full ${tone.solid}`}></div>
+          <div class="h-1.5 w-full rounded-full bg-base-content/15"></div>
+          <div class="h-1.5 w-4/5 rounded-full bg-base-content/15"></div>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <div class="h-7 rounded-field bg-base-content/10"></div>
+          <div class="h-7 rounded-field bg-base-content/10"></div>
+          <div class="h-7 rounded-field bg-base-content/10"></div>
+        </div>
+      </div>
+    )}
+
+    {variant === 'files' && (
+      <div class="grid grid-cols-3 gap-2">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div class="space-y-1.5 rounded-field bg-base-content/10 p-2">
+            <div class={`h-4 rounded-sm ${i === 1 ? tone.solid : 'bg-base-content/20'}`}></div>
+            <div class="h-1 w-3/4 rounded-full bg-base-content/20"></div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {variant === 'mail' && (
+      <div class="space-y-2">
+        {[0, 1, 2, 3].map((i) => (
+          <div class:list={[
+            'flex items-center gap-2 rounded-field px-1.5 py-1.5',
+            { 'bg-base-content/10': i === 0 },
+          ]}>
+            <span class={`size-4 shrink-0 rounded-full ${i === 0 ? tone.solid : 'bg-base-content/20'}`}></span>
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="h-1.5 w-1/3 rounded-full bg-base-content/25"></div>
+              <div class="h-1.5 w-4/5 rounded-full bg-base-content/15"></div>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {variant === 'office' && (
+      <div class="space-y-2">
+        <div class="flex items-center gap-1.5">
+          <span class={`h-1.5 w-6 rounded-full ${tone.solid}`}></span>
+          <span class="h-1.5 w-10 rounded-full bg-base-content/15"></span>
+        </div>
+        <div class={`h-16 rounded-field border border-base-content/10 ${tone.soft} p-2.5`}>
+          <div class="h-1.5 w-2/3 rounded-full bg-base-content/25"></div>
+          <div class="mt-2 h-1 w-full rounded-full bg-base-content/15"></div>
+          <div class="mt-1.5 h-1 w-5/6 rounded-full bg-base-content/15"></div>
+          <div class="mt-1.5 h-1 w-3/5 rounded-full bg-base-content/15"></div>
+        </div>
+        <div class="flex gap-1.5">
+          <span class="h-1.5 w-8 rounded-full bg-base-content/15"></span>
+          <span class="h-1.5 w-5 rounded-full bg-base-content/15"></span>
+        </div>
+      </div>
+    )}
+
+    {variant === 'git' && (
+      <div class="space-y-2">
+        <div class="flex gap-1.5">
+          <span class={`h-4 w-12 rounded-full ${tone.soft}`}></span>
+          <span class="h-4 w-14 rounded-full bg-base-content/10"></span>
+        </div>
+        {[0, 1, 2, 3].map((i) => (
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-[0.6rem] text-base-content/60">#{i + 1}</span>
+            <div class="h-1.5 flex-1 rounded-full bg-base-content/15"></div>
+            <span class={`size-1.5 rounded-full ${i === 0 ? tone.solid : 'bg-base-content/25'}`}></span>
+          </div>
+        ))}
+      </div>
+    )}
+
+    {variant === 'identity' && (
+      <div class="flex flex-col items-center gap-2.5 py-3">
+        <span class={`size-9 rounded-full border border-base-content/15 ${tone.soft}`}></span>
+        <div class="h-1.5 w-20 rounded-full bg-base-content/25"></div>
+        <div class="h-1.5 w-14 rounded-full bg-base-content/15"></div>
+        <div class={`mt-1 h-5 w-24 rounded-field ${tone.solid}`}></div>
+      </div>
+    )}
+  </div>
+</div>

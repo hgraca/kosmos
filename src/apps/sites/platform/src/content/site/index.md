@@ -1,50 +1,198 @@
 ---
 title: Kosmos — more than a cloud
-description: An EU-sovereign, open-source alternative to the hyperscalers. One account for identity, websites, git hosting and Nextcloud.
-tagline: Kosmos — more than a cloud
-lead: One account reaches everything you need to work, publish and stay in
-  touch — hosted in Europe, built entirely on free software.
-status: In development
+description: An EU-sovereign, open-source cloud. One account for identity, websites, git hosting, files, mail and office — hosted in Europe and yours to audit.
+badge: Built in Europe
+headline: Kosmos — more than a cloud
+intro: One account for everything you need to work. Email, a website, git
+  hosting and a complete office suite, hosted in Europe and built entirely on
+  open source.
+primaryCta:
+  label: See what you get
+  href: "#suite"
+secondaryCta:
+  label: Why Kosmos
+  href: "#commitments"
 stats:
-  - value: "1"
-    label: account for everything
   - value: 100%
     label: open source
+  - value: "1"
+    label: account for everything
+  - value: "6"
+    label: apps at launch
   - value: "0"
     label: foreign jurisdiction
-accounts:
-  - name: Personal
-    summary: One account, and every tool underneath it.
+suite:
+  label: The Kosmos suite
+  heading: Your European cloud
+  intro: Every app signs in through one identity, so a person who signs in once
+    moves between them without a second password.
+  products:
+    - name: Kosmos Identity
+      status: At launch
+      live: true
+      summary: Single sign-on across every service. Sign in once, and every app
+        already knows who you are.
+      variant: identity
+      accent: info
+    - name: Kosmos Sites
+      status: At launch
+      live: true
+      summary: A website at your own address, edited in the browser and served
+        from the same account.
+      variant: web
+      accent: secondary
+    - name: Kosmos Git
+      status: At launch
+      live: true
+      summary: Repositories, review and CI, held on infrastructure you can point
+        at and read.
+      variant: git
+      accent: accent
+    - name: Kosmos Drive
+      status: At launch
+      live: true
+      summary: Files and sync that stay in Europe, with sharing that answers to
+        you rather than to an advertiser.
+      variant: files
+      accent: success
+    - name: Kosmos Mail
+      status: At launch
+      live: true
+      summary: Email and calendar on the same account and the same domain as
+        everything else.
+      variant: mail
+      accent: primary
+    - name: Kosmos Office
+      status: At launch
+      live: true
+      summary: Documents, spreadsheets and presentations that open the formats
+        you already use.
+      variant: office
+      accent: warning
+    - name: Coolify
+      status: Later
+      live: false
+      summary: Deploy and run your own applications from the same platform.
+      variant: git
+      accent: secondary
+    - name: OpenBao
+      status: Later
+      live: false
+      summary: Secrets management for everything you build and run.
+      variant: identity
+      accent: info
+audience:
+  label: Who is it for
+  heading: One platform, two shapes
+  intro: Kosmos is for people and organisations who refuse to trade convenience
+    for privacy.
+  cards:
+    - name: Individuals & Families
+      summary: One account, and every tool underneath it. A website at your own
+        address, git hosting for what you build, and files, mail and office in
+        one place.
+      variant: files
+      accent: success
+    - name: Businesses & Organisations
+      summary: A place to hold your people. Your own members and their roles,
+        shared websites and repositories, kept apart from every other
+        organisation.
+      variant: identity
+      accent: info
+migration:
+  label: Start in minutes
+  heading: Move at your own pace
+  intro: Nothing forces a cutover on day one, and nothing is lost along the way.
+  steps:
+    - step: "01"
+      name: Connect
+      summary: Point Kosmos at the account you use today.
+    - step: "02"
+      name: Import
+      summary: Bring your mail, calendars and files across.
+    - step: "03"
+      name: Keep working
+      summary: Run both side by side until you are ready to switch.
+  promise:
+    heading: Our promise
     points:
-      - A website at your own address
-      - Git hosting for the things you build
-      - Nextcloud for files, office, mail and calendar
-  - name: Organisation
-    summary: A place to hold your people, for families and companies alike.
-    points:
-      - Your own members and their roles
-      - Shared websites and repositories
-      - Kept apart from every other organisation
-launch:
-  - name: Single sign-on
-    detail: One identity across every service — signed in once.
-  - name: Websites
-    detail: A site of your own, edited in the browser.
-  - name: Git hosting
-    detail: Repositories and review, on terms you can read.
-  - name: Nextcloud
-    detail: Drive, euro-office, email and calendar in one place.
-later:
-  - name: Coolify
-    detail: Deploy and run your own applications.
-  - name: OpenBao
-    detail: Secrets management for everything you build.
-principles:
-  - name: EU-sovereign
-    detail: Your data stays under European law, on infrastructure we run.
-  - name: Open source
-    detail: Every service is free software, chosen for what it does.
-  - name: Auditable
-    detail: Nothing is hidden — the configuration is yours to read.
-footer: Built in Europe on free software.
+      - text: No forced cutover on day one
+      - text: No downtime
+      - text: No lost files or history
+    closing: Switching is reversible. You stay in control of your data
+      throughout.
+compare:
+  label: Compare
+  heading: Kosmos, Google Workspace, Microsoft 365
+  intro: The differences are structural, not cosmetic.
+  rows:
+    - feature: Who owns the infrastructure
+      kosmos: EU-owned
+      google: US-owned
+      microsoft: US-owned
+    - feature: Source code
+      kosmos: Open, auditable
+      google: Proprietary
+      microsoft: Proprietary
+    - feature: Where data is held
+      kosmos: Europe
+      google: Global
+      microsoft: Global
+    - feature: US CLOUD Act exposure
+      kosmos: None
+      google: Exposed
+      microsoft: Exposed
+    - feature: Signing out everywhere
+      kosmos: One action
+      google: Per app
+      microsoft: Per app
+    - feature: Leaving with your data
+      kosmos: Export any time
+      google: Vendor tooling
+      microsoft: Vendor tooling
+commitments:
+  label: Our commitments
+  heading: Built on trust, not surveillance
+  intro: While others profit from your data, we protect it. Kosmos is designed
+    around privacy, security and user sovereignty.
+  points:
+    - text: Your data stays in Europe.
+    - text: GDPR by design, not as an afterthought.
+    - text: Every service is open source, and open to audit.
+    - text: No vendor lock-in — export anything, any time.
+    - text: No tracking, no profiling, no adverts.
+    - text: Transparent about what we run, and why.
+faq:
+  heading: Frequently asked questions
+  items:
+    - question: What is Kosmos?
+      answer: Kosmos is a European cloud platform. One account gives a person or
+        an organisation identity, a website, git hosting and a full office suite,
+        all running on infrastructure we operate.
+    - question: What do I get with one account?
+      answer: Single sign-on across every app, a website at your own address,
+        repositories with review and CI, files and sync, email and calendar, and
+        documents, spreadsheets and presentations.
+    - question: How hard is it to move from Google Workspace or Microsoft 365?
+      answer: You connect the account you use today, import your mail, calendars
+        and files, and then run both side by side for as long as you need. There
+        is no forced cutover.
+    - question: Where is my data stored, and why does jurisdiction matter?
+      answer: In Europe, under European law. Jurisdiction decides who can compel
+        access to your data, which is why it is the first question we answer
+        rather than the last.
+    - question: Is Kosmos GDPR-compliant?
+      answer: Yes — compliance is designed in, not bolted on. Data minimisation,
+        export and deletion are part of how the platform works.
+    - question: Can I use my own domain?
+      answer: Yes. A website and mail both live on the domain you bring.
+    - question: Can I share files with people outside Kosmos?
+      answer: Yes. Sharing is explicit, scoped and revocable, and it works for
+        people who do not have an account.
+    - question: When can I start using Kosmos?
+      answer: Kosmos is in development. The site you are reading will say so until
+        it is not, and we would rather under-promise than publish a date we then
+        move.
+footerTagline: Kosmos — more than a cloud
+footerNote: Built in Europe on free software.
 ---

@@ -19,7 +19,7 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   await page.goto('https://user1.kosmos.local/');
   await expect(page.locator('body')).toContainText(/kosmos/i);
   // A person's site is the template, never the platform's landing page.
-  await expect(page.locator('#accounts')).toHaveCount(0);
+  await expect(page.locator('#suite')).toHaveCount(0);
 
   // The platform site is one document on both platform hosts. Assert the shell
   // the build hardcodes, not the copy an editor owns through the CMS.
@@ -27,7 +27,7 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
     await page.goto(host);
     await expect(page.locator('h1')).not.toBeEmpty();
     await expect(page.getByRole('navigation', { name: /primary/i })).toBeVisible();
-    for (const section of ['#accounts', '#platform', '#principles']) {
+    for (const section of ['#suite', '#audience', '#migration', '#compare', '#commitments', '#faq']) {
       await expect(page.locator(section)).toBeVisible();
     }
     await expect(page.locator('body')).toContainText(/at launch/i);

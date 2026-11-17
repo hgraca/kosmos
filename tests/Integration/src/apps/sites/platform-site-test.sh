@@ -40,19 +40,19 @@ grep -Fq 'themes: dracula --default' "$CSS" ||
 grep -Fq '@import "tailwindcss"' "$CSS" || fail "the stylesheet must import Tailwind"
 
 echo "      - checking every word of copy lives in the content file"
-for key in title description tagline lead status stats accounts launch later principles footer; do
+for key in title description badge headline intro primaryCta secondaryCta stats suite audience migration compare commitments faq footerTagline footerNote; do
   grep -Eq "^${key}:" "$CONTENT" || fail "the content file must carry '$key'"
 done
-grep -Fq 'Kosmos — more than a cloud' "$CONTENT" || fail "the tagline must be the platform's"
+grep -Fq 'Kosmos — more than a cloud' "$CONTENT" || fail "the headline must be the platform's"
 
 echo "      - checking the page renders the content rather than restating it"
-for key in tagline lead status stats accounts launch later principles footer; do
+for key in badge headline intro primaryCta secondaryCta stats suite audience migration compare commitments faq footerTagline footerNote; do
   grep -Fq "frontmatter.${key}" "$PAGE" || fail "the page must render frontmatter.${key}"
 done
 
 echo "      - checking the CMS edits that same file"
 grep -Fq 'src/content/site/index.md' "$DECAP" || fail "the CMS must edit the landing content file"
-for key in tagline lead status stats accounts launch later principles footer; do
+for key in badge headline intro primaryCta secondaryCta stats suite audience migration compare commitments faq footerTagline footerNote; do
   grep -Eq "name: ${key}(,|$)" "$DECAP" || fail "the CMS must expose a '$key' field"
 done
 grep -Eq '^[[:space:]]*repo: ' "$DECAP" || fail "the seed rewrites the CMS repository, so it must be declared"
