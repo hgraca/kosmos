@@ -73,7 +73,7 @@ The generated CSS keys off two attributes on `<html>`:
 
 | Attribute     | Values                                      |
 | ------------- | ------------------------------------------- |
-| `data-kosmos` | `slate`, `zinc`, `nord`, `dracula`, `night` |
+| `data-kosmos` | `slate`, `zinc`, `nord`, `dracula`, `night`, `safe` |
 | `data-mode`   | `light` (default), `dark`                   |
 
 With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
@@ -87,6 +87,13 @@ With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
 | **Nord**    | Technical, cool, focused               | git hosting, infrastructure, developer tooling  |
 | **Dracula** | The original magenta-on-purple palette | comparison only                                 |
 | **Night**   | The original navy-and-cyan palette     | comparison only                                 |
+
+**Safe** carries `colorVisionSafe: true`, which makes the generator enforce a
+property the other variants do not claim: `success`, `warning` and `danger` must
+each be at least 1.5:1 apart *in luminance*, so they stay distinguishable in
+greyscale and under red-green colour blindness. For comparison, Nord's `success`
+and `danger` sit at 1.05:1 — the same tone to a deuteranope, readable only
+because status is always written in words.
 
 Dracula and Night predate this system and were dark-only. Their `dark` set is
 faithful to the palette they replaced; their `light` set is derived so the

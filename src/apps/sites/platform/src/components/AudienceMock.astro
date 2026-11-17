@@ -1,7 +1,7 @@
 ---
-// The audience cards answer "who is this for", so they show people rather than a
-// product surface: one bust for a single account, three for a group. Filled, not
-// outlined, so each figure carries weight at card size.
+// The audience cards answer "who is this for", so they show people: one bust for
+// a single account, three for a group. Each figure has its own head, hair and
+// body so a group reads as different people rather than the same mark repeated.
 interface Props {
   variant?: 'one' | 'group';
 }
@@ -11,34 +11,51 @@ const { variant = 'one' } = Astro.props;
 
 <div
   aria-hidden="true"
-  class="flex min-h-36 items-center justify-center overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border"
+  class="flex min-h-40 items-center justify-center overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border"
 >
   {variant === 'one' ? (
-    <svg viewBox="0 0 120 96" class="h-28 w-auto text-foreground" fill="none">
-      <g transform="translate(60 40) scale(1.15)">
-        <circle cx="0" cy="-16" r="13" fill="currentColor" opacity="0.66" />
-        <rect x="-6" y="-2" width="12" height="9" rx="3" fill="currentColor" opacity="0.66" />
-        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29z" fill="currentColor" opacity="0.5" />
-        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29" fill="none" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.2" />
+    <svg viewBox="0 0 160 104" class="h-28 w-auto text-foreground" fill="none">
+      <g transform="translate(80 40)">
+        <!-- bob: hair sits behind the face and falls to the jaw -->
+        <rect x="-15" y="-27" width="30" height="30" rx="13" fill="currentColor" opacity="0.72" />
+        <circle cx="0" cy="-16" r="12.5" fill="currentColor" opacity="0.18" />
+        <circle cx="-4.6" cy="-16.5" r="1.7" fill="currentColor" opacity="0.55" />
+        <circle cx="4.6" cy="-16.5" r="1.7" fill="currentColor" opacity="0.55" />
+        <rect x="-5.5" y="-4" width="11" height="8" rx="3" fill="currentColor" opacity="0.42" />
+        <path d="M-31 44c0-16 13.9-29 31-29s31 13 31 29z" fill="currentColor" opacity="0.42" />
       </g>
     </svg>
   ) : (
-    <svg viewBox="0 0 220 96" class="h-28 w-auto text-foreground" fill="none">
-      <g transform="translate(44 42) scale(0.84)">
-        <circle cx="0" cy="-16" r="12" fill="currentColor" opacity="0.42" />
-        <rect x="-5.5" y="-3" width="11" height="9" rx="3" fill="currentColor" opacity="0.42" />
-        <path d="M-28 44c0-15 12.5-27 28-27s28 12 28 27z" fill="currentColor" opacity="0.3" />
+    <svg viewBox="0 0 240 104" class="h-28 w-auto text-foreground" fill="none">
+      <!-- short crop, narrower shoulders -->
+      <g transform="translate(46 42) scale(0.9)">
+        <path d="M-12.5 -18a12.5 12.5 0 0 1 25 0z" fill="currentColor" opacity="0.62" />
+        <circle cx="0" cy="-16" r="12.5" fill="currentColor" opacity="0.16" />
+        <circle cx="-4.4" cy="-16.5" r="1.6" fill="currentColor" opacity="0.5" />
+        <circle cx="4.4" cy="-16.5" r="1.6" fill="currentColor" opacity="0.5" />
+        <rect x="-5.5" y="-4" width="11" height="8" rx="3" fill="currentColor" opacity="0.38" />
+        <path d="M-26 44c0-14.4 11.6-26 26-26s26 11.6 26 26z" fill="currentColor" opacity="0.38" />
       </g>
-      <g transform="translate(176 42) scale(0.88)">
-        <circle cx="0" cy="-16" r="11.5" fill="currentColor" opacity="0.42" />
-        <rect x="-5.5" y="-3" width="11" height="9" rx="3" fill="currentColor" opacity="0.42" />
-        <path d="M-28 44c0-15 12.5-27 28-27s28 12 28 27z" fill="currentColor" opacity="0.3" />
+
+      <!-- bob, medium build, the subject of the group -->
+      <g transform="translate(120 36)">
+        <rect x="-15" y="-27" width="30" height="30" rx="13" fill="currentColor" opacity="0.72" />
+        <circle cx="0" cy="-16" r="12.5" fill="currentColor" opacity="0.18" />
+        <circle cx="-4.6" cy="-16.5" r="1.8" fill="currentColor" opacity="0.55" />
+        <circle cx="4.6" cy="-16.5" r="1.8" fill="currentColor" opacity="0.55" />
+        <rect x="-5.5" y="-4" width="11" height="8" rx="3" fill="currentColor" opacity="0.46" />
+        <path d="M-31 44c0-16 13.9-29 31-29s31 13 31 29z" fill="currentColor" opacity="0.46" />
       </g>
-      <g transform="translate(110 37) scale(1.06)">
-        <circle cx="0" cy="-16" r="13.5" fill="currentColor" opacity="0.7" />
-        <rect x="-6" y="-2" width="12" height="9" rx="3" fill="currentColor" opacity="0.7" />
-        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29z" fill="currentColor" opacity="0.56" />
-        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.2" />
+
+      <!-- hair tied up, broad shoulders -->
+      <g transform="translate(196 44) scale(1.04)">
+        <circle cx="0" cy="-30" r="5.5" fill="currentColor" opacity="0.62" />
+        <path d="M-12.5 -18a12.5 12.5 0 0 1 25 0z" fill="currentColor" opacity="0.62" />
+        <circle cx="0" cy="-16" r="11.5" fill="currentColor" opacity="0.16" />
+        <circle cx="-4.2" cy="-16.5" r="1.6" fill="currentColor" opacity="0.5" />
+        <circle cx="4.2" cy="-16.5" r="1.6" fill="currentColor" opacity="0.5" />
+        <rect x="-5.5" y="-4" width="11" height="8" rx="3" fill="currentColor" opacity="0.38" />
+        <path d="M-32 44c0-16.6 14.3-30 32-30s32 13.4 32 30z" fill="currentColor" opacity="0.38" />
       </g>
     </svg>
   )}

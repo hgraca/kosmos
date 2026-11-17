@@ -194,6 +194,22 @@ for (const file of files) {
       }
     }
   }
+  if (variant.meta?.colorVisionSafe) {
+    // Colour-vision safety is not only hue: the semantic colours must survive
+    // greyscale, so no two of them may sit at the same luminance.
+    for (const mode of ['light', 'dark']) {
+      const set = variant[mode];
+      for (const [a, b] of [['success', 'danger'], ['warning', 'danger'], ['warning', 'success']]) {
+        const apart = contrast(set[a], set[b]);
+        if (apart < 1.5) {
+          fail(
+            `${name}/${mode}: ${a} and ${b} are only ${apart.toFixed(2)}:1 apart — indistinguishable in greyscale`,
+          );
+        }
+      }
+    }
+  }
+
   variants.push({ name, variant });
 }
 
