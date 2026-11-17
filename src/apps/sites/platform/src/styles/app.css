@@ -1,121 +1,15 @@
 @import "@fontsource-variable/inter";
 @import "tailwindcss";
-@import "./tokens.generated.css";
+@import "@design-system/dist/tokens.css";
+@import "@design-system/theme.css";
 
 @plugin "daisyui" {
   themes: false;
 }
 
-/*
- * The generated tokens are the only source of colour. These mappings give app
- * code semantic utilities (bg-surface, text-foreground, border-border) and feed
- * daisyUI's own variables from the same values, so a component inherits the
- * variant without restating a colour.
- */
-@theme inline {
-  --color-background: var(--background);
-  --color-surface: var(--surface);
-  --color-surface-raised: var(--surface-raised);
-  --color-foreground: var(--foreground);
-  --color-foreground-muted: var(--foreground-muted);
-  --color-muted: var(--surface);
-  --color-muted-foreground: var(--foreground-muted);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary-muted: var(--primary-muted);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
-  --color-danger: var(--danger);
-  --color-danger-foreground: var(--danger-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-
-  /* daisyUI components read these; keep them on the same tokens. */
-  --color-base-100: var(--background);
-  --color-base-200: var(--surface);
-  --color-base-300: var(--surface-raised);
-  --color-base-content: var(--foreground);
-  --color-primary-content: var(--primary-foreground);
-  --color-neutral: var(--surface);
-  --color-neutral-content: var(--foreground);
-  --color-info: var(--accent);
-  --color-info-content: var(--accent-foreground);
-  --color-success-content: var(--success-foreground);
-  --color-warning-content: var(--warning-foreground);
-  --color-error: var(--danger);
-  --color-error-content: var(--danger-foreground);
-}
-
-/* Typography scale from the token contract. */
-@utility text-display {
-  font-size: var(--text-display);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-}
-@utility text-title {
-  font-size: var(--text-title);
-  line-height: 1.2;
-}
-@utility text-body {
-  font-size: var(--text-body);
-  line-height: 1.5;
-}
-@utility text-small {
-  font-size: var(--text-small);
-  line-height: 1.45;
-}
-
-/* Depth is lifted: an offset and a soft blur, never a zero-offset halo. */
-@theme {
-  --shadow-raised: 0 1px 2px oklch(0% 0 0 / 0.06), 0 4px 12px oklch(0% 0 0 / 0.05);
-  --shadow-header: 0 1px 0 oklch(0% 0 0 / 0.05), 0 6px 16px oklch(0% 0 0 / 0.06);
-}
-
-/* keep max under 2.5x min so zoom still scales */
+/* Page-specific scale: the marketing hero, not part of the shared system. */
 @theme {
   --text-hero: clamp(2.25rem, 1.5rem + 2.6vw, 4.25rem);
   --text-hero--line-height: 0.95;
   --text-hero--letter-spacing: -0.03em;
-}
-
-body {
-  line-height: 1.5;
-}
-
-/* Browser surfaces the palette should own. */
-::selection {
-  background: var(--primary-muted);
-  color: var(--foreground);
-}
-
-:root {
-  caret-color: var(--primary);
-  scrollbar-color: var(--border-strong) var(--surface);
-}
-
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
-  border-radius: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-  }
 }

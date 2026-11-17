@@ -493,7 +493,7 @@ esac
 seed_site "${work}/org-${PLATFORM_ORG}" \
     "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${PLATFORM_ORG}/website.git" \
     "${PLATFORM_ORG}" "website" "${PLATFORM_ORG}/website" \
-    "${PLATFORM_DIR}" "src/content/site/index.md" "tokens"
+    "${PLATFORM_DIR}" "src/content/site/index.md" "src/design-system"
 
 # --- 9b. one site per organisation ------------------------------------------
 #

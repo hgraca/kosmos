@@ -34,5 +34,4 @@ src/apps/sites/*/dist
 src/apps/sites/*/.astro
 
 # Generated design tokens — rebuilt by `npm run build`
-tokens/dist/
-src/apps/sites/platform/src/styles/tokens.generated.css
+src/design-system/dist/

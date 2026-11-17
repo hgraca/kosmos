@@ -35,7 +35,8 @@ done
 grep -Fq '@tailwindcss/vite' "$SITE/astro.config.mjs" ||
   fail "Tailwind must be built through the Vite plugin"
 grep -Fq '@import "tailwindcss"' "$CSS" || fail "the stylesheet must import Tailwind"
-grep -Fq 'tokens.generated.css' "$CSS" || fail "the stylesheet must import the generated tokens"
+grep -Fq '@design-system/dist/tokens.css' "$CSS" || fail "the stylesheet must import the generated tokens"
+grep -Fq '@design-system/theme.css' "$CSS" || fail "the stylesheet must import the shared theme layer"
 grep -Fq 'themes: false' "$CSS" ||
   fail "daisyUI must not ship its own palettes: the tokens own the colour"
 
