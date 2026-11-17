@@ -12,7 +12,13 @@ primaryCta:
 secondaryCta:
   label: Why Kosmos
   href: "#commitments"
-stack: Kubernetes · Nextcloud · Forgejo · Keycloak · Traefik · Garage
+stack:
+  - name: Kubernetes
+  - name: Nextcloud
+  - name: Forgejo
+  - name: Keycloak
+  - name: Traefik
+  - name: Garage
 assurances:
   - text: Hosted in Europe
   - text: GDPR by design

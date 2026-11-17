@@ -7,6 +7,7 @@ import { frontmatter } from '../content/site/index.md';
 const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
 const section = 'py-10 sm:py-14';
 const card = 'rounded-lg bg-background p-5 ring-1 ring-border';
+const cardQuiet = 'rounded-lg bg-surface p-5 ring-1 ring-border';
 const reach =
   'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground';
 ---
@@ -86,7 +87,11 @@ const reach =
           <span class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">
             Built on
           </span>
-          <p class="text-sm text-foreground-muted">{frontmatter.stack}</p>
+          <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-foreground-muted">
+            {frontmatter.stack.map((item) => (
+              <li>{item.name}</li>
+            ))}
+          </ul>
         </div>
       </div>
     </section>
@@ -114,7 +119,7 @@ const reach =
 
         <ul class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {frontmatter.suite.products.map((product) => (
-            <li class={card}>
+            <li class:list={[product.live ? card : cardQuiet]}>
               <AppWindow label={product.name} variant={product.variant} accent={product.accent} />
               <h3 class="mt-4 font-medium tracking-tight">{product.name}</h3>
               <p

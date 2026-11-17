@@ -41,7 +41,10 @@ collections:
             fields:
               - { name: label, label: Label, widget: string }
               - { name: href, label: Link, widget: string }
-          - { name: stack, label: Built-on line, widget: string }
+          - name: stack
+            label: Built on
+            widget: list
+            field: { name: name, label: Name, widget: string }
           - name: assurances
             label: Assurances
             widget: list
