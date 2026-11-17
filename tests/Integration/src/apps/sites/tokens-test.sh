@@ -33,7 +33,7 @@ node "$BUILD" --check || fail "a variant fails validation or WCAG AA"
 
 echo "      - checking the variants stay recognisably different"
 mapfile -t names < <(ls "$VARIANTS"/*.json | xargs -n1 basename | sed 's/\.json$//')
-[ "${#names[@]}" -ge 1 ] || fail "no variants found"
+[ "${#names[@]}" -ge 3 ] || fail "expected three variants, found ${#names[@]}"
 if [ "${#names[@]}" -gt 1 ]; then
   primaries=""
   for n in "${names[@]}"; do
