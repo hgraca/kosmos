@@ -273,9 +273,11 @@ with a backdrop blur and a header shadow, sticky above 640px.
 ### Audience figure
 
 The two audience cards answer "who is this for", so they show people rather than a
-product surface: one figure for a single account, three overlapping figures for a
-group. They are drawn in one stroke weight from the foreground tokens — no
-illustration, no photography, and nothing else on the page is figurative.
+product surface: one bust for a single account, three for a group. They are filled
+silhouettes rather than outlines — a solid head and shoulders over a soft body,
+with the group's outer figures stepped back in tone so the centre one is the
+subject. No illustration, no photography, and nothing else on the page is
+figurative.
 
 ### Product mock
 

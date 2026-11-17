@@ -1,6 +1,7 @@
 ---
 // The audience cards answer "who is this for", so they show people rather than a
-// product surface: one figure for a single account, a group for an organisation.
+// product surface: one bust for a single account, three for a group. Filled, not
+// outlined, so each figure carries weight at card size.
 interface Props {
   variant?: 'one' | 'group';
 }
@@ -10,40 +11,34 @@ const { variant = 'one' } = Astro.props;
 
 <div
   aria-hidden="true"
-  class="flex min-h-32 items-center justify-center overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border"
+  class="flex min-h-36 items-center justify-center overflow-hidden rounded-lg bg-surface-raised ring-1 ring-border"
 >
   {variant === 'one' ? (
-    <svg
-      viewBox="0 0 120 72"
-      class="h-20 w-auto text-foreground"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2.4"
-      stroke-linecap="round"
-    >
-      <circle cx="60" cy="24" r="11" />
-      <path d="M38 60c0-12.2 9.8-22 22-22s22 9.8 22 22" />
+    <svg viewBox="0 0 120 96" class="h-28 w-auto text-foreground" fill="none">
+      <g transform="translate(60 40) scale(1.15)">
+        <circle cx="0" cy="-16" r="13" fill="currentColor" opacity="0.66" />
+        <rect x="-6" y="-2" width="12" height="9" rx="3" fill="currentColor" opacity="0.66" />
+        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29z" fill="currentColor" opacity="0.5" />
+        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29" fill="none" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.2" />
+      </g>
     </svg>
   ) : (
-    <svg
-      viewBox="0 0 168 72"
-      class="h-20 w-auto"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2.2"
-      stroke-linecap="round"
-    >
-      <g class="text-foreground-muted" opacity="0.55">
-        <circle cx="34" cy="30" r="8" />
-        <path d="M18 60c0-8.8 7.2-16 16-16s16 7.2 16 16" />
+    <svg viewBox="0 0 220 96" class="h-28 w-auto text-foreground" fill="none">
+      <g transform="translate(44 42) scale(0.84)">
+        <circle cx="0" cy="-16" r="12" fill="currentColor" opacity="0.42" />
+        <rect x="-5.5" y="-3" width="11" height="9" rx="3" fill="currentColor" opacity="0.42" />
+        <path d="M-28 44c0-15 12.5-27 28-27s28 12 28 27z" fill="currentColor" opacity="0.3" />
       </g>
-      <g class="text-foreground-muted" opacity="0.55">
-        <circle cx="134" cy="30" r="8" />
-        <path d="M118 60c0-8.8 7.2-16 16-16s16 7.2 16 16" />
+      <g transform="translate(176 42) scale(0.88)">
+        <circle cx="0" cy="-16" r="11.5" fill="currentColor" opacity="0.42" />
+        <rect x="-5.5" y="-3" width="11" height="9" rx="3" fill="currentColor" opacity="0.42" />
+        <path d="M-28 44c0-15 12.5-27 28-27s28 12 28 27z" fill="currentColor" opacity="0.3" />
       </g>
-      <g class="text-foreground">
-        <circle cx="84" cy="26" r="9.5" />
-        <path d="M65 60c0-10.5 8.5-19 19-19s19 8.5 19 19" />
+      <g transform="translate(110 37) scale(1.06)">
+        <circle cx="0" cy="-16" r="13.5" fill="currentColor" opacity="0.7" />
+        <rect x="-6" y="-2" width="12" height="9" rx="3" fill="currentColor" opacity="0.7" />
+        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29z" fill="currentColor" opacity="0.56" />
+        <path d="M-30 44c0-16 13.4-29 30-29s30 13 30 29" fill="none" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.2" />
       </g>
     </svg>
   )}
