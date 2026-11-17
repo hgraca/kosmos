@@ -87,6 +87,17 @@ body {
   line-height: 1.5;
 }
 
+/* Browser surfaces the palette should own. */
+::selection {
+  background: var(--primary-muted);
+  color: var(--foreground);
+}
+
+:root {
+  caret-color: var(--primary);
+  scrollbar-color: var(--border-strong) var(--surface);
+}
+
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 3px;

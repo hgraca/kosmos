@@ -12,24 +12,26 @@ const modes = [
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
 ];
-const chip =
-  'rounded-sm border border-border px-2 py-1 font-mono text-[0.6rem] uppercase tracking-widest text-foreground-muted transition-colors hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary-muted aria-pressed:text-foreground';
+
+// Segments carry state, so the rail pays for one border instead of seven.
+const segment =
+  'rounded-sm px-2 py-1 font-mono text-[0.65rem] uppercase tracking-[0.1em] text-foreground-muted transition-colors hover:text-foreground aria-pressed:bg-surface-raised aria-pressed:text-foreground aria-pressed:shadow-sm';
 ---
 
 <div
   data-theme-picker
   role="group"
   aria-label="Design variant"
-  class="flex items-center gap-1.5"
+  class="inline-flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface p-0.5"
 >
   {variants.map((variant) => (
-    <button type="button" data-variant={variant.id} aria-pressed="false" class={chip}>
+    <button type="button" data-variant={variant.id} aria-pressed="false" class={segment}>
       {variant.label}
     </button>
   ))}
-  <span aria-hidden="true" class="mx-1 h-4 w-px bg-border"></span>
+  <span aria-hidden="true" class="mx-1 hidden h-4 w-px shrink-0 bg-border sm:block"></span>
   {modes.map((mode) => (
-    <button type="button" data-mode={mode.id} aria-pressed="false" class={chip}>
+    <button type="button" data-mode={mode.id} aria-pressed="false" class={segment}>
       {mode.label}
     </button>
   ))}
