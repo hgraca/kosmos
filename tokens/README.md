@@ -71,20 +71,26 @@ by the integration test.
 
 The generated CSS keys off two attributes on `<html>`:
 
-| Attribute     | Values                    |
-| ------------- | ------------------------- |
-| `data-kosmos` | `slate`, `zinc`, `nord`   |
-| `data-mode`   | `light` (default), `dark` |
+| Attribute     | Values                                      |
+| ------------- | ------------------------------------------- |
+| `data-kosmos` | `slate`, `zinc`, `nord`, `dracula`, `night` |
+| `data-mode`   | `light` (default), `dark`                   |
 
 With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
 
 ## Variants
 
-| Variant   | Personality                        | Reach for it when                               |
-| --------- | ---------------------------------- | ----------------------------------------------- |
-| **Slate** | Calm, institutional, dependable    | the general public-facing identity              |
-| **Zinc**  | Contemporary, neutral, product-led | Kosmos should read as a modern software product |
-| **Nord**  | Technical, cool, focused           | git hosting, infrastructure, developer tooling  |
+| Variant     | Personality                            | Reach for it when                               |
+| ----------- | -------------------------------------- | ----------------------------------------------- |
+| **Slate**   | Calm, institutional, dependable        | the general public-facing identity              |
+| **Zinc**    | Contemporary, neutral, product-led     | Kosmos should read as a modern software product |
+| **Nord**    | Technical, cool, focused               | git hosting, infrastructure, developer tooling  |
+| **Dracula** | The original magenta-on-purple palette | comparison only                                 |
+| **Night**   | The original navy-and-cyan palette     | comparison only                                 |
+
+Dracula and Night predate this system and were dark-only. Their `dark` set is
+faithful to the palette they replaced; their `light` set is derived so the
+contract holds and every variant can be compared in both modes.
 
 ## Adding a variant
 
