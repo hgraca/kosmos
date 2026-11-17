@@ -47,29 +47,29 @@ const TOKENS = [
   'chart-3',
 ];
 
-/** [text, background, minimum ratio] — body text and controls need 4.5. */
+/** [foreground, background, kind] — `text` needs AA, `line` needs non-text AA. */
 const PAIRS = [
-  ['foreground', 'background', 4.5],
-  ['foreground', 'surface', 4.5],
-  ['foreground', 'surface-raised', 4.5],
-  ['foreground-muted', 'background', 4.5],
-  ['foreground-muted', 'surface', 4.5],
-  ['foreground-muted', 'surface-raised', 4.5],
-  ['primary', 'background', 4.5],
-  ['primary', 'surface', 4.5],
-  ['primary-foreground', 'primary', 4.5],
-  ['accent-foreground', 'accent', 4.5],
-  ['success', 'background', 4.5],
-  ['success-foreground', 'success', 4.5],
-  ['warning-foreground', 'warning', 4.5],
-  ['danger', 'background', 4.5],
-  ['danger-foreground', 'danger', 4.5],
-  ['sidebar-foreground', 'sidebar', 4.5],
+  ['foreground', 'background', 'text'],
+  ['foreground', 'surface', 'text'],
+  ['foreground', 'surface-raised', 'text'],
+  ['foreground-muted', 'background', 'text'],
+  ['foreground-muted', 'surface', 'text'],
+  ['foreground-muted', 'surface-raised', 'text'],
+  ['primary', 'background', 'text'],
+  ['primary', 'surface', 'text'],
+  ['primary-foreground', 'primary', 'text'],
+  ['accent-foreground', 'accent', 'text'],
+  ['success', 'background', 'text'],
+  ['success-foreground', 'success', 'text'],
+  ['warning-foreground', 'warning', 'text'],
+  ['danger', 'background', 'text'],
+  ['danger-foreground', 'danger', 'text'],
+  ['sidebar-foreground', 'sidebar', 'text'],
   // Non-text contrast for boundaries and focus rings.
-  ['border-strong', 'background', 3],
-  ['border-strong', 'surface', 3],
-  ['ring', 'background', 3],
-  ['ring', 'surface', 3],
+  ['border-strong', 'background', 'line'],
+  ['border-strong', 'surface', 'line'],
+  ['ring', 'background', 'line'],
+  ['ring', 'surface', 'line'],
 ];
 
 const fail = (message) => {
@@ -179,8 +179,13 @@ for (const file of files) {
     const extra = Object.keys(set).filter((t) => !TOKENS.includes(t));
     if (extra.length) console.warn(`WARN: ${name}/${mode}: unused token(s) ${extra.join(', ')}`);
 
-    for (const [fg, bg, min] of PAIRS) {
+    // A high-contrast variant promises AAA for text and stronger boundaries.
+    const MIN = variant.meta?.highContrast ? 7 : 4.5;
+    const MIN_LINE = variant.meta?.highContrast ? 4.5 : 3;
+
+    for (const [fg, bg, kind] of PAIRS) {
       if (!set[fg] || !set[bg]) continue;
+      const min = kind === 'line' ? MIN_LINE : MIN;
       let ratio;
       try {
         ratio = contrast(set[fg], set[bg]);

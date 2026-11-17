@@ -73,7 +73,7 @@ The generated CSS keys off two attributes on `<html>`:
 
 | Attribute     | Values                                      |
 | ------------- | ------------------------------------------- |
-| `data-kosmos` | `slate`, `zinc`, `nord`, `dracula`, `night`, `safe` |
+| `data-kosmos` | `slate`, `zinc`, `nord`, `dracula`, `night`, `safe`, `contrast` |
 | `data-mode`   | `light` (default), `dark`                   |
 
 With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
@@ -87,6 +87,10 @@ With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
 | **Nord**    | Technical, cool, focused               | git hosting, infrastructure, developer tooling  |
 | **Dracula** | The original magenta-on-purple palette | comparison only                                 |
 | **Night**   | The original navy-and-cyan palette     | comparison only                                 |
+
+**Contrast** carries `highContrast: true`, which raises the generator's floor:
+text pairs must reach **7:1** (WCAG AAA) and boundaries 4.5:1, instead of 4.5 and
+3. It measures 20.3:1 for body text and 4.85:1 for hairlines in light mode.
 
 **Safe** carries `colorVisionSafe: true`, which makes the generator enforce a
 property the other variants do not claim: `success`, `warning` and `danger` must
