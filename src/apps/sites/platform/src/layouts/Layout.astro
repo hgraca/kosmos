@@ -13,11 +13,16 @@ const { title, description } = Astro.props;
 <html lang="en" data-kosmos="slate" data-mode="light">
   <head>
     <script is:inline>
-      // Apply the visitor's saved variant and mode before anything paints.
+      // Apply the saved choice before paint. `auto` uses the last resolved mode
+      // here; the runtime below recomputes it against the sun once it loads.
       try {
         var saved = JSON.parse(localStorage.getItem('kosmos-theme') || '{}');
-        if (saved.variant) document.documentElement.dataset.kosmos = saved.variant;
-        if (saved.mode) document.documentElement.dataset.mode = saved.mode;
+        var root = document.documentElement;
+        if (saved.variant) root.dataset.kosmos = saved.variant;
+        if (saved.mode) {
+          root.dataset.modeChoice = saved.mode;
+          root.dataset.mode = saved.mode === 'auto' ? saved.resolved || 'light' : saved.mode;
+        }
       } catch (e) {}
     </script>
     <meta charset="utf-8" />
@@ -35,5 +40,9 @@ const { title, description } = Astro.props;
       Skip to content
     </a>
     <slot />
+    <script>
+      import { initTheme } from '@design-system/js/theme.js';
+      initTheme();
+    </script>
   </body>
 </html>

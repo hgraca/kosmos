@@ -13,6 +13,7 @@ const variants = [
 const modes = [
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
+  { id: 'auto', label: 'Auto' },
 ];
 
 // Segments carry state, so the rail pays for one border instead of seven.
@@ -31,7 +32,7 @@ const segment =
       {variant.label}
     </button>
   ))}
-  <span aria-hidden="true" class="mx-0.5 hidden h-3 w-px shrink-0 bg-border sm:block"></span>
+  <span aria-hidden="true" class="mx-1.5 hidden h-4 w-px shrink-0 bg-border-strong sm:block"></span>
   {modes.map((mode) => (
     <button type="button" data-mode={mode.id} aria-pressed="false" class={segment}>
       {mode.label}
@@ -39,39 +40,3 @@ const segment =
   ))}
 </div>
 
-<script is:inline>
-  (function () {
-    var root = document.documentElement;
-    var picker = document.querySelector('[data-theme-picker]');
-    if (!picker) return;
-
-    function sync() {
-      picker.querySelectorAll('[data-variant]').forEach(function (button) {
-        button.setAttribute('aria-pressed', String(button.dataset.variant === root.dataset.kosmos));
-      });
-      picker.querySelectorAll('[data-mode]').forEach(function (button) {
-        button.setAttribute('aria-pressed', String(button.dataset.mode === root.dataset.mode));
-      });
-    }
-
-    function remember() {
-      try {
-        localStorage.setItem(
-          'kosmos-theme',
-          JSON.stringify({ variant: root.dataset.kosmos, mode: root.dataset.mode }),
-        );
-      } catch (error) {}
-    }
-
-    picker.addEventListener('click', function (event) {
-      var button = event.target.closest('button');
-      if (!button) return;
-      if (button.dataset.variant) root.dataset.kosmos = button.dataset.variant;
-      if (button.dataset.mode) root.dataset.mode = button.dataset.mode;
-      sync();
-      remember();
-    });
-
-    sync();
-  })();
-</script>

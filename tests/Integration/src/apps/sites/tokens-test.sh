@@ -89,6 +89,12 @@ grep -q "@design-system/components/atoms/AudienceMock" "$APP/src/pages/index.ast
 grep -q "@design-system/components/molecules/AppWindow" "$APP/src/pages/index.astro" ||
   fail "the page must import components from the design system"
 
+echo "      - checking the system scans its own components"
+# Tailwind scans from the application directory, so without this the classes used
+# only inside design-system components are missing from a production build.
+grep -q '@source "../components"' "$THEME" ||
+  fail "theme.css must declare the system's components as a Tailwind source"
+
 echo "      - checking application code uses semantic tokens, not palette classes"
 if grep -rqE 'base-(100|200|300|content)' \
   "$APP/src/pages" "$APP/src/components" "$APP/src/layouts"; then

@@ -15,6 +15,13 @@
  * Semantic utilities (bg-surface, text-foreground, border-border, …) plus the
  * variables daisyUI components read, all pointing at the same tokens.
  */
+/*
+ * Tailwind scans from the application's directory, so the classes used only
+ * inside this system's own components are declared here — relative to this file,
+ * which is why it works in the repo and in a seeded site alike.
+ */
+@source "../components";
+
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
