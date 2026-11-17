@@ -105,6 +105,17 @@ TLS. Per-user sites need a wildcard name, which `/etc/hosts` cannot express, so
 host DNS goes through the packaged dnsmasq — `scripts/install-host-dns.sh`
 installs it and `make host-dns-check` verifies it.
 
+### The cluster's subnet
+
+The cluster brings its own Docker network, and Docker hands networks out of
+`172.16/12` by default — the same range most VPNs use. A bridge that lands on a
+VPN subnet makes `dev br-…` win over the VPN route, and every host behind it goes
+unreachable, in unrelated projects too. So the cluster is pinned to `198.18.0.0/16`
+(`K3D_SUBNET`, reserved for benchmarking and unused in practice) and `make up`
+runs `scripts/check-subnet.sh` first, which refuses any subnet this host already
+routes somewhere other than a gateway. Set `K3D_SUBNET` to move it; the check runs
+on creation, so change it before `make up`, not after.
+
 ## In-cluster DNS
 
 Pods cannot use the host's `/etc/hosts`, so during `make apply`

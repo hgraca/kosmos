@@ -30,6 +30,11 @@ KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 K3D_CLUSTER ?= kosmos
 K3D_API_HOST ?= 127.0.0.2
 K3D_API_PORT ?= 6443
+# The cluster's Docker network. Kept out of Docker's default 172.16/12 pool on
+# purpose: that is where most VPNs live, and a bridge landing on a VPN subnet
+# makes the VPN's hosts unreachable. 198.18.0.0/15 is reserved for benchmarking,
+# so it collides with nothing in practice; override it if it ever does.
+K3D_SUBNET ?= 198.18.0.0/16
 
 reset: purge up apply seed test creds
 
@@ -42,7 +47,9 @@ up:
 		# a duplicate add is refused and harmless. \
 		k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_API_HOST):2222:22@loadbalancer" >/dev/null 2>&1 || true; \
 	else \
+		bash scripts/check-subnet.sh "$(K3D_SUBNET)" || exit 1; \
 		k3d cluster create "$(K3D_CLUSTER)" \
+			--subnet "$(K3D_SUBNET)" \
 			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \
 			--port "$(K3D_API_HOST):80:80@loadbalancer" \
 			--port "$(K3D_API_HOST):443:443@loadbalancer" \
