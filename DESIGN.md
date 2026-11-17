@@ -42,6 +42,21 @@ typography:
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.45
+  mock-sm:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "0.45rem"
+    fontWeight: 400
+    lineHeight: 1.3
+  mock:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "0.5rem"
+    fontWeight: 400
+    lineHeight: 1.3
+  mock-lg:
+    fontFamily: "Inter Variable, system-ui, sans-serif"
+    fontSize: "0.6rem"
+    fontWeight: 500
+    lineHeight: 1.3
   label:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "0.75rem"
@@ -182,6 +197,11 @@ decoration.
   lines only.
 
 ### Named Rules
+
+**The Mock Scale Rule.** Three steps exist below body — 0.45, 0.5 and 0.6rem —
+and only the product mocks may use them. They render a real interface at thumbnail
+size, where the body ramp would not fit; nothing else on a page may reach below
+`small`.
 
 **The Two Faces Rule.** Sans for everything a person reads; mono for everything a
 machine would print. Mono as a mood is not permitted.

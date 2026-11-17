@@ -1,7 +1,7 @@
 ---
 // A product mock built from real markup, not an illustration: each one follows
 // the structure of the application it stands for, at thumbnail scale.
-import MockIcon from './MockIcon.astro';
+import { MockIcon } from '../../atoms/MockIcon';
 
 interface Props {
   label: string;
@@ -62,7 +62,7 @@ const secrets = [
     <span class="size-1.5 rounded-full bg-foreground/20"></span>
     <span class="size-1.5 rounded-full bg-foreground/20"></span>
     <span class="size-1.5 rounded-full bg-foreground/20"></span>
-    <span class="ml-1.5 min-w-0 flex-1 truncate rounded-sm bg-foreground/8 px-1.5 py-0.5 font-mono text-[0.55rem] text-foreground-muted">
+    <span class="ml-1.5 min-w-0 flex-1 truncate rounded-sm bg-foreground/8 px-1.5 py-0.5 font-mono text-[0.5rem] text-foreground-muted">
       {label}
     </span>
   </div>
@@ -167,7 +167,7 @@ const secrets = [
     {variant === 'office' && (
       <div class="space-y-1.5">
         <div class={`${row} justify-between border-b border-border pb-1`}>
-          <span class="text-[0.55rem] font-semibold">Migration plan</span>
+          <span class="text-[0.5rem] font-semibold">Migration plan</span>
           <span class="text-[0.45rem] text-foreground-muted">Saved</span>
         </div>
         <div class={row}>
@@ -176,11 +176,11 @@ const secrets = [
           ))}
         </div>
         <div class="rounded-sm border border-border bg-background p-2">
-          <p class="text-[0.55rem] font-semibold leading-tight">Migration plan</p>
-          <p class="mt-1 text-[0.48rem] leading-snug text-foreground-muted">
+          <p class="text-[0.5rem] font-semibold leading-tight">Migration plan</p>
+          <p class="mt-1 text-[0.45rem] leading-snug text-foreground-muted">
             Week 1 — connect and import mail, calendars and files.
           </p>
-          <p class="mt-1 text-[0.48rem] leading-snug text-foreground-muted">
+          <p class="mt-1 text-[0.45rem] leading-snug text-foreground-muted">
             Week 2 — run both systems until you are ready.
           </p>
           <div class="mt-1.5 space-y-1">
@@ -194,25 +194,25 @@ const secrets = [
     {variant === 'identity' && (
       <div class="flex flex-col items-center gap-1.5 py-1">
         <span class={`inline-block size-6 rounded-full ${tone.soft}`}></span>
-        <p class="text-[0.55rem] font-semibold leading-tight">Sign in to Kosmos</p>
+        <p class="text-[0.5rem] font-semibold leading-tight">Sign in to Kosmos</p>
         <div class="w-full space-y-1">
-          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.48rem] text-foreground-muted">
+          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.45rem] text-foreground-muted">
             you@kosmos.local
           </div>
-          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.48rem] tracking-[0.18em] text-foreground-muted">
+          <div class="rounded-sm border border-border-strong bg-background px-1.5 py-1 text-[0.45rem] tracking-[0.18em] text-foreground-muted">
             ••••••••
           </div>
           <div class="rounded-sm bg-primary py-1 text-center text-[0.5rem] font-medium text-primary-foreground">
             Continue
           </div>
         </div>
-        <p class="text-[0.42rem] text-foreground-muted">One account for every service</p>
+        <p class="text-[0.45rem] text-foreground-muted">One account for every service</p>
       </div>
     )}
 
     {variant === 'web' && (
       <div class="space-y-2">
-        <div class="flex items-center justify-between text-[0.52rem]">
+        <div class="flex items-center justify-between text-[0.5rem]">
           <span class="font-semibold">Kosmos</span>
           <span class="flex gap-2 text-foreground-muted">
             <span>Home</span><span>Updates</span><span>Contact</span>
@@ -256,13 +256,13 @@ const secrets = [
               <MockIcon name="app" class="size-2.5 shrink-0 text-foreground-muted" />
               <span class="truncate text-[0.5rem] font-medium">{app.name}</span>
             </span>
-            <span class={`${row} shrink-0 gap-1 text-[0.42rem] text-foreground-muted`}>
+            <span class={`${row} shrink-0 gap-1 text-[0.45rem] text-foreground-muted`}>
               <span class={`size-1.5 rounded-full ${app.live ? 'bg-success' : 'bg-foreground/25'}`}></span>
               {app.state}
             </span>
           </div>
         ))}
-        <p class="text-[0.42rem] text-foreground-muted">3 applications · 2 environments</p>
+        <p class="text-[0.45rem] text-foreground-muted">3 applications · 2 environments</p>
       </div>
     )}
 
@@ -278,10 +278,10 @@ const secrets = [
         {secrets.map((secret) => (
           <div class={`${row} justify-between border-b border-border py-1`}>
             <span class="min-w-0 flex-1 truncate font-mono text-[0.45rem]">{secret.key}</span>
-            <span class="shrink-0 text-[0.42rem] text-foreground-muted">{secret.mount}</span>
+            <span class="shrink-0 text-[0.45rem] text-foreground-muted">{secret.mount}</span>
           </div>
         ))}
-        <p class="text-[0.42rem] text-foreground-muted">Versioned · sealed · audited</p>
+        <p class="text-[0.45rem] text-foreground-muted">Versioned · sealed · audited</p>
       </div>
     )}
   </div>

@@ -1,26 +1,54 @@
 # Kosmos design system
 
 Every reusable design definition for Kosmos web applications lives here, once.
-Applications **import it in place** — a token, a colour and the theme layer are
-never copied into an app's tree.
+Applications **import it in place** — a token, a colour, a component — through one
+`@design-system` alias. Nothing is copied into an app's own tree.
 
 ```
 src/design-system/
-  kosmos.tokens.json     the contract: meta, typography, radius, spacing
-  variants/<variant>.json  one file per variant, light + dark
-  build.mjs              generator and accessibility gate
-  theme.css              the application-facing layer (semantic utilities)
-  dist/                  generated CSS (gitignored)
+  tokens/
+    kosmos.tokens.json     the contract: meta, typography, radius, spacing
+    variants/<variant>.json  one file per variant, light + dark
+  css/
+    theme.css              the application-facing layer (semantic utilities)
+  components/
+    atoms/<Name>/          single-purpose, no composition
+    molecules/<Name>/      a small group of atoms working as one unit
+  build.mjs                generator and accessibility gate
+  dist/                    generated CSS (gitignored)
 ```
+
+## The tiers
+
+The components follow atomic design, and are placed at the **lowest tier that
+fits**. Composition runs downward only: a molecule may import an atom, never the
+reverse. Each component owns a directory with its markup and a barrel:
+
+| Tier     | Component      | Why that tier                                               |
+| -------- | -------------- | ----------------------------------------------------------- |
+| atom     | `MockIcon`     | one drawn icon, no composition                              |
+| atom     | `AudienceMock` | a single self-contained figure                              |
+| molecule | `AppWindow`    | composes `MockIcon` with window chrome and a product layout |
+| molecule | `ThemePicker`  | a rail of buttons that switches variant and mode            |
+
+Page-level composition stays in the application — `src/pages/index.astro` is the
+page tier, and the document shell (`Layout.astro`) is a template that belongs to
+the app rather than the system. The system holds what another Kosmos application
+would want unchanged; anything that encodes this site's content does not belong.
+
+Component tests and stories are not colocated yet: there is no component test
+harness here, and the system's own guarantees are enforced by `build.mjs` and the
+token test instead. Add them when a harness exists rather than shipping empty
+files.
 
 ## What each part owns
 
-| File                 | Owns                                                                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, colour space                                                                                                                                   |
-| `variants/*.json`    | the 26 semantic tokens, per variant, in `light` and `dark`                                                                                                                                                        |
-| `build.mjs`          | validation and CSS generation; refuses to emit a palette that fails its gate                                                                                                                                      |
-| `theme.css`          | the mapping from tokens to semantic utilities (`bg-surface`, `text-foreground-muted`, `border-border`), the variables daisyUI components read, and the browser surfaces (selection, caret, scrollbar, focus ring) |
+| Path                        | Owns                                                                                                                                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tokens/kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, colour space                                                                                                                                   |
+| `tokens/variants/*.json`    | the 26 semantic tokens, per variant, in `light` and `dark`                                                                                                                                                        |
+| `build.mjs`                 | validation and CSS generation; refuses to emit a palette that fails its gate                                                                                                                                      |
+| `css/theme.css`             | the mapping from tokens to semantic utilities (`bg-surface`, `text-foreground-muted`, `border-border`), the variables daisyUI components read, and the browser surfaces (selection, caret, scrollbar, focus ring) |
 
 Nothing in `theme.css` names a colour: it reads the custom properties the
 generator emits, which is why one stylesheet serves every variant.
@@ -67,8 +95,8 @@ Two variants raise those floors through their metadata:
 
 ## Consuming it from an application
 
-One alias, two imports. The alias is resolved by walking up for
-`src/design-system` (or `design-system`), so the same specifier works in the
+One alias, then import whatever you need. The alias is resolved by walking up for
+`src/design-system` (or `design-system`), so the same specifiers work in the
 Kosmos repository and in a seeded site repository.
 
 ```js
@@ -84,13 +112,20 @@ export default defineConfig({
 /* src/styles/app.css */
 @import "tailwindcss";
 @import "@design-system/dist/tokens.css"; /* generated: one block per variant */
-@import "@design-system/theme.css"; /* shared mapping + base layer */
+@import "@design-system/css/theme.css"; /* shared mapping + base layer */
 ```
 
-Then use semantic utilities only — `bg-background`, `bg-surface`,
-`text-foreground`, `text-foreground-muted`, `border-border`,
-`bg-primary text-primary-foreground`, `ring-ring`. Raw palette classes
-(`bg-base-*`, `text-base-content`) are rejected by the integration test.
+```astro
+---
+import { AppWindow } from '@design-system/components/molecules/AppWindow';
+import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
+---
+```
+
+Use semantic utilities only — `bg-background`, `bg-surface`, `text-foreground`,
+`text-foreground-muted`, `border-border`, `bg-primary text-primary-foreground`,
+`ring-ring`. Raw palette classes (`bg-base-*`, `text-base-content`) are rejected
+by the integration test.
 
 The generated CSS keys off two attributes on `<html>`:
 
@@ -123,9 +158,22 @@ deuteranope — which is exactly what Safe exists to fix.
 
 ## Adding a variant
 
-1. Copy a file in `variants/`, change `meta.variant` and the values.
+1. Copy a file in `tokens/variants/`, change `meta.variant` and the values.
 2. Run `node src/design-system/build.mjs --check` and fix anything it reports.
 3. Offer it in whichever application exposes a picker.
+
+## Adding a component
+
+Put it at the lowest tier that fits, in its own directory with a barrel:
+
+```
+components/atoms/StatusDot/
+  StatusDot.astro
+  index.ts          export { default as StatusDot } from './StatusDot.astro';
+```
+
+A molecule importing an atom is the intended direction; the reverse is a review
+catch, because the compiler will not stop it.
 
 ## Removing a variant
 

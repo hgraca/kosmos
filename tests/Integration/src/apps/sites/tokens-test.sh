@@ -13,10 +13,10 @@ fail() {
 echo "    - validating the design system"
 
 DS="src/design-system"
-CONTRACT="$DS/kosmos.tokens.json"
-VARIANTS="$DS/variants"
+CONTRACT="$DS/tokens/kosmos.tokens.json"
+VARIANTS="$DS/tokens/variants"
 BUILD="$DS/build.mjs"
-THEME="$DS/theme.css"
+THEME="$DS/css/theme.css"
 APP="src/apps/sites/platform"
 
 for f in "$CONTRACT" "$BUILD" "$THEME" "$APP/src/styles/app.css" "$APP/astro.config.mjs" "$APP/package.json"; do
@@ -54,7 +54,7 @@ fi
 echo "      - checking the app consumes the design system in place"
 grep -q '@design-system/dist/tokens.css' "$APP/src/styles/app.css" ||
   fail "app.css must import the generated tokens by specifier"
-grep -q '@design-system/theme.css' "$APP/src/styles/app.css" ||
+grep -q '@design-system/css/theme.css' "$APP/src/styles/app.css" ||
   fail "app.css must import the shared theme layer by specifier"
 grep -q "'@design-system'" "$APP/astro.config.mjs" ||
   fail "the app must alias the design system rather than copy it"
@@ -67,6 +67,27 @@ node -e "
     if (!found || !found.endsWith('src/design-system')) { console.error('resolver found: ' + found); process.exit(1); }
   });
 " || fail "the resolver must find src/design-system"
+
+echo "      - checking the component tiers are structured and colocated"
+for tier in atoms molecules; do
+  [ -d "$DS/components/$tier" ] || fail "missing components/$tier"
+done
+components_found=0
+for dir in "$DS"/components/*/*/; do
+  [ -d "$dir" ] || continue
+  name="$(basename "$dir")"
+  components_found=$((components_found + 1))
+  [ -f "$dir/$name.astro" ] || fail "$name must colocate its .astro file"
+  [ -f "$dir/index.ts" ] || fail "$name must carry a barrel index"
+done
+[ "$components_found" -ge 2 ] || fail "expected the design system to own components"
+if grep -qE "import .*from '\.\./\.\./molecules" "$DS/components/atoms/"*.astro 2>/dev/null; then
+  fail "an atom must not import a molecule: compose downward only"
+fi
+grep -q "@design-system/components/atoms/AudienceMock" "$APP/src/pages/index.astro" ||
+  fail "the page must import components from the design system"
+grep -q "@design-system/components/molecules/AppWindow" "$APP/src/pages/index.astro" ||
+  fail "the page must import components from the design system"
 
 echo "      - checking application code uses semantic tokens, not palette classes"
 if grep -rqE 'base-(100|200|300|content)' \

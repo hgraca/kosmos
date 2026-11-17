@@ -16,7 +16,7 @@ export function findDesignSystem(startDir) {
   for (;;) {
     for (const candidate of CANDIDATES) {
       const root = join(dir, candidate);
-      if (existsSync(join(root, 'kosmos.tokens.json'))) return root;
+      if (existsSync(join(root, 'tokens', 'kosmos.tokens.json'))) return root;
     }
     const parent = dirname(dir);
     if (parent === dir) return null;

@@ -1,7 +1,7 @@
 @import "@fontsource-variable/inter";
 @import "tailwindcss";
 @import "@design-system/dist/tokens.css";
-@import "@design-system/theme.css";
+@import "@design-system/css/theme.css";
 
 @plugin "daisyui" {
   themes: false;
