@@ -60,11 +60,24 @@ up:
 	fi
 	k3d kubeconfig get "$(K3D_CLUSTER)" > .kube/config
 	chmod 600 .kube/config
-	$(MAKE) .ensure-kosmos-namespace
 	@printf "Waiting for Kubernetes API and core services...\n"
-	for i in {1..60}; do kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 && break; sleep 2; done
-	kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1 || (printf "K3d API did not become ready in time\n"; exit 1)
+	# On a cold start the load balancer can exit while k3s is still initialising,
+	# leaving no API endpoint. A second helper start brings it back — measured at
+	# ~6s from the restart to a reachable API.
+	@ready=0; for attempt in 1 2 3; do \
+	  for i in $$(seq 1 30); do \
+	    if kubectl --kubeconfig ".kube/config" get nodes >/dev/null 2>&1; then ready=1; break; fi; \
+	    sleep 2; \
+	  done; \
+	  if [ "$$ready" = 1 ]; then break; fi; \
+	  printf "  API not reachable yet; restarting the cluster's helpers\n"; \
+	  k3d cluster start "$(K3D_CLUSTER)" >/dev/null 2>&1 || true; \
+	done; \
+	if [ "$$ready" != 1 ]; then printf "K3d API did not become ready in time\n"; exit 1; fi
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
+	# The namespace needs a live API, so it comes after the wait: on a restart the
+	# API takes a few seconds longer than the container reports "started".
+	$(MAKE) .ensure-kosmos-namespace
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
 	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
