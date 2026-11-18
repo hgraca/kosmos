@@ -1,5 +1,9 @@
 # Platform Kubernetes
 
-Place shared Kubernetes manifests here.
+Shared Kubernetes manifests belong here — the parts every app needs, as opposed
+to app-scoped resources.
 
-Manifests in this folder should be reusable by multiple app modules.
+Nothing lives here yet. Note that **`make apply` only walks `src/apps/*/k8s`**:
+a manifest dropped in this folder is applied by nothing, so a resource that has
+to exist for every app still belongs in the app that owns the edge, or needs a
+target of its own.
