@@ -298,15 +298,15 @@ set-configs:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="bootstrap.sh"
 
-.apply-app-# Publishes the platform project and the design system into kosmos/website. Seeding
+.apply-app-seed:
+	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
+	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
+
+# Publishes the platform project and the design system into kosmos/website. Seeding
 # runs once per site, so this is the path a later site change takes to the cluster.
 sites-publish:
 	@if [ ! -x "src/scripts/publish-platform-site.sh" ]; then printf "Missing publish script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
-
-seed:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
 seed:
 ifeq ($(strip $(APP)),)
