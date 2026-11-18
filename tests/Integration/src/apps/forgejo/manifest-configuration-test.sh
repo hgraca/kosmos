@@ -34,6 +34,20 @@ if ! grep -Fq 'name: SSL_CERT_FILE' "$WORKLOAD"; then
   fail "forgejo must point SSL_CERT_FILE at the local CA"
 fi
 
+echo "      - checking the design-system theme is mounted where Forgejo serves it"
+if ! grep -Fq 'name: forgejo-theme' "$WORKLOAD"; then
+  fail "the forgejo-theme ConfigMap must be mounted"
+fi
+if ! grep -Fq 'mountPath: /data/gitea/templates/custom' "$WORKLOAD"; then
+  fail "the template hook must land in Forgejo's custom template directory"
+fi
+if ! grep -Fq 'mountPath: /data/gitea/public/assets/css' "$WORKLOAD"; then
+  fail "the theme stylesheets must land in the custom public assets Forgejo serves at /assets"
+fi
+if ! grep -Fq 'name: GITEA_CUSTOM' "$WORKLOAD" || ! grep -Fq 'value: /data/gitea' "$WORKLOAD"; then
+  fail "GITEA_CUSTOM must be stated so the mounts follow the paths Forgejo reads"
+fi
+
 echo "      - checking persistence"
 if ! grep -Fq 'mountPath: /data' "$WORKLOAD"; then
   fail "forgejo data must be mounted at /data"

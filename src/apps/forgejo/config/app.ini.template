@@ -55,3 +55,11 @@ ALLOWED_ORIGINS = https://kosmos.local, https://www.kosmos.local
 [log]
 MODE = console
 LEVEL = Info
+
+[ui]
+# The look is the Kosmos design system's, not one of Forgejo's own themes: the
+# deployment adds a template hook that repoints every palette variable at the
+# shared tokens (see README). Offering the other themes would be a switch that
+# changes nothing, so only the one the hook is written against is offered.
+DEFAULT_THEME = forgejo-auto
+THEMES = forgejo-auto

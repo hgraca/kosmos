@@ -136,6 +136,16 @@ The generated CSS keys off two attributes on `<html>`:
 
 With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
 
+### Sharing the choice across hosts
+
+The choice is saved in localStorage, which is scoped to one origin, so the
+runtime also mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on the
+shared parent domain. Applications that answer on their own hostname read it
+back and set the same two attributes before the first paint — the Keycloak login
+theme and Forgejo each do, with a small inline script. An `auto` choice is
+written as the mode it resolved to, because only the origin that asked for the
+visitor's place can resolve it.
+
 ## Variants
 
 | Variant      | Personality                                           | Reach for it when                               |

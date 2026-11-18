@@ -1,0 +1,630 @@
+/*
+ * Kosmos theme for Forgejo.
+ *
+ * Forgejo paints itself almost entirely through the CSS custom properties in
+ * `theme-forgejo-<theme>.css`; this file repoints those properties at the
+ * design-system tokens, so one stylesheet serves every variant and both modes.
+ * It names no palette colour: the tokens arrive from `kosmos-tokens.css`, which
+ * `scripts/set-config.sh` generates from `src/design-system/tokens`, and the
+ * variant and mode arrive on <html> from `templates/custom/header.tmpl`.
+ *
+ * The ladder variables Forgejo expects (`primary-light-3`, `secondary-dark-7`,
+ * `primary-alpha-40`, …) are derived with `color-mix()`. Mixing towards
+ * `--foreground` deepens a shade where the text sits on it; mixing towards
+ * `--background` fades it into the page. That keeps the same relationship in
+ * both modes, where Forgejo ships two hand-tuned ladders.
+ *
+ * This file is linked after Forgejo's own stylesheet, so equal specificity is
+ * enough. `!important` appears where Forgejo itself declares it, nowhere else.
+ */
+
+/* --- type and shape ------------------------------------------------------ */
+
+:root {
+  --fonts-proportional: var(--font-sans);
+  --fonts-monospace: var(--font-mono), var(--fonts-emoji);
+  --line-height-default: 1.5;
+
+  --border-radius: var(--radius-sm);
+  --border-radius-medium: var(--radius-md);
+  --border-radius-large: var(--radius-lg);
+  --border-radius-full: var(--radius-full);
+}
+
+/* --- surfaces ------------------------------------------------------------ */
+
+:root {
+  --color-body: var(--background);
+  --color-box-body: var(--surface);
+  --color-box-header: var(--surface-raised);
+  --color-box-body-highlight: var(--surface-raised);
+  --color-card: var(--surface-raised);
+  --color-menu: var(--surface-raised);
+  --color-footer: var(--surface);
+  --color-header-wrapper: var(--surface);
+  --color-secondary-bg: var(--surface);
+  --color-code-bg: var(--surface);
+  --color-markup-code-block: var(--surface-raised);
+  --color-markup-code-inline: var(--surface-raised);
+  --color-button: var(--surface-raised);
+  --color-expand-button: var(--surface-raised);
+  --color-project-column-bg: var(--surface);
+  --color-project-board-bg: var(--surface);
+  --fancy-card-bg: var(--surface-raised);
+  --fancy-card-border: var(--border);
+  --color-diff-inactive: var(--surface);
+  --color-selection-bg: var(--primary);
+  --color-selection-fg: var(--primary-foreground);
+  --checkerboard-color-1: var(--background);
+  --checkerboard-color-2: var(--surface-raised);
+
+  /* The shell band. */
+  --color-nav-bg: var(--sidebar);
+  --color-nav-hover-bg: var(--surface-raised);
+  --color-secondary-nav-bg: var(--background);
+
+  /* Inputs. */
+  --color-input-background: var(--input);
+  --color-input-toggle-background: var(--input);
+  --color-input-border: var(--border-strong);
+  --color-input-border-hover: var(--ring);
+  --color-input-text: var(--foreground);
+  --color-caret: var(--foreground);
+
+  /* Overlays: a wash of the text colour, not a grey of its own. */
+  --color-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --color-active: color-mix(in srgb, var(--foreground) 11%, transparent);
+  --color-light: color-mix(in srgb, var(--surface) 85%, transparent);
+  --color-light-border: var(--border);
+  /* Shadows are black by nature; no token describes one. */
+  --color-shadow: oklch(0% 0 0 / 0.25);
+
+  /* Chips. */
+  --color-label-text: var(--foreground);
+  --color-label-bg: color-mix(in srgb, var(--foreground) 12%, transparent);
+  --color-label-hover-bg: color-mix(in srgb, var(--foreground) 18%, transparent);
+  --color-label-active-bg: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --color-label-bg-alt: var(--surface-raised);
+
+  /* Tooltip inverts against the page. */
+  --color-tooltip-bg: var(--foreground);
+  --color-tooltip-text: var(--background);
+}
+
+/* --- text ---------------------------------------------------------------- */
+
+:root {
+  --color-text: var(--foreground);
+  --color-text-dark: var(--foreground);
+  --color-text-light: var(--foreground-muted);
+  --color-text-light-1: var(--foreground-muted);
+  --color-text-light-2: var(--foreground-muted);
+  --color-text-light-3: var(--foreground-muted);
+  --color-text-focus: var(--foreground);
+  --color-placeholder-text: var(--foreground-muted);
+  --color-accent: var(--accent);
+  --color-small-accent: var(--primary-muted);
+  --color-highlight-fg: var(--primary);
+  --color-highlight-bg: var(--primary-muted);
+}
+
+/* --- brand ----------------------------------------------------------------- */
+
+:root {
+  --color-primary: var(--primary);
+  --color-primary-contrast: var(--primary-foreground);
+  --color-primary-hover: var(--color-primary-dark-1);
+  --color-primary-active: var(--color-primary-dark-2);
+
+  --color-primary-dark-1: color-mix(in oklab, var(--primary) 90%, var(--foreground));
+  --color-primary-dark-2: color-mix(in oklab, var(--primary) 78%, var(--foreground));
+  --color-primary-dark-3: color-mix(in oklab, var(--primary) 66%, var(--foreground));
+  --color-primary-dark-4: color-mix(in oklab, var(--primary) 54%, var(--foreground));
+
+  --color-primary-light-1: color-mix(in oklab, var(--primary) 88%, var(--background));
+  --color-primary-light-2: color-mix(in oklab, var(--primary) 76%, var(--background));
+  --color-primary-light-3: color-mix(in oklab, var(--primary) 64%, var(--background));
+  --color-primary-light-4: color-mix(in oklab, var(--primary) 52%, var(--background));
+  --color-primary-light-5: color-mix(in oklab, var(--primary) 40%, var(--background));
+  --color-primary-light-6: color-mix(in oklab, var(--primary) 28%, var(--background));
+  --color-primary-light-7: color-mix(in oklab, var(--primary) 12%, var(--background));
+
+  --color-primary-alpha-10: color-mix(in srgb, var(--primary) 10%, transparent);
+  --color-primary-alpha-20: color-mix(in srgb, var(--primary) 20%, transparent);
+  --color-primary-alpha-30: color-mix(in srgb, var(--primary) 30%, transparent);
+  --color-primary-alpha-40: color-mix(in srgb, var(--primary) 40%, transparent);
+  --color-primary-alpha-50: color-mix(in srgb, var(--primary) 50%, transparent);
+  --color-primary-alpha-60: color-mix(in srgb, var(--primary) 60%, transparent);
+  --color-primary-alpha-70: color-mix(in srgb, var(--primary) 70%, transparent);
+  --color-primary-alpha-80: color-mix(in srgb, var(--primary) 80%, transparent);
+  --color-primary-alpha-90: color-mix(in srgb, var(--primary) 90%, transparent);
+
+  /* Secondary is Forgejo's line colour as much as its quiet button: it reads
+     as a hairline under a card, so it maps to the border token. */
+  --color-secondary: var(--border);
+  --color-secondary-hover: var(--color-secondary-dark-2);
+  --color-secondary-active: var(--color-secondary-dark-4);
+
+  --color-secondary-dark-1: color-mix(in oklab, var(--border) 92%, var(--foreground));
+  --color-secondary-dark-2: color-mix(in oklab, var(--border) 84%, var(--foreground));
+  --color-secondary-dark-3: color-mix(in oklab, var(--border) 76%, var(--foreground));
+  --color-secondary-dark-4: color-mix(in oklab, var(--border) 68%, var(--foreground));
+  --color-secondary-dark-5: color-mix(in oklab, var(--border) 60%, var(--foreground));
+  --color-secondary-dark-6: color-mix(in oklab, var(--border) 52%, var(--foreground));
+  --color-secondary-dark-7: color-mix(in oklab, var(--border) 44%, var(--foreground));
+  --color-secondary-dark-8: color-mix(in oklab, var(--border) 36%, var(--foreground));
+  --color-secondary-dark-9: color-mix(in oklab, var(--border) 28%, var(--foreground));
+  --color-secondary-dark-10: color-mix(in oklab, var(--border) 20%, var(--foreground));
+  --color-secondary-dark-11: color-mix(in oklab, var(--border) 14%, var(--foreground));
+  --color-secondary-dark-12: color-mix(in oklab, var(--border) 9%, var(--foreground));
+  --color-secondary-dark-13: color-mix(in oklab, var(--border) 5%, var(--foreground));
+
+  --color-secondary-light-1: color-mix(in oklab, var(--border) 80%, var(--background));
+  --color-secondary-light-2: color-mix(in oklab, var(--border) 60%, var(--background));
+  --color-secondary-light-3: color-mix(in oklab, var(--border) 40%, var(--background));
+  --color-secondary-light-4: color-mix(in oklab, var(--border) 20%, var(--background));
+
+  --color-secondary-alpha-10: color-mix(in srgb, var(--border) 10%, transparent);
+  --color-secondary-alpha-20: color-mix(in srgb, var(--border) 20%, transparent);
+  --color-secondary-alpha-30: color-mix(in srgb, var(--border) 30%, transparent);
+  --color-secondary-alpha-40: color-mix(in srgb, var(--border) 40%, transparent);
+  --color-secondary-alpha-50: color-mix(in srgb, var(--border) 50%, transparent);
+  --color-secondary-alpha-60: color-mix(in srgb, var(--border) 60%, transparent);
+  --color-secondary-alpha-70: color-mix(in srgb, var(--border) 70%, transparent);
+  --color-secondary-alpha-80: color-mix(in srgb, var(--border) 80%, transparent);
+  --color-secondary-alpha-90: color-mix(in srgb, var(--border) 90%, transparent);
+}
+
+/* --- status --------------------------------------------------------------- */
+
+:root {
+  --color-red: var(--danger);
+  --color-red-light: color-mix(in oklab, var(--danger) 80%, var(--foreground));
+  --color-red-dark-1: color-mix(in oklab, var(--danger) 88%, var(--foreground));
+  --color-red-dark-2: color-mix(in oklab, var(--danger) 76%, var(--foreground));
+  --color-red-badge: var(--danger);
+  --color-red-badge-bg: color-mix(in srgb, var(--danger) 15%, transparent);
+  --color-red-badge-hover-bg: color-mix(in srgb, var(--danger) 25%, transparent);
+
+  --color-green: var(--success);
+  --color-green-light: color-mix(in oklab, var(--success) 80%, var(--foreground));
+  --color-green-dark-1: color-mix(in oklab, var(--success) 88%, var(--foreground));
+  --color-green-dark-2: color-mix(in oklab, var(--success) 76%, var(--foreground));
+  --color-green-badge: var(--success);
+  --color-green-badge-bg: color-mix(in srgb, var(--success) 15%, transparent);
+  --color-green-badge-hover-bg: color-mix(in srgb, var(--success) 25%, transparent);
+
+  --color-yellow: color-mix(in oklab, var(--warning) 70%, var(--foreground));
+  --color-yellow-light: color-mix(in oklab, var(--color-yellow) 85%, var(--background));
+  --color-yellow-dark-1: color-mix(in oklab, var(--color-yellow) 88%, var(--foreground));
+  --color-yellow-dark-2: color-mix(in oklab, var(--color-yellow) 76%, var(--foreground));
+  --color-yellow-badge: var(--color-yellow);
+  --color-yellow-badge-bg: color-mix(in srgb, var(--warning) 18%, transparent);
+  --color-yellow-badge-hover-bg: color-mix(in srgb, var(--warning) 30%, transparent);
+
+  --color-orange: var(--color-yellow);
+  --color-orange-light: color-mix(in oklab, var(--color-yellow) 85%, var(--background));
+  --color-orange-dark-1: color-mix(in oklab, var(--color-yellow) 88%, var(--foreground));
+  --color-orange-dark-2: color-mix(in oklab, var(--color-yellow) 76%, var(--foreground));
+  --color-orange-badge: var(--color-yellow);
+  --color-orange-badge-bg: color-mix(in srgb, var(--warning) 18%, transparent);
+  --color-orange-badge-hover-bg: color-mix(in srgb, var(--warning) 30%, transparent);
+
+  /* The remaining hues exist for labels and language dots; they borrow the
+     palette's data colours so a repository's tally stays legible. */
+  --color-blue: var(--chart-1);
+  --color-teal: var(--chart-2);
+  --color-olive: var(--chart-2);
+  --color-violet: var(--chart-3);
+  --color-purple: var(--chart-3);
+  --color-pink: var(--chart-3);
+  --color-brown: var(--foreground-muted);
+  --color-grey: var(--foreground-muted);
+  --color-grey-light: var(--foreground-muted);
+  --color-gold: var(--color-yellow);
+  --color-black: var(--foreground);
+  --color-black-dark-1: var(--foreground);
+  --color-black-dark-2: var(--foreground);
+  --color-brown-dark-1: var(--foreground-muted);
+  --color-brown-dark-2: var(--foreground-muted);
+  --color-teal-dark-1: color-mix(in oklab, var(--chart-2) 88%, var(--foreground));
+  --color-teal-dark-2: color-mix(in oklab, var(--chart-2) 76%, var(--foreground));
+  --color-purple-dark-1: color-mix(in oklab, var(--chart-3) 88%, var(--foreground));
+  --color-purple-dark-2: color-mix(in oklab, var(--chart-3) 76%, var(--foreground));
+
+  /* Narrow tints for issue labels and the "thin" accents. */
+  --color-thin-red: color-mix(in oklab, var(--danger) 70%, var(--background));
+  --color-thin-red-highlight: var(--danger);
+  --color-thin-green: color-mix(in oklab, var(--success) 70%, var(--background));
+  --color-thin-orange: color-mix(in oklab, var(--warning) 70%, var(--background));
+  --color-thin-blue: color-mix(in oklab, var(--chart-1) 70%, var(--background));
+  --color-thin-violet: color-mix(in oklab, var(--chart-3) 70%, var(--background));
+  --color-thin-purple: color-mix(in oklab, var(--chart-3) 70%, var(--background));
+
+  /* Messages. The warning tone is too light to carry text in every mode, so its
+     text stays on the foreground token and the tint carries the meaning. */
+  --color-error-border: color-mix(in oklab, var(--danger) 45%, var(--border));
+  --color-error-bg: color-mix(in oklab, var(--danger) 10%, var(--surface));
+  --color-error-bg-hover: color-mix(in oklab, var(--danger) 16%, var(--surface));
+  --color-error-bg-active: color-mix(in oklab, var(--danger) 24%, var(--surface));
+  --color-error-text: var(--danger);
+  --color-danger-bg: color-mix(in oklab, var(--danger) 14%, var(--surface));
+
+  --color-success-border: color-mix(in oklab, var(--success) 45%, var(--border));
+  --color-success-bg: color-mix(in oklab, var(--success) 10%, var(--surface));
+  --color-success-text: var(--success);
+
+  --color-warning-border: color-mix(in oklab, var(--warning) 55%, var(--border));
+  --color-warning-bg: color-mix(in oklab, var(--warning) 16%, var(--surface));
+  --color-warning-text: var(--foreground);
+
+  --color-info-border: color-mix(in oklab, var(--accent) 45%, var(--border));
+  --color-info-bg: color-mix(in oklab, var(--accent) 10%, var(--surface));
+  --color-info-text: var(--accent);
+
+  /* Diffs. */
+  --color-diff-added-row-bg: color-mix(in oklab, var(--success) 14%, var(--background));
+  --color-diff-added-row-border: color-mix(in oklab, var(--success) 45%, var(--border));
+  --color-diff-added-word-bg: color-mix(in oklab, var(--success) 32%, var(--background));
+  --color-diff-removed-row-bg: color-mix(in oklab, var(--danger) 14%, var(--background));
+  --color-diff-removed-row-border: color-mix(in oklab, var(--danger) 45%, var(--border));
+  --color-diff-removed-word-bg: color-mix(in oklab, var(--danger) 32%, var(--background));
+  --color-diff-moved-row-bg: color-mix(in oklab, var(--warning) 18%, var(--background));
+  --color-diff-moved-row-border: color-mix(in oklab, var(--warning) 50%, var(--border));
+
+  /* Presence dots. */
+  --color-indicator-idle: var(--success);
+  --color-indicator-idle-20: color-mix(in srgb, var(--success) 20%, transparent);
+  --color-indicator-active: var(--accent);
+  --color-indicator-active-20: color-mix(in srgb, var(--accent) 20%, transparent);
+  --color-indicator-offline: var(--foreground-muted);
+  --color-indicator-offline-20: color-mix(in srgb, var(--foreground-muted) 20%, transparent);
+
+  /* Reactions. */
+  --color-reaction-bg: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --color-reaction-hover-bg: color-mix(in srgb, var(--primary) 20%, transparent);
+  --color-reaction-active-bg: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/*
+ * Left to Forgejo on purpose: the terminal's ANSI palette and the `console-*`
+ * surfaces, which are dark by design in both modes.
+ */
+
+/* --- Fomantic components -------------------------------------------------- */
+/*
+ * Fomantic's own stylesheet is compiled with the framework's default palette,
+ * so a handful of components would stay Fomantic blue/green/red regardless of
+ * the variables above. These rules are the exceptions, not the rule.
+ */
+
+.ui.primary.buttons .button,
+.ui.primary.button,
+.ui.blue.buttons .button,
+.ui.blue.button {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ui.primary.buttons .button:hover,
+.ui.primary.button:hover,
+.ui.blue.buttons .button:hover,
+.ui.blue.button:hover {
+  background-color: var(--color-primary-dark-1);
+}
+
+.ui.positive.buttons .button,
+.ui.positive.button,
+.ui.green.buttons .button,
+.ui.green.button {
+  background-color: var(--success);
+  color: var(--success-foreground);
+}
+
+.ui.positive.buttons .button:hover,
+.ui.positive.button:hover,
+.ui.green.buttons .button:hover,
+.ui.green.button:hover {
+  background-color: var(--color-green-dark-1);
+}
+
+.ui.negative.buttons .button,
+.ui.negative.button,
+.ui.red.buttons .button,
+.ui.red.button {
+  background-color: var(--danger);
+  color: var(--danger-foreground);
+}
+
+.ui.negative.buttons .button:hover,
+.ui.negative.button:hover,
+.ui.red.buttons .button:hover,
+.ui.red.button:hover {
+  background-color: var(--color-red-dark-1);
+}
+
+.ui.orange.buttons .button,
+.ui.orange.button,
+.ui.yellow.buttons .button,
+.ui.yellow.button {
+  background-color: var(--warning);
+  color: var(--warning-foreground);
+}
+
+.ui.basic.primary.buttons .button,
+.ui.basic.primary.button {
+  background-color: transparent;
+  box-shadow: 0 0 0 1px var(--primary) inset;
+  color: var(--primary);
+}
+
+.ui.basic.positive.buttons .button,
+.ui.basic.positive.button,
+.ui.basic.green.buttons .button,
+.ui.basic.green.button {
+  background-color: transparent;
+  box-shadow: 0 0 0 1px var(--success) inset;
+  color: var(--success);
+}
+
+.ui.basic.negative.buttons .button,
+.ui.basic.negative.button,
+.ui.basic.red.buttons .button,
+.ui.basic.red.button {
+  background-color: transparent;
+  box-shadow: 0 0 0 1px var(--danger) inset;
+  color: var(--danger);
+}
+
+/* Filled labels print their own text in white. The status tones run light in
+   dark mode and the warning tone is light in both, so the paired foreground is
+   used instead; the purple tone has no pair, so it takes the page colour. */
+.ui.ui.ui.red.label,
+a.ui.ui.ui.red.label:hover {
+  color: var(--danger-foreground);
+}
+
+.ui.ui.ui.green.label,
+a.ui.ui.ui.green.label:hover {
+  color: var(--success-foreground);
+}
+
+.ui.ui.ui.orange.label,
+a.ui.ui.ui.orange.label:hover,
+.ui.ui.ui.yellow.label,
+a.ui.ui.ui.yellow.label:hover {
+  color: var(--warning-foreground);
+}
+
+.ui.ui.ui.purple.label,
+a.ui.ui.ui.purple.label:hover {
+  color: var(--background);
+}
+
+a.ui.ui.ui.grey.label:hover {
+  color: var(--foreground);
+}
+
+/* A checked box carries the accent tone; the tick must invert with it. */
+:is(form input[type=checkbox]):checked:after,
+:is(form input[type=checkbox]):checked:focus:after {
+  background-color: var(--background);
+}
+
+/* Runner status chips are solid status fills with text on top. */
+.runner-container .task-status-success,
+.runner-container .task-status-failure,
+.runner-container .task-status-running,
+.runner-container .task-status-cancelled,
+.runner-container .task-status-blocked {
+  color: var(--background);
+}
+
+/* The "modified" pill in a diff is a warning fill with no text colour of its
+   own, so the inherited text would sit on its own tone. */
+.repository .diff-detail-box span.status.modify {
+  color: var(--background);
+}
+
+/* --- syntax highlighting -------------------------------------------------- */
+/*
+ * Forgejo ships a light and a dark Chroma palette selected by the operating
+ * system, while the variant and mode here come from the visitor's choice. These
+ * rules replace both with the tokens, so a page never mixes the two.
+ */
+
+.chroma {
+  color: var(--foreground);
+}
+
+.chroma .c,
+.chroma .c1,
+.chroma .ch,
+.chroma .cm,
+.chroma .cs,
+.chroma .cp,
+.chroma .cpf,
+.chroma .go,
+.chroma .w {
+  color: var(--foreground-muted);
+}
+
+.chroma .k,
+.chroma .kc,
+.chroma .kd,
+.chroma .kn,
+.chroma .kp,
+.chroma .kr,
+.chroma .kt,
+.chroma .o,
+.chroma .ow {
+  color: var(--chart-2);
+}
+
+.chroma .s,
+.chroma .s1,
+.chroma .s2,
+.chroma .sa,
+.chroma .sb,
+.chroma .sc,
+.chroma .sd,
+.chroma .se,
+.chroma .sh,
+.chroma .si,
+.chroma .sr,
+.chroma .ss,
+.chroma .sx,
+.chroma .dl {
+  color: var(--success);
+}
+
+.chroma .m,
+.chroma .mb,
+.chroma .mf,
+.chroma .mh,
+.chroma .mi,
+.chroma .mo,
+.chroma .il {
+  color: var(--chart-3);
+}
+
+.chroma .nf,
+.chroma .fm,
+.chroma .nb,
+.chroma .bp,
+.chroma .nc,
+.chroma .nn,
+.chroma .nd,
+.chroma .ne {
+  color: var(--primary);
+}
+
+.chroma .na,
+.chroma .nt,
+.chroma .nv,
+.chroma .vc,
+.chroma .vg,
+.chroma .vi,
+.chroma .no,
+.chroma .nl,
+.chroma .nx,
+.chroma .py,
+.chroma .vm {
+  color: var(--chart-3);
+}
+
+.chroma .ge,
+.chroma .gp,
+.chroma .gs,
+.chroma .gu,
+.chroma .gh {
+  color: var(--foreground);
+}
+
+.chroma .err,
+.chroma .gr,
+.chroma .gt {
+  color: var(--danger);
+}
+
+.chroma .gd {
+  color: var(--danger);
+  background-color: var(--color-diff-removed-word-bg);
+}
+
+.chroma .gi {
+  color: var(--success);
+  background-color: var(--color-diff-added-word-bg);
+}
+
+/* The file editor's CodeMirror palette follows the same choice. */
+.CodeMirror.cm-s-default .cm-property,
+.CodeMirror.cm-s-paper .cm-property,
+.CodeMirror.cm-s-default .cm-attribute,
+.CodeMirror.cm-s-paper .cm-attribute {
+  color: var(--chart-3);
+}
+
+.CodeMirror.cm-s-default .cm-header,
+.CodeMirror.cm-s-paper .cm-header,
+.CodeMirror.cm-s-default .cm-def,
+.CodeMirror.cm-s-paper .cm-def {
+  color: var(--foreground);
+}
+
+.CodeMirror.cm-s-default .cm-keyword,
+.CodeMirror.cm-s-paper .cm-keyword,
+.CodeMirror.cm-s-default .cm-meta,
+.CodeMirror.cm-s-paper .cm-meta,
+.CodeMirror.cm-s-default .cm-qualifier,
+.CodeMirror.cm-s-paper .cm-qualifier {
+  color: var(--chart-2);
+}
+
+.CodeMirror.cm-s-default .cm-string,
+.CodeMirror.cm-s-paper .cm-string,
+.CodeMirror.cm-s-default .cm-string-2,
+.CodeMirror.cm-s-paper .cm-string-2,
+.CodeMirror.cm-s-default .cm-link,
+.CodeMirror.cm-s-paper .cm-link {
+  color: var(--success);
+}
+
+.CodeMirror.cm-s-default .cm-number,
+.CodeMirror.cm-s-paper .cm-number,
+.CodeMirror.cm-s-default .cm-atom,
+.CodeMirror.cm-s-paper .cm-atom {
+  color: var(--chart-3);
+}
+
+.CodeMirror.cm-s-default .cm-comment,
+.CodeMirror.cm-s-paper .cm-comment,
+.CodeMirror.cm-s-default .cm-quote,
+.CodeMirror.cm-s-paper .cm-quote,
+.CodeMirror.cm-s-default .cm-hr,
+.CodeMirror.cm-s-paper .cm-hr,
+.CodeMirror.cm-s-default .cm-url,
+.CodeMirror.cm-s-paper .cm-url {
+  color: var(--foreground-muted);
+}
+
+.CodeMirror.cm-s-default .cm-error,
+.CodeMirror.cm-s-paper .cm-error {
+  color: var(--danger);
+}
+
+/* CodeMirror paints its selection with primary-light-1 and keeps the text
+   colour, which stops reading once the mode flips; Forgejo declares that rule
+   !important, so this one has to answer in kind. */
+.CodeMirror-selected {
+  background: var(--primary-muted) !important;
+  color: var(--foreground) !important;
+}
+
+/* --- mode-specific markup ------------------------------------------------ */
+/*
+ * GitHub's `<picture>` convention picks an image by the operating system's
+ * preference; follow the chosen mode instead, and re-enable the dark-only image
+ * when the operating system says light but the choice says dark.
+ */
+
+:root[data-mode='light'] .markup [src$='#gh-dark-mode-only'],
+:root[data-mode='light'] .markup [src$='#dark-mode-only'],
+:root[data-mode='light'] .markup [href$='#gh-dark-mode-only'],
+:root[data-mode='light'] .markup [href$='#dark-mode-only'] {
+  display: none;
+}
+
+:root[data-mode='dark'] .markup [src$='#gh-light-mode-only'],
+:root[data-mode='dark'] .markup [src$='#light-mode-only'],
+:root[data-mode='dark'] .markup [href$='#gh-light-mode-only'],
+:root[data-mode='dark'] .markup [href$='#light-mode-only'] {
+  display: none;
+}
+
+:root[data-mode='dark'] .markup [src$='#gh-dark-mode-only'],
+:root[data-mode='dark'] .markup [src$='#dark-mode-only'],
+:root[data-mode='dark'] .markup [href$='#gh-dark-mode-only'],
+:root[data-mode='dark'] .markup [href$='#dark-mode-only'] {
+  display: inline;
+}

@@ -54,6 +54,50 @@ pod trusts the local CA through `SSL_CERT_FILE`, mounted from the `mkcert-ca`
 ConfigMap. In-cluster name resolution of `auth.kosmos.local` comes from the
 CoreDNS custom block that `make apply` builds from the Ingresses.
 
+## Look
+
+The forge wears the Kosmos design system. Forgejo paints itself almost entirely
+through the CSS custom properties in its own theme file, so `theme/kosmos.css`
+repoints those properties at the shared tokens instead of restating a palette:
+one stylesheet serves every variant in both modes. The derived shades Forgejo
+expects (`primary-light-3`, `secondary-dark-7`, `primary-alpha-40`, …) are
+computed with `color-mix()` from the tokens, which keeps the same relationship
+in light and dark where Forgejo ships two hand-tuned ladders.
+
+The files:
+
+| Path                              | Owns                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `theme/header.tmpl`               | the `custom/header` hook Forgejo renders at the end of `<head>`          |
+| `theme/kosmos.css`                | the mapping from Forgejo's variables to the tokens, plus component fixes |
+| _(generated)_ `kosmos-tokens.css` | every variant, built from `src/design-system/tokens` at apply time       |
+
+`scripts/set-config.sh` runs `src/design-system/build.mjs --out` and publishes
+the three files as the `forgejo-theme` ConfigMap. The workload mounts the
+template at `/data/gitea/templates/custom/header.tmpl` and the stylesheets at
+`/data/gitea/public/assets/css/`, which Forgejo serves at `/assets` — hence
+`GITEA_CUSTOM=/data/gitea`, stated explicitly so the mounts follow the paths the
+application actually reads.
+
+**The variant is the visitor's, not the instance's.** The site saves its choice
+in localStorage, which does not cross origins, so the design system's runtime
+mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on the shared parent
+domain; the hook reads that cookie and sets `data-kosmos` and `data-mode` before
+the first paint. The transport is the same one the Keycloak login theme reads.
+A visit with no cookie — straight to the forge, never having seen the site —
+falls back to Slate and to the operating system's preference.
+
+Because the palette arrives from the tokens, Forgejo's own theme picker would
+change nothing: `app.ini` offers `forgejo-auto` only. Anything that must stay
+Forgejo-chosen is overridden explicitly — the Fomantic buttons compiled with the
+framework's own defaults, the Chroma and CodeMirror syntax palettes that would
+otherwise switch on the operating system instead of on the choice, and the
+light/dark markup images.
+
+The type family comes from the token contract (`--font-sans`). No webfont is
+served: Inter is used when the visitor has it and the platform's sans-serif
+otherwise, the same behaviour as the login theme.
+
 ## Configuration
 
 | Variable                                                  | Purpose                                       |

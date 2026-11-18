@@ -50,8 +50,9 @@ spec:
           image: busybox:1.37
           imagePullPolicy: IfNotPresent
           # The subPath mount makes kubelet create its parents as root, so the
-          # directories Forgejo writes to must exist before the app starts.
-          command: ["sh", "-c", "mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories /data/ssh && chown -R 1000:1000 /data"]
+          # directories Forgejo writes to must exist before the app starts. The
+          # theme's mount points are created here too.
+          command: ["sh", "-c", "mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories /data/ssh /data/gitea/templates/custom /data/gitea/public/assets/css && chown -R 1000:1000 /data"]
           resources:
             requests:
               cpu: 10m
@@ -92,6 +93,12 @@ spec:
             # the locally-trusted mkcert CA, not a public one.
             - name: SSL_CERT_FILE
               value: /etc/ssl/certs/mkcert-rootCA.pem
+            # The custom root is where Forgejo looks for templates and public
+            # assets, so the theme ConfigMap below lands in a directory it serves.
+            # The image already defaults to this; naming it keeps the mounts
+            # honest if the default ever moves.
+            - name: GITEA_CUSTOM
+              value: /data/gitea
           startupProbe:
             httpGet:
               path: /api/healthz
@@ -138,6 +145,15 @@ spec:
               mountPath: /etc/ssl/certs/mkcert-rootCA.pem
               subPath: rootCA.pem
               readOnly: true
+            # The design-system theme: the template hook Forgejo renders at the
+            # end of <head>, and the generated tokens plus the mapping under the
+            # custom root it serves at /assets.
+            - name: theme
+              mountPath: /data/gitea/templates/custom
+              readOnly: true
+            - name: theme-assets
+              mountPath: /data/gitea/public/assets/css
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -150,5 +166,19 @@ spec:
         - name: mkcert-ca
           configMap:
             name: mkcert-ca
+        - name: theme
+          configMap:
+            name: forgejo-theme
+            items:
+              - key: header.tmpl
+                path: header.tmpl
+        - name: theme-assets
+          configMap:
+            name: forgejo-theme
+            items:
+              - key: kosmos-tokens.css
+                path: kosmos-tokens.css
+              - key: kosmos.css
+                path: kosmos.css
         - name: tmp
           emptyDir: {}

@@ -1,0 +1,48 @@
+{{/*
+  Kosmos design-system hook.
+
+  Forgejo renders this template at the end of <head>, after its own stylesheets,
+  which is why the two files below win the cascade without !important.
+
+  The variant and the mode are the choice the visitor made on the Kosmos site.
+  That choice lives in localStorage, which does not cross origins, so the design
+  system's runtime mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on
+  the shared parent domain and this reads it back — the same contract the
+  Keycloak login theme uses. The script runs before the first paint, so the page
+  never flashes the Forgejo palette.
+
+  Without a cookie — a first visit straight to the forge — the variant is Slate
+  and the mode is left unset, which lets the generated tokens follow the
+  operating system's preference.
+*/}}
+<script>
+  (function () {
+    'use strict';
+    var VARIANTS = ['slate', 'zinc', 'nord', 'dracula', 'night', 'safe', 'contrast'];
+    var variant = 'slate';
+    var mode = null;
+    var match = document.cookie.match(/(?:^|;\s*)kosmos-theme=([^;]*)/);
+    if (match) {
+      var parts = decodeURIComponent(match[1]).split(':');
+      if (VARIANTS.indexOf(parts[0]) !== -1) variant = parts[0];
+      if (parts[1] === 'dark' || parts[1] === 'light') mode = parts[1];
+    }
+    var root = document.documentElement;
+    root.setAttribute('data-kosmos', variant);
+    if (mode) {
+      root.setAttribute('data-mode', mode);
+      root.style.colorScheme = mode;
+    } else {
+      // No choice yet: follow the operating system, and keep native controls in
+      // step if it changes while the page is open.
+      var dark = window.matchMedia('(prefers-color-scheme: dark)');
+      var sync = function () {
+        root.style.colorScheme = dark.matches ? 'dark' : 'light';
+      };
+      sync();
+      if (dark.addEventListener) dark.addEventListener('change', sync);
+    }
+  })();
+</script>
+<link rel="stylesheet" href="/assets/css/kosmos-tokens.css" />
+<link rel="stylesheet" href="/assets/css/kosmos.css" />

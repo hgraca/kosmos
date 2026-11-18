@@ -2,6 +2,16 @@
 
 ## 2026-11-18
 
+### Forgejo wears the Kosmos design system
+
+- Repointed Forgejo's palette properties at the shared tokens: `src/apps/forgejo/theme/` holds a `custom/header` hook and a mapping stylesheet, and `scripts/set-config.sh` generates the variant tokens at apply time into the `forgejo-theme` ConfigMap, mounted under the custom root the image sets (`GITEA_CUSTOM=/data/gitea`).
+- The variant and mode follow the choice made on the Kosmos site, carried by the `kosmos-theme` cookie on the shared parent domain — the same transport the Keycloak login theme reads.
+- Restricted `app.ini` to `forgejo-auto`: the palette now comes from the tokens, so Forgejo's own theme picker would change nothing.
+- Overrode the Fomantic buttons and the Chroma/CodeMirror palettes that were compiled against their own defaults, and made syntax highlighting follow the chosen mode rather than the operating system's.
+- Added `tests/Integration/src/apps/forgejo/theme-configuration-test.sh` and extended the manifest test with the theme mounts.
+
+## 2026-11-18
+
 ### Keycloak wears the Kosmos design system
 
 - Added `theme/login/` and `theme/account/`: `keycloak.v2` and `keycloak.v3` child themes that re-skin both identity surfaces, copying no upstream template.
