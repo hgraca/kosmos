@@ -33,13 +33,21 @@ const reach =
             <li><a class={reach} href="#faq">FAQ</a></li>
           </ul>
         </nav>
-        {/* Inert until sign-in ships. */}
-        <button
-          type="button"
-          class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
-        >
-          Login
-        </button>
+        {/* Inert until sign-up and sign-in ship. */}
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
+          >
+            Sign Up
+          </button>
+          <button
+            type="button"
+            class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
+          >
+            Sign In
+          </button>
+        </div>
       </div>
     </div>
   </header>
