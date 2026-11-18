@@ -163,6 +163,7 @@ if (files.length === 0) fail('no variant files under tokens/variants');
 if (process.env.DEBUG) console.log(tokens.meta.name);
 
 const variants = [];
+const notes = [];
 let worst = { ratio: Infinity, where: '' };
 
 for (const file of files) {
@@ -214,6 +215,22 @@ for (const file of files) {
         }
       }
     }
+  } else {
+    // Not a failure: these variants are not aimed at colour-vision deficiency and
+    // their status is always written, so the label carries the meaning. Say which
+    // pairs rely on that, so the gap is visible rather than assumed.
+    for (const mode of ['light', 'dark']) {
+      const set = variant[mode];
+      for (const [a, b] of [['success', 'danger'], ['warning', 'danger'], ['warning', 'success']]) {
+        if (!set[a] || !set[b]) continue;
+        const apart = contrast(set[a], set[b]);
+        if (apart < 1.5) {
+          notes.push(
+            `${name}/${mode}: ${a} and ${b} are ${apart.toFixed(2)}:1 apart — only the label distinguishes them`,
+          );
+        }
+      }
+    }
   }
 
   variants.push({ name, variant });
@@ -225,9 +242,16 @@ if (process.exitCode) {
 }
 
 const checkOnly = process.argv.includes('--check');
+const reportNotes = () => {
+  if (!notes.length) return;
+  console.log('tokens: status colours that rely on their label alone:');
+  for (const note of notes) console.log(`  - ${note}`);
+};
+
 if (checkOnly) {
   console.log(`tokens: ${variants.length} variant(s) pass AA`);
   console.log(`tokens: worst pair is ${worst.ratio.toFixed(2)}:1 (${worst.where})`);
+  reportNotes();
   process.exit(0);
 }
 
@@ -255,3 +279,4 @@ if (outFile) {
 console.log(
   `tokens: wrote ${variants.length} variant(s), worst pair ${worst.ratio.toFixed(2)}:1 (${worst.where})`,
 );
+reportNotes();

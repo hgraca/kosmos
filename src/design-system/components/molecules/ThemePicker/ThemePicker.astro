@@ -25,7 +25,7 @@ const segment =
   data-theme-picker
   role="group"
   aria-label="Design variant"
-  class="inline-flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface p-0.5"
+  class="inline-flex max-w-full flex-nowrap items-center overflow-x-auto rounded-md border border-border bg-surface p-0.5 sm:flex-wrap sm:overflow-visible"
 >
   {variants.map((variant) => (
     <button type="button" data-variant={variant.id} aria-pressed="false" class={segment}>

@@ -165,10 +165,13 @@ blue for action and a frost teal for emphasis inside product surfaces.
 **The One Voice Rule.** The primary blue is used on roughly one element per
 screen. Its rarity is what makes it read as a command.
 
-**The Greyscale Rule.** Status colours must stay distinguishable without hue.
-The `safe` variant is verified for it: its `success`, `warning` and `danger` are
-each at least 1.5:1 apart in luminance, so a reader with red-green colour
-blindness still sees three different weights.
+**The Greyscale Rule.** Status colours should stay distinguishable without hue,
+and the `safe` variant guarantees it: its `success`, `warning` and `danger` are each
+at least 1.5:1 apart in luminance, so a reader with red-green colour blindness still
+sees three different weights. The other variants do not promise it — `Contrast`
+optimises text contrast instead, and AAA text on a dark ground compresses the range
+their luminances can span — so there the written status carries the meaning. The
+generator reports which pairs rely on their label rather than hiding the gap.
 
 **The Jurisdiction Rule.** Colour never carries a claim. Status, severity and
 state are always written as words; colour only reinforces what the text says.
