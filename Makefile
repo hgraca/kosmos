@@ -1,6 +1,7 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 .PHONY: reset up wait-ready test integration e2e down purge apply seed info creds \
-	host-dns host-dns-check \
+	host-dns host-dns-check sites-publish \
+	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
@@ -24,6 +25,11 @@ KOSMOS_NAMESPACE ?= kosmos
 # dev | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 KOSMOS_ENV ?= dev
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
+
+# The platform site's own Astro project, and where its dev server listens.
+SITE_PROJECT ?= src/apps/sites/platform
+SITE_DEV_HOST ?= 127.0.0.1
+SITE_DEV_PORT ?= 4321
 
 # The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
 # Traefik and CoreDNS all behave as they did under the old systemd install.
@@ -307,6 +313,21 @@ set-configs:
 sites-publish:
 	@if [ ! -x "src/scripts/publish-platform-site.sh" ]; then printf "Missing publish script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
+
+# The platform site's own dev server, so a change is visible before it is published.
+# Astro runs it in the background; these targets, its three controls.
+sites-dev:
+	@if [ ! -d "$(SITE_PROJECT)/node_modules" ]; then printf "No dependencies; run \"cd $(SITE_PROJECT) && npm ci\"\n"; exit 1; fi
+	cd "$(SITE_PROJECT)" && npm run dev -- --host $(SITE_DEV_HOST) --port $(SITE_DEV_PORT) --background
+
+sites-dev-stop:
+	cd "$(SITE_PROJECT)" && npx astro dev stop
+
+sites-dev-logs:
+	cd "$(SITE_PROJECT)" && npx astro dev logs $(if $(FOLLOW),--follow,)
+
+sites-dev-status:
+	cd "$(SITE_PROJECT)" && npx astro dev status
 
 seed:
 ifeq ($(strip $(APP)),)
