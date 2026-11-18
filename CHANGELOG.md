@@ -10,8 +10,6 @@
 - Overrode the Fomantic buttons and the Chroma/CodeMirror palettes that were compiled against their own defaults, and made syntax highlighting follow the chosen mode rather than the operating system's.
 - Added `tests/Integration/src/apps/forgejo/theme-configuration-test.sh` and extended the manifest test with the theme mounts.
 
-## 2026-11-18
-
 ### Keycloak wears the Kosmos design system
 
 - Added `theme/login/` and `theme/account/`: `keycloak.v2` and `keycloak.v3` child themes that re-skin both identity surfaces, copying no upstream template.
