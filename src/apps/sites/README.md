@@ -84,12 +84,23 @@ is absent**, then leaves the repository alone. From the first seed on, the
 repository is the source: an edit made through the CMS or straight out of git is
 never overwritten by a later `make seed`.
 
-That guard freezes the whole project, not only the copy: a change to the layout,
-the stylesheet or a dependency does not reach `kosmos.local` from this repository
-either. To ship one, delete `src/content/site/index.md` in `kosmos/website` and
-re-run `make seed`. The re-seed replaces the live project whole, so restore the
-previous content from the repository's history and re-apply any CMS edits made
-since.
+That guard freezes the whole project, not only the copy, so the seed is not how a
+project change ships: **`make sites-publish` is.** It runs
+`src/scripts/publish-platform-site.sh`, which stages `platform/` and
+`src/design-system/` into a working clone of `kosmos/website`, leaves
+`src/content/` as the CMS has it, commits and pushes — the sites service rebuilds
+within a minute. `CONTENT=1` takes this repository's copy of the content as well.
+
+Deleting `src/content/site/index.md` in `kosmos/website` and re-running `make seed`
+still replaces the live project whole. Treat that as recovery for a repository that
+lost its content file, not as the publishing path: it overwrites everything, so the
+previous content has to be restored and any CMS edits re-applied.
+
+To see a change before it is published, `make sites-dev` runs the project's own
+Astro dev server in the background at `http://127.0.0.1:4321`, with hot reload
+across `platform/` and `src/design-system/`. `make sites-dev-status`,
+`make sites-dev-logs` (`FOLLOW=1` to tail) and `make sites-dev-stop` drive it;
+`SITE_DEV_HOST` and `SITE_DEV_PORT` move it.
 
 ## How it works
 
