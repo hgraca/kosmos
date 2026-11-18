@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-18
+
+### Keycloak wears the Kosmos design system
+
+- Added `theme/login/` and `theme/account/`: `keycloak.v2` and `keycloak.v3` child themes that re-skin both identity surfaces, copying no upstream template.
+- Generated the palette at apply time (`build.mjs --out`) into the `keycloak-theme` ConfigMap, mounted back out as `{login,account}/…`; the themes name no colour of their own.
+- Mapped PatternFly 5's palette variables onto the tokens for the account console, so one mapping repaints a React application this project never opens.
+- Read the `kosmos-theme` cookie on `auth.kosmos.local`, so the variant and its resolved mode follow the choice made on the site instead of the operating system.
+- Pointed the realm at both themes in the template and, for an existing realm that import never rewrites, through `scripts/bootstrap.sh`, which rolls the deployment when the theme files change.
+- Turned the theme static cache off: a stylesheet cached for 30 days left every theme change invisible to returning visitors.
+- Added `tests/Integration/src/apps/keycloak/theme-configuration-test.sh`.
+
 ## 2026-03-25
 
 ### Consolidated credentials output target
