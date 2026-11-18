@@ -71,37 +71,42 @@ kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keyc
 
 echo "Added Keycloak realm config"
 
-# --- the login theme -------------------------------------------------------
+# --- the login and account themes ------------------------------------------
 # The palette is generated from the design system, never committed: one file
 # holding every variant, exactly as the site builds it. Keycloak reads a theme
 # as a directory, so the ConfigMap's flat keys are mounted back into
-# login/{theme.properties,resources/{css,js}} by k8s/keycloak.yaml.
-THEME_DIR="src/apps/keycloak/theme/login"
+# {login,account}/{theme.properties,resources/{css,js}} by k8s/keycloak.yaml.
+LOGIN_DIR="src/apps/keycloak/theme/login"
+ACCOUNT_DIR="src/apps/keycloak/theme/account"
 
-for var in "$THEME_DIR/theme.properties" \
-    "$THEME_DIR/resources/css/kosmos.css" \
-    "$THEME_DIR/resources/js/kosmos-theme.js" \
+for var in "$LOGIN_DIR/theme.properties" \
+    "$LOGIN_DIR/resources/css/kosmos.css" \
+    "$ACCOUNT_DIR/theme.properties" \
+    "$ACCOUNT_DIR/resources/css/kosmos.css" \
+    "$LOGIN_DIR/resources/js/kosmos-theme.js" \
     src/design-system/build.mjs; do
     if [ ! -f "$var" ]; then
-        echo "Missing login theme file: $var" >&2
+        echo "Missing theme file: $var" >&2
         exit 1
     fi
 done
 
 if ! command -v node >/dev/null 2>&1; then
-    echo "node is required to generate the login theme's design tokens" >&2
+    echo "node is required to generate the theme design tokens" >&2
     exit 1
 fi
 node src/design-system/build.mjs --out "$tokens_css" >/dev/null || {
-    echo "Could not generate the design tokens for the login theme" >&2
+    echo "Could not generate the design tokens for the keycloak themes" >&2
     exit 1
 }
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-theme \
-    --from-file=theme.properties="$THEME_DIR/theme.properties" \
     --from-file=tokens.css="$tokens_css" \
-    --from-file=kosmos.css="$THEME_DIR/resources/css/kosmos.css" \
-    --from-file=kosmos-theme.js="$THEME_DIR/resources/js/kosmos-theme.js" \
+    --from-file=theme.js="$LOGIN_DIR/resources/js/kosmos-theme.js" \
+    --from-file=login.properties="$LOGIN_DIR/theme.properties" \
+    --from-file=login.css="$LOGIN_DIR/resources/css/kosmos.css" \
+    --from-file=account.properties="$ACCOUNT_DIR/theme.properties" \
+    --from-file=account.css="$ACCOUNT_DIR/resources/css/kosmos.css" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
-echo "Added Keycloak login theme config"
+echo "Added Keycloak theme config"

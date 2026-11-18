@@ -1,0 +1,182 @@
+/*
+ * Kosmos account console theme.
+ *
+ * The account console is a React application built on PatternFly 5, and it reads
+ * its entire palette from `--pf-v5-*` custom properties. So this file maps those
+ * onto the design system's semantic tokens instead of restyling components: one
+ * mapping repaints every screen, and the palette still comes from one place.
+ *
+ * tokens.css is generated at apply time from src/design-system/tokens;
+ * js/kosmos-theme.js sets `data-kosmos` and `data-mode` from the visitor's
+ * choice, which is what makes the mapping resolve per variant and mode.
+ */
+
+:root {
+  /* Type */
+  --pf-v5-global--FontFamily--text: var(--font-sans);
+  --pf-v5-global--FontFamily--heading: var(--font-sans);
+  --pf-v5-global--FontFamily--monospace: var(--font-mono);
+
+  /*
+   * Surfaces. PatternFly names its ramp twice — `light-*` for content on dark
+   * chrome and `dark-*` for dark chrome itself — and components remap between
+   * the two. Kosmos has no dark chrome, so both families land on the same
+   * tokens: the masthead is a quiet surface, not a black bar.
+   */
+  --pf-v5-global--BackgroundColor--100: var(--background);
+  --pf-v5-global--BackgroundColor--200: var(--surface);
+  --pf-v5-global--BackgroundColor--300: var(--surface-raised);
+  --pf-v5-global--BackgroundColor--400: var(--input);
+  --pf-v5-global--BackgroundColor--dark-100: var(--surface);
+  --pf-v5-global--BackgroundColor--dark-200: var(--surface-raised);
+  --pf-v5-global--BackgroundColor--dark-300: var(--surface);
+  --pf-v5-global--BackgroundColor--dark-400: var(--input);
+  --pf-v5-global--BackgroundColor--light-100: var(--input);
+  --pf-v5-global--BackgroundColor--light-200: var(--surface);
+  --pf-v5-global--BackgroundColor--light-300: var(--surface-raised);
+
+  /* Text */
+  --pf-v5-global--Color--100: var(--foreground);
+  --pf-v5-global--Color--200: var(--foreground-muted);
+  --pf-v5-global--Color--300: var(--foreground-muted);
+  --pf-v5-global--Color--dark-100: var(--foreground);
+  --pf-v5-global--Color--dark-200: var(--foreground-muted);
+  --pf-v5-global--Color--dark-300: var(--foreground-muted);
+  --pf-v5-global--Color--light-100: var(--foreground);
+  --pf-v5-global--Color--light-200: var(--foreground-muted);
+  --pf-v5-global--Color--light-300: var(--foreground-muted);
+  --pf-v5-global--disabled-color--100: var(--foreground-muted);
+  --pf-v5-global--disabled-color--200: var(--surface);
+  --pf-v5-global--disabled-color--300: var(--surface);
+
+  /*
+   * Boundaries. `--300` and `--400` are referenced by the form control but are
+   * not defined by the shipped stylesheet, so without them an input border
+   * falls back to currentColor and reads as ink.
+   */
+  --pf-v5-global--BorderColor--100: var(--border);
+  --pf-v5-global--BorderColor--200: var(--border-strong);
+  --pf-v5-global--BorderColor--300: var(--border-strong);
+  --pf-v5-global--BorderColor--400: var(--border-strong);
+  --pf-v5-global--BorderColor--dark-100: var(--border-strong);
+  --pf-v5-global--BorderColor--light-100: var(--border-strong);
+
+  /* Action */
+  --pf-v5-global--primary-color--100: var(--primary);
+  --pf-v5-global--primary-color--200: var(--primary);
+  --pf-v5-global--primary-color--dark-100: var(--primary);
+  --pf-v5-global--primary-color--light-100: var(--primary);
+  --pf-v5-global--active-color--100: var(--primary);
+  --pf-v5-global--active-color--400: var(--primary);
+  --pf-v5-global--link--Color: var(--primary);
+  --pf-v5-global--link--Color--hover: var(--foreground);
+  --pf-v5-global--link--Color--light: var(--primary);
+  --pf-v5-global--link--Color--light--hover: var(--foreground);
+  --pf-v5-global--link--Color--dark: var(--primary);
+  --pf-v5-global--link--Color--dark--hover: var(--foreground);
+
+  /* Status */
+  --pf-v5-global--danger-color--100: var(--danger);
+  --pf-v5-global--danger-color--200: var(--danger);
+  --pf-v5-global--success-color--100: var(--success);
+  --pf-v5-global--warning-color--100: var(--warning);
+  --pf-v5-global--info-color--100: var(--accent);
+
+  /* Shape and icons */
+  --pf-v5-global--BorderRadius--sm: var(--radius-sm);
+  --pf-v5-global--BorderRadius--md: var(--radius-md);
+  --pf-v5-global--BorderRadius--lg: var(--radius-lg);
+  --pf-v5-global--icon--Color--dark: var(--foreground);
+  --pf-v5-global--icon--Color--light: var(--foreground-muted);
+  --pf-v5-global--icon--Color--dark--dark: var(--foreground);
+  --pf-v5-global--icon--Color--dark--light: var(--foreground);
+  --pf-v5-global--icon--Color--light--dark: var(--foreground-muted);
+  --pf-v5-global--icon--Color--light--light: var(--foreground-muted);
+
+  /* The two neutral steps components reach for by name. */
+  --pf-v5-global--palette--black-200: var(--border);
+  --pf-v5-global--palette--black-600: var(--border-strong);
+  --pf-v5-global--palette--black-800: var(--border);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* --- the chrome --------------------------------------------------------- */
+
+.pf-v5-c-masthead {
+  --pf-v5-c-masthead--BackgroundColor: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/*
+ * The masthead renders the upstream Keycloak logo as an image, which cannot
+ * follow the palette. The realm's own name carries the brand instead, in the
+ * mono uppercase mark the site's labels use.
+ */
+.pf-v5-c-masthead__brand img {
+  display: none;
+}
+
+.pf-v5-c-masthead__brand::after {
+  content: "Kosmos";
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+
+.pf-v5-c-page__sidebar {
+  --pf-v5-c-page__sidebar--BackgroundColor: var(--background);
+  border-right: 1px solid var(--border);
+}
+
+.pf-v5-c-page__main-section {
+  --pf-v5-c-page__main-section--BackgroundColor: var(--background);
+}
+
+/* --- navigation --------------------------------------------------------- */
+
+.pf-v5-c-nav__link {
+  --pf-v5-c-nav__link--Color: var(--foreground-muted);
+}
+
+.pf-v5-c-nav__link.pf-m-current {
+  --pf-v5-c-nav__link--m-current--BackgroundColor: var(--surface-raised);
+  --pf-v5-c-nav__link--m-current--Color: var(--foreground);
+  --pf-v5-c-nav__link--m-current--after--BorderColor: var(--primary);
+}
+
+/* --- content ------------------------------------------------------------ */
+
+.pf-v5-c-card {
+  --pf-v5-c-card--BackgroundColor: var(--surface-raised);
+  --pf-v5-c-card--BorderColor: var(--border);
+  --pf-v5-c-card--BoxShadow: none;
+}
+
+.pf-v5-c-form-control {
+  border-radius: var(--radius-sm);
+}
+
+.pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: var(--radius-md);
+}
+
+.pf-v5-c-title {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

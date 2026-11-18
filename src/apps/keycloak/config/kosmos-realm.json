@@ -3,6 +3,7 @@
   "enabled": true,
   "displayName": "Kosmos",
   "loginTheme": "kosmos",
+  "accountTheme": "kosmos",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,

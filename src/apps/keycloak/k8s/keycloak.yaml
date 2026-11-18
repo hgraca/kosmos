@@ -141,7 +141,7 @@ spec:
               mountPath: /opt/keycloak/data/import
               readOnly: true
             # A theme is a directory, so the flat ConfigMap keys are laid back
-            # out as login/{theme.properties,resources/{css,js}} here.
+            # out as {login,account}/{theme.properties,resources/{css,js}} here.
             - name: theme
               mountPath: /opt/keycloak/themes/kosmos
               readOnly: true
@@ -155,11 +155,20 @@ spec:
           configMap:
             name: keycloak-theme
             items:
-              - key: theme.properties
+              - key: login.properties
                 path: login/theme.properties
+              - key: login.css
+                path: login/resources/css/kosmos.css
+              - key: account.properties
+                path: account/theme.properties
+              - key: account.css
+                path: account/resources/css/kosmos.css
+              # One generated palette and one launcher serve both theme types.
               - key: tokens.css
                 path: login/resources/css/tokens.css
-              - key: kosmos.css
-                path: login/resources/css/kosmos.css
-              - key: kosmos-theme.js
+              - key: tokens.css
+                path: account/resources/css/tokens.css
+              - key: theme.js
                 path: login/resources/js/kosmos-theme.js
+              - key: theme.js
+                path: account/resources/js/kosmos-theme.js

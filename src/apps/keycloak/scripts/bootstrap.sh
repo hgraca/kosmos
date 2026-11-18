@@ -18,7 +18,7 @@ fail() {
     exit 1
 }
 
-echo "Wiring the Kosmos login theme"
+echo "Wiring the Kosmos themes"
 
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
     fail "keycloak did not become ready"
@@ -50,8 +50,8 @@ fi
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    /opt/keycloak/bin/kcadm.sh update realms/kosmos -s loginTheme=kosmos >/dev/null 2>&1 ||
-        { echo "cannot point the kosmos realm at the kosmos theme" >&2; exit 1; }
+    /opt/keycloak/bin/kcadm.sh update realms/kosmos -s loginTheme=kosmos -s accountTheme=kosmos >/dev/null 2>&1 ||
+        { echo "cannot point the kosmos realm at the kosmos themes" >&2; exit 1; }
 ' || fail "could not set the realm login theme"
 
-echo "Kosmos login theme in place"
+echo "Kosmos themes in place"

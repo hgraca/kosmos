@@ -11,11 +11,14 @@ fail() {
   exit 1
 }
 
-echo "    - validating the keycloak login theme"
+echo "    - validating the keycloak login and account themes"
 
 THEME="src/apps/keycloak/theme/login"
+ACCOUNT="src/apps/keycloak/theme/account"
 PROPS="$THEME/theme.properties"
 CSS="$THEME/resources/css/kosmos.css"
+ACCOUNT_PROPS="$ACCOUNT/theme.properties"
+ACCOUNT_CSS="$ACCOUNT/resources/css/kosmos.css"
 LAUNCHER="$THEME/resources/js/kosmos-theme.js"
 WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
 REALM="src/apps/keycloak/config/kosmos-realm.json"
@@ -23,7 +26,7 @@ SET_CONFIG="src/apps/keycloak/scripts/set-config.sh"
 BOOTSTRAP="src/apps/keycloak/scripts/bootstrap.sh"
 RUNTIME="src/design-system/js/theme.js"
 
-for path in "$PROPS" "$CSS" "$LAUNCHER" "$BOOTSTRAP"; do
+for path in "$PROPS" "$CSS" "$ACCOUNT_PROPS" "$ACCOUNT_CSS" "$LAUNCHER" "$BOOTSTRAP"; do
   [ -f "$path" ] || fail "missing $path"
 done
 [ -x "$BOOTSTRAP" ] || fail "$BOOTSTRAP must be executable, or the apply loop skips it"
@@ -41,11 +44,30 @@ grep -Eq '^darkMode=false' "$PROPS" ||
   fail "darkMode must be off so the design system tokens decide the mode, not the OS"
 
 echo "      - checking no palette colour is restated"
-literals="$(grep -En '^[[:space:]]*(background|color|border(-[a-z]+)?-color|fill|stroke)[[:space:]]*:' "$CSS" |
+literals="$(grep -Eh '^[[:space:]]*(background|color|border(-[a-z]+)?-color|fill|stroke)[[:space:]]*:' "$CSS" "$ACCOUNT_CSS" |
   grep -Ei '#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(' || true)"
 [ -z "$literals" ] ||
   fail "a palette colour is hard-coded; it must come from the generated tokens:
 $literals"
+
+echo "      - checking the account console maps patternfly onto the same tokens"
+grep -qx 'parent=keycloak.v3' "$ACCOUNT_PROPS" ||
+  fail "the account theme must inherit keycloak.v3, the console's own theme type"
+grep -Eq '^styles=.*css/tokens\.css' "$ACCOUNT_PROPS" ||
+  fail "the account theme must load css/tokens.css, the generated palette"
+grep -Eq '^styles=.*css/kosmos\.css' "$ACCOUNT_PROPS" ||
+  fail "the account theme must load css/kosmos.css"
+grep -qx 'scripts=js/kosmos-theme.js' "$ACCOUNT_PROPS" ||
+  fail "the account theme must load js/kosmos-theme.js"
+grep -Eq '^darkMode=false' "$ACCOUNT_PROPS" ||
+  fail "the account theme must not follow the operating system's dark mode"
+for var in '--pf-v5-global--BackgroundColor--100: var(--background)' \
+  '--pf-v5-global--Color--100: var(--foreground)' \
+  '--pf-v5-global--primary-color--100: var(--primary)' \
+  '--pf-v5-global--BorderColor--300: var(--border-strong)'; do
+  grep -Fq -- "$var" "$ACCOUNT_CSS" ||
+    fail "the account theme must map $var"
+done
 
 echo "      - checking the palette is generated, not committed"
 grep -Fq 'build.mjs --out' "$SET_CONFIG" ||
@@ -60,7 +82,9 @@ echo "      - checking the theme reaches the pod as a directory"
 grep -Fq 'mountPath: /opt/keycloak/themes/kosmos' "$WORKLOAD" ||
   fail "the keycloak-theme ConfigMap must be mounted at /opt/keycloak/themes/kosmos"
 for item in 'path: login/theme.properties' 'path: login/resources/css/tokens.css' \
-  'path: login/resources/css/kosmos.css' 'path: login/resources/js/kosmos-theme.js'; do
+  'path: login/resources/css/kosmos.css' 'path: login/resources/js/kosmos-theme.js' \
+  'path: account/theme.properties' 'path: account/resources/css/kosmos.css' \
+  'path: account/resources/css/tokens.css' 'path: account/resources/js/kosmos-theme.js'; do
   grep -Fq "$item" "$WORKLOAD" || fail "the theme volume is missing $item"
 done
 grep -Fq 'name: KC_SPI_THEME_STATIC_MAX_AGE' "$WORKLOAD" ||
@@ -71,8 +95,10 @@ grep -Fq 'kosmos-theme-hash' "$BOOTSTRAP" ||
 echo "      - checking the realm points at the theme"
 grep -Fq '"loginTheme": "kosmos"' "$REALM" ||
   fail "the realm template must declare loginTheme kosmos for a fresh install"
-grep -Fq 'loginTheme=kosmos' "$BOOTSTRAP" ||
-  fail "bootstrap.sh must set loginTheme on an existing realm, which import never rewrites"
+grep -Fq '"accountTheme": "kosmos"' "$REALM" ||
+  fail "the realm template must declare accountTheme kosmos for a fresh install"
+grep -Fq 'loginTheme=kosmos -s accountTheme=kosmos' "$BOOTSTRAP" ||
+  fail "bootstrap.sh must set both themes on an existing realm, which import never rewrites"
 
 echo "      - checking the visitor's choice travels on a cookie the site writes"
 grep -Fq "COOKIE_NAME = 'kosmos-theme'" "$RUNTIME" ||

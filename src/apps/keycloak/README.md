@@ -70,22 +70,45 @@ an overlay there would hide it. A custom image built with `kc.sh build` plus
 Health is served on the management port 9000 (`/health/started`, `/health/ready`,
 `/health/live`), which is not routed.
 
-## Login theme
+## Themes
 
-`theme/login/` makes the identity pages look like the rest of Kosmos — the same
+Two theme types, one palette. `theme/login/` covers the sign-in flow and
+`theme/account/` the account console; both are children of the upstream theme for
+their type, so neither forks a template and an upstream upgrade keeps working.
+
+### The login pages
+
+`theme/login/` makes the sign-in pages look like the rest of Kosmos — the same
 palette, the same mono labels, the same quiet card. It **inherits** the upstream
 `keycloak.v2` theme and replaces no template: every class the upstream templates
 render comes from a `kc*Class` property in `theme.properties`, so the only files
-here are that property file, one stylesheet and one script. An upstream upgrade
-keeps working; nothing is forked.
+here are that property file, one stylesheet and one script.
+
+### The account console
+
+`theme/account/` inherits the upstream `keycloak.v3` theme (the React application)
+and touches no component either. The console reads its whole palette from
+`--pf-v5-*` custom properties, so `resources/css/kosmos.css` maps that family onto
+the semantic tokens — one mapping repaints every screen, including the ones this
+project never opens. Its inherited `index.ftl` loads the theme's styles **after**
+the application's own bundle, which is what lets the mapping win, and its script in
+the head, before the application mounts.
+
+PatternFly names its ramp twice — `light-*` for content on dark chrome, `dark-*`
+for dark chrome itself — and components remap between them. Kosmos has no dark
+chrome, so both families land on the same tokens: the masthead is a quiet surface
+rather than a black bar, and the upstream Keycloak logo is replaced by the realm's
+name in the mono mark the site's labels use.
+
+### Both
 
 **The palette is generated, never committed.** `scripts/set-config.sh` runs
 `src/design-system/build.mjs --out` at apply time and puts the result into the
-`keycloak-theme` ConfigMap beside the stylesheet and the script. Keycloak reads a
+`keycloak-theme` ConfigMap beside the stylesheets and the script. Keycloak reads a
 theme as a directory, so the flat ConfigMap keys are mounted back out as
-`login/{theme.properties,resources/{css,js}}` by `k8s/keycloak.yaml`. Colours are
-named once, in `src/design-system/tokens/`; the integration test refuses a
-literal colour in the theme stylesheet.
+`{login,account}/{theme.properties,resources/{css,js}}` by `k8s/keycloak.yaml`.
+Colours are named once, in `src/design-system/tokens/`; the integration test
+refuses a literal colour in either stylesheet.
 
 **Which variant is decided by the visitor.** A realm has one login theme, not one
 per user, so the variant and the mode are applied in the browser exactly as the
@@ -96,28 +119,27 @@ does not follow — so the design system's runtime mirrors it into a
 `kosmos-theme=<variant>:<mode>` cookie scoped to the parent domain. It carries the
 **resolved** mode: an `auto` choice is written as the light or dark it resolved
 to, because only the site knows the visitor's place. `resources/js/kosmos-theme.js`
-reads that cookie in `<head>`, before the first paint.
+reads that cookie in `<head>`, before the first paint, and both theme types share
+that one file.
 
 Consequences worth knowing:
 
 - A visitor who has never opened the site, or who blocks the cookie, gets the
   default `slate`/`light`; with JavaScript off the tokens never apply and the page
   falls back to plain PatternFly.
-- `darkMode=false` is deliberate: upstream's own dark palette follows the operating
-  system, which would fight the choice saved on the site.
+- `darkMode=false` is deliberate in both themes: upstream's own dark palette
+  follows the operating system, which would fight the choice saved on the site.
 - `KC_SPI_THEME_STATIC_MAX_AGE=-1` is deliberate too: without it a browser keeps a
   stylesheet for 30 days and a theme change is invisible to everyone who has
   already visited.
 
 **Applying one.** The realm import only runs for a realm that does not exist, so
-`config/kosmos-realm.json` carries `loginTheme` for a fresh install and
-`scripts/bootstrap.sh` sets it through the admin API on an existing one. Keycloak
-also caches themes in memory, so `bootstrap.sh` stamps the deployment with a hash
-of the ConfigMap and rolls it when the theme files change. That restart ends every
-in-memory session (`KC_CACHE=local`): a theme change signs everybody out.
-
-The account console at `auth.kosmos.local` is a separate React application with its
-own theming, and is **not** covered by this theme.
+`config/kosmos-realm.json` carries `loginTheme` and `accountTheme` for a fresh
+install and `scripts/bootstrap.sh` sets both through the admin API on an existing
+one. Keycloak also caches themes in memory, so `bootstrap.sh` stamps the deployment
+with a hash of the ConfigMap and rolls it when the theme files change. That restart
+ends every in-memory session (`KC_CACHE=local`): a theme change signs everybody
+out.
 
 ## Client scopes
 
