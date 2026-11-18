@@ -25,13 +25,13 @@ rewrite a live realm.
 
 ## Configuration
 
-| Variable                                           | Purpose                                                                                  |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm                      |
-| `KEYCLOAK_REALM_ADMIN_*`                           | `kosmos-admin`: the **platform** administrator, a user of the `kosmos` realm             |
-| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `kosmos` realm                                                     |
-| `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                                    |
-| `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                                  |
+| Variable                                           | Purpose                                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm          |
+| `KEYCLOAK_REALM_ADMIN_*`                           | `kosmos-admin`: the **platform** administrator, a user of the `kosmos` realm |
+| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `kosmos` realm                                         |
+| `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                        |
+| `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                      |
 
 Two administrators, deliberately different identities: `admin` governs Keycloak
 itself and cannot sign in to any application; `kosmos-admin` uses the platform
@@ -57,7 +57,6 @@ at `/admin/`. `k8s/ingressroute-account.yaml` carries that redirect, with an
 explicit router priority because the Ingress for the same host outranks it by rule
 length.
 
-
 `https://auth.kosmos.local` through Traefik (`KC_HOSTNAME` +
 `KC_PROXY_HEADERS=xforwarded`). The host machine needs the matching `/etc/hosts`
 entry — the in-cluster CoreDNS block is built from the Ingress automatically, but
@@ -70,6 +69,55 @@ an overlay there would hide it. A custom image built with `kc.sh build` plus
 
 Health is served on the management port 9000 (`/health/started`, `/health/ready`,
 `/health/live`), which is not routed.
+
+## Login theme
+
+`theme/login/` makes the identity pages look like the rest of Kosmos — the same
+palette, the same mono labels, the same quiet card. It **inherits** the upstream
+`keycloak.v2` theme and replaces no template: every class the upstream templates
+render comes from a `kc*Class` property in `theme.properties`, so the only files
+here are that property file, one stylesheet and one script. An upstream upgrade
+keeps working; nothing is forked.
+
+**The palette is generated, never committed.** `scripts/set-config.sh` runs
+`src/design-system/build.mjs --out` at apply time and puts the result into the
+`keycloak-theme` ConfigMap beside the stylesheet and the script. Keycloak reads a
+theme as a directory, so the flat ConfigMap keys are mounted back out as
+`login/{theme.properties,resources/{css,js}}` by `k8s/keycloak.yaml`. Colours are
+named once, in `src/design-system/tokens/`; the integration test refuses a
+literal colour in the theme stylesheet.
+
+**Which variant is decided by the visitor.** A realm has one login theme, not one
+per user, so the variant and the mode are applied in the browser exactly as the
+site applies them: `data-kosmos` and `data-mode` on `<html>`, which the generated
+token file switches on. The choice has to cross an origin — the site is
+`kosmos.local`, the identity pages are `auth.kosmos.local`, and `localStorage`
+does not follow — so the design system's runtime mirrors it into a
+`kosmos-theme=<variant>:<mode>` cookie scoped to the parent domain. It carries the
+**resolved** mode: an `auto` choice is written as the light or dark it resolved
+to, because only the site knows the visitor's place. `resources/js/kosmos-theme.js`
+reads that cookie in `<head>`, before the first paint.
+
+Consequences worth knowing:
+
+- A visitor who has never opened the site, or who blocks the cookie, gets the
+  default `slate`/`light`; with JavaScript off the tokens never apply and the page
+  falls back to plain PatternFly.
+- `darkMode=false` is deliberate: upstream's own dark palette follows the operating
+  system, which would fight the choice saved on the site.
+- `KC_SPI_THEME_STATIC_MAX_AGE=-1` is deliberate too: without it a browser keeps a
+  stylesheet for 30 days and a theme change is invisible to everyone who has
+  already visited.
+
+**Applying one.** The realm import only runs for a realm that does not exist, so
+`config/kosmos-realm.json` carries `loginTheme` for a fresh install and
+`scripts/bootstrap.sh` sets it through the admin API on an existing one. Keycloak
+also caches themes in memory, so `bootstrap.sh` stamps the deployment with a hash
+of the ConfigMap and rolls it when the theme files change. That restart ends every
+in-memory session (`KC_CACHE=local`): a theme change signs everybody out.
+
+The account console at `auth.kosmos.local` is a separate React application with its
+own theming, and is **not** covered by this theme.
 
 ## Client scopes
 

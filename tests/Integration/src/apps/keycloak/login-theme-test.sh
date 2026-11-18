@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# The login theme is derived from the design system rather than restated, and the
+# visitor's variant reaches it through a cookie. Both are easy to break without
+# noticing — a copied colour drifts, a renamed cookie silently falls back to the
+# default variant — so they are asserted here.
+
+set -euo pipefail
+
+fail() {
+  echo "KEYCLOAK LOGIN THEME TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the keycloak login theme"
+
+THEME="src/apps/keycloak/theme/login"
+PROPS="$THEME/theme.properties"
+CSS="$THEME/resources/css/kosmos.css"
+LAUNCHER="$THEME/resources/js/kosmos-theme.js"
+WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
+REALM="src/apps/keycloak/config/kosmos-realm.json"
+SET_CONFIG="src/apps/keycloak/scripts/set-config.sh"
+BOOTSTRAP="src/apps/keycloak/scripts/bootstrap.sh"
+RUNTIME="src/design-system/js/theme.js"
+
+for path in "$PROPS" "$CSS" "$LAUNCHER" "$BOOTSTRAP"; do
+  [ -f "$path" ] || fail "missing $path"
+done
+[ -x "$BOOTSTRAP" ] || fail "$BOOTSTRAP must be executable, or the apply loop skips it"
+
+echo "      - checking the theme inherits upstream instead of forking it"
+grep -qx 'parent=keycloak.v2' "$PROPS" ||
+  fail "the theme must inherit keycloak.v2 — a copied template goes stale on upgrade"
+grep -Eq '^styles=.*css/tokens\.css' "$PROPS" ||
+  fail "the theme must load css/tokens.css, the generated palette"
+grep -Eq '^styles=.*css/kosmos\.css' "$PROPS" ||
+  fail "the theme must load css/kosmos.css"
+grep -qx 'scripts=js/kosmos-theme.js' "$PROPS" ||
+  fail "the theme must load js/kosmos-theme.js, which applies the visitor's choice"
+grep -Eq '^darkMode=false' "$PROPS" ||
+  fail "darkMode must be off so the design system tokens decide the mode, not the OS"
+
+echo "      - checking no palette colour is restated"
+literals="$(grep -En '^[[:space:]]*(background|color|border(-[a-z]+)?-color|fill|stroke)[[:space:]]*:' "$CSS" |
+  grep -Ei '#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(' || true)"
+[ -z "$literals" ] ||
+  fail "a palette colour is hard-coded; it must come from the generated tokens:
+$literals"
+
+echo "      - checking the palette is generated, not committed"
+grep -Fq 'build.mjs --out' "$SET_CONFIG" ||
+  fail "set-config.sh must generate the theme palette from src/design-system"
+grep -Fq 'create configmap keycloak-theme' "$SET_CONFIG" ||
+  fail "set-config.sh must create the keycloak-theme ConfigMap"
+if [ -e "src/apps/keycloak/theme/login/resources/css/tokens.css" ]; then
+  fail "the generated tokens.css must not be committed — it is built at apply time"
+fi
+
+echo "      - checking the theme reaches the pod as a directory"
+grep -Fq 'mountPath: /opt/keycloak/themes/kosmos' "$WORKLOAD" ||
+  fail "the keycloak-theme ConfigMap must be mounted at /opt/keycloak/themes/kosmos"
+for item in 'path: login/theme.properties' 'path: login/resources/css/tokens.css' \
+  'path: login/resources/css/kosmos.css' 'path: login/resources/js/kosmos-theme.js'; do
+  grep -Fq "$item" "$WORKLOAD" || fail "the theme volume is missing $item"
+done
+grep -Fq 'name: KC_SPI_THEME_STATIC_MAX_AGE' "$WORKLOAD" ||
+  fail "the static cache must be off, or a browser keeps last month's stylesheet"
+grep -Fq 'kosmos-theme-hash' "$BOOTSTRAP" ||
+  fail "bootstrap.sh must roll the deployment when the theme files change"
+
+echo "      - checking the realm points at the theme"
+grep -Fq '"loginTheme": "kosmos"' "$REALM" ||
+  fail "the realm template must declare loginTheme kosmos for a fresh install"
+grep -Fq 'loginTheme=kosmos' "$BOOTSTRAP" ||
+  fail "bootstrap.sh must set loginTheme on an existing realm, which import never rewrites"
+
+echo "      - checking the visitor's choice travels on a cookie the site writes"
+grep -Fq "COOKIE_NAME = 'kosmos-theme'" "$RUNTIME" ||
+  fail "the design system runtime must name the shared cookie"
+grep -Fq 'document.cookie' "$RUNTIME" ||
+  fail "the design system runtime must mirror the choice into a cookie"
+grep -Fq 'domain=' "$RUNTIME" ||
+  fail "the cookie must be scoped to the parent domain, or it never reaches auth.*"
+grep -Fq 'samesite=lax' "$RUNTIME" ||
+  fail "the cookie must be SameSite=Lax"
+grep -Fq 'kosmos-theme=([^;]*)' "$LAUNCHER" ||
+  fail "the login theme must read the same cookie the runtime writes"
+for variant in slate zinc nord dracula night safe contrast; do
+  grep -Fq "'$variant'" "$LAUNCHER" ||
+    fail "the login theme must recognise the '$variant' variant"
+done

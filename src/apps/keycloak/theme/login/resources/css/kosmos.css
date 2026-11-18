@@ -1,0 +1,429 @@
+/*
+ * Kosmos login theme — the look every Kosmos surface shares.
+ *
+ * Colours and type come from tokens.css, which `scripts/set-config.sh`
+ * generates from src/design-system/tokens at apply time; this file names no
+ * colour, size or radius of its own beyond the component glue. The variant and
+ * the mode arrive on <html> from js/kosmos-theme.js, which reads the choice the
+ * site already saved.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--primary-muted);
+  color: var(--foreground);
+}
+
+:root {
+  caret-color: var(--primary);
+  scrollbar-color: var(--border-strong) var(--surface);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.sr-only,
+.kosmos-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* --- the page ------------------------------------------------------------ */
+
+.kosmos-shell {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--spacing-lg) var(--spacing-md);
+}
+
+.kosmos-container {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  width: 100%;
+  max-width: 24rem;
+}
+
+#kc-header {
+  text-align: center;
+}
+
+/* The realm's display name is the only thing upstream renders here. It reads
+   as the institutional mark the site's own labels use: mono, uppercase, quiet. */
+#kc-header-wrapper {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: var(--foreground-muted);
+}
+
+.kosmos-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg);
+  box-shadow:
+    0 1px 2px oklch(0% 0 0 / 0.06),
+    0 4px 12px oklch(0% 0 0 / 0.05);
+}
+
+.kosmos-card-header {
+  margin-bottom: var(--spacing-lg);
+}
+
+.kosmos-title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--foreground);
+}
+
+.kosmos-card-footer {
+  margin-top: var(--spacing-lg);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-small);
+  color: var(--foreground-muted);
+}
+
+.kosmos-header-utilities {
+  margin-top: var(--spacing-sm);
+}
+
+/* --- the form ----------------------------------------------------------- */
+
+.kosmos-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  width: 100%;
+}
+
+.kosmos-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.kosmos-field-label {
+  margin: 0;
+}
+
+/* Mono, uppercase and quiet: the eyebrow the site uses for every label. */
+.kosmos-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: var(--foreground-muted);
+}
+
+.kosmos-label-text {
+  font: inherit;
+}
+
+/*
+ * Upstream renders the field as a <span> around the <input>, which is what lets
+ * the boundary, the focus ring and the invalid state live on the wrapper.
+ */
+.kosmos-input {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  background: var(--input);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.kosmos-input:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 22%, transparent);
+}
+
+.kosmos-input.kosmos-invalid {
+  border-color: var(--danger);
+}
+
+.kosmos-input input,
+.kosmos-input select {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-small);
+}
+
+.kosmos-input input:focus-visible,
+.kosmos-input select:focus-visible {
+  outline: none;
+}
+
+.kosmos-input.kosmos-readonly {
+  background: var(--surface);
+}
+
+.kosmos-input-group {
+  display: flex;
+  align-items: stretch;
+  gap: var(--spacing-xs);
+}
+
+.kosmos-input-group-item {
+  display: flex;
+}
+
+.kosmos-fill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kosmos-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--foreground-muted);
+  cursor: pointer;
+}
+
+.kosmos-reveal:hover {
+  color: var(--foreground);
+  border-color: var(--ring);
+}
+
+.kosmos-helper {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  font-size: var(--text-small);
+  color: var(--foreground-muted);
+}
+
+.kosmos-error-text,
+.kosmos-invalid .kosmos-error-text {
+  color: var(--danger);
+}
+
+.kosmos-required {
+  color: var(--danger);
+}
+
+.kosmos-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-xs);
+}
+
+/* --- buttons ------------------------------------------------------------ */
+
+.kosmos-button-primary,
+.kosmos-button-secondary,
+.kosmos-button-link {
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 0.65rem 1.25rem;
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* The primary blue appears once per screen; this is that one element. */
+.kosmos-button-primary {
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.kosmos-button-primary:hover {
+  opacity: 0.9;
+}
+
+.kosmos-button-secondary {
+  display: inline-block;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: center;
+}
+
+.kosmos-button-secondary:hover {
+  border-color: var(--ring);
+  text-decoration: none;
+}
+
+.kosmos-button-link {
+  border: 0;
+  background: transparent;
+  color: var(--foreground-muted);
+  padding: 0.5rem 0;
+}
+
+.kosmos-button-link:hover {
+  color: var(--foreground);
+}
+
+.kosmos-button-block {
+  display: block;
+  width: 100%;
+}
+
+.kosmos-spaced {
+  margin-top: var(--spacing-md);
+}
+
+/* --- feedback ----------------------------------------------------------- */
+
+.kosmos-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--text-small);
+}
+
+.kosmos-alert.pf-m-danger {
+  border-color: var(--danger);
+}
+
+.kosmos-alert.pf-m-warning {
+  border-color: var(--warning);
+}
+
+.kosmos-alert.pf-m-success {
+  border-color: var(--success);
+}
+
+.kosmos-alert.pf-m-info {
+  border-color: var(--accent);
+}
+
+.kosmos-alert-icon {
+  color: var(--foreground-muted);
+}
+
+.kosmos-alert-title {
+  font-weight: 500;
+}
+
+.kosmos-note-row {
+  margin-bottom: var(--spacing-md);
+}
+
+.kosmos-note-label {
+  font-size: var(--text-small);
+  color: var(--foreground-muted);
+}
+
+/* --- the quiet rest ----------------------------------------------------- */
+
+#kc-username #kc-attempted-username {
+  color: var(--foreground-muted);
+  font-family: var(--font-mono);
+}
+
+.kosmos-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--text-small);
+}
+
+.kosmos-checkbox-label {
+  color: var(--foreground-muted);
+}
+
+.kosmos-footer-band {
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-small);
+  color: var(--foreground-muted);
+}
+
+/* Upstream renders two footer bands; PatternFly paints them, and an empty band
+   at the foot of the card reads as a seam. */
+/* Upstream always renders the footer bands, template comments and all, so
+   `:empty` never matches. Hide the ones that carry nothing to read. */
+.kosmos-card-footer:not(:has(a, button, input, label, p, span)),
+.pf-v5-c-login__main-footer:not(:has(a, button, input, label, p, span)),
+.pf-v5-c-login__main-footer-band:not(:has(a, button, input, label, p, span)) {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

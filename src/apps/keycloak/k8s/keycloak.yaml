@@ -86,6 +86,10 @@ spec:
               value: "true"
             - name: KC_CACHE
               value: local
+            # A theme file changes with the manifests, so a browser must not
+            # keep last month's stylesheet: -1 turns the static cache off.
+            - name: KC_SPI_THEME_STATIC_MAX_AGE
+              value: "-1"
           ports:
             - name: http
               containerPort: 8080
@@ -136,9 +140,26 @@ spec:
             - name: realm
               mountPath: /opt/keycloak/data/import
               readOnly: true
+            # A theme is a directory, so the flat ConfigMap keys are laid back
+            # out as login/{theme.properties,resources/{css,js}} here.
+            - name: theme
+              mountPath: /opt/keycloak/themes/kosmos
+              readOnly: true
       volumes:
         - name: data
           emptyDir: {}
         - name: realm
           configMap:
             name: keycloak-realm
+        - name: theme
+          configMap:
+            name: keycloak-theme
+            items:
+              - key: theme.properties
+                path: login/theme.properties
+              - key: tokens.css
+                path: login/resources/css/tokens.css
+              - key: kosmos.css
+                path: login/resources/css/kosmos.css
+              - key: kosmos-theme.js
+                path: login/resources/js/kosmos-theme.js

@@ -5,10 +5,15 @@
  * applies it to the root element. `auto` follows the sun at the visitor's
  * location: geolocation is requested only when they pick it, never on load, and
  * a plain 07:00–19:00 local estimate covers a refusal or an unsupported device.
+ *
+ * The choice is also mirrored into a cookie on the parent domain, which is how
+ * it reaches the identity pages at their own hostname; see `shareChoice`.
  */
 
 const STORAGE_KEY = 'kosmos-theme';
 const PLACE_KEY = 'kosmos-theme-place';
+const COOKIE_NAME = 'kosmos-theme';
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const RECHECK_MS = 15 * 60 * 1000;
 const MODES = ['light', 'dark', 'auto'];
 
@@ -25,6 +30,30 @@ const write = (key, value) => {
     localStorage.setItem(key, JSON.stringify(value));
   } catch (error) {
     /* private mode: the choice simply does not persist */
+  }
+};
+
+/**
+ * The choice must reach the identity provider, which answers on its own
+ * hostname, and localStorage does not cross origins. A cookie on the shared
+ * parent domain is the one transport that survives every redirect of a sign-in,
+ * so the site mirrors the choice there for the login theme to read.
+ */
+const parentDomain = () => {
+  const host = location.hostname;
+  // An IP or a bare `localhost` has no parent to share a cookie with.
+  if (!host.includes('.') || /^[\d.]+$/.test(host)) return null;
+  return host.split('.').length > 2 ? host.split('.').slice(-2).join('.') : host;
+};
+
+const shareChoice = (variant, mode) => {
+  const domain = parentDomain();
+  if (!domain) return;
+  try {
+    // The resolved mode, never `auto`: only this origin knows the place.
+    document.cookie = `${COOKIE_NAME}=${variant}:${mode}; path=/; domain=${domain}; max-age=${COOKIE_MAX_AGE}; samesite=lax`;
+  } catch (error) {
+    /* a blocked cookie only costs the identity pages their variant */
   }
 };
 
@@ -117,6 +146,7 @@ export function applyTheme(choice, place) {
   const resolved = resolveMode(choice.mode, place);
   root.dataset.modeChoice = choice.mode;
   root.dataset.mode = resolved;
+  shareChoice(root.dataset.kosmos || 'slate', resolved);
   if (choice.mode === 'auto') write(STORAGE_KEY, { ...choice, resolved });
   return resolved;
 }

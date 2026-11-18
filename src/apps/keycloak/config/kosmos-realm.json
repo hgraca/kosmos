@@ -2,6 +2,7 @@
   "realm": "kosmos",
   "enabled": true,
   "displayName": "Kosmos",
+  "loginTheme": "kosmos",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
@@ -29,12 +30,8 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-admins"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-admins"],
+      "realmRoles": ["default-roles-kosmos"]
     },
     {
       "username": "__USER_USERNAME__",
@@ -50,12 +47,8 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-users"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-users"],
+      "realmRoles": ["default-roles-kosmos"]
     },
     {
       "username": "__USER2_USERNAME__",
@@ -71,12 +64,8 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-users"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-users"],
+      "realmRoles": ["default-roles-kosmos"]
     }
   ],
   "clients": [
@@ -89,20 +78,12 @@
       "secret": "__FORGEJO_OIDC_CLIENT_SECRET__",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": [
-        "https://git.kosmos.local/user/oauth2/*"
-      ],
-      "webOrigins": [
-        "https://git.kosmos.local"
-      ],
+      "redirectUris": ["https://git.kosmos.local/user/oauth2/*"],
+      "webOrigins": ["https://git.kosmos.local"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
-      "defaultClientScopes": [
-        "profile",
-        "email",
-        "groups"
-      ]
+      "defaultClientScopes": ["profile", "email", "groups"]
     },
     {
       "clientId": "oauth2-proxy",
@@ -121,12 +102,7 @@
         "https://garage.kosmos.local",
         "https://traefik.kosmos.local"
       ],
-      "defaultClientScopes": [
-        "profile",
-        "email",
-        "groups",
-        "roles"
-      ],
+      "defaultClientScopes": ["profile", "email", "groups", "roles"],
       "protocolMappers": [
         {
           "name": "audience",
