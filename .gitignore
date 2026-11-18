@@ -35,3 +35,16 @@ src/apps/sites/*/.astro
 
 # Generated design tokens — rebuilt by `npm run build`
 src/design-system/dist/
+
+# >>> DEVBOT - runtime state
+.agents/state/
+# <<< DEVBOT - runtime state
+
+# >>> DEVBOT - frontend
+# Impeccable's per-machine hook consent — never shared, never committed.
+.impeccable/config.local.json
+# <<< DEVBOT - frontend
+
+# >>> DEVBOT - config backup
+opencode.jsonc.pre-v2.bak
+# <<< DEVBOT - config backup
