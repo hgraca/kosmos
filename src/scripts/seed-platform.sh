@@ -436,6 +436,8 @@ seed_site() {
 
     rm -rf "${dir:?}/src" "${dir:?}/public"
     cp -r "${tpl}/src" "${tpl}/public" "${dir}/"
+    # The site's build runs its own scripts (token generation), so they travel too.
+    [ -d "${tpl}/scripts" ] && cp -r "${tpl}/scripts" "${dir}/"
     cp "${tpl}/package.json" "${tpl}/astro.config.mjs" "${dir}/"
     [ -f "${tpl}/package-lock.json" ] && cp "${tpl}/package-lock.json" "${dir}/"
 

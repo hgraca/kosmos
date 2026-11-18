@@ -28,6 +28,10 @@ if ! grep -A4 'org-${PLATFORM_ORG}' "$SEED" | grep -Fq "$MARKER"; then
   fail "the platform site is seeded once: its own content file guards a re-seed"
 fi
 
+if ! grep -A2 'cp -r "${tpl}/src"' src/scripts/seed-platform.sh | grep -Fq 'scripts'; then
+  fail "the seed must carry the site's scripts/: its build runs them"
+fi
+
 echo "      - checking a seeded site is kept once it has its own content"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
