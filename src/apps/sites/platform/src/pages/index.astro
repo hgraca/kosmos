@@ -6,6 +6,9 @@ import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { frontmatter } from '../content/site/index.md';
 
 const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
+// The headline is one editable string; the dash is its line break.
+const [headlineLead, ...headlineRest] = frontmatter.headline.split(' — ');
+const headlineSub = headlineRest.join(' — ');
 const section = 'py-10 sm:py-14';
 const card = 'rounded-lg bg-surface-raised p-5 shadow-raised ring-1 ring-border';
 const cardQuiet = 'rounded-lg bg-surface p-5 ring-1 ring-border';
@@ -57,8 +60,11 @@ const reach =
               </p>
             </div>
 
-            <h1 class="mt-5 max-w-[34rem] text-balance text-hero font-semibold text-foreground">
-              {frontmatter.headline}
+            <h1 class="mt-5 max-w-[34rem] font-semibold text-foreground">
+              <span class="block text-hero">{headlineLead}</span>
+              {headlineSub && (
+                <span class="mt-1.5 block text-hero-sub text-foreground/85">{headlineSub}</span>
+              )}
             </h1>
 
             <p class="mt-5 max-w-[38rem] text-pretty text-lg leading-relaxed text-foreground-muted">

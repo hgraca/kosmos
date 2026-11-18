@@ -12,4 +12,7 @@
   --text-hero: clamp(2.25rem, 1.5rem + 2.6vw, 4.25rem);
   --text-hero--line-height: 0.95;
   --text-hero--letter-spacing: -0.03em;
+  --text-hero-sub: clamp(1.4rem, 0.9rem + 1.6vw, 2.5rem);
+  --text-hero-sub--line-height: 1.1;
+  --text-hero-sub--letter-spacing: -0.02em;
 }
