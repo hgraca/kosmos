@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# The portal's sign-in: a popup at the identity provider, one platform session,
+# and a sign-out that ends the provider session for every application behind it.
+
+set -euo pipefail
+
+fail() {
+  echo "SITES PORTAL-SIGNIN TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the portal sign-in contract"
+
+SERVER="src/apps/sites/server.js"
+PAGE="src/apps/sites/platform/src/pages/index.astro"
+NOT_FOUND="src/apps/sites/platform/src/pages/404.astro"
+SEED="src/scripts/seed-platform.sh"
+
+for f in "$SERVER" "$PAGE" "$NOT_FOUND" "$SEED"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+
+echo "      - checking the portal serves its own sign-in routes"
+for route in "'/login/start'" "'/login/callback'" "'/login/session'" "'/logout'"; do
+  if ! grep -Fq "$route" "$SERVER"; then
+    fail "the server must serve $route"
+  fi
+done
+if ! grep -Fq 'frontDoor' "$SERVER"; then
+  fail "the sign-in routes belong to the portal's hosts, not to every site"
+fi
+
+echo "      - checking the code is exchanged here, with the secret"
+login_exchange="$(awk '/\/login\/callback/,/popupResult\(res, 200/' "$SERVER")"
+if ! printf '%s' "$login_exchange" | grep -Fq 'protocol/openid-connect/token'; then
+  fail "the portal must exchange the code at the identity provider"
+fi
+if ! printf '%s' "$login_exchange" | grep -Fq 'KC_CLIENT_SECRET'; then
+  fail "the exchange needs the client secret, which stays in the cluster"
+fi
+if ! printf '%s' "$login_exchange" | grep -Fq 'kosmos_login_state'; then
+  fail "the callback must reject a state that does not match the cookie"
+fi
+
+echo "      - checking the popup reports back instead of navigating the page"
+if ! grep -Fq 'window.opener.postMessage' "$SERVER"; then
+  fail "the popup must hand the result to the page that opened it"
+fi
+if ! grep -Fq "addEventListener('message'" "$PAGE"; then
+  fail "the page must listen for the popup's report"
+fi
+if ! grep -Fq "event.origin !== window.location.origin" "$PAGE"; then
+  fail "the page must only trust a message from its own origin"
+fi
+if ! grep -Fq 'window.open(' "$PAGE"; then
+  fail "signing in must open a popup, not navigate away"
+fi
+
+echo "      - checking the popup is centred on screen"
+if ! grep -Fq '(window.screen.availWidth - width) / 2' "$PAGE"; then
+  fail "the popup must be positioned horizontally on the screen"
+fi
+if ! grep -Fq '(window.screen.availHeight - height) / 2' "$PAGE"; then
+  fail "the popup must be positioned vertically on the screen"
+fi
+
+echo "      - checking the header reflects the session"
+for hook in 'data-signin' 'data-signup' 'data-signout'; do
+  if ! grep -Fq "$hook" "$PAGE"; then
+    fail "the header needs $hook to swap its buttons"
+  fi
+done
+if ! grep -Fq 'data-signout class={button} hidden' "$PAGE"; then
+  fail "sign out must be hidden until the session says otherwise"
+fi
+
+echo "      - checking a sign-out ends the provider session"
+if ! grep -Fq 'id_token_hint' "$SERVER"; then
+  fail "a silent sign-out needs the ID token handed back to the provider"
+fi
+if ! grep -Fq 'post_logout_redirect_uri' "$SERVER"; then
+  fail "the provider must return the browser to the portal"
+fi
+
+echo "      - checking a session reaches only the site it was authorised for"
+if ! grep -Fq 'function sameOwner' "$SERVER"; then
+  fail "the server must compare the session's site with the host's site"
+fi
+if ! grep -Fq 'sameOwner(session.owner, owner)' "$SERVER"; then
+  fail "the CMS endpoints must refuse a session authorised for another site"
+fi
+
+echo "      - checking the account console answers with the portal's 404"
+if ! grep -Fq 'realms\/[^/]+\/account' "$SERVER"; then
+  fail "the server must answer the identity provider's account console"
+fi
+if ! grep -Fq 'function sendNotFound' "$SERVER"; then
+  fail "a missing page must answer with the portal's own 404"
+fi
+if ! grep -Fq 'not part of Kosmos' "$NOT_FOUND"; then
+  fail "the portal's 404 must name the portal"
+fi
+
+echo "      - checking the client accepts the portal's callback"
+if ! grep -Fq 'https://kosmos.local/login/callback' "$SEED"; then
+  fail "the sites client must allow the portal's callback"
+fi
+if ! grep -Fq 'https://www.kosmos.local/login/callback' "$SEED"; then
+  fail "the sites client must allow the www host's callback"
+fi
+if ! grep -Fq 'post_logout_redirect_uri' "$SERVER"; then
+  fail "the client needs a post-logout host"
+fi
+
+echo "    portal sign-in contract is valid"

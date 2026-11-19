@@ -345,6 +345,10 @@ cms_callbacks="$({
     done < <(declared_orgs)
     printf 'https://kosmos.local/admin/auth/callback\n'
     printf 'https://www.kosmos.local/admin/auth/callback\n'
+    # The portal's own sign-in: one client for the platform, so the popup on the
+    # marketing site and the CMS share a session and a back-channel URL.
+    printf 'https://kosmos.local/login/callback\n'
+    printf 'https://www.kosmos.local/login/callback\n'
 } | paste -sd, -)"
 
 logout_hosts="$({

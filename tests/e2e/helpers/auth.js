@@ -46,37 +46,51 @@ function credentials(kind) {
 }
 
 /**
- * Signs in at the platform's identity page.
+ * Signs in at the portal, the way a person does: the `Sign In` button on
+ * `kosmos.local` opens the identity provider in a popup, and the popup hands the
+ * result back to the page that opened it.
  *
- * Every persona starts here: `https://auth.kosmos.local` is the front door, and
- * a test that deep-links into an application or an account URL never exercises
- * it. The page lands on the `kosmos` account console, asking for credentials
- * only when there is no session yet.
+ * Every persona starts here: the portal is the front door, and one sign-in is
+ * what lets every other application recognise the browser.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
  */
-async function signInAtIdentity(page, user) {
-  await page.goto('https://auth.kosmos.local/');
+async function signInAtPortal(page, user) {
+  await page.goto('https://kosmos.local/');
 
-  // The bare host redirects to the account console, which redirects again to the
-  // realm's form when there is no session. Letting the chain settle means the URL
-  // tells the truth, instead of racing a locator against a navigation.
+  // The header asks the server whether a session exists; wait for that answer
+  // before deciding whether this browser needs the provider at all, so a persona
+  // spec can sign in here and again through `loginViaKeycloak` harmlessly.
   await page.waitForLoadState('networkidle').catch(() => {});
 
-  if (/\/realms\/kosmos\/protocol\/openid-connect\/auth/.test(page.url())) {
-    await page.fill('#username', user.username);
-    await page.fill('#password', user.password);
-    await page.click('#kc-login');
-  }
+  const signIn = page.getByRole('button', { name: 'Sign In' });
+  const signUp = page.getByRole('button', { name: 'Sign Up' });
+  if (await page.getByRole('link', { name: 'Sign out' }).isVisible()) return;
 
-  await expect(page.getByRole('heading', { name: /personal info/i })).toBeVisible({ timeout: 20_000 });
-  await expect(page).toHaveURL(/\/realms\/kosmos\/account/);
+  await expect(signIn).toBeVisible();
+  await expect(signUp).toBeVisible();
+
+  const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
+
+  // The popup starts blank and navigates to the provider, so wait for the form
+  // rather than for its first load.
+  await popup.waitForURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
+    timeout: 20_000,
+  });
+  await popup.fill('#username', user.username);
+  await popup.fill('#password', user.password);
+  await popup.click('#kc-login');
+
+  // The header is the proof: it only swaps once the popup has reported back.
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+  await expect(signIn).toHaveCount(0);
+  await expect(signUp).toHaveCount(0);
 }
 
 /**
- * Signs in to an application through the Keycloak form, after signing in at the
- * identity page — the same journey a person makes.
+ * Signs in at the portal, then opens an application and asserts the provider
+ * already knows the browser — no form, no "sign in with" step left over.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
@@ -85,7 +99,7 @@ async function signInAtIdentity(page, user) {
 async function loginViaKeycloak(page, user, options = {}) {
   const loginPath = options.loginPath ?? '/user/login';
 
-  await signInAtIdentity(page, user);
+  await signInAtPortal(page, user);
 
   await page.goto(`https://git.kosmos.local${loginPath}`);
   await page.getByRole('link', { name: /sign in with kosmos/i }).click();
@@ -100,6 +114,7 @@ async function loginViaKeycloak(page, user, options = {}) {
   }
 
   await expect(page).toHaveURL(/git\.kosmos\.local/, { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 }
 
 /**
@@ -135,19 +150,11 @@ async function loginToCms(page, user, siteHost) {
   await expect(page.getByText(/pages/i).first()).toBeVisible({ timeout: 30_000 });
 }
 
-/**
- * Signs in to Keycloak's own account console — the identity page.
- */
-async function loginToKeycloak(page, user) {
-  await signInAtIdentity(page, user);
-}
-
 module.exports = {
   credentials,
-  signInAtIdentity,
+  signInAtPortal,
   loginViaKeycloak,
   loginToCms,
-  loginToKeycloak,
   expectSignedIn,
   slugFor,
 };

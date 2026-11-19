@@ -1,7 +1,9 @@
-# `https://auth.kosmos.local` is where a person signs in to the platform, so the
-# bare host must lead to their account console. Keycloak's own root redirects to
-# the master-realm admin console, which shows a signed-in `kosmos` user as signed
-# out and refuses their password — the wrong front door for everyone but `admin`.
+# `auth.kosmos.local` is the identity provider, not a destination: the portal is
+# `kosmos.local`, so the bare host leads there. The account console is closed —
+# a person manages their account inside the portal — and answers the portal's own
+# 404, served by `sites`. Only the master-realm admin console under `/admin/`
+# stays open, which admits `admin` alone; the sign-in screen and every protocol
+# endpoint keep working.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -11,8 +13,8 @@ metadata:
     app.kubernetes.io/name: keycloak
 spec:
   redirectRegex:
-    regex: ^https?://([^/]+)/?$
-    replacement: https://${1}/realms/kosmos/account/
+    regex: ^https?://[^/]+/?$
+    replacement: https://kosmos.local/
     permanent: false
 ---
 apiVersion: traefik.io/v1alpha1
@@ -26,16 +28,22 @@ spec:
   entryPoints:
     - websecure
   routes:
-    # Only the bare host: /admin/ still reaches the console, and every realm path
-    # keeps working.
+    # The Ingress for the same host ranks by rule length, so an exact path has
+    # to say explicitly that it wins.
     - match: Host(`auth.kosmos.local`) && Path(`/`)
       kind: Rule
-      # The Ingress for the same host ranks by rule length, so an exact path has
-      # to say explicitly that it wins.
       priority: 100000
       middlewares:
         - name: account-console-redirect
       services:
         - name: keycloak
+          port: 8080
+    # The account console belongs to the portal, so it is not an identity-provider
+    # page: `sites` answers it with the platform's 404.
+    - match: Host(`auth.kosmos.local`) && (PathPrefix(`/realms/kosmos/account`) || PathPrefix(`/realms/master/account`))
+      kind: Rule
+      priority: 100001
+      services:
+        - name: sites
           port: 8080
   tls: {}

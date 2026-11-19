@@ -14,6 +14,8 @@ const card = 'rounded-lg bg-surface-raised p-5 shadow-raised ring-1 ring-border'
 const cardQuiet = 'rounded-lg bg-surface p-5 ring-1 ring-border';
 const reach =
   'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground';
+const button =
+  'rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong';
 ---
 
 <Layout title={frontmatter.title} description={frontmatter.description}>
@@ -33,20 +35,11 @@ const reach =
             <li><a class={reach} href="#faq">FAQ</a></li>
           </ul>
         </nav>
-        {/* Inert until sign-up and sign-in ship. */}
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
-          >
-            Sign Up
-          </button>
-          <button
-            type="button"
-            class="rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
-          >
-            Sign In
-          </button>
+        {/* Sign-up is not live yet; sign-in opens the identity provider in a popup. */}
+        <div class="flex items-center gap-2" data-auth>
+          <button type="button" data-signup class={button}>Sign Up</button>
+          <button type="button" data-signin class={button}>Sign In</button>
+          <a href="/logout" data-signout class={button} hidden>Sign out</a>
         </div>
       </div>
     </div>
@@ -366,4 +359,49 @@ const reach =
       </p>
     </div>
   </footer>
+
+  <script>
+    // The header reflects the portal session, which the server holds. Signing in
+    // opens the provider in a popup; the callback posts back and the header swaps.
+    const auth = document.querySelector('[data-auth]');
+    if (auth) {
+      const signIn = auth.querySelector('[data-signin]');
+      const signOut = auth.querySelector('[data-signout]');
+
+      const show = (signedIn) => {
+        for (const control of auth.querySelectorAll('[data-signup], [data-signin]')) {
+          control.hidden = signedIn;
+        }
+        signOut.hidden = !signedIn;
+      };
+
+      const refresh = async () => {
+        try {
+          const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
+          show(Boolean((await response.json()).signedIn));
+        } catch {
+          show(false);
+        }
+      };
+
+      signIn.addEventListener('click', () => {
+        const width = 460;
+        const height = 640;
+        const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+        const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+        window.open(
+          '/login/start',
+          'kosmos-sign-in',
+          `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
+        );
+      });
+
+      window.addEventListener('message', (event) => {
+        if (event.origin !== window.location.origin) return;
+        if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+      });
+
+      refresh();
+    }
+  </script>
 </Layout>

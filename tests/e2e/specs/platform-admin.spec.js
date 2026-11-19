@@ -4,14 +4,14 @@
 // storage console, the ingress dashboard and the forge's instance admin. It
 // still cannot open the Keycloak console, which belongs to the master realm.
 const { test, expect } = require('@playwright/test');
-const { credentials, loginViaKeycloak, loginToCms, loginToKeycloak } = require('../helpers/auth');
+const { credentials, loginViaKeycloak, loginToCms, signInAtPortal } = require('../helpers/auth');
 
 test('the platform admin reaches the panels and owns the forge', async ({ page }) => {
   const admin = credentials('admin');
 
-  // ── own account ────────────────────────────────────────────────────────────
-  await loginToKeycloak(page, admin);
-  await expect(page.getByRole('heading', { name: /personal info/i })).toBeVisible();
+  // ── signed in at the portal ────────────────────────────────────────────────
+  await signInAtPortal(page, admin);
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible();
 
   // ── the forge: instance administrator and org owner ───────────────────────
   await loginViaKeycloak(page, admin);

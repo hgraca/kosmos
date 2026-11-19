@@ -11,7 +11,7 @@
 const { test, expect } = require('@playwright/test');
 const {
   credentials,
-  signInAtIdentity,
+  signInAtPortal,
   loginViaKeycloak,
   loginToCms,
   slugFor,
@@ -25,7 +25,7 @@ test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   const slug = slugFor(process.env.KEYCLOAK_USER_EMAIL || 'user1@kosmos.local');
 
   // ── sign in once, then establish a session in each app ────────────────────
-  await signInAtIdentity(page, member);
+  await signInAtPortal(page, member);
 
   // Forgejo keeps its own session, so it has to have one before the logout can
   // be shown failing to end it.

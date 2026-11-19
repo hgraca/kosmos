@@ -102,6 +102,40 @@ function redirect(res, location) {
   res.end();
 }
 
+// The popup cannot say anything once it closes, so it tells the opener what
+// happened and then closes itself.
+function popupResult(res, status, payload, cookie) {
+  const data = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const message = String(payload.error || 'You are signed in.').replace(/</g, '&lt;');
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
+  if (cookie) headers['set-cookie'] = cookie;
+  res.writeHead(status, headers);
+  res.end(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Kosmos</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;line-height:1.6">
+  <p>${message}</p>
+  <script>
+    if (window.opener) window.opener.postMessage(${data}, window.location.origin);
+    window.close();
+  </script>
+</body></html>`);
+}
+
+// A missing page answers with the site's own 404 when it has one, so a dead URL
+// belongs to the portal instead of leaving it.
+function sendNotFound(res, owner) {
+  const page = owner
+    ? resolveFile(path.resolve(DATA_DIR, ownerKey(owner), 'repo', 'dist'), '404.html')
+    : null;
+  if (page) {
+    res.writeHead(404, { 'content-type': MIME['.html'], 'cache-control': 'no-store' });
+    res.end(fs.readFileSync(page));
+    return;
+  }
+  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end('not found');
+}
+
 function fetchJSON(url, init) {
   return fetch(url, init).then(async (response) => ({
     status: response.status,
@@ -137,6 +171,11 @@ function ownerFor(host) {
 
 function ownerKey(owner) {
   return owner.kind === 'user' ? owner.name : `org-${owner.name}`;
+}
+
+// A session may edit only the site it was authorised for: the host decides.
+function sameOwner(a, b) {
+  return Boolean(a && b && a.kind === b.kind && a.name === b.name);
 }
 
 async function cloneURL(owner) {
@@ -313,6 +352,17 @@ const server = http.createServer(async (req, res) => {
   const owner = ownerFor(host);
   const origin = `https://${host}`;
 
+  // The portal is `kosmos.local`; the identity provider is not a destination.
+  // Its account console is closed — a person manages their account in the portal
+  // — so it answers the portal's own 404. The sign-in screen and every protocol
+  // endpoint keep working, and /admin/ still admits `admin` alone.
+  if (host === 'auth.kosmos.local' && /^\/realms\/[^/]+\/account(\/|$)/.test(url.pathname)) {
+    sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+    return;
+  }
+
+  const frontDoor = Boolean(PLATFORM_ORG) && PLATFORM_HOSTS.has(host);
+
   // ── CMS sign-in ────────────────────────────────────────────────────────────
   // The CMS signs in at the identity provider itself, not through the forge.
   // That is what makes signing out complete: we hold an ID token, so Keycloak
@@ -442,13 +492,139 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/admin/auth/session') {
     const login = cookieUser(req);
     const session = login && sessions.get(login);
-    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+    // The session must be authorised for this host's site: a portal sign-in
+    // opens no CMS, and no session opens someone else's.
+    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS || !sameOwner(session.owner, owner)) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
     // Decap only needs to believe it is authenticated; the credential that
     // reaches the forge is this server's, never the browser's.
     sendJSON(res, 200, { token: 'session', user: session.login, email: session.email });
+    return;
+  }
+
+  // ── the portal signs in ────────────────────────────────────────────────────
+  // One session for the platform: the portal, the CMS and every app the realm
+  // grants share it. The popup opens this, the provider asks for a password, and
+  // the callback tells the opener and closes itself.
+  if (frontDoor && url.pathname === '/login/start') {
+    const state = crypto.randomBytes(16).toString('base64url');
+    const target = new URL(`${ISSUER}/protocol/openid-connect/auth`);
+    target.searchParams.set('client_id', KC_CLIENT_ID);
+    target.searchParams.set('redirect_uri', `${origin}/login/callback`);
+    target.searchParams.set('response_type', 'code');
+    target.searchParams.set('scope', 'openid profile email groups');
+    target.searchParams.set('state', state);
+    res.writeHead(302, {
+      location: target.toString(),
+      'set-cookie': `kosmos_login_state=${state}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    });
+    res.end();
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/login/callback') {
+    const state = url.searchParams.get('state') || '';
+    const code = url.searchParams.get('code') || '';
+    const expected = /(?:^|;\s*)kosmos_login_state=([^;]+)/.exec(req.headers.cookie || '');
+    if (!code || !expected || state !== expected[1]) {
+      popupResult(res, 400, {
+        type: 'kosmos-sign-in-failed',
+        error: 'The sign-in link has expired. Close this window and start again.',
+      });
+      return;
+    }
+
+    let exchanged;
+    try {
+      exchanged = await fetchJSON(`${ISSUER}/protocol/openid-connect/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: KC_CLIENT_ID,
+          client_secret: KC_CLIENT_SECRET,
+          code,
+          redirect_uri: `${origin}/login/callback`,
+        }),
+      });
+    } catch (error) {
+      console.error('[portal] the identity provider is unreachable:', error.message);
+      popupResult(res, 502, {
+        type: 'kosmos-sign-in-failed',
+        error: 'The identity provider is unreachable. Try again in a moment.',
+      });
+      return;
+    }
+    if (!exchanged.body.id_token) {
+      console.error('[portal] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
+      popupResult(res, 502, {
+        type: 'kosmos-sign-in-failed',
+        error: 'Signing in failed. Try again in a moment.',
+      });
+      return;
+    }
+
+    const claims = JSON.parse(
+      Buffer.from(exchanged.body.id_token.split('.')[1], 'base64url').toString('utf8'),
+    );
+    const login = claims.preferred_username || '';
+    if (!login) {
+      popupResult(res, 502, {
+        type: 'kosmos-sign-in-failed',
+        error: 'The identity provider did not say who signed in.',
+      });
+      return;
+    }
+
+    // Signing in at the front door grants no CMS rights: each site authorises
+    // its own editors when they open its /admin/. A session already scoped to a
+    // site keeps that scope.
+    const previous = sessions.get(login);
+    sessions.set(login, {
+      login,
+      email: claims.email || '',
+      sub: claims.sub,
+      sid: claims.sid,
+      owner: (previous && previous.owner) || null,
+      idToken: exchanged.body.id_token,
+      obtained: Date.now(),
+    });
+    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, issueCookie(login));
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/login/session') {
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
+    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+      sendJSON(res, 200, { signedIn: false });
+      return;
+    }
+    sendJSON(res, 200, { signedIn: true, user: session.login });
+    return;
+  }
+
+  // Signing out at the portal ends the provider session for every app: the
+  // provider ends it here, then drops the CMS by back-channel and the two proxies
+  // through the front-channel page. Forgejo has no back-channel endpoint yet.
+  if (frontDoor && url.pathname === '/logout') {
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
+    if (login) sessions.delete(login);
+    const cleared = 'kosmos_cms=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
+    if (!KC_CLIENT_ID) {
+      res.writeHead(302, { location: `${origin}/`, 'set-cookie': cleared });
+      res.end();
+      return;
+    }
+    const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
+    target.searchParams.set('client_id', KC_CLIENT_ID);
+    target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
+    if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
+    res.writeHead(302, { location: target.toString(), 'set-cookie': cleared });
+    res.end();
     return;
   }
 
@@ -471,7 +647,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
   if (url.pathname.startsWith('/admin/api/')) {
     const login = cookieUser(req);
     const session = login && sessions.get(login);
-    if (!session) {
+    if (!session || !sameOwner(session.owner, owner)) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
@@ -523,8 +699,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
   const file = resolveFile(root, relative);
 
   if (!file) {
-    res.writeHead(404, { 'content-type': 'text/plain' });
-    res.end('not found');
+    sendNotFound(res, owner);
     return;
   }
 

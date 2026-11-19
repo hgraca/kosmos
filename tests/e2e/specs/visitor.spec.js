@@ -63,9 +63,11 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
     await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//, { timeout: 20_000 });
   }
 
-  // The account console is not reachable without an account either.
-  await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
-  await expect(page.locator('#username')).toBeVisible();
+  // The account console is closed for everyone: the portal answers it, so there
+  // is not even a form to challenge a visitor with.
+  const closed = await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
+  expect(closed.status()).toBe(404);
+  await expect(page.locator('body')).toContainText(/not found|not part of kosmos/i);
 
   // Object storage refuses anonymous access in its own protocol.
   const anonymous = await page.request.get(`https://${S3_HOST}/`, { failOnStatusCode: false });

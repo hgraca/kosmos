@@ -18,13 +18,10 @@ test('the realm admin reaches the keycloak console and nothing else', async ({ p
   await expect(page.locator('body')).toContainText(/realm settings|master/i);
 
   // ── no application accepts them ────────────────────────────────────────────
-  // The account console belongs to the `kosmos` realm, where this identity does
-  // not exist: the login is refused rather than redirected.
-  await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
-  await page.fill('#username', realmAdmin.username);
-  await page.fill('#password', realmAdmin.password);
-  await page.click('#kc-login');
-  await expect(page.locator('body')).toContainText(/invalid|incorrect|error/i, { timeout: 20_000 });
+  // The account console is closed for everyone, so this identity does not even
+  // reach a form the `kosmos` realm could refuse: the portal answers it.
+  const closed = await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
+  expect(closed.status()).toBe(404);
 
   // The forge only trusts that realm, so its identity provider refuses too.
   await page.goto('https://git.kosmos.local/user/login');

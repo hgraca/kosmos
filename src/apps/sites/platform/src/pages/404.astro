@@ -1,0 +1,27 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const title = 'Page not found — Kosmos';
+const description = 'This page is not part of Kosmos.';
+---
+
+<Layout {title} {description}>
+  <main id="main" class="mx-auto flex min-h-screen w-full max-w-7xl flex-col justify-center px-6 py-20">
+    <p class="font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted">404 &mdash; not found</p>
+    <h1 class="mt-4 max-w-[34rem] text-hero font-semibold text-foreground">
+      This page is not part of Kosmos.
+    </h1>
+    <p class="mt-4 max-w-[38rem] text-pretty text-lg leading-relaxed text-foreground-muted">
+      The address you followed does not exist, or it never did. Everything the platform offers starts
+      from its front page.
+    </p>
+    <p class="mt-8">
+      <a
+        href="/"
+        class="inline-block rounded-md bg-surface-raised px-3 py-1.5 text-sm font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
+      >
+        Back to kosmos.local
+      </a>
+    </p>
+  </main>
+</Layout>

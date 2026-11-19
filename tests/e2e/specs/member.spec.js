@@ -8,7 +8,7 @@ const {
   credentials,
   loginViaKeycloak,
   loginToCms,
-  loginToKeycloak,
+  signInAtPortal,
   slugFor,
 } = require('../helpers/auth');
 const { listBucket, s3Credentials } = require('../helpers/s3');
@@ -17,9 +17,9 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   const member = credentials('user');
   const slug = slugFor(process.env.KEYCLOAK_USER_EMAIL || 'user1@kosmos.local');
 
-  // ── own account ────────────────────────────────────────────────────────────
-  await loginToKeycloak(page, member);
-  await expect(page.getByRole('heading', { name: /personal info/i })).toBeVisible();
+  // ── signed in at the portal ────────────────────────────────────────────────
+  await signInAtPortal(page, member);
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible();
 
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);
