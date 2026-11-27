@@ -1,0 +1,80 @@
+# The same seed `make seed` runs, on a timer: an account that appears in the
+# realm — a sign-up — becomes a forge account, a site, an ingress rule and a
+# bucket without anyone touching the cluster. It is idempotent, so a run with
+# nothing new changes nothing and restarts nothing.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: seeder
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: seeder
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  # A missed minute is not worth catching up on: the next one reconciles.
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # A run that hangs must not hold the next one off; Forbid already refuses.
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: seeder
+        spec:
+          serviceAccountName: seeder
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+          containers:
+            - name: seeder
+              image: kosmos-seeder:local
+              imagePullPolicy: Never
+              command: ["bash", "/app/seed-platform.sh"]
+              envFrom:
+                - secretRef:
+                    name: seeder-env
+              env:
+                # The seed reaches the platform by its own hostnames, whose
+                # certificates come from the platform's CA. Nothing else is
+                # contacted, so the bundle is that one file.
+                - name: SSL_CERT_FILE
+                  value: /etc/ssl/certs/mkcert-rootCA.pem
+                - name: GIT_SSL_CAINFO
+                  value: /etc/ssl/certs/mkcert-rootCA.pem
+                - name: GIT_TERMINAL_PROMPT
+                  value: "0"
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: mkcert-ca
+                  mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+                  subPath: rootCA.pem
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+          volumes:
+            - name: mkcert-ca
+              configMap:
+                name: mkcert-ca
+            - name: tmp
+              emptyDir: {}

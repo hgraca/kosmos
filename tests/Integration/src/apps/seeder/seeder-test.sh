@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# An account created without a workstation still has to reach the forge, the site
+# and the bucket: the seed runs in-cluster on a timer, with only the privileges it
+# needs.
+
+set -euo pipefail
+
+fail() {
+  echo "SEEDER TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the in-cluster seeder"
+
+CRONJOB="src/apps/seeder/k8s/cronjob.yaml"
+RBAC="src/apps/seeder/k8s/rbac.yaml"
+DOCKERFILE="src/apps/seeder/Dockerfile"
+BUILD="src/apps/seeder/scripts/build-image.sh"
+SECRETS="src/apps/seeder/scripts/set-secrets.sh"
+IGNORE=".dockerignore"
+
+for f in "$CRONJOB" "$RBAC" "$DOCKERFILE" "$BUILD" "$SECRETS" "$IGNORE"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+
+echo "      - checking the seed runs on a timer, one run at a time"
+if ! grep -Fq 'schedule: "*/1 * * * *"' "$CRONJOB"; then
+  fail "the seeder must reconcile every minute"
+fi
+if ! grep -Fq 'concurrencyPolicy: Forbid' "$CRONJOB"; then
+  fail "two seeds on one cluster must never overlap"
+fi
+if ! grep -Fq 'serviceAccountName: seeder' "$CRONJOB"; then
+  fail "the CronJob must run as its own service account"
+fi
+
+echo "      - checking it carries the seed and the template it writes"
+for path in 'src/scripts/seed-platform.sh' 'src/apps/sites/template' 'src/apps/sites/platform' 'src/design-system'; do
+  if ! grep -Fq "COPY $path" "$DOCKERFILE"; then
+    fail "the image must carry $path"
+  fi
+done
+# The platform site builds against the design system it is copied with; the seed
+# skips a missing shared directory silently, and then never repairs the repo.
+if ! grep -Fq 'COPY src/design-system' "$DOCKERFILE"; then
+  fail "the image must carry the design system the platform site is seeded with"
+fi
+if ! grep -Fq '**/node_modules' "$IGNORE"; then
+  fail "a root-context build must not carry every node_modules tree"
+fi
+if ! grep -Fq 'docker build -f src/apps/seeder/Dockerfile' "$BUILD"; then
+  fail "the image must be built from the repository root"
+fi
+
+echo "      - checking the privilege stays in the namespace and stays small"
+for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do
+  if ! grep -Fq "\"$resource\"" "$RBAC"; then
+    fail "the seeder needs $resource"
+  fi
+done
+if grep -Fq 'ClusterRole' "$RBAC"; then
+  fail "the seeder must not hold cluster-wide privilege"
+fi
+# `rollout status` is a ListWatch: a Role that grants only list leaves the seed
+# blocked on its first command, every minute.
+for verb_list in '"get", "list", "watch"' '"get", "list", "watch", "patch", "update"'; do
+  if ! grep -Fq "verbs: [$verb_list]" "$RBAC"; then
+    fail "the seeder needs watch on what it rolls out ($verb_list)"
+  fi
+done
+if ! grep -Fq '"replicasets"' "$RBAC"; then
+  fail "a deployment's rollout status watches its replicasets"
+fi
+
+echo "      - checking the credentials come from a secret, not the manifest"
+if ! grep -Fq 'name: seeder-env' "$CRONJOB"; then
+  fail "the CronJob must read its environment from the seeder-env secret"
+fi
+if ! grep -Fq 'create secret generic seeder-env' "$SECRETS"; then
+  fail "the app must write the secret it reads"
+fi
+if grep -Fq 'KEYCLOAK_ADMIN_PASSWORD:' "$CRONJOB"; then
+  fail "no credential may be written into the manifest"
+fi
+
+echo "      - checking the platform CA is the only bundle it trusts"
+if ! grep -Fq 'mkcert-ca' "$CRONJOB"; then
+  fail "the seed reaches the platform by its own hostnames and needs its CA"
+fi
+
+echo "    seeder contract is valid"

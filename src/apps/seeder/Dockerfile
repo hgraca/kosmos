@@ -1,0 +1,20 @@
+# The reconcile loop: the platform seed, run inside the cluster so a new account
+# becomes a forge account, a site and a bucket without a workstation.
+FROM alpine:3.20
+
+RUN apk add --no-cache bash ca-certificates curl git jq openssl \
+ && curl -fsSLo /usr/local/bin/kubectl \
+      https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl \
+ && chmod +x /usr/local/bin/kubectl
+
+WORKDIR /app
+# The seed resolves the template and the platform site by repository-relative
+# path, so the layout under /app mirrors the checkout.
+COPY src/scripts/seed-platform.sh /app/seed-platform.sh
+COPY src/apps/sites/template /app/src/apps/sites/template
+COPY src/apps/sites/platform /app/src/apps/sites/platform
+# The platform site builds against the design system it is copied with.
+COPY src/design-system /app/src/design-system
+
+USER 1000:1000
+CMD ["bash", "/app/seed-platform.sh"]
