@@ -30,6 +30,11 @@ platform's own session cookie:
 | `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
 | `/admin/auth/session`  | returns the token to the page, or `401`                                                                                          |
 
+The cookie is `kosmos_cms`: HMAC-signed, `HttpOnly`, `Secure`, and set on the
+parent domain, so one sign-in covers the portal, both platform hostnames and
+every `<slug>` site. It names who is signed in and nothing more — what a session
+may edit is decided on the server, from the host it was authorised for.
+
 `public/admin/index.html` calls the session endpoint before Decap initialises and
 seeds Decap's own session storage, so the CMS opens already signed in. Decap then
 talks to `/admin/api/…` on this origin: the server forwards to the forge with

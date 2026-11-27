@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-27
+
+### One sign-in for every Kosmos hostname
+
+- Set the `kosmos_cms` session cookie on the parent domain, so `kosmos.local` and `www.kosmos.local` share one sign-in; a bare host or an IP address keeps a host-only cookie.
+- Cleared it through the same helper the issue path uses, so a sign-out on either hostname ends both.
+- Asserted the cookie's own `Domain` and both sign-in directions in `portal-login.spec.js`, and taught `portal-signin-test.sh` the helper's shape.
+- Recorded the reach in `src/apps/sites/README.md`: the cookie is identity only — authorisation stays per host.
+
 ## 2026-11-18
 
 ### Forgejo wears the Kosmos design system
@@ -23,18 +32,21 @@
 ## 2026-03-25
 
 ### Consolidated credentials output target
+
 - Rewired `make creds` to a single platform-level script (`src/scripts/show-credentials.sh`) that prints a consolidated credentials table for all app modules.
 - Added secret-first with env-fallback credential reporting for WordPress admin/DB/Valkey, MariaDB root, Valkey admin, and Authentik PostgreSQL credentials.
 - Added platform integration coverage (`tests/Integration/platform/consolidated-credentials-target-test.sh`) to lock Makefile wiring and output contract.
 - Hardened Authentik bootstrap credential reporting to avoid exposing placeholder fallback (`CHANGE_ME*`) as usable login values; output now marks non-operational bootstrap credentials explicitly when not set in secret.
 
 ### Authentik login redirect-flow 404 fix
+
 - Restored Authentik login entry behavior by deploying required worker runtime alongside the server workload in `src/apps/authentik/k8s/authentik.yaml`, preventing `/flows/-/default/authentication/?next=/` from returning 404.
 - Added integration safeguards for runtime flow availability and worker manifest requirements under `tests/Integration/src/apps/authentik/`.
 
 ## 2026-03-24
 
 ### Authentik ingress discovery and apply env hardening
+
 - Restored Authentik route discovery in Traefik by explicitly wiring ingress class in `src/apps/authentik/k8s/ingress.yaml`, preventing default Traefik 404 behavior for `https://authentik.kosmos.local`.
 - Added Authentik env-template safeguards by introducing required `AUTHENTIK_BOOTSTRAP_TOKEN` and `AUTHENTIK_SECRET_KEY` entries in `.env.dist` (synced into `.env`) plus integration coverage to prevent future `make apply` failures from missing secret keys.
 - Restored Authentik runtime availability by adding app-local PostgreSQL manifests (`src/apps/authentik/k8s/postgresql.yml` + `storage.yaml`), wiring explicit Authentik backend hosts for PostgreSQL/Redis, and tightening Authentik network policy egress so `https://authentik.kosmos.local` no longer returns Traefik `no available server`.
@@ -42,6 +54,7 @@
 ## 2026-03-23
 
 ### Authentik app onboarding and admin ingress hardening
+
 - Added app-scoped Authentik module scaffolding under `src/apps/authentik/` with local manifests, script hook wiring, deny-by-default network policies, and baseline documentation.
 - Added Authentik admin ingress at `authentik.kosmos.local` with TLS/websecure routing and internal-only service exposure (`ClusterIP`).
 - Added integration coverage under `tests/Integration/src/apps/authentik/` for scaffold guardrails, ingress/routing contracts, and manifest hardening checks (including host-level exposure guards).
@@ -49,6 +62,7 @@
 ## 2026-03-21
 
 ### Manifest-managed persistent volumes per app
+
 - Replaced platform-level storage orchestration with app-local Kubernetes storage manifests (`src/apps/<app>/k8s/storage.yaml`) for MariaDB, Valkey, OpenBao, and WordPress.
 - Updated workload manifests to consume explicit app-local PVC resources and removed the obsolete platform storage script flow.
 - Expanded integration coverage to validate per-app storage manifests, removal of legacy Makefile storage hooks, and end-to-end apply/test behavior.
@@ -56,6 +70,7 @@
 ## 2026-03-14
 
 ### Epic menu - account navigation, redirects, and registration lifecycle
+
 - Updated Authentik launch behavior so `Kosmos WordPress` opens the public WordPress frontpage while preserving protected wp-admin SSO access via the dedicated admin tile.
 - Finalized account-menu runtime behavior with placeholder-driven visibility: `User` resolves to front-end `/profile`, `Dashboard` resolves to Authentik dashboard, and `Account` remains non-clickable with stable submenu hierarchy.
 - Enforced deterministic auth redirect contracts: login success lands at `https://authentik.kosmos.local/if/user/#/`, frontpage logout performs Authentik end-session and returns to `https://www.kosmos.local`, with generic recovery messaging for failure paths.
@@ -65,18 +80,21 @@
 ## 2026-03-12
 
 ### Epic login-2 - Frontpage menu login widget
+
 - Added a frontpage menu login experience on `https://www.kosmos.local` using the pinned WP Menu Login integration, with logged-out controls (`username/email`, `password`, `registration`) and deterministic authenticated state rendering.
 - Standardized authentication outcomes: successful login now redirects to `https://authentik.kosmos.local/if/user/#/`, logout returns users to `https://www.kosmos.local`, and registration links to the Authentik self-service flow.
 - Hardened user-facing failure behavior with canonical generic messaging only, preventing credential/provider-detail leakage while preserving deterministic non-JS and server-rendered behavior.
 - Expanded deterministic validation coverage across widget states, keyboard/focus and responsive behavior, redirect paths, failure classes, and guardrails ensuring `https://www.kosmos.local` remains publicly reachable.
 
 ### Epic menu - Primary navigation managed through WordPress menu data
+
 - Added deterministic bootstrap management for `Primary Navigation` menu data (not hardcoded front-end markup) with ordered items: Sample Page, Platform, Pricing, Security, Contact, Account (`#`), User, Profile, Login | Logout, Register.
 - Preserved admin-driven menu behavior while ensuring required baseline navigation is created idempotently and validated via automated checks.
 
 ## 2026-03-08
 
 ### Full platform backup and restore contract
+
 - Added a canonical backup contract with repository-level `backups/<timestamp>/` output, one gzip artifact per tool, and deterministic artifact naming.
 - Added per-tool Makefile targets (`backup-<tool>` and `restore-<tool>`) for data-layer, platform-state, and app services, with fail-fast restore validation using `BACKUP_DIR=...`.
 - Added full orchestration targets `make backup-all` and `make restore-all BACKUP_DIR=...` with manifest output and dependency-safe restore order.
@@ -84,6 +102,7 @@
 - Updated runbook documentation with full and per-tool backup/restore operations, compatibility aliases for WordPress commands, and destructive-restore maintenance-window guidance.
 
 ### WordPress backup and restore workflow
+
 - Added `make wordpress-backup` to create timestamped WordPress recovery snapshots including database dump, full WordPress filesystem archive, and snapshot manifest metadata.
 - Added `make wordpress-restore BACKUP=...` with fail-fast artifact validation and deterministic recovery for both WordPress files and MariaDB data.
 - Updated operations documentation with backup/restore usage, included data scope, relative/absolute backup path behavior, and restore overwrite warnings.
@@ -91,6 +110,7 @@
 ## 2026-03-07
 
 ### WordPress OIDC bootstrap with Authentik
+
 - Added deterministic first-boot installation and activation of WordPress `openid-connect-generic` from manifest-pinned metadata (source, checksum, SPDX evidence).
 - Added automatic OpenID Connect Generic configuration against Authentik endpoints and WordPress callback URL, using environment-provided client credentials.
 - Extended Authentik SSO bootstrap with a dedicated WordPress OAuth/OIDC application and provider, plus test coverage for provider/app presence and WordPress plugin configuration.
@@ -99,6 +119,7 @@
 ## 2026-03-06
 
 ### Epic 02 - Unibiz-based creative marketing experience
+
 - Added a deterministic Unibiz-based WordPress theming flow with a Kosmos child theme, tokenized visual system, and bootstrap versioning.
 - Upgraded marketing IA/content with richer narrative pages (`home`, `platform`, `pricing`, `security`, `contact`), stronger CTA journeys, and managed menu migration rules.
 - Added compliance controls for theme artifacts (license/provenance/checksum evidence) and deterministic plugin-policy enforcement.
@@ -108,6 +129,7 @@
 ## 2026-03-04
 
 ### Epic 01 - WordPress marketing entrypoint and Nextcloud domain move
+
 - Added a public marketing website entrypoint at `https://www.kosmos.local` served by WordPress through Traefik.
 - Moved Nextcloud user entrypoint to `https://nextcloud.kosmos.local` while preserving authenticated product access behavior.
 - Protected WordPress admin routes (`/wp-admin`, `/wp-login.php`) via Authentik while keeping public marketing pages unauthenticated.
