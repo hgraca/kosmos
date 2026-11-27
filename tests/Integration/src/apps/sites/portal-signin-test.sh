@@ -74,6 +74,22 @@ if ! grep -Fq 'data-signout class={button} hidden' "$PAGE"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
 
+echo "      - checking one sign-in reaches both portal hosts"
+if ! grep -Fq 'function cookieScope' "$SERVER"; then
+  fail "the session cookie's domain must be derived from the request host"
+fi
+scoped="$(grep -cF 'Domain=${cookieScope(host)}' "$SERVER" || true)"
+if [ "$scoped" -ne 2 ]; then
+  fail "the session cookie must be issued and cleared on the shared parent domain"
+fi
+if ! grep -Fq 'function clearCookie' "$SERVER"; then
+  fail "issuing and clearing the cookie must share one definition of its attributes"
+fi
+clears="$(grep -cF 'kosmos_cms=;' "$SERVER" || true)"
+if [ "$clears" -ne 1 ]; then
+  fail "every clear must go through clearCookie, or its domain stops matching"
+fi
+
 echo "      - checking a sign-out ends the provider session"
 if ! grep -Fq 'id_token_hint' "$SERVER"; then
   fail "a silent sign-out needs the ID token handed back to the provider"

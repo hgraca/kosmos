@@ -61,9 +61,20 @@ function signValue(value) {
   return crypto.createHmac('sha256', CMS_COOKIE_SECRET).update(value).digest('base64url');
 }
 
-function issueCookie(user) {
+// One sign-in for both portal hosts: the cookie sits
+// on the domain they share.
+function cookieScope(host) {
+  const labels = host.split('.');
+  return labels.length > 2 ? labels.slice(-2).join('.') : host;
+}
+
+function issueCookie(user, host) {
   const value = `${user}.${Date.now()}`;
-  return `kosmos_cms=${value}.${signValue(value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
+  return `kosmos_cms=${value}.${signValue(value)}; Path=/; Domain=${cookieScope(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
+}
+
+function clearCookie(host) {
+  return `kosmos_cms=; Path=/; Domain=${cookieScope(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 function cookieUser(req) {
@@ -445,7 +456,7 @@ const server = http.createServer(async (req, res) => {
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
     });
-    res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login) });
+    res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login, host) });
     res.end();
     return;
   }
@@ -462,7 +473,7 @@ const server = http.createServer(async (req, res) => {
     if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
     res.writeHead(302, {
       location: target.toString(),
-      'set-cookie': 'kosmos_cms=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+      'set-cookie': clearCookie(host),
     });
     res.end();
     return;
@@ -591,7 +602,7 @@ const server = http.createServer(async (req, res) => {
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
     });
-    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, issueCookie(login));
+    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, issueCookie(login, host));
     return;
   }
 
@@ -613,7 +624,7 @@ const server = http.createServer(async (req, res) => {
     const login = cookieUser(req);
     const session = login && sessions.get(login);
     if (login) sessions.delete(login);
-    const cleared = 'kosmos_cms=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
+    const cleared = clearCookie(host);
     if (!KC_CLIENT_ID) {
       res.writeHead(302, { location: `${origin}/`, 'set-cookie': cleared });
       res.end();

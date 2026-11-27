@@ -56,3 +56,35 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   await page.goto('https://git.kosmos.local/');
   await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 });
+
+// `kosmos.local` and `www.kosmos.local` are one site with one session: a person
+// who signs in on either is signed in on both, and either one's sign-out ends it.
+test('one sign-in serves both portal hostnames', async ({ page }) => {
+  const member = credentials('user');
+
+  await page.goto('https://www.kosmos.local/');
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Sign In' }).click(),
+  ]);
+  await popup.waitForURL(PROVIDER, { timeout: 20_000 });
+  await popup.fill('#username', member.username);
+  await popup.fill('#password', member.password);
+  await popup.click('#kc-login');
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+
+  // ── the other hostname already knows the session ──────────────────────────
+  await page.goto('https://kosmos.local/');
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
+
+  // ── a sign-out there ends it for both ─────────────────────────────────────
+  await page.getByRole('link', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/^https:\/\/kosmos\.local\/$/, { timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+
+  await page.goto('https://www.kosmos.local/');
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+});
