@@ -11,6 +11,16 @@
 
 ## 2026-11-27
 
+### Anyone can create an account
+
+- Turned the header's inert Sign Up into a link to `/signup`, a form of the platform site: name, email, login and password, with the address it will own shown as the login is typed.
+- Added `POST /signup` to the `sites` server — validation with the platform's own hosts reserved, then the account created through Keycloak's admin API. The sign-up client's service account holds the credential; the browser never sees it.
+- Declared a `signup` client in the realm template, published its secret as `signup-oauth`, and reconciled its roles on every apply, since a realm import never rewrites an existing realm.
+- Added `src/apps/seeder`: the platform seed on a one-minute CronJob under a namespace-scoped ServiceAccount, so an account created without a workstation still becomes a forge account, an organisation, a site, an ingress rule and a bucket.
+- Made the seed safe to re-run: it reuses the stored forge token, writes `sites-sync` and restarts `sites` only when the account list changed, and skips a realm name that is not a safe hostname and argument.
+- A site now answers on its **login** rather than its email's local part. `kosmos-admin`'s site moves from `admin.kosmos.local` to `kosmos-admin.kosmos.local`; the old repository, bucket and key are not pruned — `make purge` resets them.
+- Added `node --test` unit tests for the form and the account it creates, `bash -n` over every shell file in `make unit`, and a `signup.spec.js` e2e that creates an account and waits for its site.
+
 ### One sign-in for every Kosmos hostname
 
 - Set the `kosmos_cms` session cookie on the parent domain, so `kosmos.local` and `www.kosmos.local` share one sign-in; a bare host or an IP address keeps a host-only cookie.
