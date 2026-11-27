@@ -18,6 +18,13 @@
 - Asserted the cookie's own `Domain` and both sign-in directions in `portal-login.spec.js`, and taught `portal-signin-test.sh` the helper's shape.
 - Recorded the reach in `src/apps/sites/README.md`: the cookie is identity only — authorisation stays per host.
 
+### Signing out without leaving the page
+
+- Turned the portal's `Sign out` into a button that opens `/logout` in a centred popup, so the page keeps its URL and scroll position the way `Sign In` already did.
+- Followed the session rather than the window: the header swaps as soon as `/login/session` reports signed out, and the popup is closed only once the identity provider has sent it back.
+- Kept single sign-out intact — the redirect still carries `id_token_hint` — and fell back to the old full-page navigation when the sign-out popup is blocked.
+- Asserted the popup, the closed window and the preserved scroll in `portal-login.spec.js`, and the button and the fallback in `portal-signin-test.sh`.
+
 ## 2026-11-18
 
 ### Forgejo wears the Kosmos design system

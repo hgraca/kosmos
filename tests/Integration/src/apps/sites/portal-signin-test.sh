@@ -73,6 +73,17 @@ done
 if ! grep -Fq 'data-signout class={button} hidden' "$PAGE"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
+if ! grep -Fq '<button type="button" data-signout' "$PAGE"; then
+  fail "sign out must act on the session, not navigate the page"
+fi
+
+echo "      - checking a sign-out keeps the page and ends the session in a popup"
+if ! grep -Fq "openPopup('/logout'" "$PAGE"; then
+  fail "signing out must open a popup, the way signing in does"
+fi
+if ! grep -Fq "window.location.assign('/logout')" "$PAGE"; then
+  fail "a blocked popup must fall back to the sign-out page"
+fi
 
 echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then

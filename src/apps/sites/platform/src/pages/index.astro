@@ -35,11 +35,11 @@ const button =
             <li><a class={reach} href="#faq">FAQ</a></li>
           </ul>
         </nav>
-        {/* Sign-up is not live yet; sign-in opens the identity provider in a popup. */}
+        {/* Sign-up is not live yet; sign-in and sign-out open the provider in a popup. */}
         <div class="flex items-center gap-2" data-auth>
           <button type="button" data-signup class={button}>Sign Up</button>
           <button type="button" data-signin class={button}>Sign In</button>
-          <a href="/logout" data-signout class={button} hidden>Sign out</a>
+          <button type="button" data-signout class={button} hidden>Sign out</button>
         </div>
       </div>
     </div>
@@ -361,39 +361,86 @@ const button =
   </footer>
 
   <script>
-    // The header reflects the portal session, which the server holds. Signing in
-    // opens the provider in a popup; the callback posts back and the header swaps.
+    // The header reflects the portal session, which the server holds. Both buttons
+    // open the provider in a popup, so the page itself never moves.
     const auth = document.querySelector('[data-auth]');
     if (auth) {
       const signIn = auth.querySelector('[data-signin]');
       const signOut = auth.querySelector('[data-signout]');
 
       const show = (signedIn) => {
+        const focused = document.activeElement;
         for (const control of auth.querySelectorAll('[data-signup], [data-signin]')) {
           control.hidden = signedIn;
         }
         signOut.hidden = !signedIn;
+        if (focused && auth.contains(focused) && focused.hidden) {
+          (signedIn ? signOut : signIn).focus();
+        }
       };
 
-      const refresh = async () => {
+      const hasSession = async () => {
         try {
           const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
-          show(Boolean((await response.json()).signedIn));
+          return Boolean((await response.json()).signedIn);
         } catch {
-          show(false);
+          return false;
+        }
+      };
+
+      const refresh = async () => show(await hasSession());
+
+      const openPopup = (path, name, width, height) => {
+        const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+        const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+        return window.open(path, name, `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+      };
+
+      // The provider sends the sign-out popup back to `/` when it is done. A stale
+      // window can report `/` before it leaves, hence `away` before closing.
+      const home = (panel) => {
+        try {
+          return new URL(panel.location.href).pathname === '/';
+        } catch {
+          return false;
         }
       };
 
       signIn.addEventListener('click', () => {
-        const width = 460;
-        const height = 640;
-        const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-        const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-        window.open(
-          '/login/start',
-          'kosmos-sign-in',
-          `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
-        );
+        openPopup('/login/start', 'kosmos-sign-in', 460, 640);
+      });
+
+      let signingOut = false;
+      signOut.addEventListener('click', async () => {
+        if (signingOut) return;
+        const panel = openPopup('/logout', 'kosmos-sign-out', 460, 420);
+        if (!panel) {
+          window.location.assign('/logout');
+          return;
+        }
+        signingOut = true;
+        signOut.disabled = true;
+        let away = false;
+        let landed = false;
+        // Watch the popup for as long as it is open: a slow provider must never
+        // have its round trip cut short by the page that opened it.
+        while (!panel.closed) {
+          landed = home(panel);
+          away = away || !landed;
+          if (away && landed) break;
+          // The header follows whatever the session says, both ways.
+          await refresh();
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        signingOut = false;
+        signOut.disabled = false;
+        if (landed) {
+          panel.close();
+          refresh();
+          return;
+        }
+        // The popup went away without coming back: finish the sign-out here.
+        window.location.assign('/logout');
       });
 
       window.addEventListener('message', (event) => {

@@ -19,7 +19,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);
-  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);
