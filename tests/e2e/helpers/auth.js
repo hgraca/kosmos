@@ -14,9 +14,9 @@ function passwordFor(username, envVar) {
   return isDev ? username : process.env[envVar];
 }
 
-// The hostname and the bucket follow the email's local part, not the login.
-function slugFor(email) {
-  return String(email || '')
+// A site answers on its owner's login, and the bucket is named after it.
+function slugFor(login) {
+  return String(login || '')
     .split('@')[0]
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -65,8 +65,8 @@ async function signInAtPortal(page, user) {
   await page.waitForLoadState('networkidle').catch(() => {});
 
   const signIn = page.getByRole('button', { name: 'Sign In' });
-  const signUp = page.getByRole('button', { name: 'Sign Up' });
-  if (await page.getByRole('button', { name: 'Sign out' }).isVisible()) return;
+  const signUp = page.getByRole('link', { name: 'Sign Up' });
+  if (await page.getByRole('link', { name: 'Sign out' }).isVisible()) return;
 
   await expect(signIn).toBeVisible();
   await expect(signUp).toBeVisible();
@@ -83,7 +83,7 @@ async function signInAtPortal(page, user) {
   await popup.click('#kc-login');
 
   // The header is the proof: it only swaps once the popup has reported back.
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
   await expect(signIn).toHaveCount(0);
   await expect(signUp).toHaveCount(0);
 }

@@ -12,7 +12,10 @@ KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
 TEMPLATE_DIR="src/apps/sites/template"
 PLATFORM_DIR="src/apps/sites/platform"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
+# A workstation reaches the cluster through the checkout's kubeconfig; the
+# CronJob that runs this in-cluster reaches it through its ServiceAccount.
+KUBECTL=(kubectl)
+if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 
 KOSMOS_ENV="${KOSMOS_ENV:-dev}"
 OPS_USER="kosmos-ops"
@@ -35,6 +38,11 @@ forgejo() {
 
 secret_exists_in_cluster() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
+}
+
+secret_value() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" \
+        -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
 }
 
 api() {
@@ -91,8 +99,18 @@ else
     token_user="${OPS_USER}"
     created_bootstrap=1
 fi
-TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
-    --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
+TOKEN=""
+# The sites app already holds a token from an earlier run, and it keeps working:
+# minting a fresh one every minute would leave a trail on the admin account.
+stored_token="$(secret_value sites-sync token)"
+if [ -n "${stored_token}" ] && curl -fsS -o /dev/null \
+        -H "Authorization: token ${stored_token}" "${FORGEJO_URL}/api/v1/user" >/dev/null 2>&1; then
+    TOKEN="${stored_token}"
+fi
+if [ -z "${TOKEN}" ]; then
+    TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
+        --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
+fi
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 
 # --- 3. the realm's declared users exist in the live realm ------------------
@@ -164,21 +182,26 @@ users_json="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak --
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email --format json 2>/dev/null
+    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,enabled --format json 2>/dev/null
 ' | tail -n +1)"
 
 if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
     fail "could not read the realm's users"
 fi
 
-# my.username@kosmos.local -> my-username: the local part, lowercased and
-# reduced to letters, digits and dashes.
-slugify_user() {
-    local local_part="${1%@*}"
-    printf '%s' "${local_part}" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
-}
+# A login becomes a hostname, a Secret name, a file path and a shell argument
+# downstream. Only a name that is all of those may proceed — whichever path
+# created the account, and whatever that path believed.
+valid_users="$(jq -c '[.[] | select(.enabled != false)
+    | select(.username | test("^[a-z][a-z0-9-]{1,28}[a-z0-9]$"))]' <<<"${users_json}")"
+dropped="$(jq -r --argjson kept "${valid_users}" 'length - ($kept | length)' <<<"${users_json}")"
+if [ "${dropped}" -gt 0 ]; then
+    echo "WARN: ${dropped} realm user(s) have a name the platform cannot serve; skipped" >&2
+fi
+users_json="${valid_users}"
 
-# An organisation's hostname comes from its realm group name.
+# my-username: the login a person chose is the hostname they get. Letters, digits
+# and dashes, lowercased; an organisation's hostname comes from its group name.
 slugify_name() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
 }
@@ -208,9 +231,10 @@ while IFS=$'\t' read -r username email subject; do
     esac
 done < <(jq -r '.[] | "\(.username)\t\(.email)\t\(.id)"' <<<"${users_json}")
 
-# slug per user, used for the hostname, the admin URL and the redirect URI
-slugs="$(jq -r '.[] | "\(.username)\t\(.email)"' <<<"${users_json}" | while IFS=$'\t' read -r user email; do
-    printf '%s\t%s\n' "${user}" "$(slugify_user "${email}")"
+# One hostname per user, taken from the login: the account's name is what it
+# answers on, so nothing has to map a chosen login back to an address.
+slugs="$(jq -r '.[].username' <<<"${users_json}" | while IFS= read -r user; do
+    printf '%s\t%s\n' "${user}" "$(slugify_name "${user}")"
 done)"
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
@@ -424,6 +448,16 @@ trap 'rm -rf "${work}"' EXIT
 seed_site() {
     local dir="$1" remote="$2" owner="$3" repo_name="$4" label="$5"
     local tpl="${6:-${TEMPLATE_DIR}}" marker="${7:-}" shared="${8:-}"
+
+    # A repository already carrying its content is not cloned at all: on a
+    # one-minute schedule, paying for history the seed will not touch is what
+    # makes a large cluster miss the job's deadline.
+    if [ -n "${marker}" ] && [ "$(api -o /dev/null -w '%{http_code}' \
+        "${FORGEJO_URL}/api/v1/repos/${owner}/${repo_name}/contents/${marker}")" = "200" ]; then
+        echo "    keep    ${label} (maintained in its repository)"
+        return 0
+    fi
+
     if [ -d "${dir}/.git" ]; then
         git -C "${dir}" pull --quiet --ff-only origin main || true
     else
@@ -468,7 +502,10 @@ while IFS=$'\t' read -r username slug; do
 
     repo="${work}/${username}"
     remote="https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${username}/site.git"
-    seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site"
+    # Seeded once, then left alone: the repository is where the owner edits, and a
+    # recurring seed would overwrite that every minute. The marker is a file the
+    # template writes, so an empty repository still gets its site.
+    seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site" "" "astro.config.mjs"
 done <<<"${slugs}"
 
 # --- 9a. the platform's own site --------------------------------------------
@@ -563,7 +600,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         # The site itself, seeded exactly as a user's repository is.
         seed_site "${work}/org-${org}" \
             "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${org}/website.git" \
-            "${org}" "website" "${org}/website"
+            "${org}" "website" "${org}/website" "" "astro.config.mjs"
 
         org_slugs="${org_slugs}${org}=${org_slug} "
     done <<<"${org_names}"
@@ -595,20 +632,47 @@ fi
 echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}")"
 
 # --- 11. hand the sync token and the user list to the sites app --------------
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
-    --from-literal=token="${TOKEN}" \
-    --from-literal=username=seed-bootstrap \
-    --from-literal=users="$(awk '{printf "%s=%s ", $1, $2}' <<<"${slugs}")" \
-    --from-literal=orgs="${org_slugs}" \
-    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
-echo "==> sites-sync secret updated"
+# The seed also runs on a timer in-cluster, so it writes the secret and restarts
+# the sites deployment only when what the app serves has changed: a restart on
+# every run would keep the site down.
+desired_users="$(awk '{printf "%s=%s ", $1, $2}' <<<"${slugs}")"
 
-# The sites server reads the token at start-up; a new one (or a removed bootstrap
-# user) only takes effect after a restart.
-if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites --timeout=180s >/dev/null
-    echo "==> sites restarted with the new token"
+sync_current=true
+secret_exists_in_cluster sites-sync || sync_current=false
+[ "${desired_users}" = "$(secret_value sites-sync users)" ] || sync_current=false
+[ "${org_slugs}" = "$(secret_value sites-sync orgs)" ] || sync_current=false
+[ "${TOKEN}" = "$(secret_value sites-sync token)" ] || sync_current=false
+
+# The portal reads the signup client's secret at start-up too, so a rotation needs
+# the same restart — and a rotated secret changes no account list.
+signup_hash="$(secret_value signup-oauth kc-client-secret | sha256sum | cut -c1-16)"
+running_signup_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites \
+    -o jsonpath='{.spec.template.metadata.annotations.kosmos-signup-hash}' 2>/dev/null || true)"
+signup_current=true
+[ "${signup_hash}" = "${running_signup_hash}" ] || signup_current=false
+
+if ${sync_current} && ${signup_current}; then
+    echo "==> the sites app already serves every account"
+else
+    if ! ${sync_current}; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
+            --from-literal=token="${TOKEN}" \
+            --from-literal=username=seed-bootstrap \
+            --from-literal=users="${desired_users}" \
+            --from-literal=orgs="${org_slugs}" \
+            --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+        echo "==> sites-sync secret updated"
+    fi
+
+    # The sites server reads both at start-up; a change to either only takes
+    # effect after a restart. The annotation is what rolls the pod.
+    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites --type merge -p \
+            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites --timeout=180s >/dev/null
+        echo "==> sites restarted with the new accounts"
+    fi
 fi
 
 # --- 12. one S3 bucket and key per user -------------------------------------
