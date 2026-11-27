@@ -78,9 +78,12 @@ echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then
   fail "the session cookie's domain must be derived from the request host"
 fi
-scoped="$(grep -cF 'Domain=${cookieScope(host)}' "$SERVER" || true)"
+if ! grep -Fq '/^[\d.]+$/' "$SERVER"; then
+  fail "an IP address has no parent domain; the cookie must stay host-only there"
+fi
+scoped="$(grep -cF 'cookieAttributes(host)}' "$SERVER" || true)"
 if [ "$scoped" -ne 2 ]; then
-  fail "the session cookie must be issued and cleared on the shared parent domain"
+  fail "setting and clearing the cookie must take their domain from one helper"
 fi
 if ! grep -Fq 'function clearCookie' "$SERVER"; then
   fail "issuing and clearing the cookie must share one definition of its attributes"

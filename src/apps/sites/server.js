@@ -61,20 +61,26 @@ function signValue(value) {
   return crypto.createHmac('sha256', CMS_COOKIE_SECRET).update(value).digest('base64url');
 }
 
-// One sign-in for both portal hosts: the cookie sits
-// on the domain they share.
+// One sign-in for every Kosmos host: portal and CMS
+// alike; the cookie sits on the domain they share.
 function cookieScope(host) {
-  const labels = host.split('.');
-  return labels.length > 2 ? labels.slice(-2).join('.') : host;
+  // A bare host or an IP has no parent to share with.
+  if (!host.includes('.') || /^[\d.]+$/.test(host)) return '';
+  return host.split('.').slice(-2).join('.');
+}
+
+function cookieAttributes(host) {
+  const scope = cookieScope(host);
+  return scope ? `; Domain=${scope}` : '';
 }
 
 function issueCookie(user, host) {
   const value = `${user}.${Date.now()}`;
-  return `kosmos_cms=${value}.${signValue(value)}; Path=/; Domain=${cookieScope(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
+  return `kosmos_cms=${value}.${signValue(value)}; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
 }
 
 function clearCookie(host) {
-  return `kosmos_cms=; Path=/; Domain=${cookieScope(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  return `kosmos_cms=; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 function cookieUser(req) {
