@@ -15,7 +15,7 @@ const { listBucket, s3Credentials } = require('../helpers/s3');
 
 test('a member reaches their own surfaces and is refused the admin ones', async ({ page }) => {
   const member = credentials('user');
-  const slug = slugFor(process.env.KEYCLOAK_USER_EMAIL || 'user1@kosmos.local');
+  const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);

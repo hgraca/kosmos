@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The seed runs on a timer once an account can be created without a workstation.
+# A re-run with nothing new must change nothing — otherwise it would restart the
+# site every minute and mint a forge token on every pass.
+
+set -euo pipefail
+
+fail() {
+  echo "SEED-PLATFORM RERUN TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the seed's re-run contract"
+
+SEED="src/scripts/seed-platform.sh"
+[ -f "$SEED" ] || fail "missing $SEED"
+
+echo "      - checking the seed reaches the cluster from a pod as well as a laptop"
+if ! grep -Fq 'KUBECTL=(kubectl)' "$SEED"; then
+  fail "kubectl must work without a kubeconfig, for the in-cluster run"
+fi
+if ! grep -Fq 'if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi' "$SEED"; then
+  fail "a workstation must keep using the checkout's kubeconfig"
+fi
+
+echo "      - checking a working token is reused, not minted again"
+if ! grep -Fq 'stored_token="$(secret_value sites-sync token)"' "$SEED"; then
+  fail "the seed must try the token the sites app already holds"
+fi
+if ! grep -q 'curl -fsS -o /dev/null' "$SEED"; then
+  fail "a stored token must be tested before it is trusted"
+fi
+if ! grep -Fq 'if [ -z "${TOKEN}" ]; then' "$SEED"; then
+  fail "a token is minted only when there is none that works"
+fi
+
+echo "      - checking the sites deployment restarts only on a real change"
+if ! grep -Fq 'echo "==> the sites app already serves every account"' "$SEED"; then
+  fail "an unchanged account list must skip the write"
+fi
+if ! grep -Fq 'sites-sync secret updated' "$SEED"; then
+  fail "a changed account list must still be written"
+fi
+restarts="$(grep -cF 'rollout restart deployment/sites' "$SEED" || true)"
+if [ "$restarts" -ne 1 ]; then
+  fail "the sites deployment must be restarted from one place only"
+fi
+
+echo "      - checking a name the platform cannot serve never reaches a sink"
+if ! grep -Fq 'test("^[a-z][a-z0-9-]{1,28}[a-z0-9]$")' "$SEED"; then
+  fail "the seed must refuse a realm name that is not a hostname and a safe argument"
+fi
+
+echo "      - checking an unchanged site is not cloned again"
+if ! grep -Fq 'contents/${marker}' "$SEED"; then
+  fail "the marker must be read through the API before the repository is cloned"
+fi
+
+echo "      - checking only an enabled account is provisioned"
+if ! grep -Fq '.enabled != false' "$SEED"; then
+  fail "a half-made account must not be provisioned"
+fi
+
+echo "      - checking a site answers on its login"
+if grep -Fq 'slugify_user' "$SEED"; then
+  fail "the hostname must follow the login, not the email's local part"
+fi
+if ! grep -Fq 'printf '\''%s\t%s\n'\'' "${user}" "$(slugify_name "${user}")"' "$SEED"; then
+  fail "each account's hostname must be its login"
+fi
+
+echo "    seed re-run contract is valid"

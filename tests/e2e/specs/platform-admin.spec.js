@@ -31,7 +31,7 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await expect(page).not.toHaveURL(/user\/login/);
 
   // ── own site's CMS, and the platform's own site ────────────────────────────
-  await loginToCms(page, admin, 'admin.kosmos.local');
+  await loginToCms(page, admin, `${admin.username}.kosmos.local`);
   await loginToCms(page, admin, 'kosmos.local');
 
   // The platform page is one editable document: open it and expect its form, so

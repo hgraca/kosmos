@@ -22,7 +22,7 @@ const DASHBOARD = 'https://traefik.kosmos.local/dashboard/';
 
 test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   const member = credentials('user');
-  const slug = slugFor(process.env.KEYCLOAK_USER_EMAIL || 'user1@kosmos.local');
+  const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
 
   // ── sign in once, then establish a session in each app ────────────────────
   await signInAtPortal(page, member);
