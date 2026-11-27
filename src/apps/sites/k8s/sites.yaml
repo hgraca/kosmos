@@ -88,6 +88,20 @@ spec:
                   name: decap-oauth
                   key: cookie-secret
                   optional: true
+            # Signing up creates the account here, with a service account the
+            # browser never sees. The keycloak app writes this secret on apply.
+            - name: KC_SIGNUP_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: signup-oauth
+                  key: kc-client-id
+                  optional: true
+            - name: KC_SIGNUP_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: signup-oauth
+                  key: kc-client-secret
+                  optional: true
             # The exchange calls the forge over https, which is signed by the
             # platform CA. Node reads this variable, not SSL_CERT_FILE.
             - name: NODE_EXTRA_CA_CERTS
