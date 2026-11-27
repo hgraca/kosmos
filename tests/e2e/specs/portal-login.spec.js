@@ -75,6 +75,11 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await popup.click('#kc-login');
   await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
 
+  // The scope is the fix, so assert it: a host-only cookie reports
+  // "www.kosmos.local", and the apex would never see it.
+  const jar = await page.context().cookies();
+  expect(jar.find((cookie) => cookie.name === 'kosmos_cms')?.domain).toBe('.kosmos.local');
+
   // ── the other hostname already knows the session ──────────────────────────
   await page.goto('https://kosmos.local/');
   await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 20_000 });
@@ -87,4 +92,21 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
 
   await page.goto('https://www.kosmos.local/');
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+
+  // ── and the reverse: a sign-in at the apex serves www ─────────────────────
+  await page.goto('https://kosmos.local/');
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+
+  const [again] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Sign In' }).click(),
+  ]);
+  await again.waitForURL(PROVIDER, { timeout: 20_000 });
+  await again.fill('#username', member.username);
+  await again.fill('#password', member.password);
+  await again.click('#kc-login');
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+
+  await page.goto('https://www.kosmos.local/');
+  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 20_000 });
 });
