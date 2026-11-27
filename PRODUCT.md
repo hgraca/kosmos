@@ -67,8 +67,8 @@ Kosmos throughout; the platform's own organisation is `kosmos`.
 Voice: plain, factual, European, unsentimental. Claims must be defensible in
 public; under-promising beats a date that then moves.
 
-Calls to action, in order: none yet, then a `mailto:` to talk to us, then a news
-subscription signup.
+Calls to action, in order: create an account (live on the development cluster),
+then a `mailto:` to talk to us, then a news subscription.
 
 ## Evidence on Hand
 
