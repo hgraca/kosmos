@@ -1,5 +1,5 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
-.PHONY: reset up wait-ready test integration e2e down purge apply seed info creds \
+.PHONY: reset up bootstrap wait-ready test integration e2e down purge apply seed info creds \
 	host-dns host-dns-check sites-publish \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs \
@@ -42,7 +42,7 @@ K3D_API_PORT ?= 6443
 # so it collides with nothing in practice; override it if it ever does.
 K3D_SUBNET ?= 198.18.0.0/16
 
-reset: purge up apply seed test creds
+reset: purge up test creds
 
 up:
 	@printf "\n==> Bringing cluster up\n"
@@ -95,7 +95,22 @@ up:
 			src/apps/$$app/scripts/build-image.sh; \
 		fi; \
 	done
+	# A cluster created from nothing holds no workloads, so up finishes the job.
+	# A restarted cluster keeps them, and skips this.
+	@if [ "$$(kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" get deployments --no-headers 2>/dev/null | wc -l)" -eq 0 ]; then \
+		printf "\n==> Cluster is empty; applying manifests and seeding\n"; \
+		$(MAKE) bootstrap; \
+	fi
 	@printf "Cluster is up and all services are ready\n"
+
+# The apply loop is alphabetical, so keycloak would wait on a database that the
+# later postgresql pass creates: postgres goes first. The health gate at the top
+# of up ran before any app existed, so readiness is asserted again here.
+bootstrap:
+	$(MAKE) apply APP=postgresql
+	$(MAKE) apply
+	$(MAKE) seed
+	$(MAKE) wait-ready
 
 .wait-traefik:
 	# k3s ships Traefik 2.x, so the cluster is created with it disabled and the
