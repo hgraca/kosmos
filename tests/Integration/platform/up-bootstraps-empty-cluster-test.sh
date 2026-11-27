@@ -38,11 +38,38 @@ fi
 
 # ─── Test 1: up detects a cluster with no workloads ─────────────────────────
 
-echo "      - checking up counts deployments in the kosmos namespace before declaring readiness"
+echo "      - checking up probes the namespace's pods and fails loudly when the probe fails"
 
-grep -Fq 'get deployments --no-headers' <<<"$up_body" || fail "up does not count deployments in the namespace"
-grep -Fq 'wc -l' <<<"$up_body" || fail "up does not measure the deployment count"
-grep -Fq -- '-eq 0' <<<"$up_body" || fail "up does not branch on an empty namespace"
+grep -Fq 'get pods --no-headers' <<<"$up_body" || fail "up does not probe the namespace's pods (deployments miss statefulsets)"
+
+# The probe is captured, so a failing kubectl is visible instead of reading as empty.
+if grep -Fq '| wc -l' <<<"$up_body"; then
+  fail "up pipes the probe into wc, which hides a kubectl failure behind an empty count"
+fi
+
+grep -Fq -- '-z' <<<"$up_body" || fail "up does not branch on empty output"
+grep -Fq 'exit 1' <<<"$up_body" || fail "up does not fail when the cluster state cannot be read"
+
+# ─── Test 1b: the bootstrap call is inside the conditional ──────────────────
+
+echo "      - checking \$(MAKE) bootstrap is guarded by the probe, not unconditional"
+
+probe_block="$({
+  awk '
+    BEGIN { in_block = 0 }
+    in_block == 0 && /kubectl/ && /get pods/ { in_block = 1 }
+    in_block == 1 { print }
+    in_block == 1 && /^[[:space:]]*fi[[:space:]]*$/ { exit }
+  ' <<<"$up_body"
+} || true)"
+
+[ -n "$probe_block" ] || fail "Could not isolate the probe block from the up target"
+
+grep -Fq '$(MAKE) bootstrap' <<<"$probe_block" || fail "\$(MAKE) bootstrap is not inside the probe's if block"
+grep -Fq 'exit 1' <<<"$probe_block" || fail "the probe block does not fail when kubectl fails"
+
+bootstrap_calls="$(grep -Fc '$(MAKE) bootstrap' <<<"$up_body")"
+[ "$bootstrap_calls" -eq 1 ] || fail "up calls bootstrap $bootstrap_calls times; exactly one guarded call is expected"
 
 # ─── Test 2: up bootstraps in the right place ───────────────────────────────
 
@@ -69,7 +96,7 @@ bootstrap_body="$(target_body bootstrap)"
 postgres_line="$(body_line_of "$bootstrap_body" '$(MAKE) apply APP=postgresql')"
 [ -n "$postgres_line" ] || fail "bootstrap does not apply postgresql on its own first"
 
-full_apply_line="$(grep -n '^[[:space:]]*\$(MAKE) apply[[:space:]]*$' <<<"$bootstrap_body" | head -1 | cut -d: -f1 || true)"
+full_apply_line="$(grep -nE '^[[:space:]]*\$\(MAKE\) apply([[:space:]]|$)' <<<"$bootstrap_body" | grep -v 'APP=' | head -1 | cut -d: -f1 || true)"
 [ -n "$full_apply_line" ] || fail "bootstrap does not run a full \$(MAKE) apply"
 [ "$postgres_line" -lt "$full_apply_line" ] || fail "postgresql (line $postgres_line) must be applied BEFORE the full apply (line $full_apply_line)"
 
@@ -85,7 +112,11 @@ health_line="$(body_line_of "$bootstrap_body" '$(MAKE) wait-ready')"
 
 echo "      - checking reset no longer repeats the apply and seed steps that up performs"
 
-reset_rule="$(grep -E '^reset:' "$MAKEFILE_PATH" | head -1 || true)"
+reset_rule="$(awk '
+  /^reset:/ { in_rule = 1 }
+  in_rule == 1 { print }
+  in_rule == 1 && !/\\[[:space:]]*$/ { exit }
+' "$MAKEFILE_PATH")"
 [ -n "$reset_rule" ] || fail "Missing reset target"
 
 if grep -q 'apply' <<<"$reset_rule"; then

@@ -95,9 +95,12 @@ up:
 			src/apps/$$app/scripts/build-image.sh; \
 		fi; \
 	done
-	# A cluster created from nothing holds no workloads, so up finishes the job.
-	# A restarted cluster keeps them, and skips this.
-	@if [ "$$(kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" get deployments --no-headers 2>/dev/null | wc -l)" -eq 0 ]; then \
+	# A cluster created from nothing holds no pods, so up finishes the job; a
+	# restarted cluster keeps them and skips this. A probe that fails must fail
+	# up, or an unreachable API would read as an empty cluster.
+	@workloads="$$(kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" get pods --no-headers 2>/dev/null)" \
+		|| { printf "Cannot read the cluster's workloads\n"; exit 1; }; \
+	if [ -z "$$workloads" ]; then \
 		printf "\n==> Cluster is empty; applying manifests and seeding\n"; \
 		$(MAKE) bootstrap; \
 	fi
