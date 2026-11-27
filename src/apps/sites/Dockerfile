@@ -4,6 +4,7 @@ FROM node:24-alpine
 RUN apk add --no-cache git
 WORKDIR /app
 COPY server.js ./
+COPY signup.js ./
 ENV NODE_ENV=production
 EXPOSE 8080
 CMD ["node", "server.js"]

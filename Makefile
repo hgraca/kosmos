@@ -1,7 +1,7 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 # The list is a variable so `qa` can tell a branch name from a target it would
 # otherwise shadow.
-PROJECT_TARGETS := reset up bootstrap wait-ready test integration e2e down purge apply seed info creds \
+PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down purge apply seed info creds \
 	host-dns host-dns-check sites-publish qa qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs

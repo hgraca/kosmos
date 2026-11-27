@@ -53,6 +53,12 @@ const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 
+// Signing a person up creates their account with a service account, not with
+// their browser: the portal holds these and the provider only accepts the portal.
+const { validateSignup, createAccount } = require('./signup');
+const KC_SIGNUP_CLIENT_ID = process.env.KC_SIGNUP_CLIENT_ID || '';
+const KC_SIGNUP_CLIENT_SECRET = process.env.KC_SIGNUP_CLIENT_SECRET || '';
+
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
 const sessions = new Map();
@@ -114,9 +120,22 @@ function deny(res, message, status = 403) {
 </body></html>`);
 }
 
-function redirect(res, location) {
-  res.writeHead(302, { location });
+function redirect(res, location, status = 302) {
+  res.writeHead(status, { location });
   res.end();
+}
+
+// A form is small and a person typed it: anything larger is not a form. The body
+// arrives once, so it is read here rather than streamed into a handler.
+async function readForm(req, limit = 4096) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) return null;
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
 // The popup cannot say anything once it closes, so it tells the opener what
@@ -202,21 +221,10 @@ async function cloneURL(owner) {
   return url.toString();
 }
 
-// The same rule the seed uses for hostnames, so an account is matched to its own
-// site by the email it signed in with.
-function slugify(value) {
-  return String(value || '')
-    .split('@')[0]
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
-
-// A personal site belongs to the account whose email names it. An organisation's
-// belongs to whoever the forge grants write on its repository — that is where the
-// org's admins hand out access.
-async function mayEdit(owner, login, email) {
-  if (owner.kind === 'user') return slugify(email) === slugify(owner.name) || login === owner.name;
+// A personal site belongs to the account whose login names it. The address is
+// never proof: a visitor chooses it, and nothing has verified it.
+async function mayEdit(owner, login) {
+  if (owner.kind === 'user') return login === owner.name;
   const teams = await fetchJSON(`${FORGEJO}/api/v1/orgs/${owner.name}/teams`, {
     headers: { authorization: `token ${TOKEN}` },
   }).catch(() => ({ status: 0, body: [] }));
@@ -380,7 +388,52 @@ const server = http.createServer(async (req, res) => {
 
   const frontDoor = Boolean(PLATFORM_ORG) && PLATFORM_HOSTS.has(host);
 
-  // ── CMS sign-in ────────────────────────────────────────────────────────────
+  // ── a visitor creates their account ────────────────────────────────────────
+  // The form is part of the platform site, but the decision is here: the login a
+  // person chooses becomes a hostname, and the account is created with a service
+  // account the browser never sees. The form answers its own problems; this
+  // answers the ones only the server can see.
+  if (frontDoor && url.pathname === '/signup' && req.method === 'POST') {
+    if (!KC_SIGNUP_CLIENT_ID || !KC_SIGNUP_CLIENT_SECRET) {
+      // No client means sign-up is off in this environment. The route does not
+      // exist here, rather than failing for a reason it cannot explain.
+      sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+      return;
+    }
+    // A client that disconnects mid-form rejects the body iterator. That is one
+    // request ending, not the process: an unhandled rejection would take every
+    // site down with it.
+    let form;
+    try {
+      form = await readForm(req);
+    } catch (error) {
+      console.error('[signup] the form could not be read:', error.message);
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('the form was not read');
+      }
+      return;
+    }
+    const checked = form ? validateSignup(Object.fromEntries(form)) : { error: 'form' };
+    if (checked.error) {
+      redirect(res, `/signup/?error=${checked.error}`, 303);
+      return;
+    }
+    const created = await createAccount(
+      { issuer: ISSUER, clientId: KC_SIGNUP_CLIENT_ID, clientSecret: KC_SIGNUP_CLIENT_SECRET },
+      checked.values,
+    );
+    if (created.error) {
+      redirect(res, `/signup/?error=${created.error}`, 303);
+      return;
+    }
+    // The forge account, the site and the bucket follow from the realm: the
+    // seeder reconciles every account it finds there, within a minute.
+    redirect(res, `/signup/done/?login=${encodeURIComponent(created.username)}`, 303);
+    return;
+  }
+
+  // ── the CMS signs in ──────────────────────────────────────────────────────
   // The CMS signs in at the identity provider itself, not through the forge.
   // That is what makes signing out complete: we hold an ID token, so Keycloak
   // ends the session without asking anyone, and no forge session is involved.
@@ -443,7 +496,7 @@ const server = http.createServer(async (req, res) => {
     );
     const login = claims.preferred_username || '';
     const email = claims.email || '';
-    if (!login || !(await mayEdit(owner, login, email))) {
+    if (!login || !(await mayEdit(owner, login))) {
       deny(
         res,
         owner.kind === 'user'
