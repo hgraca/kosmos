@@ -59,6 +59,41 @@ visiting each app:
 and it has no front- or back-channel endpoint, so only a person can end that
 session; it expires with `SESSION_LIFE_TIME` otherwise.
 
+## Signing up
+
+The platform's header carries **Sign Up**, and it leads to `/signup` — a page of
+the platform site with a form. The page is static; the decision is the server's:
+
+| Step               | What happens                                                     |
+| ------------------ | ---------------------------------------------------------------- |
+| `GET /signup`      | the platform site's own page (`platform/src/pages/signup.astro`) |
+| `POST /signup`     | validates the form, creates the Keycloak account, answers `303`  |
+| `GET /signup/done` | the success page, naming the address the account will own        |
+
+The account is created through Keycloak's admin API with the **`signup`** client's
+service account — never by the browser, and never through the provider's own
+registration page, which cannot join a group and cannot refuse a name that would
+shadow a platform host.
+
+**The login is the hostname.** `ada-k` signs in as `ada-k` everywhere and gets
+`ada-k.kosmos.local`, so the name is validated as a DNS label and checked against
+the hosts the platform already answers on (`auth`, `git`, `garage`, `www`, …) and
+the names the forge reserves (`admin`, `kosmos-ops`, `seed-bootstrap`).
+
+What the account then owns is not created here: it follows from the realm. The
+[seeder](../seeder/README.md) runs the platform seed once a minute, and an
+account that appears in the realm becomes a Forgejo account, `<login>-org`, a
+`site` repository seeded from `template/`, a `sites-users` ingress rule, a
+`sites-sync` entry and a bucket — within a minute of the form being submitted.
+
+The site itself appears a little later: the sync loop clones and builds it on its
+next pass, so the success page says so rather than pretending the page exists.
+
+**Out of scope on a development cluster:** email verification, captcha, rate
+limiting and password reset. Keycloak has no SMTP here and Mailpit is a
+development-only app, so every account is created with `emailVerified: true`. All
+of it is required before this route serves anything but a development cluster.
+
 ## Organisation sites
 
 A host can belong to a person or to an organisation. A person's site is built

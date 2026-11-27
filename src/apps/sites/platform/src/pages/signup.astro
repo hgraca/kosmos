@@ -1,0 +1,128 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+// The form is static; the portal decides. Everything here is a courtesy so the
+// person rarely meets the server's own refusal.
+const field =
+  'mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
+const label = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
+const hint = 'mt-1 text-xs text-foreground-muted';
+const button =
+  'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90';
+---
+
+<Layout
+  title="Create your account — Kosmos"
+  description="One Kosmos account: your email, your website and your git."
+>
+  <header class="border-b border-border">
+    <div class="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-3">
+      <a href="/" class="text-lg font-semibold leading-none tracking-[-0.01em]">Kosmos</a>
+      <a href="/" class="font-mono text-xs uppercase tracking-widest text-foreground-muted hover:text-foreground">
+        Back to the site
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="mx-auto w-full max-w-3xl px-6 py-10 sm:py-14">
+    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Create your account</h1>
+    <p class="mt-2 max-w-prose text-foreground-muted">
+      One account signs you in everywhere: your website, the git forge, and the tools that come
+      with them.
+    </p>
+
+    <p
+      data-error
+      hidden
+      role="alert"
+      class="mt-6 rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-foreground"
+    ></p>
+
+    <form method="post" action="/signup" class="mt-8 grid gap-5">
+      <div>
+        <label class={label} for="name">Your name</label>
+        <input class={field} id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
+      </div>
+
+      <div>
+        <label class={label} for="email">Email</label>
+        <input class={field} id="email" name="email" type="email" autocomplete="email" required />
+      </div>
+
+      <div>
+        <label class={label} for="username">Username</label>
+        <input
+          class={field}
+          id="username"
+          name="username"
+          type="text"
+          autocomplete="username"
+          required
+          pattern="[A-Za-z][A-Za-z0-9\-]{1,28}[A-Za-z0-9]"
+          title="At least three characters: letters, digits and dashes, starting with a letter."
+        />
+        <p class={hint}>
+          Your site will be at
+          <code data-address class="rounded bg-surface px-1.5 py-0.5 text-foreground">your-name.kosmos.local</code>
+          — lowercase letters, digits and dashes.
+        </p>
+      </div>
+
+      <div>
+        <label class={label} for="password">Password</label>
+        <input
+          class={field}
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          required
+          minlength="8"
+        />
+        <p class={hint}>At least eight characters.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4">
+        <button class={button} type="submit">Create account</button>
+        <a href="/" class="text-sm text-foreground-muted hover:text-foreground">Cancel</a>
+      </div>
+
+      <p class="border-t border-border pt-4 text-xs text-foreground-muted">
+        This is a development platform: the address is not verified by email, and nothing is sent
+        to it yet.
+      </p>
+    </form>
+  </main>
+
+  <script>
+    // The address the account will own, shown as it is typed.
+    const username = document.querySelector('[name="username"]');
+    const address = document.querySelector('[data-address]');
+    if (username && address) {
+      const show = () => {
+        const value = username.value.trim().toLowerCase();
+        address.textContent = `${value || 'your-name'}.kosmos.local`;
+      };
+      username.addEventListener('input', show);
+      show();
+    }
+
+    // A refusal comes back as a code on the query string: the page is static, so
+    // the message is decided here.
+    const messages = {
+      username: 'That username cannot be used: pick three or more letters, digits or dashes, starting with a letter, and not a name the platform already answers on.',
+      email: 'That does not look like an email address.',
+      name: 'Tell us the name to show on your account.',
+      password: 'The password needs at least eight characters.',
+      taken: 'That username or email address is already registered.',
+      unavailable: 'We could not create your account just now. Try again in a moment.',
+      form: 'The form arrived incomplete. Try again.',
+    };
+    const code = new URLSearchParams(window.location.search).get('error');
+    const banner = document.querySelector('[data-error]');
+    if (code && banner) {
+      banner.textContent = messages[code] || messages.unavailable;
+      banner.hidden = false;
+    }
+  </script>
+</Layout>
