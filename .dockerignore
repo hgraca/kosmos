@@ -1,0 +1,11 @@
+# The seeder image is built from the repository root so it can carry the seed and
+# the site template. Nothing built or local belongs in that context.
+**/node_modules
+**/.astro
+**/dist
+.git
+.agents
+.certs
+storage
+no-vcs
+tests/e2e/node_modules
