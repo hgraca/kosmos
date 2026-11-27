@@ -66,7 +66,7 @@ async function signInAtPortal(page, user) {
 
   const signIn = page.getByRole('button', { name: 'Sign In' });
   const signUp = page.getByRole('button', { name: 'Sign Up' });
-  if (await page.getByRole('link', { name: 'Sign out' }).isVisible()) return;
+  if (await page.getByRole('button', { name: 'Sign out' }).isVisible()) return;
 
   await expect(signIn).toBeVisible();
   await expect(signUp).toBeVisible();
@@ -83,7 +83,7 @@ async function signInAtPortal(page, user) {
   await popup.click('#kc-login');
 
   // The header is the proof: it only swaps once the popup has reported back.
-  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
   await expect(signIn).toHaveCount(0);
   await expect(signUp).toHaveCount(0);
 }
