@@ -1,6 +1,6 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 .PHONY: reset up bootstrap wait-ready test integration e2e down purge apply seed info creds \
-	host-dns host-dns-check sites-publish \
+	host-dns host-dns-check sites-publish qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
@@ -331,6 +331,20 @@ set-configs:
 sites-publish:
 	@if [ ! -x "src/scripts/publish-platform-site.sh" ]; then printf "Missing publish script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
+
+# A branch's website on a port of its own, for a look before it merges. The
+# branch is put in a worktree if it is not in one, and the port is remembered so
+# several branches can be up at once without fighting over 4321.
+QA_HOST ?= 127.0.0.1
+QA_PORT_BASE ?= 4321
+
+qa-website:
+	@if [ -z "$(BRANCH)" ]; then printf "BRANCH is required: make qa-website BRANCH=<branch>\n"; exit 1; fi
+	@QA_HOST="$(QA_HOST)" QA_PORT_BASE="$(QA_PORT_BASE)" src/scripts/qa-website.sh start "$(BRANCH)"
+
+qa-website-stop:
+	@if [ -z "$(BRANCH)" ]; then printf "BRANCH is required: make qa-website-stop BRANCH=<branch>\n"; exit 1; fi
+	@src/scripts/qa-website.sh stop "$(BRANCH)"
 
 # The platform site's own dev server, so a change is visible before it is published.
 # Astro runs it in the background; these targets, its three controls.
