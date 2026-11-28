@@ -47,13 +47,14 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   const scrolled = await page.evaluate(() => window.scrollY);
   expect(scrolled).toBeGreaterThan(0);
 
-  const [signOut] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign out' }).click(),
-  ]);
+  let opened = 0;
+  page.on('popup', () => {
+    opened += 1;
+  });
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => signOut.isClosed(), { timeout: 30_000 }).toBe(true);
-  // The page never moved, through the whole round trip.
+  // Signing out happens in place: no window, and the page never moved.
+  expect(opened).toBe(0);
   expect(page.url()).toBe('https://kosmos.local/');
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
   // The whole header came back, not only the button that was asserted.
@@ -102,13 +103,9 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await page.goto('https://www.kosmos.local/');
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 20_000 });
 
-  const [signOut] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign out' }).click(),
-  ]);
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => signOut.isClosed(), { timeout: 30_000 }).toBe(true);
-  // The popup is same-origin with the page that opened it, on either host.
+  // Signed out in place, on the hostname it was asked from.
   expect(page.url()).toBe('https://www.kosmos.local/');
   await expect(page.getByRole('link', { name: 'Sign Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
@@ -134,9 +131,9 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 20_000 });
 });
 
-// A blocked popup must not strand the person: sign-out becomes the full-page
-// trip it used to be, and the header follows the session that trip ends.
-test('a blocked sign-out popup falls back to the full page', async ({ page }) => {
+// Signing out needs no window at all: with window.open stubbed out — the way a
+// popup blocker would answer — the session still ends in place.
+test('signing out needs no window', async ({ page }) => {
   const member = credentials('user');
 
   await signInAtPortal(page, member);

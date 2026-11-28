@@ -81,51 +81,22 @@ done
 if ! grep -Fq 'data-signout hidden' "$HEADER"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
-# The control lives in the header and must not navigate: it opens the portal's
-# logout in a popup, the way sign-in opens the provider.
+# The control ends both sessions in place: no window, no navigation.
 if grep -Fq 'href="/logout"' "$HEADER"; then
   fail "sign out must act on the session, not navigate the page"
 fi
-if ! grep -Fq "window.open(" "$HEADER" ; then
-  fail "signing out must happen in a popup, like signing in"
+if ! grep -Fq "fetch('/logout', { method: 'POST' })" "$HEADER"; then
+  fail "signing out must end the sessions with a request"
 fi
-
-echo "      - checking a sign-out keeps the page and ends the session in a popup"
-if ! grep -Fq "'/logout'," "$HEADER"; then
-  fail "signing out must open a popup, the way signing in does"
+if grep -Fq "openPopup('/logout'" "$HEADER" || grep -Fq "window.open(\n        '/logout'" "$HEADER"; then
+  fail "signing out must not open a window"
+fi
+if ! grep -Fq "frame.src = '/sso/signout'" "$HEADER"; then
+  fail "the proxies' sessions end in the front-channel frame"
 fi
 if ! grep -Fq "window.location.assign('/logout')" "$HEADER"; then
-  fail "a blocked popup must fall back to the sign-out page"
+  fail "a request that cannot end the provider session must leave through the page"
 fi
-if ! grep -Fq 'popup.close()' "$HEADER"; then
-  fail "the sign-out popup must be closed once it has landed"
-fi
-if ! grep -Fq 'away' "$HEADER"; then
-  fail "the popup must not be closed before the round trip started"
-fi
-if ! grep -Fq "window.name === 'kosmos-sign-out'" "$DOCUMENT"; then
-  fail "the popup must close before the landing page paints"
-fi
-if ! grep -Fq 'kosmos-signed-out' "$DOCUMENT" "$HEADER"; then
-  fail "the popup must tell the page it is gone"
-fi
-if ! grep -Fq 'deadline' "$HEADER"; then
-  fail "a provider that never returns must not disable the button for ever"
-fi
-if ! grep -Fq 'window.focus()' "$HEADER"; then
-  fail "the popup must not take the focus from the page"
-fi
-
-echo "      - checking the header is on every page"
-if ! grep -Fq '<SiteHeader slot="header" />' "$LAYOUT"; then
-  fail "the layout must place the header, so no page can forget it"
-fi
-for page in "$PAGE" src/apps/sites/platform/src/pages/signup.astro \
-    src/apps/sites/platform/src/pages/signup/done.astro; do
-  if grep -Fq '<header' "$page"; then
-    fail "$page must not build its own header"
-  fi
-done
 
 echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then

@@ -64,54 +64,32 @@ import { ThemePicker } from '../ThemePicker';
       }
     };
 
-    // Signing out ends the provider session, which navigates: it happens in a
-    // popup so the page the reader is on stays where it is. The provider sends
-    // that popup back to `/`, so it is closed once it has landed — never before,
-    // or the round trip it is in the middle of is cut short.
+    // Signing out happens here and at the provider at once: the server ends its
+    // own session and asks a tiny service to end the realm's, so the browser never
+    // leaves this page. The proxies keep their own sessions; the front-channel
+    // page ends those in a hidden frame.
     let signingOut = false;
     signOut?.addEventListener('click', async () => {
       if (signingOut) return;
-      const width = 460;
-      const height = 640;
-      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-      const popup = window.open(
-        '/logout',
-        'kosmos-sign-out',
-        `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
-      );
-      // A blocked popup is not a sign-out: leave through the page instead.
-      if (!popup) {
+      signingOut = true;
+      try {
+        const response = await fetch('/logout', { method: 'POST' });
+        if (!response.ok) throw new Error(String(response.status));
+      } catch {
+        // The provider still holds the session: leaving through the page is the
+        // only way left to end it safely.
         window.location.assign('/logout');
         return;
+      } finally {
+        signingOut = false;
       }
-      // The window only carries the provider round trip: take the focus back so
-      // the reader keeps the page in front, and it closes itself when it lands.
-      window.focus();
 
-      signingOut = true;
-      let away = false;
-      // A provider that never sends the window back must not disable the button
-      // for ever: after a minute it is the reader's to finish or close.
-      const deadline = Date.now() + 60_000;
-      while (!popup.closed && Date.now() < deadline) {
-        let landed = false;
-        try {
-          // Throws while the popup is at the provider: it is on another origin.
-          landed = new URL(popup.location.href).pathname === '/';
-        } catch {
-          landed = false;
-        }
-        if (!landed) {
-          away = true;
-        } else if (away) {
-          popup.close();
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-      signingOut = false;
-      refresh();
+      show(false);
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      frame.src = '/sso/signout';
+      document.body.append(frame);
+      window.setTimeout(() => frame.remove(), 5_000);
     });
 
     signIn?.addEventListener('click', () => {
@@ -130,7 +108,6 @@ import { ThemePicker } from '../ThemePicker';
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
       if (event.data && event.data.type === 'kosmos-signed-in') refresh();
-      if (event.data && event.data.type === 'kosmos-signed-out') refresh();
     });
 
     refresh();

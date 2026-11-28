@@ -690,6 +690,36 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Signing out ends this session here and the provider's by id, so the browser
+  // never visits the provider: no window, no navigation, nothing to watch.
+  if (frontDoor && url.pathname === '/logout' && req.method === 'POST') {
+    const login = cookieUser(req);
+    const session = login && sessions.get(login);
+    if (login) sessions.delete(login);
+
+    let ended = true;
+    if (session && session.sid && SESSIONS_URL && SESSIONS_TOKEN) {
+      const answer = await fetch(`${SESSIONS_URL}/sessions/${encodeURIComponent(session.sid)}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${SESSIONS_TOKEN}` },
+      }).catch(() => null);
+      ended = Boolean(answer && (answer.ok || answer.status === 404));
+    } else if (session && session.sid) {
+      ended = false;
+    }
+
+    const headers = { 'set-cookie': clearCookie(host), 'cache-control': 'no-store' };
+    if (!ended) {
+      // The provider still knows the browser: the page has to visit it instead.
+      res.writeHead(502, { ...headers, 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'the provider session is still open' }));
+      return;
+    }
+    res.writeHead(204, headers);
+    res.end();
+    return;
+  }
+
   // Signing out at the portal ends the provider session for every app: the
   // provider ends it here, then drops the CMS by back-channel and the two proxies
   // through the front-channel page. Forgejo has no back-channel endpoint yet.

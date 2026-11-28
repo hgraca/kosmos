@@ -60,6 +60,14 @@ spec:
               value: https://git.kosmos.local
             - name: DATA_DIR
               value: /data
+            - name: SESSIONS_URL
+              value: http://sites-sessions:8090
+            - name: SESSIONS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sessions
+                  key: token
+                  optional: true
             # The CMS publishes through this server; the build Job holds no token.
             - name: FORGE_TOKEN
               valueFrom:

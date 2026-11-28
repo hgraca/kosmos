@@ -532,6 +532,60 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
     fi
 fi
 
+# --- 8b. the session service -----------------------------------------------
+#
+# The portal signs a person out without a browser by asking this service, so it
+# holds the one credential that can end a provider session. Nothing else in the
+# cluster reaches it, and it reaches nothing but the provider.
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    sessions_id="$(kc "${KADMIN}/clients?clientId=sites-sessions" | jq -r '.[0].id // empty')"
+    if [ -z "${sessions_id}" ]; then
+        kc -o /dev/null -X POST "${KADMIN}/clients" -d "$(jq -nc '{
+            clientId: "sites-sessions", name: "Sites sessions", enabled: true,
+            protocol: "openid-connect", publicClient: false,
+            serviceAccountsEnabled: true, standardFlowEnabled: false,
+            directAccessGrantsEnabled: false
+        }')"
+        sessions_id="$(kc "${KADMIN}/clients?clientId=sites-sessions" | jq -r '.[0].id')"
+        echo "    created the sessions client"
+    fi
+
+    sa_user="$(kc "${KADMIN}/clients/${sessions_id}/service-account-user" | jq -r '.id // empty')"
+    realm_mgmt="$(kc "${KADMIN}/clients?clientId=realm-management" | jq -r '.[0].id // empty')"
+    if [ -n "${sa_user}" ] && [ -n "${realm_mgmt}" ]; then
+        manage_users="$(kc "${KADMIN}/clients/${realm_mgmt}/roles/manage-users" | jq -r '.id // empty')"
+        if [ -n "${manage_users}" ]; then
+            # Idempotent: the mapping endpoint accepts the same role twice.
+            kc -o /dev/null -X POST "${KADMIN}/users/${sa_user}/role-mappings/clients/${realm_mgmt}" \
+                -d "[{\"id\":\"${manage_users}\",\"name\":\"manage-users\"}]"
+        fi
+    fi
+
+    sessions_secret="$(kc "${KADMIN}/clients/${sessions_id}/client-secret" | jq -r '.value // empty')"
+    stored_sessions="$(secret_value sites-sessions token)"
+    sessions_token="${stored_sessions:-$(openssl rand -hex 32)}"
+    if [ -n "${sessions_secret}" ]; then
+        previous="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-sessions \
+            -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sessions \
+            --from-literal=client-id=sites-sessions \
+            --from-literal=client-secret="${sessions_secret}" \
+            --from-literal=token="${sessions_token}" \
+            --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+        if [ "${previous}" != "${sessions_secret}" ]; then
+            for workload in sites-sessions sites; do
+                if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$workload" >/dev/null 2>&1; then
+                    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$workload" >/dev/null
+                    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$workload" --timeout=180s >/dev/null
+                fi
+            done
+            echo "==> the session service restarted with its credential"
+        fi
+    else
+        echo "    could not read the sessions client secret; sign-out will fall back to the provider" >&2
+    fi
+fi
+
 # The forge OAuth application this used to need is no longer a door.
 old_app_id="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -r '.[]? | select(.name == "decap") | .id' | head -1)"
 if [ -n "${old_app_id}" ]; then

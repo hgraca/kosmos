@@ -25,16 +25,6 @@ const { title, description } = Astro.props;
         }
       } catch (e) {}
     </script>
-    <script is:inline>
-      // The sign-out popup is sent back here with a name and an opener: close it
-      // before the body paints, so nobody watches the landing page flash by.
-      if (window.name === 'kosmos-sign-out' && window.opener) {
-        try {
-          window.opener.postMessage({ type: 'kosmos-signed-out' }, window.location.origin);
-        } catch (e) {}
-        window.close();
-      }
-    </script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
