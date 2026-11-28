@@ -57,7 +57,7 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   expect(page.url()).toBe('https://kosmos.local/');
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
   // The whole header came back, not only the button that was asserted.
-  await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 
   // ── the provider session is gone: a participating app asks for it again ───
@@ -110,7 +110,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await expect.poll(() => signOut.isClosed(), { timeout: 30_000 }).toBe(true);
   // The popup is same-origin with the page that opened it, on either host.
   expect(page.url()).toBe('https://www.kosmos.local/');
-  await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 
   await page.goto('https://www.kosmos.local/');
