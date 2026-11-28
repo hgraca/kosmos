@@ -52,6 +52,14 @@ fi
 if ! grep -Fq 'aria-pressed' "$REVEAL"; then
   fail "a toggle must say which state it is in, not only change its label"
 fi
+if ! grep -Fq 'data-generate' "$REVEAL"; then
+  fail "the password field must offer a generated passphrase"
+fi
+PASSPHRASE="src/design-system/js/passphrase.mjs"
+[ -f "$PASSPHRASE" ] || fail "the generator must live in one place"
+if ! grep -Fq 'WORDS[byte]' "$PASSPHRASE"; then
+  fail "the words must be picked by index, not concatenated"
+fi
 if ! grep -Fq '>@kosmos.local</span' "$PAGE"; then
   fail "the domain is the platform's, shown beside the field it does not belong in"
 fi
