@@ -102,16 +102,30 @@ fi
 TOKEN=""
 # The sites app already holds a token from an earlier run, and it keeps working:
 # minting a fresh one every minute would leave a trail on the admin account.
-stored_token="$(secret_value sites-sync token)"
-if [ -n "${stored_token}" ] && curl -fsS -o /dev/null \
-        -H "Authorization: token ${stored_token}" "${FORGEJO_URL}/api/v1/user" >/dev/null 2>&1; then
-    TOKEN="${stored_token}"
-fi
-if [ -z "${TOKEN}" ]; then
-    TOKEN="$(forgejo admin user generate-access-token --username "${token_user}" \
-        --token-name "seed-$(date +%s)" --scopes all --raw 2>/dev/null)" || TOKEN=""
-fi
+# Three roles, three tokens: seeding writes, the controller reads refs, and the
+# server publishes what the CMS edits. A scheme marker keeps an older secret — one
+# token for everything — from being reused after an upgrade.
+TOKEN_SCHEME="2"
+token_store="$(secret_value sites-sync token-scheme)"
+mint_token() { # <secret key> <scopes> <name>
+    if [ "${token_store}" = "${TOKEN_SCHEME}" ]; then
+        local stored
+        stored="$(secret_value sites-sync "$1")"
+        if [ -n "${stored}" ] && curl -fsS -o /dev/null \
+                -H "Authorization: token ${stored}" "${FORGEJO_URL}/api/v1/user" >/dev/null 2>&1; then
+            printf '%s' "${stored}"
+            return
+        fi
+    fi
+    forgejo admin user generate-access-token --username "${token_user}" \
+        --token-name "$3-$(date +%s)" --scopes "$2" --raw 2>/dev/null
+}
+TOKEN="$(mint_token seed-token all seed)" || TOKEN=""
+READ_TOKEN="$(mint_token token read:repository sites-read)" || READ_TOKEN=""
+FORGE_TOKEN="$(mint_token forge-token write:repository,read:organization sites-forge)" || FORGE_TOKEN=""
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
+[ -n "${READ_TOKEN}" ] || fail "could not mint the sites read token"
+[ -n "${FORGE_TOKEN}" ] || fail "could not mint the sites forge token"
 
 
 # --- 2b. sign-up requests ----------------------------------------------------
@@ -748,7 +762,10 @@ sync_current=true
 secret_exists_in_cluster sites-sync || sync_current=false
 [ "${desired_users}" = "$(secret_value sites-sync users)" ] || sync_current=false
 [ "${org_slugs}" = "$(secret_value sites-sync orgs)" ] || sync_current=false
-[ "${TOKEN}" = "$(secret_value sites-sync token)" ] || sync_current=false
+[ "${TOKEN}" = "$(secret_value sites-sync seed-token)" ] || sync_current=false
+[ "${READ_TOKEN}" = "$(secret_value sites-sync token)" ] || sync_current=false
+[ "${FORGE_TOKEN}" = "$(secret_value sites-sync forge-token)" ] || sync_current=false
+[ "${TOKEN_SCHEME}" = "${token_store}" ] || sync_current=false
 
 # The portal reads the signup client's secret at start-up too, so a rotation needs
 # the same restart — and a rotated secret changes no account list.
@@ -763,7 +780,10 @@ if ${sync_current} && ${signup_current}; then
 else
     if ! ${sync_current}; then
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
-            --from-literal=token="${TOKEN}" \
+            --from-literal=token="${READ_TOKEN}" \
+            --from-literal=forge-token="${FORGE_TOKEN}" \
+            --from-literal=seed-token="${TOKEN}" \
+            --from-literal=token-scheme="${TOKEN_SCHEME}" \
             --from-literal=username=seed-bootstrap \
             --from-literal=users="${desired_users}" \
             --from-literal=orgs="${org_slugs}" \
@@ -773,13 +793,19 @@ else
 
     # The sites server reads both at start-up; a change to either only takes
     # effect after a restart. The annotation is what rolls the pod.
+    # The signup key is the portal's alone; the controller only needs the tokens it
+    # reads at boot, so its restart carries no annotation to remove again.
     if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites --type merge -p \
             "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites --timeout=180s >/dev/null
-        echo "==> sites restarted with the new accounts"
     fi
+    for workload in sites sites-sync; do
+        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$workload" >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$workload" >/dev/null
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$workload" --timeout=180s >/dev/null
+            echo "==> ${workload} restarted with the new accounts"
+        fi
+    done
 fi
 
 # --- 12. one S3 bucket and key per user -------------------------------------

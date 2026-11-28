@@ -18,6 +18,9 @@ echo "    - validating cluster services state in namespace '$KOSMOS_NAMESPACE'"
 pods_output="$("${KUBECTL[@]}" get pods -n "$KOSMOS_NAMESPACE" -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{range .status.containerStatuses[*]}{.ready}{","}{end}{"\n"}{end}')"
 while IFS='|' read -r pod_name pod_phase container_ready; do
   [ -n "$pod_name" ] || continue
+  # A build Job's pod lives and dies with one owner's repository: a failed build is
+  # that repository's problem, not an unhealthy platform, and it is removed by its TTL.
+  case "$pod_name" in sites-build-*) continue ;; esac
   case "$pod_phase" in
     Running|Succeeded) ;;
     *) fail "pod '$KOSMOS_NAMESPACE/$pod_name' is in phase '$pod_phase'" ;;

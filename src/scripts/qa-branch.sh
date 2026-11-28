@@ -168,10 +168,12 @@ done
 
 # Nothing restarts a deployment whose image tag never changes.
 if printf '%s\n' "${apps[@]:-}" | grep -qx sites; then
-    "${KUBECTL[@]}" -n "$NAMESPACE" rollout restart deployment/sites >/dev/null ||
-        fail "could not restart the sites deployment"
-    "${KUBECTL[@]}" -n "$NAMESPACE" rollout status deployment/sites --timeout=180s ||
-        fail "the sites deployment did not become ready"
+    for workload in sites sites-sync; do
+        "${KUBECTL[@]}" -n "$NAMESPACE" rollout restart deployment/"$workload" >/dev/null ||
+            fail "could not restart the ${workload} deployment"
+        "${KUBECTL[@]}" -n "$NAMESPACE" rollout status deployment/"$workload" --timeout=180s ||
+            fail "the ${workload} deployment did not become ready"
+    done
 else
     echo "==> the cluster already runs this branch's site"
 fi

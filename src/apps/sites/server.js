@@ -1,22 +1,19 @@
 // Serves each site host from its owner's repository, built once per commit.
 //
-// Each user's repository is cloned, built with Astro and cached on a volume. The
-// loop re-syncs on an interval so a CMS publish becomes visible without a deploy.
+// The build runs elsewhere: `sync.js` watches the repositories and starts a Job
+// that runs `builder.js`, so this process never executes a user's code and holds
+// the session secrets a build must not see.
 const crypto = require('node:crypto');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const fs = require('node:fs');
-const fsp = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 
-const run = promisify(execFile);
-
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
+// The CMS publishes through this server, so it keeps a write token of its own;
+// the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
-const TOKEN = process.env.SYNC_TOKEN || '';
-const TOKEN_USER = process.env.SYNC_USER || 'seed-bootstrap';
+const TOKEN = process.env.FORGE_TOKEN || '';
 // "<user>=<slug>" pairs: the slug is the hostname, the user is the directory.
 const SITES = new Map(
   (process.env.USERS || '')
@@ -41,7 +38,6 @@ const ORGS = new Map(
 // machinery, addressed without a slug.
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 const PLATFORM_HOSTS = new Set(['kosmos.local', 'www.kosmos.local']);
-const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 
 // The CMS signs in through the forge, but Forgejo shows a consent page on every
 // login for a public client. Doing the exchange here, with a confidential
@@ -66,6 +62,42 @@ const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
 const sessions = new Map();
+
+// Walk down from the mount root, refusing any symlink: a build controls this
+// tree, and a link here would otherwise read the server's own files.
+function safeFile(anchor, relative) {
+  let current = anchor;
+  for (const part of relative.split(path.sep).filter(Boolean)) {
+    if (part === '..') return null;
+    current = path.join(current, part);
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      return null;
+    }
+    if (stat.isSymbolicLink()) return null;
+  }
+  return current;
+}
+
+function resolveFile(root, requestPath) {
+  const base = path.relative(DATA_DIR, root);
+  if (!base || base.startsWith('..')) return null;
+
+  const decoded = decodeURIComponent(requestPath);
+  // path.join would normalise '..' away before it could be refused.
+  if (decoded.split(/[\\/]/).includes('..')) return null;
+
+  const target = path.join(base, decoded);
+  for (const candidate of [target, path.join(target, 'index.html')]) {
+    const normalised = path.normalize(candidate);
+    if (normalised !== base && !normalised.startsWith(`${base}${path.sep}`)) return null;
+    const file = safeFile(DATA_DIR, normalised);
+    if (file && fs.statSync(file).isFile()) return file;
+  }
+  return null;
+}
 
 function signValue(value) {
   return crypto.createHmac('sha256', CMS_COOKIE_SECRET).update(value).digest('base64url');
@@ -165,7 +197,7 @@ function popupResult(res, status, payload, cookie) {
 // belongs to the portal instead of leaving it.
 function sendNotFound(res, owner) {
   const page = owner
-    ? resolveFile(path.resolve(DATA_DIR, ownerKey(owner), 'repo', 'dist'), '404.html')
+    ? resolveFile(path.resolve(DATA_DIR, ownerKey(owner), 'published'), '404.html')
     : null;
   if (page) {
     res.writeHead(404, { 'content-type': MIME['.html'], 'cache-control': 'no-store' });
@@ -216,13 +248,6 @@ function ownerKey(owner) {
 // A session may edit only the site it was authorised for: the host decides.
 function sameOwner(a, b) {
   return Boolean(a && b && a.kind === b.kind && a.name === b.name);
-}
-
-async function cloneURL(owner) {
-  const url = new URL(`${FORGEJO}/${owner.name}/${owner.repo}.git`);
-  url.username = TOKEN_USER;
-  url.password = TOKEN;
-  return url.toString();
 }
 
 // A personal site belongs to the account whose login names it. The address is
@@ -299,80 +324,6 @@ async function verifyLogoutToken(token) {
   if (!isLogout || payload.iss !== ISSUER || !audience.includes(KC_CLIENT_ID)) return null;
   if (!fresh || payload.nonce || (!payload.sid && !payload.sub)) return null;
   return payload;
-}
-
-async function syncUser(owner) {
-  const dir = path.join(DATA_DIR, ownerKey(owner));
-  const repo = path.join(dir, 'repo');
-  await fsp.mkdir(dir, { recursive: true });
-
-  if (!fs.existsSync(path.join(repo, '.git'))) {
-    await run('git', ['clone', '--quiet', '--depth', '1', await cloneURL(owner), repo]);
-  } else {
-    // The remote URL carries the token, and the token is rotated by the seed:
-    // refresh it before pulling or every later sync fails authentication.
-    await run('git', ['-C', repo, 'remote', 'set-url', 'origin', await cloneURL(owner)]);
-    await run('git', ['-C', repo, 'pull', '--quiet', '--ff-only']);
-  }
-
-  const head = (await run('git', ['-C', repo, 'rev-parse', 'HEAD'])).stdout.trim();
-  const stamp = path.join(dir, 'built');
-  if (fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8').trim() === head) {
-    return;
-  }
-
-  // An interrupted install leaves node_modules that `npm ci` refuses to replace
-  // (ENOTEMPTY), and a stale tree outlives a dependency change. Clear it first.
-  await fsp.rm(path.join(repo, 'node_modules'), { recursive: true, force: true });
-  await run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: repo });
-  await run('npm', ['run', 'build'], { cwd: repo });
-  await fsp.writeFile(stamp, `${head}\n`);
-  console.log(`[sites] built ${owner.name} (${owner.kind}) at ${head.slice(0, 8)}`);
-}
-
-// A build can outlast the interval. Two of them on one repository make npm fight
-// itself (ENOTEMPTY while it is rewriting the same tree), so a run is never
-// started while the previous one is still going.
-let syncing = false;
-
-async function syncAll() {
-  if (syncing) return;
-  syncing = true;
-  try {
-    await syncEveryOwner();
-  } finally {
-    syncing = false;
-  }
-}
-
-async function syncEveryOwner() {
-  const owners = [
-    ...[...SITES.values()].map((name) => ({ kind: 'user', name, repo: 'site' })),
-    ...[...ORGS.values()].map((name) => ({ kind: 'org', name, repo: 'website' })),
-    ...(PLATFORM_ORG ? [{ kind: 'org', name: PLATFORM_ORG, repo: 'website' }] : []),
-  ].filter((owner, index, all) => all.findIndex((o) => o.name === owner.name) === index);
-  for (const owner of owners) {
-    try {
-      await syncUser(owner);
-    } catch (error) {
-      // The clone URL carries the token; never let it reach the logs.
-      const reason = error.message.split('\n')[0].replace(/\/\/[@^\s]*@/, '//***@');
-      console.error(`[sites] ${owner.name}: ${reason}`);
-    }
-  }
-}
-
-function resolveFile(root, requestPath) {
-  const decoded = decodeURIComponent(requestPath);
-  const target = path.normalize(path.join(root, decoded));
-  if (!target.startsWith(root)) {
-    return null;
-  }
-  if (fs.existsSync(target) && fs.statSync(target).isFile()) {
-    return target;
-  }
-  const index = path.join(target, 'index.html');
-  return fs.existsSync(index) ? index : null;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -827,7 +778,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
     return;
   }
 
-  const root = path.resolve(DATA_DIR, ownerKey(owner), 'repo', 'dist');
+  const root = path.resolve(DATA_DIR, ownerKey(owner), 'published');
   const relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = resolveFile(root, relative);
 
@@ -836,8 +787,29 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
     return;
   }
 
+  // Opened without following a link: the checks above and the open are two steps,
+  // and a build can swap the file in between.
+  let handle;
+  try {
+    handle = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  } catch {
+    sendNotFound(res, owner);
+    return;
+  }
+  // The checks above and the open are two steps, and a build owns this tree: the
+  // descriptor is what was actually opened, so it decides whether to serve it.
+  try {
+    const opened = fs.readlinkSync(`/proc/self/fd/${handle}`);
+    if (!opened.startsWith(`${fs.realpathSync(root)}${path.sep}`)) {
+      throw new Error('outside the site');
+    }
+  } catch {
+    fs.closeSync(handle);
+    sendNotFound(res, owner);
+    return;
+  }
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  fs.createReadStream(null, { fd: handle }).pipe(res);
 });
 
 server.listen(PORT, () => {
@@ -846,6 +818,4 @@ server.listen(PORT, () => {
     ...[...ORGS.entries()].map(([s, o]) => `${s}.kosmos.local -> org ${o}`),
   ];
   console.log(`[sites] listening on ${PORT} for: ${hosts.join(', ') || '<nobody yet>'}`);
-  syncAll();
-  setInterval(syncAll, INTERVAL_MS).unref();
 });
