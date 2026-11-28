@@ -42,29 +42,18 @@ const button =
       <div>
         <label class={label} for="name">Your name</label>
         <input class={field} id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
+        <p class={hint}>First and last name — the address below is made from it.</p>
       </div>
 
       <div>
-        <label class={label} for="email">Email</label>
+        <label class={label} for="email">Your address</label>
         <input class={field} id="email" name="email" type="email" autocomplete="email" required />
-      </div>
-
-      <div>
-        <label class={label} for="username">Username</label>
-        <input
-          class={field}
-          id="username"
-          name="username"
-          type="text"
-          autocomplete="username"
-          required
-          pattern="[A-Za-z][A-Za-z0-9\-]{1,28}[A-Za-z0-9]"
-          title="At least three characters: letters, digits and dashes, starting with a letter."
-        />
+        <p class={hint}>
+          Generated from your name and yours to keep. Type over it if you prefer something else.
+        </p>
         <p class={hint}>
           Your site will be at
           <code data-address class="rounded bg-surface px-1.5 py-0.5 text-foreground">your-name.kosmos.local</code>
-          — lowercase letters, digits and dashes.
         </p>
       </div>
 
@@ -95,26 +84,65 @@ const button =
   </main>
 
   <script>
-    // The address the account will own, shown as it is typed.
-    const username = document.querySelector('[name="username"]');
+    const name = document.querySelector('[name="name"]');
+    const email = document.querySelector('[name="email"]');
     const address = document.querySelector('[data-address]');
-    if (username && address) {
-      const show = () => {
-        const value = username.value.trim().toLowerCase();
-        address.textContent = `${value || 'your-name'}.kosmos.local`;
-      };
-      username.addEventListener('input', show);
-      show();
+    const muted = 'text-foreground-muted';
+
+    // The address is ours to suggest until the person types their own: after that
+    // it belongs to them, and a late answer must never overwrite it.
+    let edited = false;
+    let timer;
+
+    const showAddress = () => {
+      const value = email.value.trim().toLowerCase();
+      const at = value.lastIndexOf('@');
+      const local = at === -1 ? value : value.slice(0, at);
+      const slug = local.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (address) address.textContent = `${slug || 'your-name'}.kosmos.local`;
+    };
+
+    const suggest = async () => {
+      if (edited || !name.value.trim()) return;
+      try {
+        const response = await fetch(
+          `/signup/account-suggestions?name=${encodeURIComponent(name.value)}`,
+          { headers: { accept: 'application/json' } },
+        );
+        if (!response.ok) return;
+        const body = await response.json();
+        if (body.email && !edited) {
+          email.value = body.email;
+          email.classList.add(muted);
+        }
+      } catch {
+        // The portal decides on submit anyway: no suggestion is not an error.
+      }
+      showAddress();
+    };
+
+    if (name && email) {
+      name.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(suggest, 300);
+      });
+      email.addEventListener('input', () => {
+        edited = true;
+        email.classList.remove(muted);
+        showAddress();
+      });
+      showAddress();
     }
 
     // A refusal comes back as a code on the query string: the page is static, so
     // the message is decided here.
     const messages = {
-      username: 'That username cannot be used: pick three or more letters, digits or dashes, starting with a letter, and not a name the platform already answers on.',
-      email: 'That does not look like an email address.',
-      name: 'Tell us the name to show on your account.',
+      name: 'Tell us your first and last name — the address is made from both.',
+      email:
+        'That address cannot be used: it must end in this platform’s domain, and its name must not be one the platform already answers on.',
       password: 'The password needs at least eight characters.',
-      taken: 'That username or email address is already registered.',
+      taken: 'That address is already registered. Choose another.',
+      exhausted: 'No free address is left for that name. Try a different one.',
       unavailable: 'We could not create your account just now. Try again in a moment.',
       form: 'The form arrived incomplete. Try again.',
     };

@@ -55,9 +55,11 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 
 // Signing a person up creates their account with a service account, not with
 // their browser: the portal holds these and the provider only accepts the portal.
-const { validateSignup, createAccount } = require('./signup');
+const { validateSignup, suggestEmail, createAccount, isEmailTaken } = require('./signup');
 const KC_SIGNUP_CLIENT_ID = process.env.KC_SIGNUP_CLIENT_ID || '';
 const KC_SIGNUP_CLIENT_SECRET = process.env.KC_SIGNUP_CLIENT_SECRET || '';
+// The addresses are ours to give out, so the domain is the platform's own.
+const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
 
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
@@ -224,7 +226,14 @@ async function cloneURL(owner) {
 // A personal site belongs to the account whose login names it. The address is
 // never proof: a visitor chooses it, and nothing has verified it.
 async function mayEdit(owner, login) {
-  if (owner.kind === 'user') return login === owner.name;
+  if (owner.kind === 'user') {
+    // The login is the address; the site belongs to its local part, which is the
+    // forge username.
+    const name = String(login).includes('@')
+      ? String(login).slice(0, String(login).lastIndexOf('@'))
+      : String(login);
+    return name === owner.name;
+  }
   const teams = await fetchJSON(`${FORGEJO}/api/v1/orgs/${owner.name}/teams`, {
     headers: { authorization: `token ${TOKEN}` },
   }).catch(() => ({ status: 0, body: [] }));
@@ -388,6 +397,44 @@ const server = http.createServer(async (req, res) => {
 
   const frontDoor = Boolean(PLATFORM_ORG) && PLATFORM_HOSTS.has(host);
 
+  // ── the address a name may take ────────────────────────────────────────────
+  // A suggestion is a resource with a query, not a verb: the page asks what this
+  // name may be called, and the answer is the first address nobody holds.
+  if (frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
+    if (!KC_SIGNUP_CLIENT_ID || !KC_SIGNUP_CLIENT_SECRET) {
+      sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+      return;
+    }
+    const suggested = await suggestEmail(
+      url.searchParams.get('name') || '',
+      SIGNUP_DOMAIN,
+      (email) =>
+        isEmailTaken({
+          issuer: ISSUER,
+          clientId: KC_SIGNUP_CLIENT_ID,
+          clientSecret: KC_SIGNUP_CLIENT_SECRET,
+        }, email),
+    ).catch((error) => {
+      console.error('[signup] could not suggest an address:', error.message);
+      return { error: 'unavailable' };
+    });
+
+    if (suggested.error === 'name') {
+      sendJSON(res, 400, { error: 'name' });
+      return;
+    }
+    if (suggested.error === 'exhausted') {
+      sendJSON(res, 409, { error: 'exhausted' });
+      return;
+    }
+    if (suggested.error) {
+      sendJSON(res, 503, { error: 'unavailable' });
+      return;
+    }
+    sendJSON(res, 200, { email: suggested.email });
+    return;
+  }
+
   // ── a visitor creates their account ────────────────────────────────────────
   // The form is part of the platform site, but the decision is here: the login a
   // person chooses becomes a hostname, and the account is created with a service
@@ -414,7 +461,9 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
-    const checked = form ? validateSignup(Object.fromEntries(form)) : { error: 'form' };
+    const checked = form
+      ? validateSignup(Object.fromEntries(form), SIGNUP_DOMAIN)
+      : { error: 'form' };
     if (checked.error) {
       redirect(res, `/signup/?error=${checked.error}`, 303);
       return;
@@ -429,7 +478,7 @@ const server = http.createServer(async (req, res) => {
     }
     // The forge account, the site and the bucket follow from the realm: the
     // seeder reconciles every account it finds there, within a minute.
-    redirect(res, `/signup/done/?login=${encodeURIComponent(created.username)}`, 303);
+    redirect(res, `/signup/done/?login=${encodeURIComponent(created.email)}`, 303);
     return;
   }
 

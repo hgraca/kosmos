@@ -189,11 +189,11 @@ if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
     fail "could not read the realm's users"
 fi
 
-# A login becomes a hostname, a Secret name, a file path and a shell argument
-# downstream. Only a name that is all of those may proceed — whichever path
-# created the account, and whatever that path believed.
+# A login is an address; its local part becomes a forge username, a hostname, a
+# Secret name, a file path and a shell argument downstream. Only a name that is
+# all of those may proceed — whichever path created the account.
 valid_users="$(jq -c '[.[] | select(.enabled != false)
-    | select(.username | test("^[a-z][a-z0-9-]{1,28}[a-z0-9]$"))]' <<<"${users_json}")"
+    | select((.username | split("@")[0]) | test("^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$"))]' <<<"${users_json}")"
 dropped="$(jq -r --argjson kept "${valid_users}" 'length - ($kept | length)' <<<"${users_json}")"
 if [ "${dropped}" -gt 0 ]; then
     echo "WARN: ${dropped} realm user(s) have a name the platform cannot serve; skipped" >&2
@@ -219,22 +219,26 @@ declared_orgs() {
 echo "==> Accounts"
 while IFS=$'\t' read -r username email subject; do
     [ -n "${username}" ] || continue
+    # The forge rejects `@`, so the account is named after the address's local
+    # part; the OIDC subject is what links the two, and it is the login_name.
+    forge_user="${username%@*}"
     payload="$(jq -nc --argjson source "${SOURCE_ID}" --arg login "${subject}" \
-        --arg user "${username}" --arg email "${email}" \
+        --arg user "${forge_user}" --arg email "${email}" \
         '{source_id: $source, login_name: $login, username: $user, email: $email,
           must_change_password: false, send_notify: false}')"
     code="$(api -o /dev/null -w '%{http_code}' -X POST "${FORGEJO_URL}/api/v1/admin/users" -d "${payload}")"
     case "${code}" in
-        201) echo "    created ${username}" ;;
-        422) echo "    exists  ${username}" ;;
-        *) fail "creating ${username} returned ${code}" ;;
+        201) echo "    created ${forge_user}" ;;
+        422) echo "    exists  ${forge_user}" ;;
+        *) fail "creating ${forge_user} returned ${code}" ;;
     esac
 done < <(jq -r '.[] | "\(.username)\t\(.email)\t\(.id)"' <<<"${users_json}")
 
 # One hostname per user, taken from the login: the account's name is what it
 # answers on, so nothing has to map a chosen login back to an address.
-slugs="$(jq -r '.[].username' <<<"${users_json}" | while IFS= read -r user; do
-    printf '%s\t%s\n' "${user}" "$(slugify_name "${user}")"
+slugs="$(jq -r '.[].username' <<<"${users_json}" | while IFS= read -r login; do
+    forge_user="${login%@*}"
+    printf '%s\t%s\n' "${forge_user}" "$(slugify_name "${forge_user}")"
 done)"
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
