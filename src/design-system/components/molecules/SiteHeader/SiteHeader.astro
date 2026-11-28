@@ -39,6 +39,8 @@ import { ThemePicker } from '../ThemePicker';
 </header>
 
 <script>
+  import { popupPosition } from '@design-system/js/popup-position.mjs';
+
   // The header reflects the portal session, which the server holds. Signing in
   // opens the provider in a popup; the callback posts back and the header swaps.
   const auth = document.querySelector('[data-auth]');
@@ -85,8 +87,9 @@ import { ThemePicker } from '../ThemePicker';
     signIn?.addEventListener('click', () => {
       const width = 460;
       const height = 640;
-      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+      // A popup is placed in desktop coordinates: it needs
+      // this screen's origin, not only its width.
+      const { left, top } = popupPosition(window, width, height);
       window.open(
         '/login/start',
         'kosmos-sign-in',

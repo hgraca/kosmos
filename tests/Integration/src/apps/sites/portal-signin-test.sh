@@ -15,11 +15,14 @@ SERVER="src/apps/sites/server.js"
 PAGE="src/apps/sites/platform/src/pages/index.astro"
 # The header is the layout's, not the page's: one bar, every page.
 HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
+# The popup's position is arithmetic across screens: it lives in its own module
+# so it can be tested without a second monitor.
+POPUP="src/design-system/js/popup-position.mjs"
 LAYOUT="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
 NOT_FOUND="src/apps/sites/platform/src/pages/404.astro"
 SEED="src/scripts/seed-platform.sh"
 
-for f in "$SERVER" "$PAGE" "$HEADER" "$LAYOUT" "$NOT_FOUND" "$SEED"; do
+for f in "$SERVER" "$PAGE" "$HEADER" "$POPUP" "$LAYOUT" "$NOT_FOUND" "$SEED"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -59,12 +62,12 @@ if ! grep -Fq 'window.open(' "$HEADER"; then
   fail "signing in must open a popup, not navigate away"
 fi
 
-echo "      - checking the popup is centred on screen"
-if ! grep -Fq '(window.screen.availWidth - width) / 2' "$HEADER"; then
-  fail "the popup must be positioned horizontally on the screen"
+echo "      - checking the popup is centred on the screen it opens from"
+if ! grep -Fq 'popupPosition(window, width, height)' "$HEADER"; then
+  fail "the popup's position must come from the shared helper"
 fi
-if ! grep -Fq '(window.screen.availHeight - height) / 2' "$HEADER"; then
-  fail "the popup must be positioned vertically on the screen"
+if ! grep -Fq 'availLeft' "$POPUP"; then
+  fail "a second screen has its own origin: centring on its width alone lands on the first"
 fi
 
 echo "      - checking the header reflects the session"
