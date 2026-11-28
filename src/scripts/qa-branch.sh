@@ -146,6 +146,8 @@ apps=($(printf '%s\n' "${apps[@]:-}" | awk 'NF && !seen[$0]++'))
 
 for app in "${apps[@]:-}"; do
     [ -n "$app" ] || continue
+    # `_template` is the scaffold every app is copied from, never an app.
+    [ "$app" = "_template" ] && continue
     [ -d "${ROOT}/src/apps/${app}/k8s" ] || continue
     [ -f "${ROOT}/src/apps/${app}/DISABLED" ] && continue
     # The apply loop honours ENVIRONMENTS; this one has to as well, or a dev-only
