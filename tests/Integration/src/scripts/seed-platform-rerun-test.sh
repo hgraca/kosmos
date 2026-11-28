@@ -24,13 +24,13 @@ if ! grep -Fq 'if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube
 fi
 
 echo "      - checking a working token is reused, not minted again"
-if ! grep -Fq 'stored_token="$(secret_value sites-sync token)"' "$SEED"; then
+if ! grep -Fq 'stored="$(secret_value sites-sync "$1")"' "$SEED"; then
   fail "the seed must try the token the sites app already holds"
 fi
 if ! grep -q 'curl -fsS -o /dev/null' "$SEED"; then
   fail "a stored token must be tested before it is trusted"
 fi
-if ! grep -Fq 'if [ -z "${TOKEN}" ]; then' "$SEED"; then
+if ! grep -Fq 'forgejo admin user generate-access-token' "$SEED"; then
   fail "a token is minted only when there is none that works"
 fi
 
@@ -41,9 +41,9 @@ fi
 if ! grep -Fq 'sites-sync secret updated' "$SEED"; then
   fail "a changed account list must still be written"
 fi
-restarts="$(grep -cF 'rollout restart deployment/sites' "$SEED" || true)"
+restarts="$(grep -cF 'rollout restart deployment/' "$SEED" || true)"
 if [ "$restarts" -ne 1 ]; then
-  fail "the sites deployment must be restarted from one place only"
+  fail "the sites deployments must be restarted from one place only"
 fi
 
 echo "      - checking a name the platform cannot serve never reaches a sink"

@@ -172,14 +172,27 @@ once the site serves the branch's page — so a rebuild is never guessed at.
 
 ## How it works
 
-`server.js` runs a single process that does three things on a loop
-(`SYNC_INTERVAL_SECONDS`, 60s by default):
+Three workloads share one image, so a repository's code never runs beside the
+platform's secrets:
 
-1. `git pull` every site's repository into `/data/<owner>/repo`;
-2. when the HEAD moved, `npm ci && npm run build` it in place;
-3. serve `/data/<owner>/repo/dist` for that host.
+| Workload | Runs | Holds |
+| --- | --- | --- |
+| `sites` (Deployment) | serves `/data/<owner>/published` and the identity routes, and publishes what the CMS edits | the OIDC client secret, the cookie secret, a forge write token |
+| `sites-sync` (Deployment) | watches each owner's HEAD, exports the tree into `/data/<owner>/repo`, creates the build Job, and promotes a finished build into `/data/<owner>/published` | a read-only forge token, the right to create Jobs |
+| `sites-build-<owner>-<sha>` (Job) | `npm ci && npm run build` on the checkout the controller exported | no credential at all, and only that owner's `repo` subtree |
 
-The user list and a Forgejo access token arrive through the `sites-sync` secret,
+The Job mounts the data volume at `/data/<owner>` through `subPath`, so a build
+script can read no other site, and it is handed no remote: the clone lives in
+the controller, so a script cannot read another site's repository either. Only
+the controller writes `published`, so a build — even a hostile one — cannot reach
+what is being served. `ttlSecondsAfterFinished` removes it once it ends.
+`npm ci` needs the lockfile both templates ship.
+
+A finished build is promoted into `published` and stamped by the controller, which is
+also what skips an unchanged commit —
+so a push is what starts work, not the interval.
+
+The user list and the read-only token arrive through the `sites-sync` secret,
 which `src/scripts/seed-platform.sh` writes. Nothing here is per-user state in
 Kubernetes: adding a user re-runs the seed and the next sync picks the site up.
 

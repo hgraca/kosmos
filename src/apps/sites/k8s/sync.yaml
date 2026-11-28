@@ -1,0 +1,136 @@
+# The sync controller: it watches each owner's repository over https and starts a
+# build Job when HEAD moves. It never runs the user's code, so it holds a
+# read-only forge token and the right to create Jobs — never the session secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sites-sync
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sync
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sites-sync
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sync
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sites-sync
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sync
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sites-sync
+subjects:
+  - kind: ServiceAccount
+    name: sites-sync
+    namespace: kosmos
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-sync
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sync
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sites-sync
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sites-sync
+    spec:
+      serviceAccountName: sites-sync
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: sync
+          image: kosmos-sites:local
+          imagePullPolicy: Never
+          command: ["node", "sync.js"]
+          env:
+            - name: FORGEJO_URL
+              value: https://git.kosmos.local
+            - name: DATA_DIR
+              value: /data
+            - name: SYNC_INTERVAL_SECONDS
+              value: "60"
+            - name: NAMESPACE
+              value: kosmos
+            - name: BUILDER_IMAGE
+              value: kosmos-sites:local
+            - name: PLATFORM_ORG
+              value: kosmos
+            - name: ORGS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: orgs
+                  optional: true
+            - name: USERS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: users
+            - name: SYNC_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: username
+            - name: SYNC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-sync
+                  key: token
+            # The forge and the API server are signed by the platform CA.
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/ssl/certs/mkcert-rootCA.pem
+            - name: GIT_SSL_CAINFO
+              value: /etc/ssl/certs/mkcert-rootCA.pem
+            - name: GIT_TERMINAL_PROMPT
+              value: "0"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # Writable for one thing: the owner's empty directory, which a Job's
+            # subPath needs to exist before that Job can start.
+            - name: data
+              mountPath: /data
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
+      volumes:
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
+        - name: data
+          persistentVolumeClaim:
+            claimName: sites-data-pvc

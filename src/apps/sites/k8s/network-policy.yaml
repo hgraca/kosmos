@@ -81,3 +81,111 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+---
+# The sync controller keeps default egress: its two destinations are the forge
+# and the API server, and the API is not a pod — a namespaceSelector cannot select
+# it, so a policy that looked right would refuse every Job in silence. It starts
+# no user code; the builder below is the one that does, and it is fenced.
+# A build Job gets the npm registry and no inbound traffic; it has no remote, so it
+# needs no route to the forge.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-builder
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-builder
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-builder
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    # The npm registry is public; the forge and every other platform service live
+    # inside the cluster's pod and service ranges, so they are excluded by address.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.42.0.0/16
+              - 10.43.0.0/16
+      ports:
+        - port: 443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# The sync controller reaches the forge, the API server and DNS, and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-sync
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sync
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-sync
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    # Forgejo: the refs it watches and the trees it exports.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    # The API server is not a pod: it is the service CIDR's address on 443 and the
+    # node's own 6443. Nothing else on those ports is this controller's business.
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.0/16
+        - ipBlock:
+            cidr: 10.42.0.0/16
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP

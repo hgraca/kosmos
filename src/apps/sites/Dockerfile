@@ -1,10 +1,9 @@
-# One container: git to fetch each user's repository, node to build it, and the
-# same process to serve the results.
+# One image, four roles: git and node for the build, node alone to serve, to run
+# the sync controller that starts builds, and to sign a new person up.
 FROM node:24-alpine
 RUN apk add --no-cache git
 WORKDIR /app
-COPY server.js ./
-COPY signup.js ./
+COPY server.js signup.js builder.js sync.js ./
 ENV NODE_ENV=production
 EXPOSE 8080
 CMD ["node", "server.js"]

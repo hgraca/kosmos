@@ -2,6 +2,15 @@
 
 ## 2026-11-28
 
+### Userland builds run in their own Job, away from the site's secrets
+
+- Split the sites app into three workloads over one image: the server (sessions and `dist`), `sites-sync` (reads each owner's HEAD with `git ls-remote` and creates a Job when it moved), and a per-build Job `sites-build-<owner>-<sha>` that runs `npm ci && npm run build`.
+- The server no longer spawns a child process — it keeps the CMS's write token and the session secrets, while the build Job holds neither and is handed no remote, so a repository's build script can reach neither another site's repository nor the client secret.
+- Narrowed the sites token to `read:repository`, minted beside the seeding token rather than reusing it.
+- Added a `sites-sync` ServiceAccount and Role (create/get/list/delete Jobs) and NetworkPolicies for the controller and the builder pods.
+- A Job mounts only its owner's subtree of the data volume, and `ttlSecondsAfterFinished` removes it; an unchanged commit is not rebuilt because the stamp is what the sync compares against.
+- Added `tests/Integration/src/apps/sites/builder-isolation-test.sh`: the contract, plus a scratch repository built once, skipped while unchanged, and rebuilt after a new commit.
+
 ### QA a branch on the main checkout
 
 - Added `make qa <branch>` (or `make qa BRANCH=<branch>`): releases the branch from a linked worktree, checks it out on the main checkout, rebuilds and rolls the sites image when the branch changes the server, publishes the platform site, and returns only once the page being served is the one the branch builds.
