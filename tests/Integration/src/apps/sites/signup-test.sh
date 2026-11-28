@@ -41,6 +41,17 @@ done
 if grep -Fq 'name="username"' "$PAGE"; then
   fail "the login is the address; there is no separate username"
 fi
+if ! grep -Fq 'PasswordField' "$PAGE"; then
+  fail "the password field must be the design system's own control"
+fi
+REVEAL="src/design-system/components/molecules/PasswordField/PasswordField.astro"
+[ -f "$REVEAL" ] || fail "the design system must offer a password field"
+if ! grep -Fq 'data-reveal' "$REVEAL"; then
+  fail "the password field must be able to show what was typed"
+fi
+if ! grep -Fq 'aria-pressed' "$REVEAL"; then
+  fail "a toggle must say which state it is in, not only change its label"
+fi
 if ! grep -Fq '>@kosmos.local</span' "$PAGE"; then
   fail "the domain is the platform's, shown beside the field it does not belong in"
 fi
