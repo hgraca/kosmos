@@ -6,9 +6,10 @@ type Name = 'eye' | 'eye-off' | 'generate';
 interface Props {
   name: Name;
   class?: string;
+  [key: string]: unknown;
 }
 
-const { name, class: extra = '' } = Astro.props;
+const { name, class: extra = '', ...rest } = Astro.props;
 
 const paths: Record<Name, string[]> = {
   eye: [
@@ -35,6 +36,7 @@ const paths: Record<Name, string[]> = {
   stroke-linejoin="round"
   aria-hidden="true"
   focusable="false"
+  {...rest}
 >
   {paths[name].map((d) => <path d={d} />)}
 </svg>
