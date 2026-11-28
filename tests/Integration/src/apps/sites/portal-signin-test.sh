@@ -95,6 +95,12 @@ fi
 if ! grep -Fq "window.location.assign('/logout')" "$HEADER"; then
   fail "a blocked popup must fall back to the sign-out page"
 fi
+if ! grep -Fq 'popup.close()' "$HEADER"; then
+  fail "the sign-out popup must be closed once it has landed"
+fi
+if ! grep -Fq 'away' "$HEADER"; then
+  fail "the popup must not be closed before the round trip started"
+fi
 
 echo "      - checking the header is on every page"
 if ! grep -Fq '<SiteHeader slot="header" />' "$LAYOUT"; then

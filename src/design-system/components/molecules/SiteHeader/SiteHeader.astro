@@ -65,8 +65,12 @@ import { ThemePicker } from '../ThemePicker';
     };
 
     // Signing out ends the provider session, which navigates: it happens in a
-    // popup so the page the reader is on stays where it is.
-    signOut?.addEventListener('click', () => {
+    // popup so the page the reader is on stays where it is. The provider sends
+    // that popup back to `/`, so it is closed once it has landed — never before,
+    // or the round trip it is in the middle of is cut short.
+    let signingOut = false;
+    signOut?.addEventListener('click', async () => {
+      if (signingOut) return;
       const width = 460;
       const height = 640;
       const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
@@ -81,7 +85,27 @@ import { ThemePicker } from '../ThemePicker';
         window.location.assign('/logout');
         return;
       }
-      window.setTimeout(refresh, 1200);
+
+      signingOut = true;
+      let away = false;
+      while (!popup.closed) {
+        let landed = false;
+        try {
+          // Throws while the popup is at the provider: it is on another origin.
+          landed = new URL(popup.location.href).pathname === '/';
+        } catch {
+          landed = false;
+        }
+        if (!landed) {
+          away = true;
+        } else if (away) {
+          popup.close();
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      signingOut = false;
+      refresh();
     });
 
     signIn?.addEventListener('click', () => {
