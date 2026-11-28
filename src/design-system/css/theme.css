@@ -115,9 +115,12 @@
 
 /* A short page and a long one keep the same width: the gutter is always there,
    so the content never shifts when the scrollbar appears. */
-/* `:root`, not `html`: daisyUI sets the same property on `:root` for its page
+/* A scroll container keeps the gutter whether or not this page is tall enough
+   to need it, so the frame does not move between a long page and a short one.
+   `:root`, not `html`: daisyUI sets the same property on `:root` for its page
    scroll lock, and a type selector loses that tie. */
 :root {
+  overflow-y: scroll;
   scrollbar-gutter: stable;
 }
 
