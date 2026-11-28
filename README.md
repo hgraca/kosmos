@@ -95,6 +95,7 @@ make apply     # apply every app
 make seed      # realm users, Forgejo accounts, sites, S3 buckets and keys
 make creds     # the credentials above, read from the cluster
 make test      # integration suite + browser end-to-end flows
+make qa <br>   # put a branch on this checkout and wait until the site serves it
 ```
 
 `make reset` does all of it from scratch; `make purge` deletes the cluster and the

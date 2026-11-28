@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-28
+
+### QA a branch on the main checkout
+
+- Added `make qa <branch>` (or `make qa BRANCH=<branch>`): releases the branch from a linked worktree, checks it out on the main checkout, rebuilds and rolls the sites image when the branch changes the server, publishes the platform site, and returns only once the page being served is the one the branch builds.
+- Refuses to remove a worktree with uncommitted changes, and prints the local changes it carries across the switch rather than discarding them.
+- Compares the served page by its inline modules and hashed assets: the sites service reports nothing when it rebuilds, and the copy is the CMS's, not this repository's.
+- Added `tests/Integration/src/scripts/qa-branch-test.sh`, which runs the worktree half against a scratch repository.
+
 ## 2026-11-27
 
 ### One sign-in for every Kosmos hostname
