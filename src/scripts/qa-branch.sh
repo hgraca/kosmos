@@ -124,39 +124,67 @@ if [ -n "$recorded" ] && [ -n "$recorded_image" ] &&
     reused=yes
 fi
 
-server_changed=yes
-app_changed=yes
+# A branch brings every app it touched, not only the site: a new client, a new
+# CronJob or a new Secret lives in another app's manifests, and applying the site
+# alone would serve a page whose feature is missing from the cluster.
+apps=()
 if [ "$reused" = yes ]; then
-    git -C "$ROOT" diff --quiet "$recorded" HEAD -- \
-        src/apps/sites ':!src/apps/sites/platform' && app_changed=no
-    git -C "$ROOT" diff --quiet "$recorded" HEAD -- \
-        src/apps/sites/server.js src/apps/sites/Dockerfile && server_changed=no
-    # A restart loads whatever the local tag holds, so an app change without its
-    # own build could deploy another branch's server under this one's record.
-    [ "$app_changed" = yes ] && server_changed=yes
+    while IFS= read -r app; do [ -n "$app" ] && apps+=("$app"); done < <(
+        git -C "$ROOT" diff --name-only "$recorded" HEAD -- src/apps |
+            awk -F/ 'NF > 3 { print $3 }' | sort -u)
+    # A restart loads whatever the local tag holds, so an image the cluster is not
+    # running means the site has to be built and applied again as well.
+    if [ "$(digest "${recorded_image}")" != "$(digest "$(running_image)")" ]; then
+        apps+=("sites")
+    fi
+else
+    echo "==> the cluster records no branch: applying every app this branch has"
+    while IFS= read -r app; do [ -n "$app" ] && apps+=("${app}"); done < <(
+        ls -d src/apps/*/ 2>/dev/null | sed 's|src/apps/||; s|/$||' | sort)
 fi
+apps=($(printf '%s\n' "${apps[@]:-}" | awk 'NF && !seen[$0]++'))
 
-if [ "$server_changed" = yes ]; then
-    echo "==> the sites server differs from what the cluster runs: rebuilding"
-    (cd "$ROOT" && src/apps/sites/scripts/build-image.sh) || fail "the sites image did not build"
-fi
-if [ "$app_changed" = yes ]; then
-    echo "==> the sites app differs from what the cluster runs: applying"
-    (cd "$ROOT" && make apply APP=sites) || fail "applying sites failed"
-fi
-if [ "$server_changed" = yes ] || [ "$app_changed" = yes ]; then
-    # Nothing restarts a deployment whose image tag never changes.
+for app in "${apps[@]:-}"; do
+    [ -n "$app" ] || continue
+    [ -d "${ROOT}/src/apps/${app}/k8s" ] || continue
+    [ -f "${ROOT}/src/apps/${app}/DISABLED" ] && continue
+    # The apply loop honours ENVIRONMENTS; this one has to as well, or a dev-only
+    # app would be pushed at whatever environment this checkout happens to name.
+    if [ -f "${ROOT}/src/apps/${app}/ENVIRONMENTS" ] &&
+        ! grep -qw "${KOSMOS_ENV:-dev}" "${ROOT}/src/apps/${app}/ENVIRONMENTS"; then
+        echo "==> ${app} does not run in ${KOSMOS_ENV:-dev}: skipped"
+        continue
+    fi
+    if [ -x "${ROOT}/src/apps/${app}/scripts/build-image.sh" ]; then
+        echo "==> building the ${app} image"
+        (cd "$ROOT" && "src/apps/${app}/scripts/build-image.sh") ||
+            fail "the ${app} image did not build"
+    fi
+    echo "==> applying ${app}"
+    (cd "$ROOT" && make apply APP="$app") || fail "applying ${app} failed"
+done
+
+# Nothing restarts a deployment whose image tag never changes.
+if printf '%s\n' "${apps[@]:-}" | grep -qx sites; then
     "${KUBECTL[@]}" -n "$NAMESPACE" rollout restart deployment/sites >/dev/null ||
         fail "could not restart the sites deployment"
     "${KUBECTL[@]}" -n "$NAMESPACE" rollout status deployment/sites --timeout=180s ||
         fail "the sites deployment did not become ready"
-    "${KUBECTL[@]}" -n "$NAMESPACE" annotate --overwrite deployment/sites \
-        "${BUILT_ANNOTATION}=$(git -C "$ROOT" rev-parse HEAD)" \
-        "${IMAGE_ANNOTATION}=$(docker image inspect "$IMAGE" --format '{{.Id}}')" >/dev/null ||
-        fail "could not record what the cluster now runs"
 else
-    echo "==> the cluster already runs this branch's sites app"
+    echo "==> the cluster already runs this branch's site"
 fi
+
+# A changed identity provider means the realm, its clients and the secret the
+# portal reads: the seed reconciles them, and it is idempotent.
+if printf '%s\n' "${apps[@]:-}" | grep -qx keycloak; then
+    echo "==> seeding the realm this branch describes"
+    (cd "$ROOT" && make seed) || fail "seeding failed"
+fi
+
+"${KUBECTL[@]}" -n "$NAMESPACE" annotate --overwrite deployment/sites \
+    "${BUILT_ANNOTATION}=$(git -C "$ROOT" rev-parse HEAD)" \
+    "${IMAGE_ANNOTATION}=$(docker image inspect "$IMAGE" --format '{{.Id}}' 2>/dev/null || true)" >/dev/null ||
+    fail "could not record what the cluster now runs"
 
 # ── 5. the platform site: publish is a no-op when the repository matches ──────
 echo "==> publishing the platform site"
