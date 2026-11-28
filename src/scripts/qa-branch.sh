@@ -166,6 +166,13 @@ for app in "${apps[@]:-}"; do
     (cd "$ROOT" && make apply APP="$app") || fail "applying ${app} failed"
 done
 
+# A role an earlier branch added and this one does not define must go: the image
+# it is restarted with no longer carries the script it runs.
+if [ -f "${ROOT}/src/apps/sites/k8s/sites.yaml" ] && [ ! -f "${ROOT}/src/apps/sites/k8s/sync.yaml" ]; then
+    "${KUBECTL[@]}" -n "$NAMESPACE" delete deployment sites-sync --ignore-not-found >/dev/null ||
+        fail "could not remove the sites-sync deployment this branch does not define"
+fi
+
 # Nothing restarts a deployment whose image tag never changes.
 if printf '%s\n' "${apps[@]:-}" | grep -qx sites; then
     for workload in sites sites-sync; do
