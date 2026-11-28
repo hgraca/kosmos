@@ -54,7 +54,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   await popup.fill('#username', email);
   await popup.fill('#password', password);
   await popup.click('#kc-login');
-  await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
 
   // ── and at the forge, under the local part, without a second account ──────
   await page.goto('https://git.kosmos.local/user/login');

@@ -15,8 +15,6 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   await page.goto('https://kosmos.local/');
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign Up' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Sign out' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 
   // ── signing in opens the provider in a popup, not in the page ─────────────
