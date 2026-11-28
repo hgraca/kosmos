@@ -33,13 +33,16 @@ echo "      - checking the form asks for a name, an address and a password"
 if ! grep -Fq 'method="post" action="/signup"' "$PAGE"; then
   fail "the form must post to the portal"
 fi
-for field in name email password; do
+for field in name local password; do
   if ! grep -Fq "name=\"$field\"" "$PAGE"; then
     fail "the form must ask for the $field"
   fi
 done
 if grep -Fq 'name="username"' "$PAGE"; then
   fail "the login is the address; there is no separate username"
+fi
+if ! grep -Fq '>@kosmos.local</span' "$PAGE"; then
+  fail "the domain is the platform's, shown beside the field it does not belong in"
 fi
 
 echo "      - checking the address is suggested from the name"

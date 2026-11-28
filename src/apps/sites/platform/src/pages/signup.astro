@@ -46,8 +46,23 @@ const button =
       </div>
 
       <div>
-        <label class={label} for="email">Your address</label>
-        <input class={field} id="email" name="email" type="email" autocomplete="email" required />
+        <label class={label} for="local">Your address</label>
+        <div class="mt-1 flex items-stretch">
+          <input
+            class="{field} mt-0 rounded-r-none"
+            id="local"
+            name="local"
+            type="text"
+            autocomplete="username"
+            required
+            pattern="[a-z0-9]([a-z0-9._-]*[a-z0-9])?"
+            title="Letters, digits, dots, dashes and underscores."
+          />
+          <span
+            class="inline-flex items-center rounded-r-md border border-l-0 border-border bg-surface-raised px-3 text-sm text-foreground-muted"
+            >@kosmos.local</span
+          >
+        </div>
         <p class={hint}>
           Generated from your name and yours to keep. Type over it if you prefer something else.
         </p>
@@ -85,7 +100,7 @@ const button =
 
   <script>
     const name = document.querySelector('[name="name"]');
-    const email = document.querySelector('[name="email"]');
+    const local = document.querySelector('[name="local"]');
     const address = document.querySelector('[data-address]');
     const muted = 'text-foreground-muted';
 
@@ -94,11 +109,10 @@ const button =
     let edited = false;
     let timer;
 
+    // Only the local part is typed; `@kosmos.local` is the platform's, shown
+    // beside the field.
     const showAddress = () => {
-      const value = email.value.trim().toLowerCase();
-      const at = value.lastIndexOf('@');
-      const local = at === -1 ? value : value.slice(0, at);
-      const slug = local.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const slug = local.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       if (address) address.textContent = `${slug || 'your-name'}.kosmos.local`;
     };
 
@@ -112,8 +126,8 @@ const button =
         if (!response.ok) return;
         const body = await response.json();
         if (body.email && !edited) {
-          email.value = body.email;
-          email.classList.add(muted);
+          local.value = String(body.email).split('@')[0];
+          local.classList.add(muted);
         }
       } catch {
         // The portal decides on submit anyway: no suggestion is not an error.
@@ -121,14 +135,14 @@ const button =
       showAddress();
     };
 
-    if (name && email) {
+    if (name && local) {
       name.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(suggest, 300);
       });
-      email.addEventListener('input', () => {
+      local.addEventListener('input', () => {
         edited = true;
-        email.classList.remove(muted);
+        local.classList.remove(muted);
         showAddress();
       });
       showAddress();
