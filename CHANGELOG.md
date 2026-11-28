@@ -13,7 +13,8 @@
 
 ### Anyone can create an account
 
-- Turned the header's inert Sign Up into a link to `/signup`, a form of the platform site: name, email, login and password, with the address it will own shown as the login is typed.
+- Turned the header's inert Sign Up into a link to `/signup`, a form of the platform site. It asks for a name, gives that name an address (`first.last@kosmos.local`, then a middle initial, then a number), and shows the site the address will own — `first-last.kosmos.local`.
+- The address is the login and the forge username is its local part: one identity, and no `@` where a username is expected.
 - Added `POST /signup` to the `sites` server — validation with the platform's own hosts reserved, then the account created through Keycloak's admin API. The sign-up client's service account holds the credential; the browser never sees it.
 - Declared a `signup` client in the realm template, published its secret as `signup-oauth`, and reconciled its roles on every apply, since a realm import never rewrites an existing realm.
 - Added `src/apps/seeder`: the platform seed on a one-minute CronJob under a namespace-scoped ServiceAccount, so an account created without a workstation still becomes a forge account, an organisation, a site, an ingress rule and a bucket.
