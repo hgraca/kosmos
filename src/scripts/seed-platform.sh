@@ -550,15 +550,26 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         echo "    created the sessions client"
     fi
 
+    # A token carries a client role only through the `roles` scope.
+    roles_scope="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id // empty')"
+    if [ -n "${roles_scope}" ]; then
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${sessions_id}/default-client-scopes/${roles_scope}"
+    fi
+
     sa_user="$(kc "${KADMIN}/clients/${sessions_id}/service-account-user" | jq -r '.id // empty')"
     realm_mgmt="$(kc "${KADMIN}/clients?clientId=realm-management" | jq -r '.[0].id // empty')"
     if [ -n "${sa_user}" ] && [ -n "${realm_mgmt}" ]; then
-        manage_users="$(kc "${KADMIN}/clients/${realm_mgmt}/roles/manage-users" | jq -r '.id // empty')"
-        if [ -n "${manage_users}" ]; then
+        # The whole role, not a summary: the mapping endpoint wants its container.
+        role_json="$(kc "${KADMIN}/clients/${realm_mgmt}/roles/manage-users")"
+        if [ -n "${role_json}" ] && [ "${role_json}" != "null" ]; then
             # Idempotent: the mapping endpoint accepts the same role twice.
             kc -o /dev/null -X POST "${KADMIN}/users/${sa_user}/role-mappings/clients/${realm_mgmt}" \
-                -d "[{\"id\":\"${manage_users}\",\"name\":\"manage-users\"}]"
+                -d "[${role_json}]"
         fi
+        mapped="$(kc "${KADMIN}/users/${sa_user}/role-mappings/clients/${realm_mgmt}" |
+            jq -r '[.[].name] | index("manage-users") // "missing"')"
+        [ "${mapped}" = "missing" ] &&
+            echo "    WARN: the session service was not granted manage-users" >&2
     fi
 
     sessions_secret="$(kc "${KADMIN}/clients/${sessions_id}/client-secret" | jq -r '.value // empty')"
@@ -580,6 +591,12 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
                 fi
             done
             echo "==> the session service restarted with its credential"
+        fi
+        # Whatever changed on the client, the pod reads it at boot: one annotation
+        # is a cheaper, honest roll than trusting a cached token to expire.
+        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sessions >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sessions --type merge -p \
+                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-sessions-hash\":\"$(printf '%s' "${sessions_secret}${sessions_token}" | sha256sum | cut -c1-16)\"}}}}}" >/dev/null
         fi
     else
         echo "    could not read the sessions client secret; sign-out will fall back to the provider" >&2
