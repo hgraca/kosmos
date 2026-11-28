@@ -15,12 +15,13 @@
 
 - Turned the header's inert Sign Up into a link to `/signup`, a form of the platform site. It asks for a name, gives that name an address (`first.last@kosmos.local`, then a middle initial, then a number), and shows the site the address will own — `first-last.kosmos.local`.
 - The address is the login and the forge username is its local part: one identity, and no `@` where a username is expected.
-- Added `POST /signup` to the `sites` server — validation with the platform's own hosts reserved, then the account created through Keycloak's admin API. The sign-up client's service account holds the credential; the browser never sees it.
-- Declared a `signup` client in the realm template, published its secret as `signup-oauth`, and reconciled its roles on every apply, since a realm import never rewrites an existing realm.
+- `POST /signup` validates the form with the platform's own hosts reserved, then **reserves the address** as a file on a volume the seeder also mounts — created exclusively, so two people cannot both be given it. The password is sealed with a key both pods carry; the portal holds no identity-provider credential at all.
+- The [seeder](../src/apps/seeder/README.md) creates the account with the credential it already had, splits the display name into the two the profile asks for, and marks the request `created` or `failed`. The waiting page polls it and reports which — a failure is never answered with a different address.
+- Deleting the `signup` client, its roles and its `signup-oauth` secret: the pod that builds and serves tenant repositories no longer holds anything that can administer the realm.
 - Added `src/apps/seeder`: the platform seed on a one-minute CronJob under a namespace-scoped ServiceAccount, so an account created without a workstation still becomes a forge account, an organisation, a site, an ingress rule and a bucket.
 - Made the seed safe to re-run: it reuses the stored forge token, writes `sites-sync` and restarts `sites` only when the account list changed, and skips a realm name that is not a safe hostname and argument.
 - A site now answers on its **login** rather than its email's local part. `kosmos-admin`'s site moves from `admin.kosmos.local` to `kosmos-admin.kosmos.local`; the old repository, bucket and key are not pruned — `make purge` resets them.
-- Added `node --test` unit tests for the form and the account it creates, `bash -n` over every shell file in `make unit`, and a `signup.spec.js` e2e that creates an account and waits for its site.
+- Added `node --test` unit tests for the ladder, the reservation, the sealing and the outcome, `bash -n` over every shell file in `make unit`, and a `signup.spec.js` e2e that signs up and waits for the account.
 
 ### One sign-in for every Kosmos hostname
 
