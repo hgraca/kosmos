@@ -88,19 +88,16 @@ spec:
                   name: decap-oauth
                   key: cookie-secret
                   optional: true
-            # Signing up creates the account here, with a service account the
-            # browser never sees. The keycloak app writes this secret on apply.
-            - name: KC_SIGNUP_CLIENT_ID
+            # Signing up writes a request onto the volume the seeder also mounts;
+            # this key seals the password on its way there. No identity-provider
+            # credential lives in this pod.
+            - name: SIGNUP_DIR
+              value: /data/signup
+            - name: SIGNUP_KEY
               valueFrom:
                 secretKeyRef:
-                  name: signup-oauth
-                  key: kc-client-id
-                  optional: true
-            - name: KC_SIGNUP_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: signup-oauth
-                  key: kc-client-secret
+                  name: signup-key
+                  key: key
                   optional: true
             # The exchange calls the forge over https, which is signed by the
             # platform CA. Node reads this variable, not SSL_CERT_FILE.

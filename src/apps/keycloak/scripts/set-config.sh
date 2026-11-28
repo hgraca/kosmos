@@ -36,31 +36,6 @@ else
     user2_password="$KEYCLOAK_USER2_PASSWORD"
 fi
 
-# Signing up creates accounts with no verification and no throttle, so the portal
-# may only offer it where that is acceptable: development, unless a deployment
-# says otherwise. The secret is what turns the route on, and its absence is what
-# turns it off.
-signup_enabled="${SIGNUP_ENABLED:-}"
-if [ -z "${signup_enabled}" ]; then
-    if [ "${KOSMOS_ENV}" = "dev" ]; then signup_enabled=true; else signup_enabled=false; fi
-fi
-if [ "${signup_enabled}" = "true" ]; then
-    case "${KEYCLOAK_SIGNUP_CLIENT_SECRET:-}" in
-        CHANGE_ME*)
-            echo "KEYCLOAK_SIGNUP_CLIENT_SECRET still holds its template value" >&2
-            exit 1
-            ;;
-    esac
-    if [ -z "${KEYCLOAK_SIGNUP_CLIENT_SECRET:-}" ]; then
-        [ "${KOSMOS_ENV}" = "dev" ] || {
-            echo "KEYCLOAK_SIGNUP_CLIENT_SECRET must be set in .env" >&2
-            exit 1
-        }
-        echo "WARN: the sign-up client uses the development secret; set KEYCLOAK_SIGNUP_CLIENT_SECRET" >&2
-        KEYCLOAK_SIGNUP_CLIENT_SECRET="signup-dev-secret"
-    fi
-fi
-
 rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.json")"
 tokens_css="$(mktemp "${TMPDIR:-/tmp}/kosmos-tokens.XXXXXX.css")"
 trap 'rm -f "$rendered" "$tokens_css"' EXIT
@@ -77,7 +52,6 @@ jq \
     --arg user2_email "$KEYCLOAK_USER2_EMAIL" \
     --arg forgejo_secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --arg oauth2_secret "$OAUTH2_PROXY_CLIENT_SECRET" \
-    --arg signup_secret "${KEYCLOAK_SIGNUP_CLIENT_SECRET:-}" \
     '.users[0].username = $admin_username
      | .users[0].credentials[0].value = $admin_password
      | .users[0].email = $admin_email
@@ -89,26 +63,13 @@ jq \
      | .users[2].email = $user2_email
      | (.clients[] | select(.clientId == "forgejo") | .secret) = $forgejo_secret
      | (.clients[] | select(.clientId == "oauth2-proxy") | .secret) = $oauth2_secret
-     | (.clients[] | select(.clientId == "signup") | .secret) = $signup_secret' "$TEMPLATE" > "$rendered" || {
+' "$TEMPLATE" > "$rendered" || {
     echo "Could not render ${TEMPLATE} with jq" >&2
     exit 1
 }
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-realm --from-file=kosmos-realm.json="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
-# The portal holds this secret and nothing else needs it: the sign-up client's
-# service account is what creates a person's account. Without it the route answers
-# 404, so a disabled environment must not leave an earlier one behind.
-if [ "${signup_enabled}" = "true" ]; then
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic signup-oauth \
-        --from-literal=kc-client-id=signup \
-        --from-literal=kc-client-secret="${KEYCLOAK_SIGNUP_CLIENT_SECRET}" \
-        --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-else
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" delete secret signup-oauth \
-        --ignore-not-found=true >/dev/null
-    echo "Sign-up is disabled in ${KOSMOS_ENV}; its client is left unconfigured"
-fi
 
 echo "Added Keycloak realm config"
 

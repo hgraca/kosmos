@@ -117,21 +117,6 @@
           }
         }
       ]
-    },
-    {
-      "clientId": "signup",
-      "name": "Account sign-up",
-      "description": "The portal creates a person's account with this service account, so a visitor never meets the identity provider's own registration page.",
-      "enabled": true,
-      "protocol": "openid-connect",
-      "publicClient": false,
-      "secret": "__SIGNUP_CLIENT_SECRET__",
-      "standardFlowEnabled": false,
-      "implicitFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true,
-      "redirectUris": [],
-      "webOrigins": []
     }
   ],
   "clientScopes": [

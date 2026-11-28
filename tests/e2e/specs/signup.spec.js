@@ -37,11 +37,12 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   await page.fill('#password', password);
   await page.getByRole('button', { name: 'Create account' }).click();
 
-  // ── the success page, naming the site ─────────────────────────────────────
-  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
-    timeout: 20_000,
-  });
+  // ── the waiting page names the address, then reports the outcome ───────────
+  await expect(page.locator('[data-address]')).toHaveText(email);
   await expect(page.locator('[data-site]')).toHaveText(`${host}.kosmos.local`);
+  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
+    timeout: 120_000,
+  });
 
   // ── the account signs in at the front door, with its address ──────────────
   await page.goto('https://kosmos.local/');

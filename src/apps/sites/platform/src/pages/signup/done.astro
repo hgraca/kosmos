@@ -1,14 +1,15 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 
-// The portal redirects here after the account exists. The login travels on the
-// query string because this page is static.
+// The portal queues the request; the seeder creates the account within a minute.
+// This page asks for the outcome until there is one, and shows it — never a
+// substituted address.
 const button =
   'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90';
 ---
 
 <Layout
-  title="Your account is ready — Kosmos"
+  title="Creating your account — Kosmos"
   description="Your Kosmos account, your website and your git are being prepared."
 >
   <header class="border-b border-border">
@@ -21,17 +22,29 @@ const button =
   </header>
 
   <main id="main" class="mx-auto w-full max-w-3xl px-6 py-10 sm:py-14">
-    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Your account is ready</h1>
-    <p class="mt-2 max-w-prose text-foreground-muted">
-      Sign in with the username and password you chose. Your forge account, your site and its
-      storage are prepared for you within a minute — the first visit may show an empty page until
-      then.
+    <h1 data-title class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">
+      Creating your account
+    </h1>
+    <p data-message class="mt-2 max-w-prose text-foreground-muted">
+      This takes under a minute. Leave this page open and it will tell you when your account is
+      ready.
     </p>
+
+    <p
+      data-error
+      hidden
+      role="alert"
+      class="mt-6 rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-foreground"
+    ></p>
 
     <dl class="mt-8 grid gap-3 rounded-lg bg-surface-raised p-5 ring-1 ring-border">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your address</dt>
+        <dd><code data-address class="rounded bg-surface px-1.5 py-0.5 text-foreground">—</code></dd>
+      </div>
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
-        <dd><a data-site href="/" class="text-primary underline-offset-4 hover:underline">kosmos.local</a></dd>
+        <dd><a data-site href="/" class="text-primary underline-offset-4 hover:underline">—</a></dd>
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your git</dt>
@@ -40,27 +53,79 @@ const button =
     </dl>
 
     <div class="mt-8 flex flex-wrap items-center gap-4">
-      <a class={button} href="https://git.kosmos.local/">Open your git</a>
-      <a href="/" class="text-sm text-foreground-muted hover:text-foreground">Back to the site</a>
+      <a data-signin class={button} href="/" hidden>Sign in</a>
+      <a data-retry class="text-sm text-foreground-muted hover:text-foreground" href="/signup" hidden>
+        Try again
+      </a>
+      <a data-back class="text-sm text-foreground-muted hover:text-foreground" href="/">Back to the site</a>
     </div>
   </main>
 
   <script>
-    // The success page is handed the address; the site answers on its local part,
-    // reduced to a hostname. Anything else becomes a link, so only that shape is
-    // accepted and nothing else.
+    // The address the person asked for, and the site it owns; then the outcome,
+    // polled until the seeder has decided it.
     const SLUG = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
-    const login = new URLSearchParams(window.location.search).get('login') || '';
-    const at = login.lastIndexOf('@');
-    const local = at === -1 ? login : login.slice(0, at);
+    const address = new URLSearchParams(window.location.search).get('login') || '';
+    const at = address.lastIndexOf('@');
+    const local = at === -1 ? address : address.slice(0, at);
     const host = local
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
+
+    const title = document.querySelector('[data-title]');
+    const message = document.querySelector('[data-message]');
+    const banner = document.querySelector('[data-error]');
     const site = document.querySelector('[data-site]');
-    if (site && SLUG.test(host)) {
+    const shown = document.querySelector('[data-address]');
+    const signin = document.querySelector('[data-signin]');
+    const retry = document.querySelector('[data-retry]');
+    const back = document.querySelector('[data-back]');
+
+    if (shown && address) shown.textContent = address;
+    if (site && address && SLUG.test(host)) {
       site.textContent = `${host}.kosmos.local`;
       site.href = `https://${host}.kosmos.local/`;
     }
+
+    const settle = (state) => {
+      if (state === 'created') {
+        title.textContent = 'Your account is ready';
+        message.textContent = 'Sign in with the address and password you chose.';
+        signin.hidden = false;
+        back.hidden = true;
+        return true;
+      }
+      if (state === 'failed') {
+        title.textContent = 'That address could not be created';
+        message.textContent = 'Nothing was created. Choose an address and try again.';
+        banner.textContent =
+          'The address was taken before your request reached us. Nothing was created for it.';
+        banner.hidden = false;
+        retry.hidden = false;
+        back.hidden = true;
+        signin.hidden = true;
+        return true;
+      }
+      return false;
+    };
+
+    const wait = async () => {
+      if (!address) return;
+      try {
+        const response = await fetch(`/signup/requests/${encodeURIComponent(address)}`, {
+          headers: { accept: 'application/json' },
+        });
+        if (response.ok) {
+          const body = await response.json();
+          if (settle(body.status)) return;
+        }
+      } catch {
+        // A portal that cannot answer is not an answer: keep waiting.
+      }
+      window.setTimeout(wait, 3000);
+    };
+
+    wait();
   </script>
 </Layout>
