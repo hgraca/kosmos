@@ -73,11 +73,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    const token = await adminToken();
-    const gone = await fetch(`${ADMIN}/sessions/${encodeURIComponent(session[1])}`, {
-      method: 'DELETE',
-      headers: { authorization: `Bearer ${token}` },
-    });
+    // A cached admin token goes stale when the realm's scopes change under it,
+    // so a 401 drops it and asks once more before giving up.
+    let gone;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const token = await adminToken();
+      gone = await fetch(`${ADMIN}/sessions/${encodeURIComponent(session[1])}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (gone.status !== 401 || attempt === 1) break;
+      cached = { value: '', expires: 0 };
+    }
     if (gone.status === 404) {
       send(res, 404, { error: 'no such session' });
       return;

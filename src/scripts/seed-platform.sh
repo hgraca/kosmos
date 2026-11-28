@@ -550,6 +550,15 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         echo "    created the sessions client"
     fi
 
+    # Keycloak 26.8 accepts an admin token only when it carries the built-in
+    # `kc-admin-api` scope: the scope and the audience come from it together.
+    admin_scope="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="kc-admin-api") | .id // empty')"
+    if [ -n "${admin_scope}" ]; then
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${sessions_id}/default-client-scopes/${admin_scope}"
+    else
+        echo "    WARN: this identity provider has no kc-admin-api scope; the session service cannot administer it" >&2
+    fi
+
     # A token carries a client role only through the `roles` scope.
     roles_scope="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id // empty')"
     if [ -n "${roles_scope}" ]; then
