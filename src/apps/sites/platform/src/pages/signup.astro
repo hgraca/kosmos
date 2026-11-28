@@ -3,8 +3,6 @@ import Layout from '../layouts/Layout.astro';
 import { Button } from '@design-system/components/atoms/Button';
 import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
-import { Link } from '@design-system/components/atoms/Link';
-import { SiteHeader } from '@design-system/components/molecules/SiteHeader';
 import { PasswordField } from '@design-system/components/molecules/PasswordField';
 
 // The form is static; the portal decides. Everything here is a courtesy so the
@@ -17,11 +15,9 @@ const suffix =
   title="Create your account — Kosmos"
   description="One Kosmos account: your email, your website and your git."
 >
-  <SiteHeader>
-    <Link variant="nav" href="/">Back to the site</Link>
-  </SiteHeader>
 
-  <main id="main" class="mx-auto w-full max-w-3xl px-6 py-10 sm:py-14">
+  <main id="main" class="mx-auto w-full max-w-7xl px-6 py-10 sm:py-14">
+    <div class="max-w-3xl">
     <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Create your account</h1>
     <p class="mt-2 max-w-prose text-foreground-muted">
       One account signs you in everywhere: your website, the git forge, and the tools that come
@@ -78,6 +74,7 @@ const suffix =
         to it yet.
       </p>
     </form>
+    </div>
   </main>
 
   <script>

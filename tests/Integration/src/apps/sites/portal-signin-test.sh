@@ -13,10 +13,13 @@ echo "    - validating the portal sign-in contract"
 
 SERVER="src/apps/sites/server.js"
 PAGE="src/apps/sites/platform/src/pages/index.astro"
+# The header is the layout's, not the page's: one bar, every page.
+HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
+LAYOUT="src/apps/sites/platform/src/layouts/Layout.astro"
 NOT_FOUND="src/apps/sites/platform/src/pages/404.astro"
 SEED="src/scripts/seed-platform.sh"
 
-for f in "$SERVER" "$PAGE" "$NOT_FOUND" "$SEED"; do
+for f in "$SERVER" "$PAGE" "$HEADER" "$LAYOUT" "$NOT_FOUND" "$SEED"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -46,31 +49,31 @@ echo "      - checking the popup reports back instead of navigating the page"
 if ! grep -Fq 'window.opener.postMessage' "$SERVER"; then
   fail "the popup must hand the result to the page that opened it"
 fi
-if ! grep -Fq "addEventListener('message'" "$PAGE"; then
-  fail "the page must listen for the popup's report"
+if ! grep -Fq "addEventListener('message'" "$HEADER"; then
+  fail "the header must listen for the popup's report"
 fi
-if ! grep -Fq "event.origin !== window.location.origin" "$PAGE"; then
-  fail "the page must only trust a message from its own origin"
+if ! grep -Fq "event.origin !== window.location.origin" "$HEADER"; then
+  fail "the header must only trust a message from its own origin"
 fi
-if ! grep -Fq 'window.open(' "$PAGE"; then
+if ! grep -Fq 'window.open(' "$HEADER"; then
   fail "signing in must open a popup, not navigate away"
 fi
 
 echo "      - checking the popup is centred on screen"
-if ! grep -Fq '(window.screen.availWidth - width) / 2' "$PAGE"; then
+if ! grep -Fq '(window.screen.availWidth - width) / 2' "$HEADER"; then
   fail "the popup must be positioned horizontally on the screen"
 fi
-if ! grep -Fq '(window.screen.availHeight - height) / 2' "$PAGE"; then
+if ! grep -Fq '(window.screen.availHeight - height) / 2' "$HEADER"; then
   fail "the popup must be positioned vertically on the screen"
 fi
 
 echo "      - checking the header reflects the session"
 for hook in 'data-signin' 'data-signup' 'data-signout'; do
-  if ! grep -Fq "$hook" "$PAGE"; then
+  if ! grep -Fq "$hook" "$HEADER"; then
     fail "the header needs $hook to swap its buttons"
   fi
 done
-if ! grep -Fq 'data-signout hidden' "$PAGE"; then
+if ! grep -Fq 'data-signout hidden' "$HEADER"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
 if ! grep -Fq '<button type="button" data-signout' "$PAGE"; then
@@ -84,6 +87,17 @@ fi
 if ! grep -Fq "window.location.assign('/logout')" "$PAGE"; then
   fail "a blocked popup must fall back to the sign-out page"
 fi
+
+echo "      - checking the header is on every page"
+if ! grep -Fq '<SiteHeader />' "$LAYOUT"; then
+  fail "the layout must render the header, so no page can forget it"
+fi
+for page in "$PAGE" src/apps/sites/platform/src/pages/signup.astro \
+    src/apps/sites/platform/src/pages/signup/done.astro; do
+  if grep -Fq '<header' "$page"; then
+    fail "$page must not build its own header"
+  fi
+done
 
 echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then
