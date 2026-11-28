@@ -3,8 +3,6 @@ import Layout from '../layouts/Layout.astro';
 
 // The form is static; the portal decides. Everything here is a courtesy so the
 // person rarely meets the server's own refusal.
-const field =
-  'mt-1 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30';
 const label = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
 const hint = 'mt-1 text-xs text-foreground-muted';
 const button =
@@ -41,7 +39,7 @@ const button =
     <form method="post" action="/signup" class="mt-8 grid gap-5">
       <div>
         <label class={label} for="name">Your name</label>
-        <input class={field} id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
+        <input class="field" id="name" name="name" type="text" autocomplete="name" required maxlength="80" />
         <p class={hint}>First and last name — the address below is made from it.</p>
       </div>
 
@@ -49,7 +47,7 @@ const button =
         <label class={label} for="local">Your address</label>
         <div class="mt-1 flex items-stretch">
           <input
-            class={`${field} mt-0 rounded-r-none`}
+            class="field mt-0 rounded-r-none"
             id="local"
             name="local"
             type="text"
@@ -75,7 +73,7 @@ const button =
       <div>
         <label class={label} for="password">Password</label>
         <input
-          class={field}
+          class="field"
           id="password"
           name="password"
           type="password"
