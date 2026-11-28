@@ -113,6 +113,12 @@
   --shadow-header: 0 1px 0 oklch(0% 0 0 / 0.05), 0 6px 16px oklch(0% 0 0 / 0.06);
 }
 
+/* A short page and a long one keep the same width: the gutter is always there,
+   so the content never shifts when the scrollbar appears. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   line-height: 1.5;
 }

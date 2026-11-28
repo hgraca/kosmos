@@ -28,7 +28,7 @@ echo "      - checking the button leads to the form"
 if ! grep -Fq 'href="/signup" data-signup' "$HEADER"; then
   fail "the header's Sign Up must be a link to the form, not an inert button"
 fi
-if ! grep -Fq '<SiteHeader />' "src/apps/sites/platform/src/layouts/Layout.astro"; then
+if ! grep -Fq '<SiteHeader slot="header" />' "src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"; then
   fail "every page must wear the portal header, from the layout"
 fi
 
