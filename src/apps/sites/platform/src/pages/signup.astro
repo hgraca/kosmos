@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { PasswordField } from '@design-system/components/molecules/PasswordField';
 
 // The form is static; the portal decides. Everything here is a courtesy so the
 // person rarely meets the server's own refusal.
@@ -70,19 +71,13 @@ const button =
         </p>
       </div>
 
-      <div>
-        <label class={label} for="password">Password</label>
-        <input
-          class="field"
-          id="password"
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          required
-          minlength="8"
-        />
-        <p class={hint}>At least eight characters.</p>
-      </div>
+      <PasswordField
+        id="password"
+        name="password"
+        label="Password"
+        minlength={8}
+        hint="At least eight characters."
+      />
 
       <div class="flex flex-wrap items-center gap-4">
         <button class={button} type="submit">Create account</button>
