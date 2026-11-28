@@ -69,11 +69,16 @@ import { ThemePicker } from '../ThemePicker';
       const height = 640;
       const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
       const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-      window.open(
+      const popup = window.open(
         '/logout',
         'kosmos-sign-out',
         `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
       );
+      // A blocked popup is not a sign-out: leave through the page instead.
+      if (!popup) {
+        window.location.assign('/logout');
+        return;
+      }
       window.setTimeout(refresh, 1200);
     });
 

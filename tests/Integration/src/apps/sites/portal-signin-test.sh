@@ -76,15 +76,20 @@ done
 if ! grep -Fq 'data-signout hidden' "$HEADER"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
-if ! grep -Fq '<button type="button" data-signout' "$PAGE"; then
+# The control lives in the header and must not navigate: it opens the portal's
+# logout in a popup, the way sign-in opens the provider.
+if grep -Fq 'href="/logout"' "$HEADER"; then
   fail "sign out must act on the session, not navigate the page"
+fi
+if ! grep -Fq "window.open(" "$HEADER" ; then
+  fail "signing out must happen in a popup, like signing in"
 fi
 
 echo "      - checking a sign-out keeps the page and ends the session in a popup"
-if ! grep -Fq "openPopup('/logout'" "$PAGE"; then
+if ! grep -Fq "'/logout'," "$HEADER"; then
   fail "signing out must open a popup, the way signing in does"
 fi
-if ! grep -Fq "window.location.assign('/logout')" "$PAGE"; then
+if ! grep -Fq "window.location.assign('/logout')" "$HEADER"; then
   fail "a blocked popup must fall back to the sign-out page"
 fi
 
