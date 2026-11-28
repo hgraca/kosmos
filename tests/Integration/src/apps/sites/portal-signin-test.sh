@@ -19,6 +19,8 @@ HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
 # so it can be tested without a second monitor.
 POPUP="src/design-system/js/popup-position.mjs"
 LAYOUT="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
+# The document itself — where a popup can be closed before the body paints.
+DOCUMENT="src/design-system/components/templates/BaseLayout/BaseLayout.astro"
 NOT_FOUND="src/apps/sites/platform/src/pages/404.astro"
 SEED="src/scripts/seed-platform.sh"
 
@@ -100,6 +102,12 @@ if ! grep -Fq 'popup.close()' "$HEADER"; then
 fi
 if ! grep -Fq 'away' "$HEADER"; then
   fail "the popup must not be closed before the round trip started"
+fi
+if ! grep -Fq "window.name === 'kosmos-sign-out'" "$DOCUMENT"; then
+  fail "the popup must close before the landing page paints"
+fi
+if ! grep -Fq 'kosmos-signed-out' "$DOCUMENT" "$HEADER"; then
+  fail "the popup must tell the page it is gone"
 fi
 
 echo "      - checking the header is on every page"

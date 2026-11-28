@@ -124,6 +124,7 @@ import { ThemePicker } from '../ThemePicker';
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
       if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+      if (event.data && event.data.type === 'kosmos-signed-out') refresh();
     });
 
     refresh();
