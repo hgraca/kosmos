@@ -19,10 +19,15 @@ const { href = '/' } = Astro.props;
       const target = new URL(link.href, window.location.href);
       const here = window.location;
       // Only a page that is already at its top does nothing: with a hash in the
-      // address the wordmark still takes the reader back up.
+      // address the wordmark takes the reader back up, smoothly, the way a nav
+      // anchor does — a hash change would otherwise jump.
       const samePage = target.pathname === here.pathname && target.search === here.search;
-      if (samePage && !target.hash && !here.hash) {
+      if (samePage && !target.hash) {
         event.preventDefault();
+        if (!here.hash) return;
+        window.history.pushState(null, '', target.pathname + target.search);
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
       }
     });
   }
