@@ -113,6 +113,80 @@ if [ -z "${TOKEN}" ]; then
 fi
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 
+
+# --- 2b. sign-up requests ----------------------------------------------------
+#
+# A person signs up on the portal, which queues the request on the volume both
+# pods mount. The account is created here, with the master credential the seed
+# already holds — the portal administers nothing. The request is the reservation:
+# its address is what the person was shown, and a failure is reported as one.
+signup_dir="${SIGNUP_DIR:-}"
+mark_request() {
+    local file="$1" status="$2" reason="${3:-}"
+    jq --arg s "$status" --arg r "$reason" \
+        '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret)' \
+        "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file"
+}
+
+if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
+    echo "==> Sign-up requests"
+    for request_file in "${signup_dir}"/requests/*.json; do
+        [ -e "${request_file}" ] || continue
+        [ "$(jq -r '.status // "creating"' "${request_file}")" = "creating" ] || continue
+
+        request_email="$(jq -r '.email' "${request_file}")"
+        request_name="$(jq -r '.name' "${request_file}")"
+        data_b64="$(jq -r '.secret.data // empty' "${request_file}")"
+        iv_b64="$(jq -r '.secret.iv // empty' "${request_file}")"
+        if [ -z "${data_b64}" ] || [ -z "${iv_b64}" ] || [ -z "${SIGNUP_KEY:-}" ]; then
+            echo "    failed  ${request_email}: the request cannot be opened" >&2
+            mark_request "${request_file}" failed unavailable
+            continue
+        fi
+
+        key_hex="$(printf '%s' "${SIGNUP_KEY}" | sha256sum | cut -d' ' -f1)"
+        iv_hex="$(printf '%s' "${iv_b64}" | base64 -d | od -An -tx1 | tr -d ' \n')"
+        request_pass="$(printf '%s' "${data_b64}" | base64 -d |
+            openssl enc -d -aes-256-cbc -K "${key_hex}" -iv "${iv_hex}" 2>/dev/null)" || request_pass=""
+        if [ -z "${request_pass}" ]; then
+            echo "    failed  ${request_email}: the request cannot be opened" >&2
+            mark_request "${request_file}" failed unavailable
+            continue
+        fi
+
+        result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_email}" \
+            SEED_PASS="${request_pass}" SEED_NAME="${request_name}" \
+            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" <<'EOS'
+uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
+if [ -n "$uid" ]; then
+    echo taken
+    exit 0
+fi
+$K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
+    -s enabled=true -s emailVerified=true -s firstName="$SEED_NAME" >/dev/null || exit 1
+$K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
+uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)"
+for g in $SEED_GROUPS; do
+    gid=""
+    while IFS=, read -r cand cname; do
+        [ "$cname" = "$g" ] && { gid="$cand"; break; }
+    done < <($K get groups -r kosmos -q search="$g" --fields id,name --format csv --noquotes 2>/dev/null)
+    [ -n "$gid" ] || exit 1
+    $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
+done
+echo created
+EOS
+        )" || result=""
+        result="$(printf '%s\n' "${result}" | grep -E '^(created|taken)$' | tail -n1)"
+
+        case "${result}" in
+            created) echo "    created ${request_email}"; mark_request "${request_file}" created ;;
+            taken) echo "    failed  ${request_email}: already registered"; mark_request "${request_file}" failed taken ;;
+            *) echo "    retry   ${request_email}: the realm did not answer" >&2 ;;
+        esac
+    done
+fi
+
 # --- 3. the realm's declared users exist in the live realm ------------------
 #
 # The realm JSON is only imported when the realm is created, so a user added to
@@ -620,6 +694,19 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
     done <<<"${org_names}"
 fi
 [ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= '{printf "%s.kosmos.local ", $2}')" || echo "    none declared"
+
+
+# --- 9c. what the portal may offer ------------------------------------------
+#
+# The portal decides nothing itself: it reads this list to answer "what address
+# may this name take", and asks about nothing the realm has not told it.
+if [ -n "${signup_dir}" ] && [ -d "${signup_dir}" ]; then
+    jq -n --argjson users "${users_json}" --arg orgs "${org_slugs}" \
+        '{emails: [$users[].email],
+          orgs: ($orgs | split(" ") | map(select(. != "") | split("=")[1]))}' \
+        > "${signup_dir}/directory.json.tmp" && mv "${signup_dir}/directory.json.tmp" "${signup_dir}/directory.json"
+    echo "==> the portal may offer $(jq -r '.emails | length' "${signup_dir}/directory.json") address(es)"
+fi
 
 # --- 10. route every site host to the sites service -------------------------
 #

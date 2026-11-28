@@ -55,9 +55,11 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 
 // Signing a person up creates their account with a service account, not with
 // their browser: the portal holds these and the provider only accepts the portal.
-const { validateSignup, suggestEmail, createAccount, isEmailTaken } = require('./signup');
-const KC_SIGNUP_CLIENT_ID = process.env.KC_SIGNUP_CLIENT_ID || '';
-const KC_SIGNUP_CLIENT_SECRET = process.env.KC_SIGNUP_CLIENT_SECRET || '';
+// Signing up writes a request onto the volume this pod shares with the seeder;
+// the portal holds no identity-provider credential at all.
+const { validateSignup, suggestEmail, queueSignup, statusOf, held } = require('./signup');
+const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
+const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // The addresses are ours to give out, so the domain is the platform's own.
 const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
 
@@ -400,25 +402,25 @@ const server = http.createServer(async (req, res) => {
   // ── the address a name may take ────────────────────────────────────────────
   // A suggestion is a resource with a query, not a verb: the page asks what this
   // name may be called, and the answer is the first address nobody holds.
-  if (frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
-    if (!KC_SIGNUP_CLIENT_ID || !KC_SIGNUP_CLIENT_SECRET) {
+  if (!SIGNUP_DIR || !SIGNUP_KEY) {
+    // Not configured here: the routes do not exist rather than failing for a
+    // reason they cannot explain.
+    if (frontDoor && url.pathname.startsWith('/signup/requests/')) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    if (frontDoor && url.pathname === '/signup/account-suggestions') {
       sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
       return;
     }
-    const suggested = await suggestEmail(
+  }
+
+  if (SIGNUP_DIR && SIGNUP_KEY && frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
+    const suggested = suggestEmail(
       url.searchParams.get('name') || '',
       SIGNUP_DOMAIN,
-      (email) =>
-        isEmailTaken({
-          issuer: ISSUER,
-          clientId: KC_SIGNUP_CLIENT_ID,
-          clientSecret: KC_SIGNUP_CLIENT_SECRET,
-        }, email),
-    ).catch((error) => {
-      console.error('[signup] could not suggest an address:', error.message);
-      return { error: 'unavailable' };
-    });
-
+      held(SIGNUP_DIR),
+    );
     if (suggested.error === 'name') {
       sendJSON(res, 400, { error: 'name' });
       return;
@@ -427,11 +429,19 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 409, { error: 'exhausted' });
       return;
     }
-    if (suggested.error) {
-      sendJSON(res, 503, { error: 'unavailable' });
+    sendJSON(res, 200, { email: suggested.email });
+    return;
+  }
+
+  // The outcome of one request: creating, created, or failed with a reason.
+  if (SIGNUP_DIR && SIGNUP_KEY && frontDoor && url.pathname.startsWith('/signup/requests/') && req.method === 'GET') {
+    const email = decodeURIComponent(url.pathname.slice('/signup/requests/'.length));
+    const state = statusOf(SIGNUP_DIR, email);
+    if (!state) {
+      sendJSON(res, 404, { error: 'unknown' });
       return;
     }
-    sendJSON(res, 200, { email: suggested.email });
+    sendJSON(res, 200, state);
     return;
   }
 
@@ -441,9 +451,7 @@ const server = http.createServer(async (req, res) => {
   // account the browser never sees. The form answers its own problems; this
   // answers the ones only the server can see.
   if (frontDoor && url.pathname === '/signup' && req.method === 'POST') {
-    if (!KC_SIGNUP_CLIENT_ID || !KC_SIGNUP_CLIENT_SECRET) {
-      // No client means sign-up is off in this environment. The route does not
-      // exist here, rather than failing for a reason it cannot explain.
+    if (!SIGNUP_DIR || !SIGNUP_KEY) {
       sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
       return;
     }
@@ -468,17 +476,13 @@ const server = http.createServer(async (req, res) => {
       redirect(res, `/signup/?error=${checked.error}`, 303);
       return;
     }
-    const created = await createAccount(
-      { issuer: ISSUER, clientId: KC_SIGNUP_CLIENT_ID, clientSecret: KC_SIGNUP_CLIENT_SECRET },
-      checked.values,
-    );
-    if (created.error) {
-      redirect(res, `/signup/?error=${created.error}`, 303);
+    const queued = queueSignup(SIGNUP_DIR, SIGNUP_KEY, checked.values);
+    if (queued.error) {
+      redirect(res, `/signup/?error=${queued.error}`, 303);
       return;
     }
-    // The forge account, the site and the bucket follow from the realm: the
-    // seeder reconciles every account it finds there, within a minute.
-    redirect(res, `/signup/done/?login=${encodeURIComponent(created.email)}`, 303);
+    // The seeder creates the account within a minute; the page reports which.
+    redirect(res, `/signup/done/?login=${encodeURIComponent(queued.email)}`, 303);
     return;
   }
 

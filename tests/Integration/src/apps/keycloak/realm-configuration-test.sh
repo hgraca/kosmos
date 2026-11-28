@@ -88,53 +88,15 @@ if ! grep -Fq '__ADMIN_PASSWORD__' "$REALM"; then
 fi
 
 echo "      - checking the render injects every placeholder"
-for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OIDC_CLIENT_SECRET__ __SIGNUP_CLIENT_SECRET__; do
+for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OIDC_CLIENT_SECRET__; do
   if ! grep -Fq "$token" "$REALM"; then
     fail "the template is missing the $token placeholder"
   fi
 done
-for arg in admin_username admin_password admin_email forgejo_secret signup_secret; do
+for arg in admin_username admin_password admin_email forgejo_secret; do
   if ! grep -Fq -- "--arg $arg" "$RENDER"; then
     fail "set-config.sh must pass --arg $arg to jq"
   fi
 done
-
-echo "      - checking the sign-up client can create an account"
-if [ "$(jq -r '[.clients[] | select(.clientId == "signup")] | length' "$REALM")" -ne 1 ]; then
-  fail "the realm must declare exactly one signup client"
-fi
-signup="$(jq -r '.clients[] | select(.clientId == "signup")' "$REALM")"
-if [ "$(jq -r '.publicClient' <<<"$signup")" != "false" ]; then
-  fail "the signup client must be confidential: it creates accounts"
-fi
-if [ "$(jq -r '.serviceAccountsEnabled' <<<"$signup")" != "true" ]; then
-  fail "the signup client must have a service account"
-fi
-if [ "$(jq -r '.standardFlowEnabled' <<<"$signup")" != "false" ]; then
-  fail "the signup client is never a browser's redirect target"
-fi
-if [ "$(jq -r '.secret' <<<"$signup")" != "__SIGNUP_CLIENT_SECRET__" ]; then
-  fail "the signup client's secret must stay a placeholder in the committed template"
-fi
-if ! grep -Fq 'create clients -r kosmos' "src/apps/keycloak/scripts/bootstrap.sh"; then
-  fail "an existing realm keeps its import, so apply must create the client"
-fi
-if ! grep -Fq 'signup_enabled' "src/apps/keycloak/scripts/set-config.sh"; then
-  fail "sign-up must be published only where the deployment allows it"
-fi
-if ! grep -Fq 'service-account-signup' "src/apps/keycloak/scripts/bootstrap.sh"; then
-  fail "the service account's roles must be reconciled on every apply"
-fi
-# By id, not by position: a client added ahead of it in the template would
-# otherwise receive the secret, and the signup client keep the placeholder.
-if ! grep -Fq 'select(.clientId == "signup") | .secret) = $signup_secret' "src/apps/keycloak/scripts/set-config.sh"; then
-  fail "set-config.sh must render the secret onto the signup client by id"
-fi
-if ! grep -Fq 'for role in manage-users view-users query-groups; do' "src/apps/keycloak/scripts/bootstrap.sh"; then
-  fail "the signup service account must be granted manage-users, view-users and query-groups"
-fi
-if ! grep -Fq -- '--rolename "$role"' "src/apps/keycloak/scripts/bootstrap.sh"; then
-  fail "each role must be granted to service-account-signup"
-fi
 
 echo "    - keycloak realm template is valid"

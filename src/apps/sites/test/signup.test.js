@@ -1,14 +1,24 @@
-// The sign-up form's authority: the address a name may take, and the account it
-// describes.
+// The sign-up form's authority: the address a name may take, the request it
+// leaves for the seeder, and the outcome the page reports.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
-const { validateSignup, suggestEmail, createAccount, slug } = require('../signup');
+const { validateSignup, suggestEmail, queueSignup, statusOf, held, slug } = require('../signup');
 
 const DOMAIN = 'kosmos.local';
-const ISSUER = 'https://auth.kosmos.local/realms/kosmos';
+const KEY = 'a-shared-test-key';
 
-const taken = (...addresses) => async (email) => addresses.includes(email);
+function scratch() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-signup-'));
+}
+
+function heldWith(emails = [], orgs = []) {
+  return { emails: new Set(emails), orgs: new Set(orgs) };
+}
 
 function valid(overrides = {}) {
   return {
@@ -21,61 +31,60 @@ function valid(overrides = {}) {
 
 // ── the address a name may take ──────────────────────────────────────────────
 
-test('a name becomes first.last, in the platform own domain', async () => {
-  assert.deepEqual(await suggestEmail('Ada Lovelace', DOMAIN, taken()), {
+test('a name becomes first.last, in the platform own domain', () => {
+  assert.deepEqual(suggestEmail('Ada Lovelace', DOMAIN, heldWith()), {
     email: 'ada.lovelace@kosmos.local',
   });
 });
 
-test('a taken address takes a number, and the number only', async () => {
+test('a taken address takes a number, and the number only', () => {
   assert.deepEqual(
-    await suggestEmail('Ada Lovelace', DOMAIN, taken('ada.lovelace@kosmos.local')),
+    suggestEmail('Ada Lovelace', DOMAIN, heldWith(['ada.lovelace@kosmos.local'])),
     { email: 'ada.lovelace.1@kosmos.local' },
   );
 });
 
-test('a middle name contributes its initial, from the right', async () => {
+test('a middle name contributes its initial, from the right', () => {
   // `Aaaa Bbbb Cccc Dddd` -> aaaa.dddd, then aaaa.c.dddd, then aaaa.b.c.dddd.
   const name = 'Ada Byron Clara Lovelace';
-  assert.equal((await suggestEmail(name, DOMAIN, taken())).email, 'ada.lovelace@kosmos.local');
+  assert.equal(suggestEmail(name, DOMAIN, heldWith()).email, 'ada.lovelace@kosmos.local');
   assert.equal(
-    (await suggestEmail(name, DOMAIN, taken('ada.lovelace@kosmos.local'))).email,
+    suggestEmail(name, DOMAIN, heldWith(['ada.lovelace@kosmos.local'])).email,
     'ada.c.lovelace@kosmos.local',
   );
   assert.equal(
-    (await suggestEmail(
+    suggestEmail(
       name,
       DOMAIN,
-      taken('ada.lovelace@kosmos.local', 'ada.c.lovelace@kosmos.local'),
-    )).email,
+      heldWith(['ada.lovelace@kosmos.local', 'ada.c.lovelace@kosmos.local']),
+    ).email,
     'ada.b.c.lovelace@kosmos.local',
   );
 });
 
-test('every address taken leaves a numbered one', async () => {
-  const all = [
+test('every address taken leaves a numbered one', () => {
+  const held = heldWith([
     'ada.lovelace@kosmos.local',
     'ada.c.lovelace@kosmos.local',
     'ada.b.c.lovelace@kosmos.local',
-  ];
-  assert.deepEqual(await suggestEmail('Ada Byron Clara Lovelace', DOMAIN, taken(...all)), {
+  ]);
+  assert.deepEqual(suggestEmail('Ada Byron Clara Lovelace', DOMAIN, held), {
     email: 'ada.b.c.lovelace.1@kosmos.local',
   });
 });
 
-test('one name is not a name, and an unusable one is refused', async () => {
-  assert.deepEqual(await suggestEmail('Ada', DOMAIN, taken()), { error: 'name' });
-  assert.deepEqual(await suggestEmail('   ', DOMAIN, taken()), { error: 'name' });
-  assert.deepEqual(await suggestEmail('!!! ???', DOMAIN, taken()), { error: 'name' });
+test('one name is not a name, and an unusable one is refused', () => {
+  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith()), { error: 'name' });
+  assert.deepEqual(suggestEmail('   ', DOMAIN, heldWith()), { error: 'name' });
+  assert.deepEqual(suggestEmail('!!! ???', DOMAIN, heldWith()), { error: 'name' });
 });
 
-test('a name the platform answers on is skipped, not offered', async () => {
-  // "Auth Auth" yields the host `auth-auth`, which is free; the point is that a
-  // reserved host is never returned.
-  for (const name of ['Auth Auth', 'Git Git', 'Admin Admin']) {
-    const suggested = await suggestEmail(name, DOMAIN, taken());
-    assert.ok(!['auth', 'git', 'admin'].includes(slug(suggested.email.split('@')[0])), name);
-  }
+test('an address whose host an organisation owns is skipped, not offered', () => {
+  // An organisation answers on `ada-lovelace.kosmos.local`; the personal site
+  // claims the host first, so the name is passed over.
+  assert.deepEqual(suggestEmail('Ada Lovelace', DOMAIN, heldWith([], ['ada-lovelace'])), {
+    email: 'ada.lovelace.1@kosmos.local',
+  });
 });
 
 // ── what the form accepts ────────────────────────────────────────────────────
@@ -103,7 +112,6 @@ test('an address whose host the platform already answers on is refused', () => {
 });
 
 test('an address that would own another account organisation is refused', () => {
-  // `ada-org` is the organisation every `ada` owns in the forge.
   assert.deepEqual(validateSignup(valid({ email: 'ada-org@kosmos.local' }), DOMAIN), {
     error: 'email',
   });
@@ -114,117 +122,68 @@ test('a short password or a nameless form is refused', () => {
   assert.deepEqual(validateSignup(valid({ name: '   ' }), DOMAIN), { error: 'name' });
 });
 
-// ── the account it creates ───────────────────────────────────────────────────
+// ── the request the portal leaves ────────────────────────────────────────────
 
-// A fake provider that answers like Keycloak does, and records what it was asked.
-function provider(options = {}) {
-  const calls = [];
-  const fetchImpl = async (url, init = {}) => {
-    calls.push({ url, init });
-    if (url.endsWith('/protocol/openid-connect/token')) {
-      return {
-        status: 200,
-        json: async () => (options.noToken ? {} : { access_token: 'admin-token' }),
-      };
-    }
-    if (url.includes('/admin/realms/kosmos/users?') || url.endsWith('/users')) {
-      if (options.duplicate) return { status: 409, headers: { get: () => null }, json: async () => ({}) };
-      return {
-        status: 201,
-        headers: { get: (name) => (name === 'location' ? 'https://auth/users/9f1c' : null) },
-        json: async () => ({}),
-      };
-    }
-    if (url.includes('briefRepresentation=true')) {
-      return { status: 200, json: async () => options.orgs || [] };
-    }
-    if (url.includes('/groups?')) {
-      if (options.noGroup) return { status: 200, json: async () => [] };
-      return { status: 200, json: async () => [{ id: 'g1', name: 'kosmos-users' }] };
-    }
-    if (init.method === 'PUT') {
-      return { status: options.membershipFails ? 500 : 204, json: async () => ({}) };
-    }
-    if (init.method === 'DELETE') return { status: 204, json: async () => ({}) };
-    return { status: 204, json: async () => ({}) };
-  };
-  return { calls, fetchImpl };
-}
+test('the request reserves the address and hides the password', () => {
+  const dir = scratch();
+  const queued = queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values);
+  assert.deepEqual(queued, { ok: true, email: 'ada.lovelace@kosmos.local' });
 
-const config = (fake) => ({
-  issuer: ISSUER,
-  clientId: 'signup',
-  clientSecret: 'secret',
-  fetchImpl: fake.fetchImpl,
+  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const body = fs.readFileSync(file, 'utf8');
+  assert.equal(JSON.parse(body).status, 'creating');
+  assert.ok(!body.includes('analytic-engine'), 'the password must never sit in the clear');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(file).mode & 0o077, 0, 'only the owning user may read it');
+
+  // what the seeder does: the same key opens it
+  const sealed = JSON.parse(body).secret;
+  const key = crypto.createHash('sha256').update(KEY).digest();
+  const decipher = crypto.createDecipheriv('aes-256-cbc', key, Buffer.from(sealed.iv, 'base64'));
+  const opened = Buffer.concat([
+    decipher.update(Buffer.from(sealed.data, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
+  assert.equal(opened, 'analytic-engine');
 });
 
-test('the account is the address, and its forge name its local part', async () => {
-  const fake = provider();
-  const result = await createAccount(config(fake), validateSignup(valid(), DOMAIN).values);
-  assert.deepEqual(result, { ok: true, email: 'ada.lovelace@kosmos.local' });
-
-  const create = fake.calls.find(
-    (call) => call.url === 'https://auth.kosmos.local/admin/realms/kosmos/users',
-  );
-  assert.ok(create, 'the account must be created at the admin API');
-  const body = JSON.parse(create.init.body);
-  assert.equal(body.username, 'ada.lovelace@kosmos.local');
-  assert.equal(body.email, 'ada.lovelace@kosmos.local');
-  assert.equal(body.firstName, 'Ada Lovelace');
-  assert.equal(body.enabled, false);
-  assert.equal(body.emailVerified, true);
-
-  const join = fake.calls.find((call) => call.url.endsWith('/users/9f1c/groups/g1'));
-  assert.equal(join.init.method, 'PUT');
-
-  const enable = fake.calls.filter((call) => call.url.endsWith('/users/9f1c'));
-  assert.deepEqual(JSON.parse(enable[enable.length - 1].init.body), { enabled: true });
-});
-
-test('an address already taken is reported as taken', async () => {
-  const result = await createAccount(
-    config(provider({ duplicate: true })),
-    validateSignup(valid(), DOMAIN).values,
-  );
-  assert.deepEqual(result, { error: 'taken' });
-});
-
-test('a name an organisation already answers on is refused before anything exists', async () => {
-  for (const name of ['ada-lovelace-admins', 'Ada Lovelace-admins', 'ada_lovelace-admins']) {
-    const fake = provider({ orgs: [{ id: 'g2', name }] });
-    const result = await createAccount(config(fake), validateSignup(valid(), DOMAIN).values);
-    assert.deepEqual(result, { error: 'email' }, name);
-    assert.equal(
-      fake.calls.some((call) => call.init.method === 'POST' && call.url.endsWith('/users')),
-      false,
-      'nothing may be created for a name an organisation already owns',
-    );
-  }
-});
-
-test('an unusable provider is reported, never thrown', async () => {
-  const offline = {
-    fetchImpl: async () => {
-      throw new Error('ECONNREFUSED');
-    },
-  };
-  assert.deepEqual(await createAccount(config(offline), validateSignup(valid(), DOMAIN).values), {
-    error: 'unavailable',
+test('a second person asking for the same address is told it is taken', () => {
+  const dir = scratch();
+  assert.equal(queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values).ok, true);
+  assert.deepEqual(queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values), {
+    error: 'taken',
   });
-
-  const unauthenticated = provider({ noToken: true });
-  assert.deepEqual(
-    await createAccount(config(unauthenticated), validateSignup(valid(), DOMAIN).values),
-    { error: 'unavailable' },
-  );
 });
 
-test('an account that cannot join the members group is rolled back, not kept', async () => {
-  for (const options of [{ membershipFails: true }, { noGroup: true }]) {
-    const fake = provider(options);
-    const result = await createAccount(config(fake), validateSignup(valid(), DOMAIN).values);
-    assert.deepEqual(result, { error: 'unavailable' });
-    const removed = fake.calls.find((call) => call.init.method === 'DELETE');
-    assert.ok(removed, 'the half-made account must be removed');
-  }
+test('the outcome is readable, and a failure frees the address again', () => {
+  const dir = scratch();
+  const email = 'ada.lovelace@kosmos.local';
+  queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values);
+  assert.deepEqual(statusOf(dir, email), { status: 'creating', reason: undefined });
+  assert.ok(held(dir).emails.has(email), 'a waiting request holds its address');
+
+  const file = path.join(dir, 'requests', `${email}.json`);
+  fs.writeFileSync(file, JSON.stringify({ status: 'failed', reason: 'taken' }));
+  assert.deepEqual(statusOf(dir, email), { status: 'failed', reason: 'taken' });
+  assert.ok(!held(dir).emails.has(email), 'a failed request must not hold its address');
+
+  fs.writeFileSync(file, JSON.stringify({ status: 'created', reason: null }));
+  assert.deepEqual(statusOf(dir, email), { status: 'created', reason: null });
+  assert.ok(held(dir).emails.has(email));
+});
+
+test('what the seeder last saw is what the portal offers against', () => {
+  const dir = scratch();
+  fs.writeFileSync(
+    path.join(dir, 'directory.json'),
+    JSON.stringify({ emails: ['grace.hopper@kosmos.local'], orgs: ['acme'] }),
+  );
+  assert.deepEqual(suggestEmail('Grace Hopper', DOMAIN, held(dir)), {
+    email: 'grace.hopper.1@kosmos.local',
+  });
+  assert.equal(slug('Ada.Lovelace'), 'ada-lovelace');
+});
+
+test('an unknown request is not an outcome', () => {
+  assert.equal(statusOf(scratch(), 'nobody@kosmos.local'), null);
 });

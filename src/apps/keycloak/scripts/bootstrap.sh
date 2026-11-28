@@ -54,41 +54,5 @@ fi
         { echo "cannot point the kosmos realm at the kosmos themes" >&2; exit 1; }
 ' || fail "could not set the realm login theme"
 
-# The realm import runs only for a realm that does not exist, so the sign-up
-# client's secret and its service account's roles are reconciled on every apply.
-signup_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret signup-oauth \
-    -o jsonpath='{.data.kc-client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
-if [ -z "${signup_secret}" ]; then
-    echo "Sign-up is disabled here; the signup client is left alone"
-else
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- \
-    env SIGNUP_SECRET="${signup_secret}" bash -c '
-    export HOME=/tmp
-    K=/opt/keycloak/bin/kcadm.sh
-    $K config credentials --server http://localhost:8080 --realm master \
-        --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
-        { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    # A realm that predates this client keeps its import: create it here, or an
-    # upgrade apply fails before it can configure the one thing it is missing.
-    id="$($K get clients -r kosmos -q clientId=signup --fields id --format csv --noquotes 2>/dev/null)"
-    if [ -z "$id" ]; then
-        $K create clients -r kosmos \
-            -s clientId=signup -s name="Account sign-up" -s enabled=true \
-            -s protocol=openid-connect -s publicClient=false \
-            -s standardFlowEnabled=false -s implicitFlowEnabled=false \
-            -s directAccessGrantsEnabled=false -s serviceAccountsEnabled=true >/dev/null 2>&1 ||
-            { echo "cannot create the signup client" >&2; exit 1; }
-        id="$($K get clients -r kosmos -q clientId=signup --fields id --format csv --noquotes 2>/dev/null)"
-    fi
-    [ -n "$id" ] || { echo "the signup client is missing from the realm" >&2; exit 1; }
-    $K update "clients/$id" -r kosmos -s secret="$SIGNUP_SECRET" >/dev/null 2>&1 ||
-        { echo "cannot set the signup client secret" >&2; exit 1; }
-    for role in manage-users view-users query-groups; do
-        $K add-roles -r kosmos --uusername service-account-signup \
-            --cclientid realm-management --rolename "$role" >/dev/null 2>&1 ||
-            { echo "cannot grant $role to the signup service account" >&2; exit 1; }
-    done
-' || fail "could not reconcile the sign-up client"
-fi
 
 echo "Kosmos themes in place"

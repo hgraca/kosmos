@@ -1,13 +1,15 @@
-// Creates a person's account from the portal's sign-up form.
+// Records a person's sign-up and the address they asked for.
 //
-// The form asks for a name and a password. The address is *ours* to give: it is
-// generated from the name, and it is what the person signs in with. The local
-// part becomes the forge username and the site's hostname, so it is checked
-// against what the platform already answers on before it is used.
+// The portal administers nothing: it writes a *request* onto the volume it shares
+// with the seeder, and the seeder creates the account with the credential it
+// already holds. The file is the reservation, so two people cannot both claim one
+// address, and what the person was shown is what they get — or a visible failure.
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Hosts the platform already answers on, plus names the forge and the seed
-// reserve. The site's hostname is the local part of the address, so these are
-// taken.
+// reserve. The site's hostname is the local part of the address, so these are taken.
 const RESERVED_HOSTS = new Set([
   'kosmos',
   'www',
@@ -29,20 +31,11 @@ const RESERVED_HOSTS = new Set([
   'kosmos-admin',
 ]);
 
-// The address is an address; its local part is a licence to say who you are, so
-// it has to stay an address and nothing else.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// A forge username: the local part, dots and dashes allowed, no `@`.
-const USERNAME = /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/;
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 200;
 const NAME_MAX = 80;
-// `aaaa.b.c.dddd.<n>` stops somewhere: an address nobody wants is not worth a
-// scan of the whole realm.
 const SUFFIX_LIMIT = 50;
-
-const GROUP = 'kosmos-users';
-const REALM = 'kosmos';
 
 // The seed's rule for a hostname, so a group and an address meet on one string.
 function slug(value) {
@@ -59,6 +52,11 @@ function words(name) {
     .split(/\s+/)
     .filter(Boolean)
     .map((word) => word.replace(/[^a-z0-9]/g, ''));
+}
+
+// What a site may answer on: a DNS label, and not one the forge reserves.
+function HOSTNAME_OK(host) {
+  return /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(host);
 }
 
 // The addresses this name may have, in order: `first.last`, then the middle
@@ -82,31 +80,25 @@ function* addresses(name) {
 }
 
 /**
- * The first address this name may take, asking `isTaken` about each candidate in
- * turn. Never throws: the caller answers the request either way.
+ * The first address this name may take, given what is already held.
  *
  * @param {string} name
  * @param {string} domain
- * @param {(email: string) => Promise<boolean>} isTaken
+ * @param {{emails: Set<string>, orgs: Set<string>}} held
  */
-async function suggestEmail(name, domain, isTaken) {
+function suggestEmail(name, domain, held) {
   const parts = words(name);
   if (parts.length < 2 || parts.some((part) => !part)) return { error: 'name' };
-  if (!HOSTNAME_OK(slug(parts[0]))) return { error: 'name' };
 
   for (const local of addresses(name)) {
     const candidate = Array.isArray(local) ? local.join('.') : local;
     const host = slug(candidate);
     if (!HOSTNAME_OK(host) || RESERVED_HOSTS.has(host) || host.endsWith('-org')) continue;
+    if (held.orgs.has(host)) continue;
     const email = `${candidate}@${domain}`;
-    if (!(await isTaken(email))) return { email };
+    if (!held.emails.has(email)) return { email };
   }
   return { error: 'exhausted' };
-}
-
-// What a site may answer on: a DNS label, and not one the forge reserves.
-function HOSTNAME_OK(host) {
-  return /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(host);
 }
 
 /**
@@ -140,199 +132,114 @@ function validateSignup(input, domain) {
   return { values: { name, email, password } };
 }
 
+// ── the volume shared with the seeder ────────────────────────────────────────
+//
+// `directory.json` is what the seeder last saw in the realm; `requests/` holds one
+// file per sign-up, named by the address it asks for.
+
+function directory(dir) {
+  const file = path.join(dir, 'directory.json');
+  try {
+    const body = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return {
+      emails: new Set(Array.isArray(body.emails) ? body.emails : []),
+      orgs: new Set(Array.isArray(body.orgs) ? body.orgs : []),
+    };
+  } catch {
+    return { emails: new Set(), orgs: new Set() };
+  }
+}
+
+function requestPath(dir, email) {
+  return path.join(dir, 'requests', `${email}.json`);
+}
+
+function statusOf(dir, email) {
+  try {
+    const body = JSON.parse(fs.readFileSync(requestPath(dir, email), 'utf8'));
+    return { status: body.status === 'created' || body.status === 'failed' ? body.status : 'creating', reason: body.reason };
+  } catch {
+    return null;
+  }
+}
+
+// What is claimed right now: the realm's own addresses, and every request still
+// waiting or already made.
+function held(dir) {
+  const held = directory(dir);
+  let names = [];
+  try {
+    names = fs.readdirSync(path.join(dir, 'requests'));
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    const email = name.replace(/\.json$/, '');
+    const state = statusOf(dir, email);
+    if (state && state.status === 'failed') continue; // the address is free again
+    held.emails.add(email);
+  }
+  return held;
+}
+
+// The key the seeder opens the request with. Both pods carry it; the volume never
+// holds a readable password.
+function seal(key, plaintext) {
+  const iv = crypto.randomBytes(16);
+  const cipher = crypto.createCipheriv('aes-256-cbc', crypto.createHash('sha256').update(key).digest(), iv);
+  const data = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return { iv: iv.toString('base64'), data: data.toString('base64') };
+}
+
 /**
- * The addresses a realm already knows, by asking the provider.
+ * Reserves the address and records the request. The file is created with
+ * `O_EXCL`, so two people racing for one address cannot both be given it: the
+ * second is told it is taken, exactly as if the realm already held it.
  *
- * @param {{issuer: string, clientId: string, clientSecret: string, fetchImpl?: typeof fetch}} config
- */
-async function adminToken({ issuer, clientId, clientSecret, fetchImpl = fetch }) {
-  if (!clientId || !clientSecret) return null;
-  const token = await fetchImpl(`${issuer}/protocol/openid-connect/token`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'client_credentials',
-      client_id: clientId,
-      client_secret: clientSecret,
-    }),
-  })
-    .then((response) => response.json())
-    .catch(() => ({}));
-  return token.access_token || null;
-}
-
-function adminBase(issuer) {
-  return String(issuer).replace(/\/realms\/[^/]+$/, '');
-}
-
-async function isEmailTaken(config, email) {
-  const { issuer, fetchImpl = fetch } = config;
-  const token = await adminToken(config);
-  if (!token) throw new Error('no admin token');
-  const found = await fetchImpl(
-    `${adminBase(issuer)}/admin/realms/${REALM}/users?username=${encodeURIComponent(email)}&exact=true`,
-    { headers: { authorization: `Bearer ${token}` } },
-  )
-    .then((response) => response.json())
-    .catch(() => null);
-  if (!Array.isArray(found)) throw new Error('could not read the realm');
-  return found.length > 0;
-}
-
-/**
- * Creates the Keycloak account the values describe and joins it to the members'
- * group. Never throws: the caller answers the form either way.
- *
- * @param {{issuer: string, clientId: string, clientSecret: string, fetchImpl?: typeof fetch}} config
+ * @param {string} dir
+ * @param {string} key
  * @param {{name: string, email: string, password: string}} values
  */
-async function createAccount(config, values) {
-  const { issuer, fetchImpl = fetch } = config;
-  const accessToken = await adminToken(config);
-  if (!accessToken) {
-    console.error('[signup] could not obtain an admin token');
-    return { error: 'unavailable' };
-  }
-
-  const admin = {
-    authorization: `Bearer ${accessToken}`,
-    'content-type': 'application/json',
-  };
-  const base = `${adminBase(issuer)}/admin/realms/${REALM}`;
-  const users = `${base}/users`;
-  const localPart = values.email.slice(0, values.email.lastIndexOf('@'));
-  const host = slug(localPart);
-
-  // An organisation's hostname comes from its `<name>-admins` group, reduced to a
-  // slug — the seed's rule. A personal site claims the host first, so the name is
-  // refused before it exists; a failed lookup refuses too, never guesses.
-  const groups = await allGroups(base, admin, fetchImpl);
-  if (!groups) {
-    console.error('[signup] could not read the realm\'s groups');
-    return { error: 'unavailable' };
-  }
-  const owned = groups.some((group) => {
-    const groupName = String((group && group.name) || '');
-    return groupName.endsWith('-admins') && slug(groupName.slice(0, -'-admins'.length)) === host;
-  });
-  if (owned) return { error: 'email' };
-
-  let created;
+function queueSignup(dir, key, values) {
+  fs.mkdirSync(path.join(dir, 'requests'), { recursive: true });
+  const file = requestPath(dir, values.email);
+  let handle;
   try {
-    created = await fetchImpl(users, {
-      method: 'POST',
-      headers: admin,
-      body: JSON.stringify({
-        // The address is the login; the forge takes its local part.
-        username: values.email,
-        email: values.email,
-        firstName: values.name,
-        // Created switched off: the seeder provisions every enabled account, and
-        // it must not find this one before its membership exists.
-        enabled: false,
-        // There is no mail path: an unverified address would lock the account
-        // out of every application that asks the provider.
-        emailVerified: true,
-        credentials: [{ type: 'password', value: values.password, temporary: false }],
-      }),
-    });
+    handle = fs.openSync(file, 'wx', 0o600);
   } catch (error) {
-    console.error('[signup] the identity provider is unreachable:', error.message);
+    if (error.code === 'EEXIST') return { error: 'taken' };
+    console.error('[signup] could not reserve the address:', error.message);
     return { error: 'unavailable' };
   }
-
-  if (created.status === 409) return { error: 'taken' };
-  if (created.status >= 300) {
-    console.error('[signup] creating the account returned', created.status);
+  try {
+    fs.writeSync(
+      handle,
+      JSON.stringify({
+        status: 'creating',
+        name: values.name,
+        email: values.email,
+        secret: seal(key, values.password),
+        at: new Date().toISOString(),
+      }),
+    );
+  } catch (error) {
+    console.error('[signup] could not record the request:', error.message);
     return { error: 'unavailable' };
-  }
-
-  const id = await accountId(created, users, admin, values.email, fetchImpl);
-  if (!id) {
-    console.error('[signup] the account was created but cannot be found');
-    return { error: 'unavailable' };
-  }
-
-  if (!(await joinGroup(id, base, admin, fetchImpl))) {
-    // The account would sit outside the members group with nobody to repair it,
-    // and the person's retry would be answered "taken". Undo, and let them retry.
-    await fetchImpl(`${users}/${id}`, { method: 'DELETE', headers: admin }).catch(() => {});
-    return { error: 'unavailable' };
-  }
-
-  // Membership is in place, so the account may now exist for everyone else.
-  const enabled = await fetchImpl(`${users}/${id}`, {
-    method: 'PUT',
-    headers: admin,
-    body: JSON.stringify({ enabled: true }),
-  }).catch(() => null);
-  if (!enabled || enabled.status >= 300) {
-    console.error('[signup] the account could not be switched on');
-    await fetchImpl(`${users}/${id}`, { method: 'DELETE', headers: admin }).catch(() => {});
-    return { error: 'unavailable' };
+  } finally {
+    fs.closeSync(handle);
   }
   return { ok: true, email: values.email };
-}
-
-// Every group, page by page: the organisation that owns a hostname may sit past
-// the first page, and reading only that page would hand the name away.
-const GROUP_PAGE = 100;
-
-async function allGroups(base, admin, fetchImpl) {
-  const all = [];
-  for (let first = 0; ; first += GROUP_PAGE) {
-    const page = await fetchImpl(
-      `${base}/groups?briefRepresentation=true&first=${first}&max=${GROUP_PAGE}`,
-      { headers: admin },
-    )
-      .then((response) => response.json())
-      .catch(() => null);
-    if (!Array.isArray(page)) return null;
-    all.push(...page);
-    if (page.length < GROUP_PAGE) return all;
-  }
-}
-
-async function accountId(created, users, admin, username, fetchImpl) {
-  const location = created.headers && created.headers.get ? created.headers.get('location') : '';
-  if (location) return location.split('/').pop();
-  const found = await fetchImpl(`${users}?username=${encodeURIComponent(username)}&exact=true`, {
-    headers: admin,
-  })
-    .then((response) => response.json())
-    .catch(() => null);
-  return Array.isArray(found) && found[0] ? found[0].id : null;
-}
-
-// Membership goes through the user/groups sub-resource: a `groups` field on the
-// user itself is read-only and silently ignored.
-async function joinGroup(id, base, admin, fetchImpl) {
-  const groups = await fetchImpl(`${base}/groups?search=${GROUP}&exact=true`, { headers: admin })
-    .then((response) => response.json())
-    .catch(() => null);
-  const group = Array.isArray(groups) ? groups.find((entry) => entry.name === GROUP) : null;
-  if (!group) {
-    console.error(`[signup] ${GROUP} is missing from the realm; the account is not a member`);
-    return false;
-  }
-  const joined = await fetchImpl(`${base}/users/${id}/groups/${group.id}`, {
-    method: 'PUT',
-    headers: admin,
-  }).catch((error) => {
-    console.error('[signup] could not join the members group:', error.message);
-    return null;
-  });
-  return Boolean(joined) && joined.status < 300;
 }
 
 module.exports = {
   validateSignup,
   suggestEmail,
-  createAccount,
-  isEmailTaken,
+  queueSignup,
+  statusOf,
+  held,
   slug,
+  seal,
   RESERVED_HOSTS,
-  USERNAME,
   HOSTNAME_OK,
   PASSWORD_MIN,
 };
