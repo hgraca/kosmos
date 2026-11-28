@@ -112,6 +112,9 @@ fi
 if ! grep -Fq 'deadline' "$HEADER"; then
   fail "a provider that never returns must not disable the button for ever"
 fi
+if ! grep -Fq 'window.focus()' "$HEADER"; then
+  fail "the popup must not take the focus from the page"
+fi
 
 echo "      - checking the header is on every page"
 if ! grep -Fq '<SiteHeader slot="header" />' "$LAYOUT"; then
