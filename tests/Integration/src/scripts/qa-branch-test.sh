@@ -56,9 +56,9 @@ done
 [ "$image" -lt "$publish" ] || fail "the image must be rebuilt before the site is published"
 [ "$publish" -lt "$wait" ] || fail "the page is published before the wait can succeed"
 
-echo "      - checking the server rebuild is conditional on the branch"
-grep -Fq 'src/apps/sites/server.js' "$SCRIPT" ||
-    fail "the rebuild must be decided from the sites server's own files"
+echo "      - checking the rebuild is decided from the branch"
+grep -Fq 'diff --name-only "$recorded" HEAD -- src/apps' "$SCRIPT" ||
+    fail "the apps to apply must come from what the branch changed"
 grep -Fq 'rollout status' "$SCRIPT" ||
     fail "the rebuilt image needs a rollout that has finished"
 
@@ -94,8 +94,14 @@ fi
 make -n qa fix/qa-demo >/dev/null 2>&1 || fail "make qa <branch> must still expand"
 
 echo "      - checking a restart never deploys another branch's image"
-grep -Fq '[ "$app_changed" = yes ] && server_changed=yes' "$SCRIPT" ||
-    fail "an app change must rebuild its own image before the restart"
+build_at="$(grep -nF 'building the ${app} image' "$SCRIPT" | head -1 | cut -d: -f1 || true)"
+apply_at="$(grep -nF 'applying ${app}' "$SCRIPT" | head -1 | cut -d: -f1 || true)"
+[ -n "$build_at" ] && [ -n "$apply_at" ] ||
+    fail "each changed app must build its image and then be applied"
+[ "$build_at" -lt "$apply_at" ] ||
+    fail "an app's image must be built before that app is applied"
+grep -Fq 'grep -qx sites' "$SCRIPT" ||
+    fail "only a site that was applied may be restarted"
 
 echo "      - checking the branch is released from a worktree, and a dirty one refused"
 sandbox="$(mktemp -d)"
