@@ -29,6 +29,19 @@ if ! grep -Fq 'href="/signup" data-signup' "$HEADER"; then
   fail "the header's Sign Up must be a link to the form, not an inert button"
 fi
 
+echo "      - checking the page is built from the design system"
+for component in Button TextField Notice PageHeader PasswordField; do
+  if ! grep -Fq "from '@design-system/components/" "$PAGE" || ! grep -Fq "$component" "$PAGE"; then
+    fail "the sign-up page must use the design system's $component"
+  fi
+done
+if grep -Eq "^const (button|label|hint) =" "$PAGE"; then
+  fail "a page must not carry its own copy of a control's classes"
+fi
+if grep -Fq '<header class="border-b' "$PAGE"; then
+  fail "the page header is the design system's, not the page's"
+fi
+
 echo "      - checking the form asks for a name, an address and a password"
 if ! grep -Fq 'method="post" action="/signup"' "$PAGE"; then
   fail "the form must post to the portal"
