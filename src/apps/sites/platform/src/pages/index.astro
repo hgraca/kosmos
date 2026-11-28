@@ -1,10 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { AppWindow } from '@design-system/components/molecules/AppWindow';
-import { ThemePicker } from '@design-system/components/molecules/ThemePicker';
 import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { Button } from '@design-system/components/atoms/Button';
-import { SiteHeader } from '@design-system/components/molecules/SiteHeader';
 import { Card } from '@design-system/components/atoms/Card';
 import { Link } from '@design-system/components/atoms/Link';
 import { frontmatter } from '../content/site/index.md';
@@ -16,26 +14,6 @@ const section = 'py-10 sm:py-14';
 ---
 
 <Layout title={frontmatter.title} description={frontmatter.description}>
-  <SiteHeader width="wide" sticky>
-    <Fragment slot="brand"><ThemePicker /></Fragment>
-    <Fragment slot="nav">
-      <nav aria-label="Primary" class="pt-0.5">
-        <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
-          <li><Link href="#suite">Suite</Link></li>
-          <li><Link href="#audience">Who it&rsquo;s for</Link></li>
-          <li><Link href="#migration">Moving over</Link></li>
-          <li><Link href="#compare">Compare</Link></li>
-          <li><Link href="#faq">FAQ</Link></li>
-        </ul>
-      </nav>
-      {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
-      <div class="flex items-center gap-2" data-auth>
-        <Button variant="small" href="/signup" data-signup>Sign Up</Button>
-        <Button variant="small" data-signin>Sign In</Button>
-        <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
-      </div>
-    </Fragment>
-  </SiteHeader>
 
   <main>
     <section class="bg-background">
@@ -344,48 +322,4 @@ const section = 'py-10 sm:py-14';
     </div>
   </footer>
 
-  <script>
-    // The header reflects the portal session, which the server holds. Signing in
-    // opens the provider in a popup; the callback posts back and the header swaps.
-    const auth = document.querySelector('[data-auth]');
-    if (auth) {
-      const signIn = auth.querySelector('[data-signin]');
-      const signOut = auth.querySelector('[data-signout]');
-
-      const show = (signedIn) => {
-        for (const control of auth.querySelectorAll('[data-signup], [data-signin]')) {
-          control.hidden = signedIn;
-        }
-        signOut.hidden = !signedIn;
-      };
-
-      const refresh = async () => {
-        try {
-          const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
-          show(Boolean((await response.json()).signedIn));
-        } catch {
-          show(false);
-        }
-      };
-
-      signIn.addEventListener('click', () => {
-        const width = 460;
-        const height = 640;
-        const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-        const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-        window.open(
-          '/login/start',
-          'kosmos-sign-in',
-          `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
-        );
-      });
-
-      window.addEventListener('message', (event) => {
-        if (event.origin !== window.location.origin) return;
-        if (event.data && event.data.type === 'kosmos-signed-in') refresh();
-      });
-
-      refresh();
-    }
-  </script>
 </Layout>

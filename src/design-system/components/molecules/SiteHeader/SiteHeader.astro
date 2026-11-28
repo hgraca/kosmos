@@ -1,50 +1,84 @@
 ---
-// The top of every page: the wordmark on the left, whatever the page needs on the
-// right. The site is wide and sticky; a page that is not the site is narrow and
-// scrolls away.
+// The portal's header: the one top bar every page of the platform wears. It
+// carries the wordmark, the design-variant picker, the site's navigation and the
+// sign-in controls, and it works the same on a page that is not the site.
+import { Button } from '../../atoms/Button';
+import { Link } from '../../atoms/Link';
 import { Logo } from '../../atoms/Logo';
-
-interface Props {
-  width?: 'wide' | 'narrow';
-  sticky?: boolean;
-}
-
-const { width = 'narrow', sticky = false } = Astro.props;
-
-const wide = width === 'wide';
+import { ThemePicker } from '../ThemePicker';
 ---
 
-<header
-  class:list={[
-    'border-b border-border',
-    sticky && 'sticky top-0 z-40 bg-background/85 backdrop-blur',
-  ]}
->
+<header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
   <div
-    class:list={[
-      'mx-auto flex w-full px-6 py-3',
-      wide
-        ? 'max-w-7xl flex-wrap items-start justify-between gap-x-10 gap-y-2'
-        : 'max-w-3xl items-center justify-between',
-    ]}
+    class="mx-auto flex w-full max-w-7xl flex-wrap items-start justify-between gap-x-10 gap-y-2 px-6 py-3"
   >
-    <div
-      class:list={[
-        'flex flex-col items-start gap-2 sm:gap-3',
-        wide && 'w-full sm:w-auto',
-      ]}
-    >
+    <div class="flex w-full flex-col items-start gap-2 sm:w-auto sm:gap-3">
       <Logo />
-      <slot name="brand" />
+      <ThemePicker />
     </div>
-    <div
-      class:list={[
-        'flex flex-col items-end gap-2 sm:gap-3',
-        wide && 'w-full sm:w-auto',
-      ]}
-    >
-      <slot name="nav" />
-      <slot />
+    <div class="flex w-full flex-col items-end gap-2 sm:w-auto sm:gap-3">
+      <nav aria-label="Primary" class="pt-0.5">
+        <ul
+          class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted"
+        >
+          <li><Link href="/#suite">Suite</Link></li>
+          <li><Link href="/#audience">Who it&rsquo;s for</Link></li>
+          <li><Link href="/#migration">Moving over</Link></li>
+          <li><Link href="/#compare">Compare</Link></li>
+          <li><Link href="/#faq">FAQ</Link></li>
+        </ul>
+      </nav>
+      {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
+      <div class="flex items-center gap-2" data-auth>
+        <Button variant="small" href="/signup" data-signup>Sign Up</Button>
+        <Button variant="small" data-signin>Sign In</Button>
+        <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
+      </div>
     </div>
   </div>
 </header>
+
+<script>
+  // The header reflects the portal session, which the server holds. Signing in
+  // opens the provider in a popup; the callback posts back and the header swaps.
+  const auth = document.querySelector('[data-auth]');
+  if (auth) {
+    const signIn = auth.querySelector('[data-signin]');
+    const signOut = auth.querySelector('[data-signout]');
+
+    const show = (signedIn: boolean) => {
+      for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
+        control.hidden = signedIn;
+      }
+      (signOut as HTMLElement).hidden = !signedIn;
+    };
+
+    const refresh = async () => {
+      try {
+        const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
+        show(Boolean((await response.json()).signedIn));
+      } catch {
+        show(false);
+      }
+    };
+
+    signIn?.addEventListener('click', () => {
+      const width = 460;
+      const height = 640;
+      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+      window.open(
+        '/login/start',
+        'kosmos-sign-in',
+        `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
+      );
+    });
+
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+    });
+
+    refresh();
+  }
+</script>

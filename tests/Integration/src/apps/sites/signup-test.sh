@@ -15,7 +15,7 @@ SERVER="src/apps/sites/server.js"
 SIGNUP="src/apps/sites/signup.js"
 PAGE="src/apps/sites/platform/src/pages/signup.astro"
 DONE="src/apps/sites/platform/src/pages/signup/done.astro"
-HEADER="src/apps/sites/platform/src/pages/index.astro"
+HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
 MANIFEST="src/apps/sites/k8s/sites.yaml"
 SECRETS="src/apps/sites/scripts/set-secrets.sh"
 SEED="src/scripts/seed-platform.sh"
@@ -28,9 +28,12 @@ echo "      - checking the button leads to the form"
 if ! grep -Fq 'href="/signup" data-signup' "$HEADER"; then
   fail "the header's Sign Up must be a link to the form, not an inert button"
 fi
+if ! grep -Fq '<SiteHeader />' "src/apps/sites/platform/src/layouts/Layout.astro"; then
+  fail "every page must wear the portal header, from the layout"
+fi
 
 echo "      - checking the page is built from the design system"
-for component in Button TextField Notice SiteHeader PasswordField; do
+for component in Button TextField Notice PasswordField; do
   if ! grep -Fq "from '@design-system/components/" "$PAGE" || ! grep -Fq "$component" "$PAGE"; then
     fail "the sign-up page must use the design system's $component"
   fi
