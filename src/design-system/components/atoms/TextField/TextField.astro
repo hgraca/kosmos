@@ -1,0 +1,66 @@
+---
+// A labelled form control: the label, the input, an optional fixed suffix
+// (`@kosmos.local`, a reveal toggle) and the hint under it. The `field` utility
+// carries the look, so every control in the platform matches.
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  type?: string;
+  autocomplete?: string;
+  required?: boolean;
+  minlength?: number;
+  maxlength?: number;
+  pattern?: string;
+  title?: string;
+  value?: string;
+  hint?: string;
+  [key: string]: unknown;
+}
+
+const {
+  id,
+  name,
+  label,
+  type = 'text',
+  autocomplete,
+  required = false,
+  minlength,
+  maxlength,
+  pattern,
+  title,
+  value,
+  hint,
+  ...rest
+} = Astro.props;
+
+// A suffix is glued to the input: one border between them, rounded on the end.
+const hasSuffix = Astro.slots.has('suffix');
+
+const labelClass = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
+const hintClass = 'mt-1 text-xs text-foreground-muted';
+---
+
+<div>
+  <label class={labelClass} for={id}>{label}</label>
+  <div class="mt-1 flex items-stretch">
+    <input
+      class:list={['field mt-0', hasSuffix && 'rounded-r-none']}
+      id={id}
+      name={name}
+      type={type}
+      autocomplete={autocomplete}
+      required={required}
+      minlength={minlength}
+      maxlength={maxlength}
+      pattern={pattern}
+      title={title}
+      value={value}
+      {...rest}
+    />
+    {hasSuffix && <slot name="suffix" />}
+  </div>
+  <slot name="after-input" />
+  {hint && <p class={hintClass}>{hint}</p>}
+  <slot />
+</div>

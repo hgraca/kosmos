@@ -1,0 +1,19 @@
+---
+// A message that belongs to the page rather than to a field: a refusal, a warning,
+// the reason something did not happen. It starts hidden and is shown by name.
+interface Props {
+  tone?: 'danger' | 'info';
+  [key: string]: unknown;
+}
+
+const { tone = 'danger', ...rest } = Astro.props;
+
+const tones = {
+  danger: 'border-danger/40 bg-danger/10',
+  info: 'border-border bg-surface-raised',
+}[tone];
+
+const classes = `rounded-md border px-4 py-3 text-sm text-foreground ${tones}`;
+---
+
+<p role="alert" hidden class={classes} {...rest}><slot /></p>
