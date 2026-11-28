@@ -62,32 +62,55 @@ session; it expires with `SESSION_LIFE_TIME` otherwise.
 ## Signing up
 
 The platform's header carries **Sign Up**, and it leads to `/signup` — a page of
-the platform site with a form. The page is static; the decision is the server's:
+the platform site with a form. It asks for a name, a password, and the address the
+platform gives that name; the address is what the person signs in with.
 
-| Step               | What happens                                                     |
-| ------------------ | ---------------------------------------------------------------- |
-| `GET /signup`      | the platform site's own page (`platform/src/pages/signup.astro`) |
-| `POST /signup`     | validates the form, creates the Keycloak account, answers `303`  |
-| `GET /signup/done` | the success page, naming the address the account will own        |
+**This app administers nothing.** It holds no identity-provider credential and
+never calls the provider's admin API: a compromised build or a tenant's code
+running in this pod cannot touch an account. The account is made by
+[the seeder](../seeder/README.md), which already holds the credential it needs.
 
-The account is created through Keycloak's admin API with the **`signup`** client's
-service account — never by the browser, and never through the provider's own
-registration page, which cannot join a group and cannot refuse a name that would
-shadow a platform host.
+| Step | What happens |
+| --- | --- |
+| `GET /signup` | the platform site's own page (`platform/src/pages/signup.astro`) |
+| `GET /signup/account-suggestions?name=…` | the first address that name may take |
+| `POST /signup` | validates the form, **reserves** the address, answers `303` |
+| `GET /signup/requests/<address>` | `creating`, `created` or `failed` |
+| `GET /signup/done` | the waiting page, which polls the request and reports the outcome |
 
-**The login is the hostname.** `ada-k` signs in as `ada-k` everywhere and gets
-`ada-k.kosmos.local`, so the name is validated as a DNS label and checked against
-the hosts the platform already answers on (`auth`, `git`, `garage`, `www`, …) and
-the names the forge reserves (`admin`, `kosmos-ops`, `seed-bootstrap`).
+### The address
 
-What the account then owns is not created here: it follows from the realm. The
-[seeder](../seeder/README.md) runs the platform seed once a minute, and an
-account that appears in the realm becomes a Forgejo account, `<login>-org`, a
-`site` repository seeded from `template/`, a `sites-users` ingress rule, a
-`sites-sync` entry and a bucket — within a minute of the form being submitted.
+A name yields `first.last@kosmos.local`, then a middle initial taken from the
+right (`aaaa.c.dddd`), then the whole thing numbered (`aaaa.c.dddd.1`, to `.50`).
+The address's **local part is the site's hostname** (`aaaa.c.dddd` →
+`aaaa-c-dddd.kosmos.local`) and the **forge username** — one identity, and no `@`
+where a username is expected. A local part that would shadow a platform host
+(`auth`, `git`, `garage`, `www`, …) or take an organisation's hostname is refused.
 
-The site itself appears a little later: the sync loop clones and builds it on its
-next pass, so the success page says so rather than pretending the page exists.
+What the ladder may offer is not decided here: the seeder publishes
+`directory.json` on the volume — the addresses and organisation hostnames the
+realm actually holds — and the portal answers from that plus the requests still
+waiting.
+
+### The request, and why it is a file
+
+The portal and the seeder share a volume (`/data/signup`). A sign-up is a file
+named after the address, created with `O_EXCL`:
+
+- **the file is the reservation** — two people racing for one address cannot both
+  win; the second is told it is taken, exactly as if the realm held it;
+- **the password is sealed** with a key both pods carry (`signup-key`, AES-256-CBC
+  with a SHA-256 key), so the volume never holds a readable credential, and the
+  seeder deletes the payload the moment it reads it;
+- **the outcome is on the request**, so the waiting page shows *created* or
+  *failed* — never a quietly substituted address. A failure is a failure.
+
+The seeder creates the account, splits the display name into the two the profile
+asks for, joins `kosmos-users`, and marks the request. Everything the account owns
+then follows from the realm in the same run: a Forgejo account, `<local-part>-org`,
+a `site` repository, an ingress rule, a `sites-sync` entry and a bucket. The site
+itself appears when the sync loop builds it, so the page says "within a minute"
+rather than pretending it is there.
 
 **Out of scope on a development cluster:** email verification, captcha, rate
 limiting and password reset. Keycloak has no SMTP here and Mailpit is a

@@ -9,6 +9,18 @@ It exists because a sign-up happens with nobody at a workstation, and
 `make seed` is the only thing that knows how to provision an account. Rather than
 write a second provisioner, the same idempotent script runs here.
 
+## Sign-up
+
+A sign-up on the portal is a file it writes onto the volume this CronJob also
+mounts (`/data/signup/requests/<address>.json`). Before the seed reconciles the
+realm, it processes them: the password is opened with the `signup-key` both pods
+carry, the account is created in `kosmos-users`, and the request is marked
+`created` or `failed` — which is what the waiting page reports. The realm has
+then changed, so the same run provisions everything the account owns.
+
+The portal cannot do this itself: it holds no credential that can administer the
+realm, deliberately, because it is the pod that builds and serves tenant code.
+
 ## How it runs
 
 | Piece       | File                     | What it does                                                                                    |
