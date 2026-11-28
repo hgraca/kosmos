@@ -149,7 +149,15 @@ wait-ready:
 	$(MAKE) .cluster-health-check || true; \
 	exit 1
 
-test: integration e2e
+test: unit integration e2e
+
+# The sign-up form's own logic — what a login may be, and the account it creates —
+# against a stubbed provider: no cluster, no browser. Every shell file is parsed
+# here too: a syntax error in a script is invisible to the greps above it.
+unit:
+	@printf "\n==> Running unit tests\n"
+	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
+	@node --test src/apps/sites/test/ src/design-system/test/
 
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
