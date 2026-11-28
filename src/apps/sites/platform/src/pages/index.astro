@@ -1,5 +1,6 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 import { AppWindow } from '@design-system/components/molecules/AppWindow';
 import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { Button } from '@design-system/components/atoms/Button';
@@ -13,9 +14,8 @@ const headlineSub = headlineRest.join(' — ');
 const section = 'py-10 sm:py-14';
 ---
 
-<Layout title={frontmatter.title} description={frontmatter.description}>
+<BaseLayoutWithHeader title={frontmatter.title} description={frontmatter.description}>
 
-  <main>
     <section class="bg-background">
       <div class="mx-auto w-full max-w-7xl px-6">
         <div class="grid grid-cols-1 items-center gap-10 py-9 sm:py-12 lg:grid-cols-12">
@@ -276,7 +276,6 @@ const section = 'py-10 sm:py-14';
         </div>
       </div>
     </section>
-  </main>
 
   <footer class="border-t border-border bg-background">
     <div class="mx-auto w-full max-w-7xl px-6 py-10">
@@ -322,4 +321,4 @@ const section = 'py-10 sm:py-14';
     </div>
   </footer>
 
-</Layout>
+</BaseLayoutWithHeader>

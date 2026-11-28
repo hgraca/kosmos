@@ -1,0 +1,19 @@
+---
+// The portal's page: the base shell with the one header already in place, so a
+// page supplies only what is its own.
+import { SiteHeader } from '../../molecules/SiteHeader';
+import { BaseLayout } from '../BaseLayout';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<BaseLayout title={title} description={description}>
+  <SiteHeader slot="header" />
+  <slot slot="head" name="head" />
+  <slot />
+</BaseLayout>

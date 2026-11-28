@@ -24,9 +24,9 @@ pages=("$PAGES_DIR"/**/*.astro)
 echo "      - checking no page writes a control of its own"
 for page in "${pages[@]}"; do
   name="${page#"$PAGES_DIR"/}"
-  for tag in '<button' '<input' '<select' '<textarea'; do
+  for tag in '<button' '<input' '<select' '<textarea' '<main'; do
     if grep -Fq "$tag" "$page"; then
-      fail "$name renders $tag — it comes from an atom, not from the page"
+      fail "$name renders $tag — it comes from the layout or an atom"
     fi
   done
 done
@@ -38,8 +38,9 @@ for page in "${pages[@]}"; do
     fail "$name renders <header> — the layout owns the portal header"
   fi
 done
-if ! grep -Fq '<SiteHeader />' "src/apps/sites/platform/src/layouts/Layout.astro"; then
-  fail "the layout must render the header, or no page has one"
+WITH_HEADER="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
+if ! grep -Fq '<SiteHeader slot="header" />' "$WITH_HEADER"; then
+  fail "the portal layout must place the header, or no page has one"
 fi
 
 echo "      - checking no page keeps a private copy of a control's classes"

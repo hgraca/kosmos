@@ -1,5 +1,7 @@
 ---
-import Layout from '../../layouts/Layout.astro';
+import '../../styles/app.css';
+import { Container } from '@design-system/components/atoms/Container';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 import { Button } from '@design-system/components/atoms/Button';
 import { Notice } from '@design-system/components/molecules/Notice';
 
@@ -8,12 +10,12 @@ import { Notice } from '@design-system/components/molecules/Notice';
 // substituted address.
 ---
 
-<Layout
+<BaseLayoutWithHeader
   title="Creating your account — Kosmos"
   description="Your Kosmos account, your website and your git are being prepared."
 >
 
-  <main id="main" class="mx-auto w-full max-w-7xl px-6 py-10 sm:py-14">
+  <Container class="py-10 sm:py-14">
     <div class="max-w-3xl">
     <h1 data-title class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">
       Creating your account
@@ -46,7 +48,7 @@ import { Notice } from '@design-system/components/molecules/Notice';
       <Button data-back href="/" variant="quiet">Back to the site</Button>
     </div>
     </div>
-  </main>
+  </Container>
 
   <script>
     // The address the person asked for, and the site it owns; then the outcome,
@@ -115,4 +117,4 @@ import { Notice } from '@design-system/components/molecules/Notice';
 
     wait();
   </script>
-</Layout>
+</BaseLayoutWithHeader>

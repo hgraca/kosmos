@@ -15,7 +15,7 @@ SERVER="src/apps/sites/server.js"
 PAGE="src/apps/sites/platform/src/pages/index.astro"
 # The header is the layout's, not the page's: one bar, every page.
 HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
-LAYOUT="src/apps/sites/platform/src/layouts/Layout.astro"
+LAYOUT="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
 NOT_FOUND="src/apps/sites/platform/src/pages/404.astro"
 SEED="src/scripts/seed-platform.sh"
 
@@ -89,8 +89,8 @@ if ! grep -Fq "window.location.assign('/logout')" "$PAGE"; then
 fi
 
 echo "      - checking the header is on every page"
-if ! grep -Fq '<SiteHeader />' "$LAYOUT"; then
-  fail "the layout must render the header, so no page can forget it"
+if ! grep -Fq '<SiteHeader slot="header" />' "$LAYOUT"; then
+  fail "the layout must place the header, so no page can forget it"
 fi
 for page in "$PAGE" src/apps/sites/platform/src/pages/signup.astro \
     src/apps/sites/platform/src/pages/signup/done.astro; do

@@ -1,12 +1,14 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import '../styles/app.css';
+import { Container } from '@design-system/components/atoms/Container';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 
 const title = 'Page not found — Kosmos';
 const description = 'This page is not part of Kosmos.';
 ---
 
-<Layout {title} {description}>
-  <main id="main" class="mx-auto flex min-h-screen w-full max-w-7xl flex-col justify-center px-6 py-20">
+<BaseLayoutWithHeader {title} {description}>
+  <Container class="flex min-h-screen flex-col justify-center py-20">
     <p class="font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted">404 &mdash; not found</p>
     <h1 class="mt-4 max-w-[34rem] text-hero font-semibold text-foreground">
       This page is not part of Kosmos.
@@ -23,5 +25,5 @@ const description = 'This page is not part of Kosmos.';
         Back to kosmos.local
       </a>
     </p>
-  </main>
-</Layout>
+  </Container>
+</BaseLayoutWithHeader>

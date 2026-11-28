@@ -15,20 +15,22 @@ fail() {
 echo "    - validating the portal frame on every page"
 
 PAGES_DIR="src/apps/sites/platform/src/pages"
-LAYOUT="src/apps/sites/platform/src/layouts/Layout.astro"
+LAYOUT="src/design-system/components/templates/BaseLayout/BaseLayout.astro"
+WITH_HEADER="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
+CONTAINER="src/design-system/components/atoms/Container/Container.astro"
 HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
 FRAME="max-w-7xl"
 
-for f in "$LAYOUT" "$HEADER"; do
+for f in "$LAYOUT" "$WITH_HEADER" "$HEADER" "$CONTAINER"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
 echo "      - checking one header serves every page"
-if ! grep -Fq '<SiteHeader />' "$LAYOUT"; then
-  fail "the layout must render the header once, so every page wears it"
+if ! grep -Fq '<SiteHeader slot="header" />' "$WITH_HEADER"; then
+  fail "the portal layout must place the header, so every page wears it"
 fi
-if [ "$(grep -c '<SiteHeader />' "$LAYOUT")" -ne 1 ]; then
-  fail "the layout must render the header exactly once"
+if ! grep -Fq '<main id="main">' "$LAYOUT"; then
+  fail "the base layout must own the one main element"
 fi
 
 shopt -s globstar nullglob
@@ -37,38 +39,34 @@ pages=("$PAGES_DIR"/**/*.astro)
 
 for page in "${pages[@]}"; do
   name="${page#"$PAGES_DIR"/}"
-  if grep -Fq '<SiteHeader' "$page"; then
-    fail "$name renders a header of its own — the layout already does"
-  fi
+  for owned in '<SiteHeader' '<main' '<BaseLayout '; do
+    if grep -Fq "$owned" "$page"; then
+      fail "$name renders $owned — the page supplies content only"
+    fi
+  done
 done
 
 echo "      - checking the frame is one width, everywhere"
 if ! grep -Fq "$FRAME" "$HEADER"; then
   fail "the header must sit in the same $FRAME frame as the pages"
 fi
+if ! grep -Fq "$FRAME" "$CONTAINER"; then
+  fail "the shared container must be $FRAME, or the frame is not one width"
+fi
 
 for page in "${pages[@]}"; do
   name="${page#"$PAGES_DIR"/}"
-  mains="$(grep -c '<main' "$page" || true)"
-  [ "$mains" -gt 0 ] || continue
-  if [ "$mains" -ne 1 ]; then
-    fail "$name has $mains main elements; a page has one"
-  fi
-  # The frame may be on <main> or on the sections inside it: what matters is that
-  # the page uses the one width, not where the class sits.
-  if ! grep -Fq "$FRAME" "$page"; then
+  # The frame may be the shared container or the same width inline; what matters
+  # is that the page uses the one width, not where the class sits.
+  if ! grep -Fq "$FRAME" "$page" && ! grep -Fq '<Container' "$page"; then
     fail "$name frames its content outside $FRAME, which moves the page edges"
   fi
 done
 
 echo "      - checking a page narrows its content, not the frame"
-# A narrower column inside the frame is how a page constrains its form; a second
-# width on <main> itself is how the edges start jumping between pages.
-for page in "${pages[@]}"; do
-  name="${page#"$PAGES_DIR"/}"
-  width="$(grep -oE '<main[^>]*max-w-[a-z0-9]+' "$page" | grep -oE 'max-w-[a-z0-9]+' || true)"
-  [ -z "$width" ] && continue
-  [ "$width" = "$FRAME" ] || fail "$name frames itself at $width instead of $FRAME"
-done
+# A shorter page must not shift when the scrollbar comes and goes.
+if ! grep -Fq 'scrollbar-gutter: stable' src/design-system/css/theme.css; then
+  fail "the gutter must be reserved, or the content shifts between pages"
+fi
 
 echo "    page frame is valid"

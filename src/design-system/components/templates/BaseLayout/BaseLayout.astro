@@ -1,7 +1,6 @@
 ---
-import '../styles/app.css';
-import { SiteHeader } from '@design-system/components/molecules/SiteHeader';
-
+// The page shell: the document, the skip link, and the two areas a page fills.
+// Nothing here is page-specific, so a page cannot get the frame wrong.
 interface Props {
   title: string;
   description: string;
@@ -32,6 +31,7 @@ const { title, description } = Astro.props;
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <slot name="head" />
   </head>
   <body class="bg-background text-foreground antialiased">
     <a
@@ -40,10 +40,10 @@ const { title, description } = Astro.props;
     >
       Skip to content
     </a>
-    <SiteHeader />
-    <slot />
+    <slot name="header" />
+    <main id="main"><slot /></main>
     <script>
-      import { initTheme } from '@design-system/js/theme.js';
+      import { initTheme } from '../../../js/theme.js';
       initTheme();
     </script>
   </body>

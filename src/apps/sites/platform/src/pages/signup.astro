@@ -1,5 +1,7 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import '../styles/app.css';
+import { Container } from '@design-system/components/atoms/Container';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 import { Button } from '@design-system/components/atoms/Button';
 import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
@@ -11,12 +13,12 @@ const suffix =
   'inline-flex items-center rounded-r-md border border-l-0 border-border bg-surface-raised px-3 text-sm text-foreground-muted';
 ---
 
-<Layout
+<BaseLayoutWithHeader
   title="Create your account — Kosmos"
   description="One Kosmos account: your email, your website and your git."
 >
 
-  <main id="main" class="mx-auto w-full max-w-7xl px-6 py-10 sm:py-14">
+  <Container class="py-10 sm:py-14">
     <div class="max-w-3xl">
     <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Create your account</h1>
     <p class="mt-2 max-w-prose text-foreground-muted">
@@ -75,7 +77,7 @@ const suffix =
       </p>
     </form>
     </div>
-  </main>
+  </Container>
 
   <script>
     const name = document.querySelector('[name="name"]');
@@ -146,4 +148,4 @@ const suffix =
       banner.hidden = false;
     }
   </script>
-</Layout>
+</BaseLayoutWithHeader>
