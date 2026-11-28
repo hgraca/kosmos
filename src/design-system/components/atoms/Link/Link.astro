@@ -1,0 +1,18 @@
+---
+// A text link. The underline arrives on hover rather than sitting there, so a
+// page of reach does not read as a page of headings.
+interface Props {
+  href: string;
+  variant?: 'quiet';
+  [key: string]: unknown;
+}
+
+const { href, variant = 'quiet', ...rest } = Astro.props;
+
+const classes = {
+  quiet:
+    'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground',
+}[variant];
+---
+
+<a href={href} class={classes} {...rest}><slot /></a>

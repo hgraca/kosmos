@@ -4,7 +4,7 @@
 interface Props {
   href?: string;
   type?: 'button' | 'submit' | 'reset';
-  variant?: 'primary' | 'quiet';
+  variant?: 'primary' | 'secondary' | 'small' | 'quiet';
   [key: string]: unknown;
 }
 
@@ -13,6 +13,10 @@ const { href, type = 'button', variant = 'primary', ...rest } = Astro.props;
 const classes = {
   primary:
     'inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90',
+  secondary:
+    'inline-flex items-center rounded-md bg-surface-raised px-5 py-2.5 text-sm font-medium text-foreground ring-1 ring-border transition-colors hover:ring-border-strong',
+  small:
+    'inline-flex items-center rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:ring-border-strong',
   quiet: 'text-sm text-foreground-muted transition-colors hover:text-foreground',
 }[variant];
 ---
