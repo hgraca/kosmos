@@ -109,6 +109,9 @@ fi
 if ! grep -Fq 'kosmos-signed-out' "$DOCUMENT" "$HEADER"; then
   fail "the popup must tell the page it is gone"
 fi
+if ! grep -Fq 'deadline' "$HEADER"; then
+  fail "a provider that never returns must not disable the button for ever"
+fi
 
 echo "      - checking the header is on every page"
 if ! grep -Fq '<SiteHeader slot="header" />' "$LAYOUT"; then
