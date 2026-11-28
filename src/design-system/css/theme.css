@@ -87,8 +87,7 @@
   line-height: 1.45;
 }
 
-/* A form control looks the same focused or not: the caret is the indicator.
-   The system's focus ring is for links and buttons, not for a text field. */
+/* A form control looks the same focused or not: the caret is the indicator. */
 @utility field {
   width: 100%;
   border: 1px solid var(--border);
@@ -99,10 +98,6 @@
   line-height: 1.45;
   color: var(--foreground);
   outline: none;
-
-  &:focus-visible {
-    outline: none;
-  }
 }
 
 /* Depth is lifted: an offset and a soft blur, never a zero-offset halo. */
@@ -126,7 +121,8 @@ body {
   scrollbar-color: var(--border-strong) var(--surface);
 }
 
-:focus-visible {
+/* The ring is for links and buttons; a text field shows its caret instead. */
+:focus-visible:not(.field) {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
