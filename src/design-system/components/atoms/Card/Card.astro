@@ -1,0 +1,20 @@
+---
+// A surface that holds content. Padding belongs to the page's layout, so it is
+// passed in rather than baked in.
+interface Props {
+  as?: 'div' | 'li' | 'section' | 'article';
+  variant?: 'raised' | 'quiet';
+  [key: string]: unknown;
+}
+
+const { as: Tag = 'div', variant = 'raised', ...rest } = Astro.props;
+
+const tones = {
+  raised: 'bg-surface-raised shadow-raised',
+  quiet: 'bg-surface',
+}[variant];
+---
+
+<Tag class:list={['rounded-lg ring-1 ring-border', tones, rest.class]} {...rest}>
+  <slot />
+</Tag>

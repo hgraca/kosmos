@@ -86,6 +86,13 @@
   font-size: var(--text-small);
   line-height: 1.45;
 }
+@utility text-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--foreground-muted);
+}
 
 /* A form control looks the same focused or not: the caret is the indicator. */
 @utility field {
