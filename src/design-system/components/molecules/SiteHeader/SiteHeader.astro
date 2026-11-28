@@ -88,7 +88,10 @@ import { ThemePicker } from '../ThemePicker';
 
       signingOut = true;
       let away = false;
-      while (!popup.closed) {
+      // A provider that never sends the window back must not disable the button
+      // for ever: after a minute it is the reader's to finish or close.
+      const deadline = Date.now() + 60_000;
+      while (!popup.closed && Date.now() < deadline) {
         let landed = false;
         try {
           // Throws while the popup is at the provider: it is on another origin.
