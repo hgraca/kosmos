@@ -3,19 +3,15 @@ import Layout from '../layouts/Layout.astro';
 import { AppWindow } from '@design-system/components/molecules/AppWindow';
 import { ThemePicker } from '@design-system/components/molecules/ThemePicker';
 import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
+import { Button } from '@design-system/components/atoms/Button';
+import { Card } from '@design-system/components/atoms/Card';
+import { Link } from '@design-system/components/atoms/Link';
 import { frontmatter } from '../content/site/index.md';
 
-const eyebrow = 'font-mono text-xs uppercase tracking-[0.2em] text-foreground-muted';
 // The headline is one editable string; the dash is its line break.
 const [headlineLead, ...headlineRest] = frontmatter.headline.split(' — ');
 const headlineSub = headlineRest.join(' — ');
 const section = 'py-10 sm:py-14';
-const card = 'rounded-lg bg-surface-raised p-5 shadow-raised ring-1 ring-border';
-const cardQuiet = 'rounded-lg bg-surface p-5 ring-1 ring-border';
-const reach =
-  'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground';
-const button =
-  'rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium ring-1 ring-border transition-colors hover:ring-border-strong';
 ---
 
 <Layout title={frontmatter.title} description={frontmatter.description}>
@@ -28,18 +24,18 @@ const button =
       <div class="flex w-full flex-col items-end gap-2 sm:w-auto sm:gap-3">
         <nav aria-label="Primary" class="pt-0.5">
           <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
-            <li><a class={reach} href="#suite">Suite</a></li>
-            <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
-            <li><a class={reach} href="#migration">Moving over</a></li>
-            <li><a class={reach} href="#compare">Compare</a></li>
-            <li><a class={reach} href="#faq">FAQ</a></li>
+            <li><Link href="#suite">Suite</Link></li>
+            <li><Link href="#audience">Who it&rsquo;s for</Link></li>
+            <li><Link href="#migration">Moving over</Link></li>
+            <li><Link href="#compare">Compare</Link></li>
+            <li><Link href="#faq">FAQ</Link></li>
           </ul>
         </nav>
         {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
         <div class="flex items-center gap-2" data-auth>
-          <a href="/signup" data-signup class={button}>Sign Up</a>
-          <button type="button" data-signin class={button}>Sign In</button>
-          <a href="/logout" data-signout class={button} hidden>Sign out</a>
+          <Button variant="small" href="/signup" data-signup>Sign Up</Button>
+          <Button variant="small" data-signin>Sign In</Button>
+          <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
         </div>
       </div>
     </div>
@@ -73,18 +69,10 @@ const button =
             </p>
 
             <div class="mt-7 flex flex-wrap gap-3">
-              <a
-                href={frontmatter.primaryCta.href}
-                class="rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
-              >
-                {frontmatter.primaryCta.label}
-              </a>
-              <a
-                href={frontmatter.secondaryCta.href}
-                class="rounded-md bg-surface-raised px-5 py-2.5 text-sm font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
-              >
+              <Button href={frontmatter.primaryCta.href}>{frontmatter.primaryCta.label}</Button>
+              <Button variant="secondary" href={frontmatter.secondaryCta.href}>
                 {frontmatter.secondaryCta.label}
-              </a>
+              </Button>
             </div>
           </div>
 
@@ -134,7 +122,7 @@ const button =
 
     <section id="suite" class={`bg-background ${section}`}>
       <div class="mx-auto w-full max-w-7xl px-6">
-        <p class={eyebrow}>{frontmatter.suite.label}</p>
+        <p class="text-eyebrow">{frontmatter.suite.label}</p>
         <h2 class="mt-3 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.suite.heading}
         </h2>
@@ -142,7 +130,7 @@ const button =
 
         <ul class="mt-7 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {frontmatter.suite.products.map((product) => (
-            <li class:list={[product.live ? card : cardQuiet]}>
+            <Card as="li" variant={product.live ? 'raised' : 'quiet'} class="p-5">
               <AppWindow label={product.name} variant={product.variant} accent={product.accent} />
               <h3 class="mt-4 text-base font-semibold tracking-tight">{product.name}</h3>
               <p
@@ -156,7 +144,7 @@ const button =
               <p class="mt-2.5 text-pretty text-sm leading-relaxed text-foreground-muted">
                 {product.summary}
               </p>
-            </li>
+            </Card>
           ))}
         </ul>
       </div>
@@ -164,7 +152,7 @@ const button =
 
     <section id="audience" class={`bg-surface ${section}`}>
       <div class="mx-auto w-full max-w-7xl px-6">
-        <p class={eyebrow}>{frontmatter.audience.label}</p>
+        <p class="text-eyebrow">{frontmatter.audience.label}</p>
         <h2 class="mt-3 max-w-2xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.audience.heading}
         </h2>
@@ -172,11 +160,11 @@ const button =
 
         <ul class="mt-7 grid grid-cols-1 gap-5 lg:grid-cols-2">
           {frontmatter.audience.cards.map((entry) => (
-            <li class={`${card} p-7`}>
+            <Card as="li" class="p-7">
               <AudienceMock variant={entry.variant} />
               <h3 class="mt-5 text-lg font-semibold tracking-tight">{entry.name}</h3>
               <p class="mt-2 text-pretty text-foreground-muted">{entry.summary}</p>
-            </li>
+            </Card>
           ))}
         </ul>
       </div>
@@ -186,7 +174,7 @@ const button =
       <div class="mx-auto w-full max-w-7xl px-6">
         <div class="grid gap-8 lg:grid-cols-12 lg:gap-12">
           <div class="lg:col-span-4">
-            <p class={eyebrow}>{frontmatter.migration.label}</p>
+            <p class="text-eyebrow">{frontmatter.migration.label}</p>
             <h2 class="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
               {frontmatter.migration.heading}
             </h2>
@@ -227,7 +215,7 @@ const button =
 
     <section id="compare" class={`bg-surface ${section}`}>
       <div class="mx-auto w-full max-w-7xl px-6">
-        <p class={eyebrow}>{frontmatter.compare.label}</p>
+        <p class="text-eyebrow">{frontmatter.compare.label}</p>
         <h2 class="mt-3 max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
           {frontmatter.compare.heading}
         </h2>
@@ -272,7 +260,7 @@ const button =
       <div class="mx-auto w-full max-w-7xl px-6">
         <div class="grid gap-8 lg:grid-cols-12 lg:gap-12">
           <div class="lg:col-span-4">
-            <p class={eyebrow}>{frontmatter.commitments.label}</p>
+            <p class="text-eyebrow">{frontmatter.commitments.label}</p>
             <h2 class="mt-3 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
               {frontmatter.commitments.heading}
             </h2>
@@ -329,27 +317,27 @@ const button =
         <div>
           <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Platform</p>
           <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
-            <li><a class={reach} href="#suite">The suite</a></li>
-            <li><a class={reach} href="#audience">Who it&rsquo;s for</a></li>
-            <li><a class={reach} href="#migration">Moving over</a></li>
+            <li><Link href="#suite">The suite</Link></li>
+            <li><Link href="#audience">Who it&rsquo;s for</Link></li>
+            <li><Link href="#migration">Moving over</Link></li>
           </ul>
         </div>
 
         <div>
           <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Compare</p>
           <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
-            <li><a class={reach} href="#compare">Google Workspace</a></li>
-            <li><a class={reach} href="#compare">Microsoft 365</a></li>
-            <li><a class={reach} href="#commitments">Commitments</a></li>
+            <li><Link href="#compare">Google Workspace</Link></li>
+            <li><Link href="#compare">Microsoft 365</Link></li>
+            <li><Link href="#commitments">Commitments</Link></li>
           </ul>
         </div>
 
         <div>
           <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-foreground-muted">Resources</p>
           <ul class="mt-3 space-y-2 text-sm text-foreground-muted">
-            <li><a class={reach} href="#faq">FAQ</a></li>
-            <li><a class={reach} href="/admin/">Admin</a></li>
-            <li><a class={reach} href="https://git.kosmos.local/">Source code</a></li>
+            <li><Link href="#faq">FAQ</Link></li>
+            <li><Link href="/admin/">Admin</Link></li>
+            <li><Link href="https://git.kosmos.local/">Source code</Link></li>
           </ul>
         </div>
       </div>
