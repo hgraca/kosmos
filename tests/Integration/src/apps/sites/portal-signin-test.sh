@@ -70,7 +70,7 @@ for hook in 'data-signin' 'data-signup' 'data-signout'; do
     fail "the header needs $hook to swap its buttons"
   fi
 done
-if ! grep -Fq 'data-signout class={button} hidden' "$PAGE"; then
+if ! grep -Fq 'data-signout hidden' "$PAGE"; then
   fail "sign out must be hidden until the session says otherwise"
 fi
 if ! grep -Fq '<button type="button" data-signout' "$PAGE"; then
