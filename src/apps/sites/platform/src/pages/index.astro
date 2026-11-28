@@ -4,6 +4,7 @@ import { AppWindow } from '@design-system/components/molecules/AppWindow';
 import { ThemePicker } from '@design-system/components/molecules/ThemePicker';
 import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { Button } from '@design-system/components/atoms/Button';
+import { SiteHeader } from '@design-system/components/molecules/SiteHeader';
 import { Card } from '@design-system/components/atoms/Card';
 import { Link } from '@design-system/components/atoms/Link';
 import { frontmatter } from '../content/site/index.md';
@@ -15,31 +16,26 @@ const section = 'py-10 sm:py-14';
 ---
 
 <Layout title={frontmatter.title} description={frontmatter.description}>
-  <header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
-    <div class="mx-auto flex w-full max-w-7xl flex-wrap items-start justify-between gap-x-10 gap-y-2 px-6 py-3">
-      <div class="flex w-full flex-col items-start gap-2 sm:w-auto sm:gap-3">
-        <a href="/" class="text-lg font-semibold leading-none tracking-[-0.01em]">Kosmos</a>
-        <ThemePicker />
+  <SiteHeader width="wide" sticky>
+    <Fragment slot="brand"><ThemePicker /></Fragment>
+    <Fragment slot="nav">
+      <nav aria-label="Primary" class="pt-0.5">
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
+          <li><Link href="#suite">Suite</Link></li>
+          <li><Link href="#audience">Who it&rsquo;s for</Link></li>
+          <li><Link href="#migration">Moving over</Link></li>
+          <li><Link href="#compare">Compare</Link></li>
+          <li><Link href="#faq">FAQ</Link></li>
+        </ul>
+      </nav>
+      {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
+      <div class="flex items-center gap-2" data-auth>
+        <Button variant="small" href="/signup" data-signup>Sign Up</Button>
+        <Button variant="small" data-signin>Sign In</Button>
+        <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
       </div>
-      <div class="flex w-full flex-col items-end gap-2 sm:w-auto sm:gap-3">
-        <nav aria-label="Primary" class="pt-0.5">
-          <ul class="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs uppercase tracking-widest text-foreground-muted">
-            <li><Link href="#suite">Suite</Link></li>
-            <li><Link href="#audience">Who it&rsquo;s for</Link></li>
-            <li><Link href="#migration">Moving over</Link></li>
-            <li><Link href="#compare">Compare</Link></li>
-            <li><Link href="#faq">FAQ</Link></li>
-          </ul>
-        </nav>
-        {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
-        <div class="flex items-center gap-2" data-auth>
-          <Button variant="small" href="/signup" data-signup>Sign Up</Button>
-          <Button variant="small" data-signin>Sign In</Button>
-          <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
-        </div>
-      </div>
-    </div>
-  </header>
+    </Fragment>
+  </SiteHeader>
 
   <main>
     <section class="bg-background">

@@ -30,7 +30,7 @@ if ! grep -Fq 'href="/signup" data-signup' "$HEADER"; then
 fi
 
 echo "      - checking the page is built from the design system"
-for component in Button TextField Notice PageHeader PasswordField; do
+for component in Button TextField Notice SiteHeader PasswordField; do
   if ! grep -Fq "from '@design-system/components/" "$PAGE" || ! grep -Fq "$component" "$PAGE"; then
     fail "the sign-up page must use the design system's $component"
   fi
@@ -38,7 +38,7 @@ done
 if grep -Eq "^const (button|label|hint) =" "$PAGE"; then
   fail "a page must not carry its own copy of a control's classes"
 fi
-if grep -Fq '<header class="border-b' "$PAGE"; then
+if grep -Fq '<header' "$PAGE"; then
   fail "the page header is the design system's, not the page's"
 fi
 

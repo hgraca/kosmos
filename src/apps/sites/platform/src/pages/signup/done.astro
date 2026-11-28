@@ -2,7 +2,8 @@
 import Layout from '../../layouts/Layout.astro';
 import { Button } from '@design-system/components/atoms/Button';
 import { Notice } from '@design-system/components/molecules/Notice';
-import { PageHeader } from '@design-system/components/molecules/PageHeader';
+import { Link } from '@design-system/components/atoms/Link';
+import { SiteHeader } from '@design-system/components/molecules/SiteHeader';
 
 // The portal queues the request; the seeder creates the account within a minute.
 // This page asks for the outcome until there is one, and shows it — never a
@@ -13,7 +14,9 @@ import { PageHeader } from '@design-system/components/molecules/PageHeader';
   title="Creating your account — Kosmos"
   description="Your Kosmos account, your website and your git are being prepared."
 >
-  <PageHeader />
+  <SiteHeader>
+    <Link variant="nav" href="/">Back to the site</Link>
+  </SiteHeader>
 
   <main id="main" class="mx-auto w-full max-w-3xl px-6 py-10 sm:py-14">
     <h1 data-title class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">
