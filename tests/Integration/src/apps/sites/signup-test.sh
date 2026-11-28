@@ -31,7 +31,7 @@ echo "      - checking the form posts to the portal"
 if ! grep -Fq 'method="post" action="/signup"' "$PAGE"; then
   fail "the form must post to the portal, which is where the account is created"
 fi
-for field in name email username password; do
+for field in name email password; do
   if ! grep -Fq "name=\"$field\"" "$PAGE"; then
     fail "the form must ask for the $field"
   fi
@@ -60,10 +60,10 @@ if ! grep -Fq 'sendNotFound(res, PLATFORM_ORG' "$SERVER"; then
 fi
 
 echo "      - checking a login cannot take a name the platform already gives away"
-if ! grep -Fq "username.endsWith('-org')" "$SIGNUP"; then
-  fail "every account owns <login>-org, so a login may not end that way"
+if ! grep -Fq "host.endsWith('-org')" "$SIGNUP"; then
+  fail "every account owns <login>-org, so an address may not end that way"
 fi
-if ! grep -Fq "slugify(name.slice(0, -'-admins'.length)) === values.username" "$SIGNUP"; then
+if ! grep -Fq "slug(groupName.slice(0, -'-admins'.length)) === host" "$SIGNUP"; then
   fail "an organisation's hostname is its group name slugified, not spelled"
 fi
 
@@ -85,9 +85,15 @@ if ! grep -Fq 'enabled: false' "$SIGNUP"; then
   fail "the seeder provisions enabled accounts, so a new one starts off"
 fi
 
-echo "      - checking the browser still validates the login"
-if ! grep -Fq 'A-Za-z0-9\-' "$PAGE"; then
-  fail "an unescaped hyphen is invalid under the v flag, and the pattern is dropped"
+echo "      - checking the address is suggested from the name"
+if ! grep -Fq '/signup/account-suggestions' "$PAGE"; then
+  fail "the page must ask the portal what address the name may take"
+fi
+if ! grep -Fq '/signup/account-suggestions' "$SERVER"; then
+  fail "the suggestion must be a resource on the server, not a client-side guess"
+fi
+if ! grep -Fq 'async function* addresses' "$SIGNUP" && ! grep -Fq 'function* addresses' "$SIGNUP"; then
+  fail "the ladder a name follows must live in one place"
 fi
 
 echo "      - checking a half-made account is removed, not left behind"
@@ -101,19 +107,25 @@ for host in auth git www admin signup; do
     fail "the reserved list must hold $host, or a login would shadow it"
   fi
 done
-if ! grep -Fq 'RESERVED_HOSTS.has(username)' "$SIGNUP"; then
-  fail "a reserved login must be refused"
+if ! grep -Fq 'RESERVED_HOSTS.has(host)' "$SIGNUP"; then
+  fail "an address whose host the platform answers on must be refused"
 fi
-if ! grep -Fq 'const USERNAME =' "$SIGNUP"; then
-  fail "the login shape must be declared once"
+if ! grep -Fq 'const EMAIL =' "$SIGNUP"; then
+  fail "the address shape must be declared once"
+fi
+if ! grep -Fq 'addressDomain !== domain' "$SIGNUP"; then
+  fail "the address must be one this platform gives out"
 fi
 
 echo "      - checking the address a visitor typed is never proof of ownership"
 if grep -Fq 'slugify(email)' "$SERVER"; then
   fail "the CMS must not grant a site to whoever claims its owner's address"
 fi
-if ! grep -Fq "if (owner.kind === 'user') return login === owner.name;" "$SERVER"; then
-  fail "a personal site belongs to the account whose login names it"
+if ! grep -Fq 'return name === owner.name;' "$SERVER"; then
+  fail "a personal site belongs to the account whose address names it"
+fi
+if ! grep -Fq "lastIndexOf('@')" "$SERVER"; then
+  fail "the site belongs to the address's local part, never the whole address"
 fi
 
 echo "      - checking the account is created with the service account"
@@ -147,7 +159,7 @@ if ! grep -Fq 'COPY signup.js' "src/apps/sites/Dockerfile"; then
 fi
 
 echo "      - checking the success page names the address the account owns"
-if ! grep -Fq '${login}.kosmos.local' "$DONE"; then
+if ! grep -Fq '${host}.kosmos.local' "$DONE"; then
   fail "the success page must show the site the account will answer on"
 fi
 

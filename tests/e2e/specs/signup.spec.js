@@ -1,9 +1,9 @@
 // A visitor signs themselves up.
 //
-// The header's Sign Up button opens a form; the portal creates the account; the
-// account then owns a forge account and a site of its own. The site appears only
-// after the in-cluster seeder has reconciled the realm, so the end of this spec
-// waits for it rather than asserting it immediately.
+// The form asks for a name; the portal answers with the address that name may
+// take, and the address is the login. The site appears only after the in-cluster
+// seeder has reconciled the realm, so the end of this spec waits for it rather
+// than asserting it immediately.
 //
 // Every run creates one account and keeps it: the seeder provisions whatever the
 // realm holds, so this belongs on a development cluster that `make purge` resets.
@@ -18,42 +18,44 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   // The suite's 60s default cannot hold a wait for the seeder plus a first build.
   test.setTimeout(360_000);
 
-  // One login per run: the realm keeps the previous ones.
-  const login = `e2e-${Date.now().toString(36)}`;
-  const password = `pw-${login}-secret`;
-  const name = 'E2E Visitor';
+  // One name per run, so the address it makes is free: the realm keeps them.
+  const unique = Date.now().toString(36);
+  const name = `E2e ${unique}`;
+  const email = `e2e.${unique}@kosmos.local`;
+  const host = `e2e-${unique}`;
+  const password = `pw-${unique}-secret`;
 
   // ── the button leads to the form ──────────────────────────────────────────
   await page.goto('https://kosmos.local/');
   await page.getByRole('link', { name: 'Sign Up' }).click();
   await expect(page).toHaveURL(/^https:\/\/kosmos\.local\/signup\/?$/);
 
-  // ── the form names the address the account will own ───────────────────────
+  // ── the name is all it asks for; the address comes from the portal ─────────
   await page.fill('#name', name);
-  await page.fill('#email', `${login}@example.test`);
-  await page.fill('#username', login);
-  await expect(page.locator('[data-address]')).toHaveText(`${login}.kosmos.local`);
+  await expect(page.locator('#email')).toHaveValue(email, { timeout: 20_000 });
+  await expect(page.locator('[data-address]')).toHaveText(`${host}.kosmos.local`);
   await page.fill('#password', password);
   await page.getByRole('button', { name: 'Create account' }).click();
 
   // ── the success page, naming the site ─────────────────────────────────────
-  await expect(page).toHaveURL(new RegExp(`/signup/done/\\?login=${login}$`));
-  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible();
-  await expect(page.locator('[data-site]')).toHaveText(`${login}.kosmos.local`);
+  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator('[data-site]')).toHaveText(`${host}.kosmos.local`);
 
-  // ── the account signs in at the front door ────────────────────────────────
+  // ── the account signs in at the front door, with its address ──────────────
   await page.goto('https://kosmos.local/');
   const [popup] = await Promise.all([
     page.waitForEvent('popup'),
     page.getByRole('button', { name: 'Sign In' }).click(),
   ]);
   await popup.waitForURL(PROVIDER, { timeout: 20_000 });
-  await popup.fill('#username', login);
+  await popup.fill('#username', email);
   await popup.fill('#password', password);
   await popup.click('#kc-login');
   await expect(page.getByRole('link', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
 
-  // ── and at the forge, without a second account ────────────────────────────
+  // ── and at the forge, under the local part, without a second account ──────
   await page.goto('https://git.kosmos.local/user/login');
   await page.getByRole('link', { name: /sign in with kosmos/i }).click();
   await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
@@ -61,7 +63,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   // ── the site follows from the realm: the seeder provisions it ─────────────
   // A build runs on first sight, so this is a wait, not a failure.
   await expect(async () => {
-    const response = await page.goto(`https://${login}.kosmos.local/`);
+    const response = await page.goto(`https://${host}.kosmos.local/`);
     expect(response.status()).toBe(200);
     await expect(page.locator('body')).not.toBeEmpty();
   }).toPass({ timeout: 180_000, intervals: [5_000] });

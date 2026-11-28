@@ -46,14 +46,21 @@ const button =
   </main>
 
   <script>
-    // A login from the query string becomes a link, so it must be the shape the
-    // server accepted and nothing else.
-    const LOGIN = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
+    // The success page is handed the address; the site answers on its local part,
+    // reduced to a hostname. Anything else becomes a link, so only that shape is
+    // accepted and nothing else.
+    const SLUG = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
     const login = new URLSearchParams(window.location.search).get('login') || '';
+    const at = login.lastIndexOf('@');
+    const local = at === -1 ? login : login.slice(0, at);
+    const host = local
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
     const site = document.querySelector('[data-site]');
-    if (site && LOGIN.test(login)) {
-      site.textContent = `${login}.kosmos.local`;
-      site.href = `https://${login}.kosmos.local/`;
+    if (site && SLUG.test(host)) {
+      site.textContent = `${host}.kosmos.local`;
+      site.href = `https://${host}.kosmos.local/`;
     }
   </script>
 </Layout>

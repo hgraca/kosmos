@@ -47,8 +47,11 @@ if [ "$restarts" -ne 1 ]; then
 fi
 
 echo "      - checking a name the platform cannot serve never reaches a sink"
-if ! grep -Fq 'test("^[a-z][a-z0-9-]{1,28}[a-z0-9]$")' "$SEED"; then
-  fail "the seed must refuse a realm name that is not a hostname and a safe argument"
+if ! grep -Fq 'test("^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$")' "$SEED"; then
+  fail "the seed must refuse a login whose local part is not a forge name"
+fi
+if ! grep -Fq 'forge_user="${username%@*}"' "$SEED"; then
+  fail "the forge takes the address's local part as its username"
 fi
 
 echo "      - checking an unchanged site is not cloned again"
@@ -65,8 +68,8 @@ echo "      - checking a site answers on its login"
 if grep -Fq 'slugify_user' "$SEED"; then
   fail "the hostname must follow the login, not the email's local part"
 fi
-if ! grep -Fq 'printf '\''%s\t%s\n'\'' "${user}" "$(slugify_name "${user}")"' "$SEED"; then
-  fail "each account's hostname must be its login"
+if ! grep -Fq 'printf '\''%s\t%s\n'\'' "${forge_user}" "$(slugify_name "${forge_user}")"' "$SEED"; then
+  fail "each account's hostname must be the local part of its login"
 fi
 
 echo "    seed re-run contract is valid"
