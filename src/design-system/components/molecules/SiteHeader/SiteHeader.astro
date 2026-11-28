@@ -85,6 +85,9 @@ import { ThemePicker } from '../ThemePicker';
         window.location.assign('/logout');
         return;
       }
+      // The window only carries the provider round trip: take the focus back so
+      // the reader keeps the page in front, and it closes itself when it lands.
+      window.focus();
 
       signingOut = true;
       let away = false;
