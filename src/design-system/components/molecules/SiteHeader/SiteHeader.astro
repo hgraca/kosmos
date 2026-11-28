@@ -32,7 +32,7 @@ import { ThemePicker } from '../ThemePicker';
       <div class="flex items-center gap-2" data-auth>
         <Button variant="small" href="/signup" data-signup>Sign Up</Button>
         <Button variant="small" data-signin>Sign In</Button>
-        <Button variant="small" href="/logout" data-signout hidden>Sign out</Button>
+        <Button variant="small" data-signout hidden>Sign out</Button>
       </div>
     </div>
   </div>
@@ -61,6 +61,21 @@ import { ThemePicker } from '../ThemePicker';
         show(false);
       }
     };
+
+    // Signing out ends the provider session, which navigates: it happens in a
+    // popup so the page the reader is on stays where it is.
+    signOut?.addEventListener('click', () => {
+      const width = 460;
+      const height = 640;
+      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+      window.open(
+        '/logout',
+        'kosmos-sign-out',
+        `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
+      );
+      window.setTimeout(refresh, 1200);
+    });
 
     signIn?.addEventListener('click', () => {
       const width = 460;
