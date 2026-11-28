@@ -46,6 +46,17 @@ for page in "${pages[@]}"; do
   done
 done
 
+echo "      - checking every page starts from the one layout"
+for page in "${pages[@]}"; do
+  name="${page#"$PAGES_DIR"/}"
+  if ! grep -Fq '<BaseLayoutWithHeader' "$page"; then
+    fail "$name does not render BaseLayoutWithHeader — a page supplies content only"
+  fi
+  if ! grep -Fq "from '@design-system/components/templates/BaseLayoutWithHeader'" "$page"; then
+    fail "$name must import the layout from the design system"
+  fi
+done
+
 echo "      - checking the frame is one width, everywhere"
 if ! grep -Fq "$FRAME" "$HEADER"; then
   fail "the header must sit in the same $FRAME frame as the pages"
