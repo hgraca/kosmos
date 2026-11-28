@@ -124,6 +124,11 @@
   scrollbar-gutter: stable;
 }
 
+/* An anchor travels to its target rather than teleporting. */
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   line-height: 1.5;
 }
@@ -146,6 +151,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {
