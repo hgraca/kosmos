@@ -752,7 +752,7 @@ secret_exists_in_cluster sites-sync || sync_current=false
 
 # The portal reads the signup client's secret at start-up too, so a rotation needs
 # the same restart — and a rotated secret changes no account list.
-signup_hash="$(secret_value signup-oauth kc-client-secret | sha256sum | cut -c1-16)"
+signup_hash="$(secret_value signup-key key | sha256sum | cut -c1-16)"
 running_signup_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites \
     -o jsonpath='{.spec.template.metadata.annotations.kosmos-signup-hash}' 2>/dev/null || true)"
 signup_current=true

@@ -32,7 +32,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
 
   // ── the name is all it asks for; the address comes from the portal ─────────
   await page.fill('#name', name);
-  await expect(page.locator('#email')).toHaveValue(email, { timeout: 20_000 });
+  await expect(page.locator('#local')).toHaveValue(`e2e.${unique}`, { timeout: 20_000 });
   await expect(page.locator('[data-address]')).toHaveText(`${host}.kosmos.local`);
   await page.fill('#password', password);
   await page.getByRole('button', { name: 'Create account' }).click();

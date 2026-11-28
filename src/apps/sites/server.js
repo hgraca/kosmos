@@ -469,8 +469,18 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
-    const checked = form
-      ? validateSignup(Object.fromEntries(form), SIGNUP_DOMAIN)
+    // The form carries the local part; the domain is the platform's, and only
+    // the platform may name it.
+    const fields = form ? Object.fromEntries(form) : null;
+    const checked = fields
+      ? validateSignup(
+          {
+            name: fields.name,
+            email: `${String(fields.local || '').trim().toLowerCase()}@${SIGNUP_DOMAIN}`,
+            password: fields.password,
+          },
+          SIGNUP_DOMAIN,
+        )
       : { error: 'form' };
     if (checked.error) {
       redirect(res, `/signup/?error=${checked.error}`, 303);
