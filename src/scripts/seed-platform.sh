@@ -162,8 +162,14 @@ if [ -n "$uid" ]; then
     echo taken
     exit 0
 fi
+# The realm's profile asks for both names at sign-in; one display name is split
+# so the person is not sent to a profile form on their first visit.
+first="${SEED_NAME%% *}"
+rest="${SEED_NAME#"$first"}"; rest="${rest# }"
+[ -n "$rest" ] || rest="$first"
 $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
-    -s enabled=true -s emailVerified=true -s firstName="$SEED_NAME" >/dev/null || exit 1
+    -s enabled=true -s emailVerified=true \
+    -s firstName="$first" -s lastName="$rest" >/dev/null || exit 1
 $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)"
 for g in $SEED_GROUPS; do
