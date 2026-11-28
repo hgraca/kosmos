@@ -115,7 +115,9 @@
 
 /* A short page and a long one keep the same width: the gutter is always there,
    so the content never shifts when the scrollbar appears. */
-html {
+/* `:root`, not `html`: daisyUI sets the same property on `:root` for its page
+   scroll lock, and a type selector loses that tie. */
+:root {
   scrollbar-gutter: stable;
 }
 
