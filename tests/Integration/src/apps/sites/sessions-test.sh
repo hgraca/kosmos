@@ -33,6 +33,12 @@ fi
 if ! grep -Fq "SESSIONS_URL}/sessions/" "$SERVER"; then
     fail "the server must ask the session service to end the provider session"
 fi
+if ! grep -Fq "const SESSIONS_URL = process.env.SESSIONS_URL" "$SERVER"; then
+    fail "the address must be declared, not assumed"
+fi
+if ! grep -Fq "const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN" "$SERVER"; then
+    fail "the bearer must be declared, not assumed"
+fi
 if ! grep -Fq "clearCookie(host)" "$SERVER"; then
     fail "the portal's own session must be cleared at the same time"
 fi

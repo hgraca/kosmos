@@ -14,6 +14,9 @@ const DATA_DIR = process.env.DATA_DIR || '/data';
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
 const TOKEN = process.env.FORGE_TOKEN || '';
+// The service that can end a provider session without a browser.
+const SESSIONS_URL = process.env.SESSIONS_URL || '';
+const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN || '';
 // "<user>=<slug>" pairs: the slug is the hostname, the user is the directory.
 const SITES = new Map(
   (process.env.USERS || '')
