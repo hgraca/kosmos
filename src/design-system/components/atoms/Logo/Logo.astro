@@ -8,4 +8,19 @@ interface Props {
 const { href = '/' } = Astro.props;
 ---
 
-<a href={href} class="text-lg font-semibold leading-none tracking-[-0.01em]">Kosmos</a>
+<a data-logo href={href} class="text-lg font-semibold leading-none tracking-[-0.01em]">Kosmos</a>
+
+<script>
+  // A wordmark that leads to the page you are on should do nothing: following it
+  // would reload the page and throw away where you were reading.
+  for (const link of document.querySelectorAll('a[data-logo]')) {
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = new URL(link.href, window.location.href);
+      const here = window.location;
+      if (target.pathname === here.pathname && target.search === here.search && !target.hash) {
+        event.preventDefault();
+      }
+    });
+  }
+</script>
