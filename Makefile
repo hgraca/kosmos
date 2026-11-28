@@ -1,8 +1,12 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
-.PHONY: reset up bootstrap wait-ready test integration e2e down purge apply seed info creds \
-	host-dns host-dns-check sites-publish qa-website qa-website-stop \
+# The list is a variable so `qa` can tell a branch name from a target it would
+# otherwise shadow.
+PROJECT_TARGETS := reset up bootstrap wait-ready test integration e2e down purge apply seed info creds \
+	host-dns host-dns-check sites-publish qa qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
-	reset-credentials certificates set-certificates-secret set-secrets set-configs \
+	reset-credentials certificates set-certificates-secret set-secrets set-configs
+
+.PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
 
@@ -360,6 +364,44 @@ sites-dev-logs:
 
 sites-dev-status:
 	cd "$(SITE_PROJECT)" && npx astro dev status
+
+# Puts a branch on the main checkout and waits until the dev site serves it.
+# `make qa <branch>` or `make qa BRANCH=<branch>`: a worktree holding the branch is
+# released, the sites app is rebuilt only when it differs from what the cluster
+# runs, the platform site is published (a no-op when kosmos/website already
+# matches), and the target returns once the page served is this branch's build.
+qa_goals := $(filter qa,$(MAKECMDGOALS))
+qa_branch_goal := $(firstword $(filter-out qa,$(MAKECMDGOALS)))
+
+ifneq ($(qa_goals),)
+# The branch reaches the recipe through the environment, never through the shell:
+# substituted into the recipe, a quote in a branch name would run commands.
+export QA_BRANCH := $(strip $(BRANCH))
+export QA_BRANCH_GOAL := $(qa_branch_goal)
+endif
+
+qa:
+	@branch="$${QA_BRANCH:-$$QA_BRANCH_GOAL}"; \
+	if [ -z "$$branch" ]; then printf 'usage: make qa <branch> | make qa BRANCH=<branch>\n'; exit 1; fi; \
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/qa-branch.sh "$$branch"
+
+# `make qa <branch>` names the branch as a goal; swallow it so make does not look
+# for a target by that name. Only when BRANCH= is not given, or `make qa BRANCH=x
+# test` would quietly replace the real target. A branch named like a target needs
+# BRANCH=; a goal that is not a branch name is a make error, never a QA run.
+ifeq ($(strip $(BRANCH)),)
+ifneq ($(qa_goals),)
+ifneq ($(strip $(qa_branch_goal)),)
+# A goal that is already a target would keep its own recipe and prerequisites —
+# `make qa reset` would purge the cluster before QA ran.
+ifneq ($(filter $(qa_branch_goal),$(PROJECT_TARGETS)),)
+$(error make qa <branch>: '$(qa_branch_goal)' is a make target, use BRANCH=$(qa_branch_goal))
+endif
+$(qa_branch_goal):
+	@:
+endif
+endif
+endif
 
 seed:
 ifeq ($(strip $(APP)),)

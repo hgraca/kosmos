@@ -107,6 +107,11 @@ across `platform/` and `src/design-system/`. `make sites-dev-status`,
 `make sites-dev-logs` (`FOLLOW=1` to tail) and `make sites-dev-stop` drive it;
 `SITE_DEV_HOST` and `SITE_DEV_PORT` move it.
 
+`make qa <branch>` does the whole loop for a branch: it checks the branch out on
+the main checkout (releasing its worktree), rebuilds and rolls the sites app when
+the branch changes it, publishes when the repository differs, and returns only
+once the site serves the branch's page — so a rebuild is never guessed at.
+
 ## How it works
 
 `server.js` runs a single process that does three things on a loop
