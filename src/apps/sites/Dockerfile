@@ -3,7 +3,7 @@
 FROM node:24-alpine
 RUN apk add --no-cache git
 WORKDIR /app
-COPY server.js session-guard.js signup.js builder.js sync.js sessions.js hosts.js ./
+COPY server.js session-guard.js signup.js builder.js sync.js sessions.js hosts.js ratelimit.js ./
 ENV NODE_ENV=production
 EXPOSE 8080
 CMD ["node", "server.js"]
