@@ -72,6 +72,8 @@ grep -Fq "'*.kosmos.local'" "$CERT" || fail "the shared wildcard must stay in th
 grep -Fq 'traefik-dashboard-tls' "$CERT" || fail "the certificate has to reach the ingress controller"
 grep -Fq 'an instance appeared while this ran' "$CERT" ||
     fail "two boots at once must not leave one host out of the certificate"
+grep -Fq 'while verifying' "$CERT" ||
+    fail "a failed listing during the check must fail, not pass as empty"
 grep -Fq 'keeps losing an instance' "$CERT" ||
     fail "a certificate that never carries a live host must fail the run"
 
