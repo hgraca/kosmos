@@ -84,4 +84,20 @@ if [ -z "$expire" ] || [ -z "$refresh" ] || [ "$refresh" -ge "$expire" ]; then
   fail "cookie-refresh must stay below cookie-expire, or oauth2-proxy refreshes on every request"
 fi
 
+
+# ─── Test: one SSO pattern, and it is the one that runs ─────────────────────
+# A `forwardAuth` middleware was declared for a year and referenced by no route:
+# both instances run in proxy mode. A second pattern that is never wired reads as
+# an available option and teaches the wrong one.
+echo "      - checking no manifest declares an unused forwardAuth middleware"
+if grep -rn "forwardAuth" --include="*.yaml" src/apps/ 2>/dev/null | grep -v node_modules; then
+  fail "auth is proxy mode: a forwardAuth middleware is a second pattern nothing routes to"
+fi
+if [ -f src/apps/oauth2-proxy/k8s/middleware.yaml ]; then
+  fail "the unreferenced kosmos-sso middleware must stay deleted"
+fi
+if grep -Fq 'kosmos-sso@kubernetescrd' src/apps/oauth2-proxy/README.md; then
+  fail "the README must not document an annotation no manifest defines"
+fi
+
 echo "    oauth2-proxy deployment is valid"
