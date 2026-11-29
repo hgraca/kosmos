@@ -14,12 +14,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PROJECT="${ROOT}/src/apps/sites/platform"
-DESIGN_SYSTEM="${ROOT}/src/design-system"
+# What is published is the tree this names — a branch's worktree when a branch
+# instance is being published, this checkout otherwise.
+SOURCE="${KOSMOS_PUBLISH_SOURCE:-$ROOT}"
+PROJECT="${SOURCE}/src/apps/sites/platform"
+DESIGN_SYSTEM="${SOURCE}/src/design-system"
 PLATFORM_ORG="${PLATFORM_ORG:-kosmos}"
 FORGE_USER="${FORGEJO_SEED_USER:-kosmos-admin}"
 WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish}"
-KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
+KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
 NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }

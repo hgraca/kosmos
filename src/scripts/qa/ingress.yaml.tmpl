@@ -1,0 +1,37 @@
+# The branch instance's front door: its own apex and www, to its own site.
+#
+# Rendered by qa-branch.sh, because a hostname cannot be a literal here: the
+# instance's host is the branch's name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sites-branch
+  namespace: __NAMESPACE__
+  labels:
+    app.kubernetes.io/name: sites
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: __HOST__
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sites
+                port:
+                  number: 8080
+    - host: __WWW_HOST__
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: sites
+                port:
+                  number: 8080
