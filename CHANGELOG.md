@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-29
+
+### QA a branch in an instance of its own
+
+- `make qa <branch>` no longer touches the main checkout: the branch is put in `.agents/worktrees/<slug>` if it has no worktree, and everything the instance runs comes from there.
+- Each branch gets namespace `qa-<slug>` and host `<slug>.kosmos.local`, so several branches are up at once and none of them replaces the shared instance. A branch already checked out on the main checkout is refused rather than moved.
+- The branch's site is its own: the image is built from its worktree, its platform site is published onto the ref `qa-<slug>` of `kosmos/website`, and the instance serves it from its own volume under `storage/qa/<slug>`.
+- `src/scripts/qa-render.sh` is the single place a manifest becomes a branch instance — its namespace, its platform hosts, its image tag, its ref and its storage. App manifests stay the source of what an app deploys.
+- Shared on purpose: Keycloak, Forgejo, Garage, PostgreSQL and the ingress. The branch's two callback URLs are added to the shared realm's `sites` client so sign-in works on its host, and the certificate is re-issued with `www.<slug>.kosmos.local`, which the wildcard does not cover.
+- Added `make qa-down <branch>` (namespace, data, realm URLs, certificate, worktree) and `make qa-list`.
+- `sites` gained `PLATFORM_HOSTS` and `PLATFORM_REF`; `publish-platform-site.sh` gained `--ref` and `KOSMOS_PUBLISH_SOURCE`.
+- Added `tests/Integration/src/scripts/{qa-render,qa-instance-hosts,qa-instance-lifecycle}-test.sh` and rewrote `qa-branch-test.sh` for the new contract; `src/apps/sites/test/hosts.test.js` covers the two new settings.
+
 ## 2026-11-28
 
 ### Userland builds run in their own Job, away from the site's secrets
