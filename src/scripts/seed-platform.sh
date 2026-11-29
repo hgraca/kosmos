@@ -40,6 +40,12 @@ secret_exists_in_cluster() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
 
+restart_workload() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$1" >/dev/null
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$1" --timeout=180s >/dev/null
+}
+
 secret_value() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" \
         -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
@@ -594,10 +600,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
             --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
         if [ "${previous}" != "${sessions_secret}" ]; then
             for workload in sites-sessions sites; do
-                if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$workload" >/dev/null 2>&1; then
-                    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$workload" >/dev/null
-                    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$workload" --timeout=180s >/dev/null
-                fi
+                restart_workload "$workload"
             done
             echo "==> the session service restarted with its credential"
         fi
@@ -880,11 +883,8 @@ else
             "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
     fi
     for workload in sites sites-sync; do
-        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$workload" >/dev/null 2>&1; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$workload" >/dev/null
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$workload" --timeout=180s >/dev/null
-            echo "==> ${workload} restarted with the new accounts"
-        fi
+        restart_workload "$workload"
+        echo "==> ${workload} restarted with the new accounts"
     done
 fi
 
