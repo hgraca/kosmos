@@ -98,11 +98,11 @@ them, then run this again:
 ${dirty}"
 fi
 
-# The tooling is what the invocation runs, never what the branch happens to
-# carry: a branch being QA'd may predate it.
-RENDER="${ROOT}/src/scripts/qa-render.sh"
-[ -x "$RENDER" ] || RENDER="${WORKTREE}/src/scripts/qa-render.sh"
-[ -x "$RENDER" ] || fail "no qa-render.sh beside this script or in the worktree"
+# The tooling is the one that was invoked, never whatever the branch carries: a
+# branch being QA'd may predate it. The platform's own state stays the main
+# checkout's.
+RENDER="${SCRIPT_DIR}/qa-render.sh"
+[ -x "$RENDER" ] || fail "missing ${RENDER}"
 
 # The app scripts read the project's kubeconfig relative to the checkout they
 # run in; the worktree borrows the platform's rather than carrying a copy. One
@@ -230,7 +230,7 @@ echo "==> building the sites image from ${BRANCH}"
 echo "==> publishing the platform site onto ${REF}"
 KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" KOSMOS_KUBECONFIG="${ROOT}/.kube/config" \
     KOSMOS_PUBLISH_SOURCE="$WORKTREE" PUBLISH_WORK="$PUBLISH_WORK" \
-    "${ROOT}/src/scripts/publish-platform-site.sh" publish --ref "$REF" >/dev/null ||
+    "${SCRIPT_DIR}/publish-platform-site.sh" publish --ref "$REF" >/dev/null ||
     fail "could not publish the branch's site"
 
 # ── 7. the apps the branch changed, rendered into its namespace ───────────────
@@ -320,10 +320,10 @@ sed -e "s|__NAMESPACE__|${NAMESPACE}|g" -e "s|__HOST__|${HOST}|g" \
 
 # ── 8. the hosts: certificate, realm, in-cluster resolution ───────────────────
 echo "==> issuing the certificate for ${HOST}"
-"${ROOT}/src/scripts/qa-cert.sh" >/dev/null || fail "could not issue the certificate"
+"${SCRIPT_DIR}/qa-cert.sh" >/dev/null || fail "could not issue the certificate"
 
 echo "==> allowing ${HOST} to sign in"
-"${ROOT}/src/scripts/qa-realm.sh" add "$SLUG" || fail "could not allow ${HOST} to sign in"
+"${SCRIPT_DIR}/qa-realm.sh" add "$SLUG" || fail "could not allow ${HOST} to sign in"
 
 "${KUBECTL[@]}" -n "$NAMESPACE" annotate --overwrite deployment/sites \
     "kosmos.local/server-commit=$(git -C "$WORKTREE" rev-parse HEAD)" >/dev/null 2>&1 || true
