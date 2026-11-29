@@ -39,3 +39,20 @@ The script is idempotent — safe to run multiple times.
 ## No `k8s/` directory
 
 There are no Kubernetes manifests for CoreDNS in this project. CoreDNS itself is managed by k3s. The `coredns-custom` ConfigMap is created dynamically by `set-coredns-hosts.sh`, not by a static manifest. Therefore, this app folder has no `k8s/` directory and is not part of the per-app manifest apply loop.
+
+## Why there is no `k8s/` manifest
+
+Every other app deploys from manifests under `k8s/`, and this one has none — on
+purpose (reviewed 2026-11-29). The `coredns-custom` ConfigMap is **derived** from
+the Ingresses and IngressRoutes that exist at apply time: a hostname reaches
+in-cluster DNS because something routes it, and stops reaching it when that route
+goes. A committed manifest would have to list those hosts by hand, so it would be
+wrong the moment an account signs up, a branch instance boots, or a route is
+removed — and wrong in the direction of resolving a name to nothing.
+
+`src/apps/coredns/scripts/set-coredns-hosts.sh` is therefore the source, and
+`tests/Integration/platform/coredns-custom-hosts-test.sh` is its test: it asserts
+the script discovers both Ingress and IngressRoute hosts, de-duplicates them, and
+writes a `*.server` block rather than an `.override` (which would collide with the
+main server block's own `hosts` plugin). That is the same protection a manifest
+test would give, aimed at the thing that actually ships.

@@ -273,6 +273,17 @@ info:
 	echo
 	echo "======"
 
+# The cluster is disposable; its data is not. These are the two things a manifest
+# cannot bring back.
+backup:
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/backup.sh $(if $(DEST),$(DEST),)
+
+restore:
+ifndef BACKUP
+	$(error BACKUP is required: make restore BACKUP=storage/backups/<stamp> [VERIFY=1])
+endif
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/restore.sh $(if $(VERIFY),--verify,--all) "$(BACKUP)"
+
 creds:
 	@if [ ! -x "src/scripts/show-credentials.sh" ]; then printf "Missing consolidated credentials script\n"; exit 1; fi; \
 	src/scripts/show-credentials.sh
