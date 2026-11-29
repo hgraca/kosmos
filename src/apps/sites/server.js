@@ -40,11 +40,16 @@ const ORGS = new Map(
 // `kosmos.local` and `www.kosmos.local` are the platform's own site: the same
 // machinery, addressed without a slug. A branch instance answers on its own
 // hosts, so the list is configuration.
-const { platformHosts, platformScope } = require('./hosts');
+const { platformHosts, platformScope, platformRef, cookieName } = require('./hosts');
 
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 const PLATFORM_HOSTS = platformHosts(process.env.PLATFORM_HOSTS);
 const PLATFORM_SCOPE = platformScope(PLATFORM_HOSTS);
+// A branch instance serves its own ref of the platform's site, read-only.
+const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
+const PREVIEW = PLATFORM_REF !== 'HEAD';
+const CMS_COOKIE = cookieName(PLATFORM_REF);
+const CMS_STATE_COOKIE = `${CMS_COOKIE}_state`;
 
 // The CMS signs in through the forge, but Forgejo shows a consent page on every
 // login for a public client. Doing the exchange here, with a confidential
@@ -62,7 +67,11 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 // the portal holds no identity-provider credential at all.
 const { validateSignup, suggestEmail, queueSignup, statusOf, held } = require('./signup');
 const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
+
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
+// A branch instance has no seeder reading its volume: a queued signup there
+// would wait forever, so the form is off.
+const SIGNUP_ON = Boolean(process.env.SIGNUP_DIR) && Boolean(SIGNUP_KEY) && PLATFORM_REF === 'HEAD';
 // The addresses are ours to give out, so the domain is the platform's own.
 const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
 
@@ -132,17 +141,17 @@ function issueCookie(user, host) {
   const value = `${Buffer.from(user).toString('base64url')}.${Date.now()}.${crypto
     .randomBytes(6)
     .toString('hex')}`;
-  return `kosmos_cms=${value}.${signValue(value)}; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
+  return `${CMS_COOKIE}=${value}.${signValue(value)}; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
 }
 
 function clearCookie(host) {
-  return `kosmos_cms=; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  return `${CMS_COOKIE}=; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 // The signed payload this browser holds: it names that browser's session.
 function cookieValue(req) {
   const header = req.headers.cookie || '';
-  const match = /(?:^|;\s*)kosmos_cms=([^;]+)/.exec(header);
+  const match = new RegExp(`(?:^|;\\s*)${CMS_COOKIE}=([^;]+)`).exec(header);
   if (!match || !CMS_COOKIE_SECRET) return null;
   const parts = match[1].split('.');
   if (parts.length !== 4) return null;
@@ -155,7 +164,7 @@ function cookieValue(req) {
 }
 
 function cookieValueOf(cookie) {
-  return cookie.split(';')[0].slice('kosmos_cms='.length).split('.').slice(0, 3).join('.');
+  return cookie.split(';')[0].slice(`${CMS_COOKIE}=`.length).split('.').slice(0, 3).join('.');
 }
 
 function loginOf(value) {
@@ -395,7 +404,7 @@ const server = http.createServer(async (req, res) => {
   // ── the address a name may take ────────────────────────────────────────────
   // A suggestion is a resource with a query, not a verb: the page asks what this
   // name may be called, and the answer is the first address nobody holds.
-  if (!SIGNUP_DIR || !SIGNUP_KEY) {
+  if (!SIGNUP_ON) {
     // Not configured here: the routes do not exist rather than failing for a
     // reason they cannot explain.
     if (frontDoor && url.pathname.startsWith('/signup/requests/')) {
@@ -408,7 +417,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (SIGNUP_DIR && SIGNUP_KEY && frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
+  if (SIGNUP_ON && frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
     const suggested = suggestEmail(
       url.searchParams.get('name') || '',
       SIGNUP_DOMAIN,
@@ -427,7 +436,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // The outcome of one request: creating, created, or failed with a reason.
-  if (SIGNUP_DIR && SIGNUP_KEY && frontDoor && url.pathname.startsWith('/signup/requests/') && req.method === 'GET') {
+  if (SIGNUP_ON && frontDoor && url.pathname.startsWith('/signup/requests/') && req.method === 'GET') {
     const email = decodeURIComponent(url.pathname.slice('/signup/requests/'.length));
     const state = statusOf(SIGNUP_DIR, email);
     if (!state) {
@@ -444,7 +453,7 @@ const server = http.createServer(async (req, res) => {
   // account the browser never sees. The form answers its own problems; this
   // answers the ones only the server can see.
   if (frontDoor && url.pathname === '/signup' && req.method === 'POST') {
-    if (!SIGNUP_DIR || !SIGNUP_KEY) {
+    if (!SIGNUP_ON) {
       sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
       return;
     }
@@ -507,7 +516,7 @@ const server = http.createServer(async (req, res) => {
     target.searchParams.set('state', state);
     res.writeHead(302, {
       location: target.toString(),
-      'set-cookie': `kosmos_cms_state=${state}; Path=/admin/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'set-cookie': `${CMS_STATE_COOKIE}=${state}; Path=/admin/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
     });
     res.end();
     return;
@@ -516,7 +525,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/admin/auth/callback') {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
-    const expected = /(?:^|;\s*)kosmos_cms_state=([^;]+)/.exec(req.headers.cookie || '');
+    const expected = new RegExp(`(?:^|;\\s*)${CMS_STATE_COOKIE}=([^;]+)`).exec(req.headers.cookie || '');
     if (!code || !expected || state !== expected[1]) {
       deny(res, 'The sign-in link has expired or was tampered with. Start again from the CMS.', 400);
       return;
@@ -816,6 +825,16 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
     if (!scoped || scoped[1] !== session.owner.name || scoped[2] !== session.owner.repo) {
       sendJSON(res, 403, { error: 'this session may not touch that repository' });
       return;
+    }
+
+    // A preview shows its own ref, and writes nothing: an edit here would land
+    // on the repository the shared instance serves.
+    if (PREVIEW) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        sendJSON(res, 403, { error: 'this is a preview instance: the CMS is read-only' });
+        return;
+      }
+      url.searchParams.set('branch', PLATFORM_REF);
     }
 
     const chunks = [];

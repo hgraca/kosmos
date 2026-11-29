@@ -29,4 +29,13 @@ function platformRef(value) {
   return ref || 'HEAD';
 }
 
-module.exports = { platformHosts, platformRef, platformScope };
+// The CMS session cookie's name. A branch instance keeps its own, so the shared
+// instance's cookie — sent to every name under the domain — is never read by
+// code the branch ships.
+function cookieName(ref) {
+  const value = String(ref || '').trim();
+  if (!value || value === 'HEAD') return 'kosmos_cms';
+  return `kosmos_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
+}
+
+module.exports = { platformHosts, platformRef, platformScope, cookieName };

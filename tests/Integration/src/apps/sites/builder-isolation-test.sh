@@ -244,6 +244,18 @@ echo "      - checking a ref with no branch is reported, not skipped in silence"
 grep -Fq 'nothing at ${refspec}' "$SYNC" ||
     fail "a ref that holds nothing must be visible, or an instance watches forever"
 
+echo "      - checking a preview instance writes nothing and signs nobody up"
+grep -Fq 'const PREVIEW = PLATFORM_REF' "$SERVER" ||
+    fail "the preview has to be known to the server"
+grep -Fq 'this is a preview instance' "$SERVER" ||
+    fail "a CMS write on a preview must be refused, not forwarded to the shared repo"
+grep -Fq "branch', PLATFORM_REF" "$SERVER" ||
+    fail "a preview's CMS must read the ref the instance serves"
+grep -Fq "const SIGNUP_ON" "$SERVER" ||
+    fail "sign-up has to be off where nothing consumes its queue"
+grep -Fq 'CMS_COOKIE = cookieName' "$SERVER" ||
+    fail "a branch instance needs a session cookie of its own"
+
 echo "      - checking the image carries every module its scripts require"
 modules="$(grep -hoE "require\('\./[a-z-]+'\)" src/apps/sites/*.js |
     sed -E "s|.*\./([a-z-]+).*|\1|" | sort -u)"
