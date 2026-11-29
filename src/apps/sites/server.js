@@ -8,6 +8,8 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
+const { clientAddress, SIGNUP_LIMIT, START_LIMIT } = require('./ratelimit');
+
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
 // The CMS publishes through this server, so it keeps a write token of its own;
@@ -338,6 +340,15 @@ async function readUpstream(upstream, limit) {
   return { ok: true, body: Buffer.concat(chunks) };
 }
 
+// A refused request is answered before anything is read or written: the point of
+// the limit is that a flood costs the server nothing. Returns true when answered.
+function throttled(res, limiter, req, message) {
+  const decision = limiter.take(clientAddress(req));
+  if (decision.allowed) return false;
+  sendJSON(res, 429, { error: message }, { 'retry-after': String(decision.retryAfterSeconds) });
+  return true;
+}
+
 // The popup cannot say anything once it closes, so it tells the opener what
 // happened and then closes itself.
 function popupResult(res, status, payload, cookie) {
@@ -646,6 +657,7 @@ const server = http.createServer(async (req, res) => {
       sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
       return;
     }
+    if (throttled(res, SIGNUP_LIMIT, req, 'too many sign-ups from here')) return;
     // A client that disconnects mid-form rejects the body iterator. That is one
     // request ending, not the process: an unhandled rejection would take every
     // site down with it.
@@ -693,6 +705,7 @@ const server = http.createServer(async (req, res) => {
   // That is what makes signing out complete: we hold an ID token, so Keycloak
   // ends the session without asking anyone, and no forge session is involved.
   if (url.pathname === '/admin/auth/start') {
+    if (throttled(res, START_LIMIT, req, 'too many sign-in attempts')) return;
     if (!KC_CLIENT_ID || !KC_CLIENT_SECRET || !owner) {
       sendJSON(res, 503, { error: 'the CMS is not configured on this site' });
       return;
@@ -826,6 +839,7 @@ const server = http.createServer(async (req, res) => {
   // grants share it. The popup opens this, the provider asks for a password, and
   // the callback tells the opener and closes itself.
   if (frontDoor && url.pathname === '/login/start') {
+    if (throttled(res, START_LIMIT, req, 'too many sign-in attempts')) return;
     const state = crypto.randomBytes(16).toString('base64url');
     const target = new URL(`${ISSUER}/protocol/openid-connect/auth`);
     target.searchParams.set('client_id', KC_CLIENT_ID);
