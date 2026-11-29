@@ -436,15 +436,6 @@ if [ -n "${KADMIN_TOKEN}" ]; then
         done
     done
 
-    # The signup client's service account holds realm-management roles, and a token
-    # carries a client role only through the `roles` scope: without it the admin API
-    # answers 401 and an account can never be created.
-    signup_id="$(kc "${KADMIN}/clients?clientId=signup" | jq -r '.[0].id // empty')"
-    if [ -n "${signup_id}" ]; then
-        sid="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')"
-        [ -n "${sid}" ] || fail "the roles client scope is missing; the signup client cannot administer the realm"
-        kc -X PUT "${KADMIN}/clients/${signup_id}/default-client-scopes/${sid}" -o /dev/null
-    fi
     echo "==> account console scopes attached"
 else
     echo "WARN: could not reach the Keycloak admin API; account console scopes not reconciled" >&2

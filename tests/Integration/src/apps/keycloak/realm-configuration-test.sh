@@ -64,6 +64,39 @@ if [ "$(jq -r '.clients[0].attributes["pkce.code.challenge.method"]' "$REALM")" 
   fail "the forgejo client must require PKCE (S256)"
 fi
 
+echo "      - checking the CMS and the session service are declared here"
+# `--import-realm` applies only to a realm that does not yet exist, so a client
+# added by the seeder alone leaves a fresh import without a CMS or a session
+# service. The realm file is the source of truth; the seeder reconciles above it.
+for client in sites sites-sessions; do
+  if [ "$(jq -r --arg c "$client" '[.clients[] | select(.clientId == $c)] | length' "$REALM")" -ne 1 ]; then
+    fail "the realm must declare the $client client"
+  fi
+done
+if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.url"]' "$REALM")" != "https://kosmos.local/admin/auth/backchannel" ]; then
+  fail "the sites client must declare its back-channel logout URL, or signing out elsewhere leaves the CMS session open"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.session.required"]' "$REALM")" != "true" ]; then
+  fail "the sites client must require a session id in the logout token"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .redirectUris | map(select(endswith("/login/callback"))) | length' "$REALM")" -eq 0 ]; then
+  fail "the sites client serves the portal's sign-in too, so it needs the portal callback"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "sites-sessions") | .serviceAccountsEnabled' "$REALM")" != "true" ]; then
+  fail "the sessions client must be a service account: it is the only credential that can end a provider session"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "sites-sessions") | .standardFlowEnabled' "$REALM")" != "false" ]; then
+  fail "the sessions client must not sign a person in"
+fi
+# A placeholder the render substitutes is fine; a real secret in a committed file
+# is not, and a client with no secret at all is how Keycloak is asked to mint one.
+if [ "$(jq -r '[.clients[] | select(.clientId == "sites" or .clientId == "sites-sessions") | select(.secret != null)] | length' "$REALM")" -ne 0 ]; then
+  fail "the committed realm must carry no secret for the CMS or session clients — Keycloak mints one at import"
+fi
+if [ "$(jq -r '[.clients[] | select(.clientId == "signup")] | length' "$REALM")" -ne 0 ]; then
+  fail "there is no signup client: nothing creates one and nothing reads one"
+fi
+
 echo "      - checking the groups client scope is declared and requested"
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups")] | length' "$REALM")" -ne 1 ]; then
   fail "the realm must declare a groups client scope"
