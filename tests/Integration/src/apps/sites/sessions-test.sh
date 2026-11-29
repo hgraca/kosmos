@@ -73,8 +73,14 @@ fi
 if ! grep -Fq "frame.src = '/sso/signout'" "$HEADER"; then
     fail "the proxies' sessions end in the front-channel frame"
 fi
-if ! grep -Fq "window.location.assign('/logout')" "$HEADER"; then
-    fail "a request that cannot end the provider session must leave through the page"
+if grep -Fq "window.location.assign('/logout')" "$HEADER"; then
+    fail "a GET to /logout ends nothing, so the page must not ask for one"
+fi
+if ! grep -Fq "answer.logout_url" "$HEADER"; then
+    fail "a refusal must follow the URL the server named"
+fi
+if ! grep -Fq "show(true)" "$HEADER"; then
+    fail "a refusal must leave the sign-out control visible"
 fi
 
 echo "      - checking the service holds the narrow credential alone"

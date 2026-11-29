@@ -80,11 +80,20 @@ import { ThemePicker } from '../ThemePicker';
       signingOut = true;
       try {
         const response = await fetch('/logout', { method: 'POST' });
-        if (!response.ok) throw new Error(String(response.status));
+        if (!response.ok) {
+          // The provider still holds the session: follow the URL the server named
+          // rather than asking our own /logout again, which a GET no longer ends.
+          const answer = await response.json().catch(() => ({}));
+          if (answer.logout_url) {
+            window.location.assign(answer.logout_url);
+            return;
+          }
+          throw new Error(String(response.status));
+        }
       } catch {
-        // The provider still holds the session: leaving through the page is the
-        // only way left to end it safely.
-        window.location.assign('/logout');
+        // Nothing to follow and nothing ended: the button shows the person that
+        // the session is still open rather than pretending otherwise.
+        show(true);
         return;
       } finally {
         signingOut = false;
