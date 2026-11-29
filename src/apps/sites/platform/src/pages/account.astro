@@ -24,7 +24,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
       </h1>
 
       <p data-message class="mt-2 max-w-prose text-foreground-muted">
-        Two addresses, one you sign in with, and everything they own here.
+        Two addresses: the one you sign in with, and one where a password reset reaches you.
       </p>
 
       <Notice class="mt-6" tone="info" data-anonymous hidden></Notice>
@@ -58,7 +58,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
             </form>
           </dd>
         </div>
-        <Notice tone="info" data-recovery-note hidden></Notice>
+        <dd class="mt-2"><Notice tone="info" data-recovery-note hidden></Notice></dd>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
           <dd><Link variant="inline" data-site href="/">—</Link></dd>
