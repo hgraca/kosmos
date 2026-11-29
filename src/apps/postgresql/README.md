@@ -34,3 +34,28 @@ NetworkPolicy admits only `keycloak` and `forgejo` pods on port 5432.
 
 A single `manual`-class hostPath volume at
 `${KOSMOS_PROJECT_ROOT}/storage/databases/postgresql`, 10Gi.
+
+## The connection is not encrypted, and that is a recorded risk
+
+Keycloak and Forgejo both reach this server over plain TCP on the cluster's pod
+network, and Forgejo carries `SSL_MODE = disable` for it. The only boundary
+protecting the traffic is `k8s/network-policy.yaml`, which admits port 5432 from
+those two workloads and nothing else.
+
+Accepted 2026-11-29, and it ends at the first of these:
+
+- **A cluster with more than one node**, or any environment other than a
+  developer's own. A pod network on one node is a memory copy; across nodes it is
+  a network, and the NetworkPolicy no longer describes who can read the packets.
+- **The production split** (`memory/active/project.md`, "Tenancy"), where user and
+  organisation workloads move to a separate cluster — that cluster needs TLS from
+  the start, not a retrofit.
+- **Any client outside this namespace.** Nothing outside `kosmos` may connect
+  today, and a second consumer would be a second reason to encrypt rather than
+  widen the policy.
+
+The ending action is the same for all three: a CA in the cluster, `ssl: on` here,
+`sslmode=verify-full` in Forgejo's `app.ini` and `KC_DB_URL`'s `sslmode` in
+Keycloak's Deployment. `tests/Integration/src/apps/postgresql/manifest-configuration-test.sh`
+asserts the plaintext setting, so switching it is a visible change rather than a
+silent one.
