@@ -106,8 +106,8 @@ named after the address, created with `O_EXCL`:
 - **the outcome is on the request**, so the waiting page shows *created* or
   *failed* — never a quietly substituted address. A failure is a failure.
 
-The seeder creates the account, splits the display name into the two the profile
-asks for, joins `kosmos-users`, and marks the request. Everything the account owns
+The seeder creates the account: the name's first word is the given name and the
+rest the surname, empty when the name is one word. It joins `kosmos-users`, and marks the request. Everything the account owns
 then follows from the realm in the same run: a Forgejo account, `<local-part>-org`,
 a `site` repository, an ingress rule, a `sites-sync` entry and a bucket. The site
 itself appears when the sync loop builds it, so the page says "within a minute"
