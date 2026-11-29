@@ -434,5 +434,5 @@ endif
 .run-app-script:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	if [ -z "$(SCRIPT)" ]; then printf "SCRIPT is required\n"; exit 1; fi
-	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" "$$script"; fi
+	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" "$$script"; fi
 	true
