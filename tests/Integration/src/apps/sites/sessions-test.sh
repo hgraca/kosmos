@@ -50,6 +50,19 @@ if ! grep -Fq "email: session.email" "$SERVER"; then
     fail "the portal session must report the realm's email attribute"
 fi
 
+echo "      - checking the recovery address is written, not the login"
+# The attribute a member owns is `email`. The address Kosmos issued is the
+# username, and nothing here may write it.
+if ! grep -Fq '\/accounts\/' "$SESSIONS"; then
+    fail "the service must serve the account attribute the portal writes"
+fi
+if ! grep -Fq '${ADMIN}/users/' "$SESSIONS"; then
+    fail "the address must be written through the admin API"
+fi
+if ! grep -Fq 'JSON.stringify({ email })' "$SESSIONS"; then
+    fail "only the email attribute may be written"
+fi
+
 echo "      - checking the page never leaves, and never opens a window"
 if ! grep -Fq "fetch('/logout', { method: 'POST' })" "$HEADER"; then
     fail "the header must sign out with a request"

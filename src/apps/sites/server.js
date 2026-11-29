@@ -65,7 +65,14 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 // their browser: the portal holds these and the provider only accepts the portal.
 // Signing up writes a request onto the volume this pod shares with the seeder;
 // the portal holds no identity-provider credential at all.
-const { validateSignup, suggestEmail, queueSignup, statusOf, held } = require('./signup');
+const {
+  validateSignup,
+  recoveryProblem,
+  suggestEmail,
+  queueSignup,
+  statusOf,
+  held,
+} = require('./signup');
 const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
@@ -740,6 +747,45 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     sendJSON(res, 200, { signedIn: true, user: session.login, email: session.email || '' });
+    return;
+  }
+
+  // ── the person's own address ───────────────────────────────────────────────
+  // The session proves who is asking; the session service holds the credential
+  // that writes it. The address Kosmos issued is the username and is never set
+  // here, so a member can change where a reset reaches them and nothing else.
+  if (frontDoor && url.pathname === '/account/email' && req.method === 'POST') {
+    const { session } = sessionFor(req);
+    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const email = String((form && form.get('email')) || '').trim().toLowerCase();
+    if (recoveryProblem(email, SIGNUP_DOMAIN)) {
+      sendJSON(res, 400, { error: 'that address cannot be used for recovery' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }).catch(() => null);
+    if (!answer || !answer.ok) {
+      sendJSON(res, 502, { error: 'the address could not be changed' });
+      return;
+    }
+    sendJSON(res, 200, { email });
     return;
   }
 

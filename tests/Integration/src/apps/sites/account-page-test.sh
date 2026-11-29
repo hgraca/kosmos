@@ -63,6 +63,17 @@ for page in "$PAGE" "$DONE"; do
   fi
 done
 
+echo "      - checking the page can change the recovery address"
+if ! grep -Fq 'data-recovery-form' "$PAGE"; then
+  fail "the account page must offer a way to change the recovery address"
+fi
+if ! grep -Fq "'/account/email'" "$PAGE"; then
+  fail "the form must post to the portal, never to the provider"
+fi
+if ! grep -Fq "url.pathname === '/account/email'" src/apps/sites/server.js; then
+  fail "the portal must serve the route the form posts to"
+fi
+
 echo "      - checking the header leads to the account page"
 if ! grep -Fq 'href="/account"' "$HEADER"; then
   fail "the header must link to /account"
