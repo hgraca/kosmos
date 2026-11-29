@@ -78,9 +78,14 @@ running in this pod cannot touch an account. The account is made by
 | `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                       |
 | `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome                       |
 | `GET /account`                           | what the signed-in person owns: both addresses, the site, the repository and the editor |
+| `POST /account/email`                    | sets the recovery address, through the session service; never the address Kosmos issued |
 
 `/account` is a static page of the platform site, so whoever owns the session is
-who the page describes: it asks `GET /login/session` for `{signedIn, user, email}`
+who the page describes. The one attribute it may write is the person's own
+address: the page posts here, this server asks [the session service](#signing-out)
+with the credential only it holds, and that service writes the realm's `email`
+through the admin API. The address Kosmos issued is the username, and no route
+writes it. it asks `GET /login/session` for `{signedIn, user, email}`
 and renders nothing until the answer arrives. `user` is the realm **username**,
 which is the address Kosmos issued; `email` is the person's own recovery address —
 two different attributes, shown as two rows, and the page never derives one from

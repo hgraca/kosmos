@@ -1,8 +1,10 @@
-// Ends a session at the identity provider, on behalf of the portal.
+// Ends a session at the identity provider, on behalf of the portal, and writes
+// the one account attribute the portal owns.
 //
-// The portal must do this without the browser, so it holds one narrow credential:
-// this service, and nothing else in the cluster, can delete a realm session. It
-// runs no user code and serves nothing public.
+// The portal must do both without holding a provider credential itself, so it
+// holds one narrow credential instead: this service, and nothing else in the
+// cluster, can delete a realm session or set a person's recovery address. It runs
+// no user code and serves nothing public.
 const crypto = require('node:crypto');
 const http = require('node:http');
 
@@ -55,7 +57,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   const session = /^\/sessions\/([^/]+)$/.exec(url.pathname);
-  if (!session) {
+  const account = /^\/accounts\/([^/]+)\/email$/.exec(url.pathname);
+  if (!session && !account) {
     send(res, 404, { error: 'not found' });
     return;
   }
@@ -64,6 +67,49 @@ const server = http.createServer(async (req, res) => {
   if (!TOKEN || offered.length !== TOKEN.length ||
       !crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(TOKEN))) {
     send(res, 401, { error: 'not allowed' });
+    return;
+  }
+
+  // ── the recovery address ───────────────────────────────────────────────────
+  // One attribute, on the account the portal already knows: the address Kosmos
+  // issued is the username and is never written here.
+  if (account) {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    let body;
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    } catch {
+      send(res, 400, { error: 'the body is not json' });
+      return;
+    }
+    const email = String((body && body.email) || '').trim();
+    if (!email || email.length > 254) {
+      send(res, 400, { error: 'an address is required' });
+      return;
+    }
+    try {
+      const token = await adminToken();
+      const changed = await fetch(`${ADMIN}/users/${encodeURIComponent(account[1])}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (!changed.ok) {
+        console.error(`[sessions] the provider answered ${changed.status} for an email change`);
+        send(res, 502, { error: 'the provider refused' });
+        return;
+      }
+      console.log('[sessions] changed a recovery address');
+      send(res, 204);
+    } catch (error) {
+      console.error(`[sessions] ${error.message}`);
+      send(res, 502, { error: 'the provider is unreachable' });
+    }
     return;
   }
 

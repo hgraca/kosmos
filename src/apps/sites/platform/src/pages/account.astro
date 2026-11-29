@@ -6,6 +6,8 @@ import { Notice } from '@design-system/components/molecules/Notice';
 import { Card } from '@design-system/components/atoms/Card';
 import { Code } from '@design-system/components/atoms/Code';
 import { Link } from '@design-system/components/atoms/Link';
+import { Button } from '@design-system/components/atoms/Button';
+import { TextField } from '@design-system/components/atoms/TextField';
 
 // From the session, never the browser.
 // Blank until the server answers.
@@ -22,7 +24,7 @@ import { Link } from '@design-system/components/atoms/Link';
       </h1>
 
       <p data-message class="mt-2 max-w-prose text-foreground-muted">
-        One address holds everything you own here.
+        Two addresses, one you sign in with, and everything they own here.
       </p>
 
       <Notice class="mt-6" tone="info" data-anonymous hidden></Notice>
@@ -36,6 +38,27 @@ import { Link } from '@design-system/components/atoms/Link';
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your recovery address</dt>
           <dd><Code data-recovery>—</Code></dd>
         </div>
+        <div class="border-t border-border pt-3">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Change it</dt>
+          <dd class="mt-2">
+            <form data-recovery-form class="flex flex-wrap items-end gap-2">
+              <div class="w-full max-w-[22rem]">
+                <TextField
+                  id="recovery-new"
+                  name="email"
+                  type="email"
+                  label="New recovery address"
+                  autocomplete="email"
+                  required
+                  maxlength={254}
+                  placeholder="you@example.com"
+                />
+              </div>
+              <Button type="submit" variant="small">Save</Button>
+            </form>
+          </dd>
+        </div>
+        <Notice tone="info" data-recovery-note hidden></Notice>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
           <dd><Link variant="inline" data-site href="/">—</Link></dd>
@@ -138,6 +161,38 @@ import { Link } from '@design-system/components/atoms/Link';
       if (event.origin !== window.location.origin) return;
       if (event.data && event.data.type === 'kosmos-signed-in') refresh();
     });
+    // The recovery address is the one attribute a member owns: the service holds
+    // the credential, so the page only says where to send it.
+    const note = q('[data-recovery-note]') as HTMLElement | null;
+    const form = q('[data-recovery-form]') as HTMLFormElement | null;
+    const say = (message: string) => {
+      if (!note) return;
+      note.textContent = message;
+      note.hidden = false;
+    };
+
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const address = String(new FormData(form).get('email') || '').trim();
+      try {
+        const response = await fetch('/account/email', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ email: address }).toString(),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          say(body.error || 'That address could not be saved.');
+          return;
+        }
+        form.reset();
+        say('Saved. A password reset now reaches that address.');
+        await refresh();
+      } catch {
+        say('Your account could not be reached just now. Try again.');
+      }
+    });
+
     // Signing out empties the panel at once, and voids any answer still in
     // flight: whoever uses this browser next must not see who was here.
     window.addEventListener('kosmos-signed-out', () => {

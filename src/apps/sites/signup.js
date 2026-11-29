@@ -116,6 +116,16 @@ function suggestEmail(name, domain, held) {
  * @param {{name?: string, email?: string, password?: string}} input
  * @param {string} domain
  */
+// The person's own address, where a password reset is sent. It has to be one a
+// mail server will accept, and it cannot be one of ours: the address Kosmos
+// issues is the login, and mailing it would be mailing ourselves.
+function recoveryProblem(recovery, domain) {
+  const address = String(recovery || '').trim().toLowerCase();
+  if (!EMAIL.test(address) || address.length > 254) return 'recovery';
+  if (address.endsWith(`@${domain}`)) return 'recovery';
+  return '';
+}
+
 function validateSignup(input, domain) {
   const name = String(input.name || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
@@ -125,11 +135,7 @@ function validateSignup(input, domain) {
   if (!name || name.length > NAME_MAX) return { error: 'name' };
   if (!EMAIL.test(email) || email.length > 254) return { error: 'email' };
 
-  // The person's own address, where a password reset is sent. It has to be a real
-  // address, and it cannot be one of ours: the address Kosmos issues is the login,
-  // and mailing it would be mailing ourselves.
-  if (!EMAIL.test(recovery) || recovery.length > 254) return { error: 'recovery' };
-  if (recovery.endsWith(`@${domain}`)) return { error: 'recovery' };
+  if (recoveryProblem(recovery, domain)) return { error: 'recovery' };
 
   const at = email.lastIndexOf('@');
   const local = email.slice(0, at);
@@ -249,6 +255,7 @@ function queueSignup(dir, key, values) {
 
 module.exports = {
   validateSignup,
+  recoveryProblem,
   suggestEmail,
   queueSignup,
   statusOf,
