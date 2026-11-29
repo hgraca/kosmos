@@ -279,7 +279,12 @@ const ADMIN_API_ROUTES = Object.freeze([
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/blobs\/[^/]+$/ },
   // `.+` would admit `../../admin/users`, which fetch normalises away.
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/trees\/(?!.*\.\.)[^/]+(?:\/[^/]+)*$/ },
-  { method: 'POST', pattern: /^repos\/[^/]+\/[^/]+\/contents$/ },
+  // The batch write, and the per-file write/read/delete the editor also makes:
+  // a path segment after `contents/` is what tells them apart.
+  { method: 'POST', pattern: /^repos\/[^/]+\/[^/]+\/contents(?:\/[^/]+)*$/ },
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/contents(?:\/[^/]+)+$/ },
+  { method: 'PUT', pattern: /^repos\/[^/]+\/[^/]+\/contents(?:\/[^/]+)+$/ },
+  { method: 'DELETE', pattern: /^repos\/[^/]+\/[^/]+\/contents(?:\/[^/]+)+$/ },
 ]);
 
 // `log` exists to re-derive the table on a developer's own cluster. Elsewhere

@@ -303,7 +303,7 @@ users_json="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak --
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,enabled --format json 2>/dev/null
+    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,enabled,serviceAccountClientId --format json 2>/dev/null
 ' | tail -n +1)"
 
 if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
@@ -312,8 +312,10 @@ fi
 
 # A login is an address; its local part becomes a forge username, a hostname, a
 # Secret name, a file path and a shell argument downstream. Only a name that is
-# all of those may proceed — whichever path created the account.
-valid_users="$(jq -c '[.[] | select(.enabled != false)
+# all of those may proceed — whichever path created the account. A service account
+# is excluded by what it is: `service-account-sites-sessions` passes the pattern,
+# and nothing should give it a forge account or a site.
+valid_users="$(jq -c '[.[] | select(.serviceAccountClientId == null) | select(.enabled != false)
     | select((.username | split("@")[0]) | test("^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$"))]' <<<"${users_json}")"
 dropped="$(jq -r --argjson kept "${valid_users}" 'length - ($kept | length)' <<<"${users_json}")"
 if [ "${dropped}" -gt 0 ]; then
