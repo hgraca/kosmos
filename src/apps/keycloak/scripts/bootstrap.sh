@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Points the kosmos realm at the Kosmos login theme, and restarts Keycloak when
-# the theme files change.
+# Points the kosmos realm at the Kosmos login theme and its environment-dependent
+# attributes, and restarts Keycloak when the theme files change.
 #
 # The realm import only runs for a realm that does not exist yet, so an existing
 # realm keeps whatever theme it had: the pointer has to be set through the admin
@@ -45,14 +45,31 @@ fi
 
 # kcadm authenticates with the bootstrap admin the container already holds, and
 # keeps its session under /tmp so the read-only paths stay untouched.
+#
+# The realm attributes come from the same helper the template render uses: the
+# import only runs for a realm that does not exist yet, so an existing realm
+# keeps whatever it had and a fresh one must not disagree with it.
+# shellcheck source=src/apps/keycloak/scripts/realm-attributes.sh
+. src/apps/keycloak/scripts/realm-attributes.sh
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
     export HOME=/tmp
-    /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
+    K=/opt/keycloak/bin/kcadm.sh
+    "$K" config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    /opt/keycloak/bin/kcadm.sh update realms/kosmos -s loginTheme=kosmos -s accountTheme=kosmos >/dev/null 2>&1 ||
-        { echo "cannot point the kosmos realm at the kosmos themes" >&2; exit 1; }
-' || fail "could not set the realm login theme"
+    "$K" update realms/kosmos \
+        -s loginTheme=kosmos -s accountTheme=kosmos \
+        -s bruteForceProtected="$1" \
+        -s resetPasswordAllowed="$2" \
+        -s passwordPolicy="$3" >/dev/null 2>&1 ||
+        { echo "cannot set the kosmos realm attributes" >&2; exit 1; }
+    # Written even when there is no transport: an empty object clears the one a
+    # realm already had, or a moved environment keeps sending to a dead host.
+    "$K" update realms/kosmos -s smtpServer="$4" >/dev/null 2>&1 ||
+        { echo "cannot set the kosmos realm's mail transport" >&2; exit 1; }
+' bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" ||
+    fail "could not set the realm attributes"
 
 
 echo "Kosmos themes in place"

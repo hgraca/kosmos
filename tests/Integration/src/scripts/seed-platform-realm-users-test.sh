@@ -13,7 +13,9 @@ fail() {
 echo "    - validating the realm-user reconciliation contract"
 
 SEED="src/scripts/seed-platform.sh"
-RENDER="src/apps/keycloak/scripts/set-config.sh"
+# The jq render lives in render-realm.sh, which set-config.sh calls: the
+# placeholders are injected there, not where the ConfigMap is applied.
+RENDER="src/apps/keycloak/scripts/render-realm.sh"
 TEMPLATE="src/apps/keycloak/config/kosmos-realm.json"
 
 for f in "$SEED" "$RENDER" "$TEMPLATE"; do

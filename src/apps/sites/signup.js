@@ -32,7 +32,8 @@ const RESERVED_HOSTS = new Set([
 ]);
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PASSWORD_MIN = 8;
+// The realm carries the same floor (realm-attributes.sh); the two must agree.
+const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 200;
 const NAME_MAX = 80;
 const SUFFIX_LIMIT = 50;

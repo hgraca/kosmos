@@ -45,9 +45,12 @@ the provisioner are separate concerns, and only the provisioner holds credential
 
 ## Not in scope
 
-Email verification, captcha, rate limiting and password reset: Keycloak has no
-SMTP here, and Mailpit is a development-only app. Before any deployment that is
-not a development cluster, the sign-up route needs those.
+Email verification, captcha and rate limiting: every account is created with
+`emailVerified: true`, and nothing throttles the sign-up route itself. Keycloak
+does have a transport in development — the realm points at Mailpit, which is what
+makes the password-reset link work there — but Mailpit runs only on a
+developer's own machine, so no shared environment can send anything yet. Before
+any deployment that is not a development cluster, the sign-up route needs those three.
 
 ## Troubleshooting
 
