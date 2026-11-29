@@ -139,6 +139,18 @@ fi
 if ! grep -Fq 'SIGNUP_GROUP' "$SEED"; then
   fail "a created account must join the members group"
 fi
+if grep -Fq 'rest="$first"' "$SEED"; then
+  fail "the seeder must leave the surname empty, never repeat a single name into it"
+fi
+if ! grep -Fq 'read -r first rest' "$SEED"; then
+  fail "the seeder must split the display name on any whitespace, as the portal does"
+fi
+if ! grep -Fq "tr -s '[:space:]' ' '" "$SEED"; then
+  fail "the seeder must flatten a name's whitespace before splitting it"
+fi
+if ! grep -Fq 'profile+=(-s lastName="$rest")' "$SEED"; then
+  fail "the seeder must send the surname only when the name carries one"
+fi
 
 echo "      - checking the portal may offer only what the realm told it"
 if ! grep -Fq 'directory.json' "$SEED" && ! grep -Fq 'directory.json' "$SIGNUP"; then
