@@ -27,6 +27,10 @@ git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || fail "not a branch na
 . "${SCRIPT_DIR}/qa/slug.sh"
 SLUG="$(qa_slug "$BRANCH")"
 [ -n "$SLUG" ] || fail "the branch name yields no hostname: ${BRANCH}"
+if qa_reserved_slug "$SLUG"; then
+    fail "${SLUG}.kosmos.local is a host the platform already serves — QA this branch
+under a name that does not collide (a branch called qa/${SLUG}-<something>)"
+fi
 NAMESPACE="qa-${SLUG}"
 HOST="${SLUG}.kosmos.local"
 REF="qa-${SLUG}"
