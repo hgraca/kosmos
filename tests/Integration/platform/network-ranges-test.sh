@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The cluster's address ranges, named once. A NetworkPolicy has to state them, and
+# a k3s or k3d change moves them without touching any manifest that hardcodes one.
+
+set -euo pipefail
+
+fail() {
+  echo "NETWORK RANGES TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the cluster range declarations"
+
+MAKEFILE="Makefile"
+POLICY="src/apps/traefik/k8s/network-policy.yaml"
+
+for f in "$MAKEFILE" "$POLICY"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+
+echo "      - checking each range is declared once, with a default"
+for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+  if ! grep -Eq "^${var} \?= [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$" "$MAKEFILE"; then
+    fail "$var must be declared in Makefile as a ?= default with a CIDR value"
+  fi
+done
+
+echo "      - checking the manifest pipeline passes all of them to envsubst"
+for var in KOSMOS_PROJECT_ROOT KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+  if ! grep -Fq "\$\$${var}" "$MAKEFILE"; then
+    fail "envsubst's name list must name $var — a Make variable is not in the child's environment otherwise"
+  fi
+  if ! grep -Fq "${var}=\"\$(${var})\"" "$MAKEFILE"; then
+    fail "$var must be passed inline to the manifest pipeline, or it expands to nothing"
+  fi
+done
+
+echo "      - checking the edge range contains the k3d subnet"
+subnet="$(grep -E '^K3D_SUBNET \?= ' "$MAKEFILE" | head -1 | sed 's/.*= //')"
+edge="$(grep -E '^KOSMOS_EDGE_CIDR \?= ' "$MAKEFILE" | head -1 | sed 's/.*= //')"
+[ -n "$subnet" ] || fail "K3D_SUBNET must be declared"
+[ -n "$edge" ] || fail "KOSMOS_EDGE_CIDR must be declared"
+if ! python3 - "$subnet" "$edge" <<'PY'
+import ipaddress, sys
+subnet, edge = (ipaddress.ip_network(value) for value in sys.argv[1:3])
+sys.exit(0 if subnet.subnet_of(edge) else 1)
+PY
+then
+  fail "K3D_SUBNET ($subnet) must sit inside KOSMOS_EDGE_CIDR ($edge)"
+fi
+
+echo "      - checking the rendered policy has no empty or unexpanded range"
+rendered="$(
+  KOSMOS_PROJECT_ROOT="$PWD" \
+  KOSMOS_CLUSTER_CIDR="10.42.0.0/16" \
+  KOSMOS_SERVICE_CIDR="10.43.0.0/16" \
+  KOSMOS_NODE_CIDR="172.31.0.0/16" \
+  KOSMOS_EDGE_CIDR="198.18.0.0/15" \
+  envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR' < "$POLICY"
+)"
+if grep -Fq 'cidr: ""' <<<"$rendered"; then
+  fail "a range expanded to nothing — the variable is not reaching envsubst"
+fi
+if grep -Fq '$' <<<"$rendered"; then
+  fail "a placeholder survived rendering; the API server would reject the manifest"
+fi
+
+echo "      - checking the traefik manifests carry no literal range"
+# This scan is scoped to traefik because it owns the first policy this story
+# writes; the rest of the tree still carries pre-existing literals.
+if grep -rEn '(10\.42\.|10\.43\.|172\.31\.|198\.18\.)' src/apps/traefik/k8s/ >/dev/null 2>&1; then
+  fail "a traefik manifest carries a literal cluster range; use the declared variables"
+fi
+
+echo "    - cluster range declarations are valid"

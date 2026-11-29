@@ -46,6 +46,13 @@ K3D_API_PORT ?= 6443
 # so it collides with nothing in practice; override it if it ever does.
 K3D_SUBNET ?= 198.18.0.0/16
 
+# The cluster's address ranges, named once because a NetworkPolicy has to state
+# them and a k3s or k3d change moves them silently.
+KOSMOS_CLUSTER_CIDR ?= 10.42.0.0/16
+KOSMOS_SERVICE_CIDR ?= 10.43.0.0/16
+KOSMOS_NODE_CIDR ?= 172.31.0.0/16
+KOSMOS_EDGE_CIDR ?= 198.18.0.0/15
+
 reset: purge up test creds
 
 up:
@@ -284,7 +291,7 @@ reset-credentials:
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" envsubst '$$KOSMOS_PROJECT_ROOT' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
