@@ -1,0 +1,151 @@
+---
+import '../styles/app.css';
+import { Container } from '@design-system/components/atoms/Container';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Card } from '@design-system/components/atoms/Card';
+import { Code } from '@design-system/components/atoms/Code';
+import { Link } from '@design-system/components/atoms/Link';
+
+// From the session, never the browser.
+// Blank until the server answers.
+---
+
+<BaseLayoutWithHeader
+  title="Your account — Kosmos"
+  description="Your Kosmos address, the site it serves and the git repository behind it."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-3xl" data-account-page>
+      <h1 data-title class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">
+        Your account
+      </h1>
+
+      <p data-message class="mt-2 max-w-prose text-foreground-muted">
+        One address holds everything you own here.
+      </p>
+
+      <Notice class="mt-6" tone="info" data-anonymous hidden></Notice>
+
+      <Card as="dl" data-account-panel hidden class="mt-8 grid gap-3 p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your Kosmos address</dt>
+          <dd><Code data-address>—</Code></dd>
+        </div>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your recovery address</dt>
+          <dd><Code data-recovery>—</Code></dd>
+        </div>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
+          <dd><Link variant="inline" data-site href="/">—</Link></dd>
+        </div>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your git</dt>
+          <dd><Link variant="inline" data-git href="https://git.kosmos.local/">—</Link></dd>
+        </div>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your editor</dt>
+          <dd><Link variant="inline" data-admin href="/">—</Link></dd>
+        </div>
+      </Card>
+    </div>
+  </Container>
+
+  <script>
+    import { hostnameOf, isHostname } from '../lib/hostname.mjs';
+
+    // Everything is looked up inside this page's own root: the header carries data
+    // hooks of its own, and a document-wide query would find those first.
+    const page = document.querySelector('[data-account-page]');
+    const q = (selector: string) => (page ? page.querySelector(selector) : null);
+
+    const anonymous = q('[data-anonymous]') as HTMLElement | null;
+    const panel = q('[data-account-panel]') as HTMLElement | null;
+
+    // Two addresses, two attributes: the realm's username is the address Kosmos
+    // issued and the login; `email` is the person's own, where a reset mail goes.
+    const fill = (login: string, recovery: string) => {
+      const at = login.lastIndexOf('@');
+      const local = at === -1 ? login : login.slice(0, at);
+      // A login whose local part reduces to no usable label gets no links.
+      const slug = hostnameOf(local);
+      const usable = isHostname(slug);
+
+      const address = q('[data-address]');
+      const own = q('[data-recovery]');
+      const site = q('[data-site]') as HTMLAnchorElement | null;
+      const git = q('[data-git]') as HTMLAnchorElement | null;
+      const admin = q('[data-admin]') as HTMLAnchorElement | null;
+
+      if (address) address.textContent = login;
+      if (own) own.textContent = recovery || 'not set';
+      if (site && usable) {
+        site.textContent = `${slug}.kosmos.local`;
+        site.href = `https://${slug}.kosmos.local/`;
+      }
+      if (git) {
+        git.textContent = `git.kosmos.local/${local}/site`;
+        git.href = `https://git.kosmos.local/${encodeURIComponent(local)}/site`;
+      }
+      if (admin && usable) {
+        admin.textContent = 'Open your site’s editor';
+        admin.href = `https://${slug}.kosmos.local/admin/`;
+      }
+    };
+
+    // One visible state at a time: the notice when there is something to say, the
+    // panel when there is an account to show.
+    const offer = (message: string | null) => {
+      if (!anonymous || !panel) return;
+      anonymous.textContent = message || '';
+      anonymous.hidden = !message;
+      panel.hidden = Boolean(message);
+    };
+
+    const show = (session: { user?: string; email?: string } | null) => {
+      // The address is what the person signed in with and what the realm holds as
+      // their email; the login is the account's own name, which is not an
+      // address when the realm named the account after its local part.
+      const login = (session && session.user) || '';
+      if (!login) {
+        offer('Sign in to see your account.');
+        return;
+      }
+      fill(login, (session && session.email) || '');
+      offer(null);
+    };
+
+    // Each ask outranks the one before it: a slow answer must never repaint a
+    // page whose session has already ended.
+    let ask = 0;
+    const refresh = async () => {
+      const mine = ++ask;
+      try {
+        const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
+        const session = await response.json();
+        if (mine !== ask) return;
+        show(session.signedIn ? session : null);
+      } catch {
+        if (mine !== ask) return;
+        // A failure is not a signed-out visitor, and saying so would hide it.
+        offer('Your account could not be loaded just now. Try again.');
+      }
+    };
+
+    // The header signs in through a popup and out in place; this page needs both.
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+    });
+    // Signing out empties the panel at once, and voids any answer still in
+    // flight: whoever uses this browser next must not see who was here.
+    window.addEventListener('kosmos-signed-out', () => {
+      ask += 1;
+      offer('Sign in to see your account.');
+      refresh();
+    });
+
+    refresh();
+  </script>
+</BaseLayoutWithHeader>

@@ -1,0 +1,12 @@
+---
+// An address or a hostname set as literal text: a value, not part of the sentence
+// around it, and never broken across a line mid-token.
+interface Props {
+  class?: string;
+  [key: string]: unknown;
+}
+
+const { class: className, ...rest } = Astro.props;
+---
+
+<code class:list={['rounded bg-surface px-1.5 py-0.5 text-foreground', className]} {...rest}><slot /></code>

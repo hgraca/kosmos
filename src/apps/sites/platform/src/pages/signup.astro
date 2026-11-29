@@ -5,6 +5,7 @@ import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLa
 import { Button } from '@design-system/components/atoms/Button';
 import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
+import { Code } from '@design-system/components/atoms/Code';
 import { PasswordField } from '@design-system/components/molecules/PasswordField';
 
 // The form is static; the portal decides. Everything here is a courtesy so the
@@ -52,9 +53,7 @@ const suffix =
         <Fragment slot="suffix"><span class={suffix}>@kosmos.local</span></Fragment>
         <p class="mt-1 text-xs text-foreground-muted">
           Your site will be at
-          <code data-address class="rounded bg-surface px-1.5 py-0.5 text-foreground"
-            >your-name.kosmos.local</code
-          >
+          <Code data-address>your-name.kosmos.local</Code>
         </p>
       </TextField>
 

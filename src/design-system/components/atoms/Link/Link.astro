@@ -3,7 +3,7 @@
 // page of reach does not read as a page of headings.
 interface Props {
   href: string;
-  variant?: 'quiet' | 'nav';
+  variant?: 'quiet' | 'nav' | 'inline';
   [key: string]: unknown;
 }
 
@@ -13,6 +13,8 @@ const classes = {
   quiet:
     'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground',
   nav: 'font-mono text-xs uppercase tracking-widest text-foreground-muted transition-colors hover:text-foreground',
+  // A link inside running text, where the paragraph decides the rest.
+  inline: 'text-primary underline-offset-4 hover:underline',
 }[variant];
 ---
 
