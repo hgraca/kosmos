@@ -59,6 +59,14 @@ import { TextField } from '@design-system/components/atoms/TextField';
           </dd>
         </div>
         <dd class="mt-2"><Notice tone="info" data-recovery-note hidden></Notice></dd>
+        <div class="border-t border-border pt-3">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Second factor</dt>
+          <dd class="mt-2 flex flex-wrap items-center gap-2">
+            <p class="text-sm text-foreground-muted">A six-digit code at sign-in, from an app on your phone.</p>
+            <Button type="button" variant="small" data-second-factor>Set it up</Button>
+          </dd>
+        </div>
+        <dd class="mt-2"><Notice tone="info" data-second-factor-note hidden></Notice></dd>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
           <dd><Link variant="inline" data-site href="/">—</Link></dd>
@@ -193,9 +201,29 @@ import { TextField } from '@design-system/components/atoms/TextField';
       }
     });
 
+    const secondNote = q('[data-second-factor-note]') as HTMLElement | null;
+    const secondButton = q('[data-second-factor]') as HTMLButtonElement | null;
+    const saySecond = (message: string) => {
+      if (!secondNote) return;
+      secondNote.textContent = message;
+      secondNote.hidden = false;
+    };
+    secondButton?.addEventListener('click', async () => {
+      try {
+        const response = await fetch('/account/second-factor', { method: 'POST' });
+        if (!response.ok) {
+          saySecond('That could not be set up just now. Try again later.');
+          return;
+        }
+        secondButton.disabled = true;
+        saySecond('Ready. Sign out and back in: you will be asked for a code.');
+      } catch {
+        saySecond('Your account could not be reached just now. Try again.');
+      }
+    });
+
     // Signing out empties the panel at once, and voids any answer still in
-    // flight: whoever uses this browser next must not see who was here.
-    window.addEventListener('kosmos-signed-out', () => {
+    // flight: whoever uses this browser next must not see who was here.    window.addEventListener('kosmos-signed-out', () => {
       ask += 1;
       offer('Sign in to see your account.');
       refresh();

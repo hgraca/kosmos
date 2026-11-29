@@ -58,7 +58,8 @@ const server = http.createServer(async (req, res) => {
 
   const session = /^\/sessions\/([^/]+)$/.exec(url.pathname);
   const account = /^\/accounts\/([^/]+)\/email$/.exec(url.pathname);
-  if (!session && !account) {
+  const secondFactor = /^\/accounts\/([^/]+)\/second-factor$/.exec(url.pathname);
+  if (!session && !account && !secondFactor) {
     send(res, 404, { error: 'not found' });
     return;
   }
@@ -67,6 +68,36 @@ const server = http.createServer(async (req, res) => {
   if (!TOKEN || offered.length !== TOKEN.length ||
       !crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(TOKEN))) {
     send(res, 401, { error: 'not allowed' });
+    return;
+  }
+
+  // ── the second factor ──────────────────────────────────────────────────────
+  // This arms Keycloak's own enrolment page; it never sees or stores a TOTP
+  // secret. Setting an action that is already set is a no-op, so a second request
+  // is harmless.
+  if (secondFactor) {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    try {
+      const token = await adminToken();
+      const armed = await fetch(`${ADMIN}/users/${encodeURIComponent(secondFactor[1])}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ requiredActions: ['CONFIGURE_TOTP'] }),
+      });
+      if (!armed.ok) {
+        console.error(`[sessions] the provider answered ${armed.status} for a second factor`);
+        send(res, 502, { error: 'the provider refused' });
+        return;
+      }
+      console.log('[sessions] armed a second factor');
+      send(res, 204);
+    } catch (error) {
+      console.error(`[sessions] ${error.message}`);
+      send(res, 502, { error: 'the provider is unreachable' });
+    }
     return;
   }
 
