@@ -115,7 +115,7 @@ fi
 if ! grep -Fq 'function clearCookie' "$SERVER"; then
   fail "issuing and clearing the cookie must share one definition of its attributes"
 fi
-clears="$(grep -cF 'kosmos_cms=;' "$SERVER" || true)"
+clears="$(grep -cF '${CMS_COOKIE}=;' "$SERVER" || true)"
 if [ "$clears" -ne 1 ]; then
   fail "every clear must go through clearCookie, or its domain stops matching"
 fi

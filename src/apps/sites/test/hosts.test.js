@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { platformHosts, platformRef, platformScope } = require('../hosts');
+const { platformHosts, platformRef, platformScope, cookieName } = require('../hosts');
 
 test('no configured hosts means the shared instance: the bare domain and www', () => {
   assert.deepEqual([...platformHosts()], ['kosmos.local', 'www.kosmos.local']);
@@ -32,6 +32,16 @@ test('a branch instance scopes its session to its own host', () => {
     platformScope(platformHosts('feat-x.kosmos.local,www.feat-x.kosmos.local')),
     'feat-x.kosmos.local',
   );
+});
+
+test('the shared instance keeps the shared session cookie', () => {
+  assert.equal(cookieName(), 'kosmos_cms');
+  assert.equal(cookieName('HEAD'), 'kosmos_cms');
+});
+
+test('a branch instance keeps a session cookie of its own', () => {
+  assert.equal(cookieName('qa-feat-x'), 'kosmos_cms_qa_feat_x');
+  assert.notEqual(cookieName('qa-feat-x'), cookieName('HEAD'));
 });
 
 test('an empty ref follows the default branch', () => {
