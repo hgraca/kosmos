@@ -37,10 +37,19 @@ test('nothing that changes the repository’s own settings is admitted', () => {
   }
 });
 
-test('the write endpoint admits only the batch POST', () => {
-  assert.equal(isAdminApiRoute('PUT', `${REPO}/contents/x.md`), false);
-  assert.equal(isAdminApiRoute('DELETE', `${REPO}/contents/x.md`), false);
+test('the contents endpoint admits a batch and a single file, never a bare read', () => {
+  // The editor posts a batch, and also writes, reads and deletes one file at a
+  // time — the e2e write probe is exactly that shape.
+  assert.equal(isAdminApiRoute('POST', `${REPO}/contents`), true, 'the batch write');
+  assert.equal(isAdminApiRoute('PUT', `${REPO}/contents/x.md`), true);
+  assert.equal(isAdminApiRoute('DELETE', `${REPO}/contents/x.md`), true);
+  assert.equal(isAdminApiRoute('GET', `${REPO}/contents/x.md`), true);
+  assert.equal(isAdminApiRoute('PUT', `${REPO}/contents/x/y.md`), true, 'a nested path');
+  // A bare `contents` is a listing the CMS does not ask for, and it would let a
+  // caller enumerate the repository.
   assert.equal(isAdminApiRoute('GET', `${REPO}/contents`), false);
+  assert.equal(isAdminApiRoute('PUT', `${REPO}/contents`), false);
+  assert.equal(isAdminApiRoute('DELETE', `${REPO}/contents`), false);
 });
 
 test('a path that leaves the repository is not a route', () => {

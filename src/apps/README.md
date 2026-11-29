@@ -43,10 +43,16 @@ The tests mirror this folder under `tests/Integration/src/apps/<app>/`.
 
 ## Image references are pinned by digest
 
-Every third-party image names both a tag and a digest:
+Every third-party image a **running** workload uses names both a tag and a digest:
 `image: postgres:17.12@sha256:97fb5337…`. A tag can be repointed upstream without
 a commit here; a digest cannot, so a repointed `17.12` no longer silently changes
 what runs.
+
+One exception, and it is parked: `src/apps/openbao/k8s/helmchart.yaml` still names
+the undigested `v2.5.1` tag, because that tag does not resolve in the registry —
+which is one of the reasons the app carries a `DISABLED` marker. The exception is
+stated beside the tag and asserted by
+`tests/Integration/platform/pod-security-test.sh`, so it cannot become silent.
 
 `kosmos-sites:local` and `kosmos-seeder:local` keep their tag alone. They are
 built on this machine and pulled with `imagePullPolicy: Never`, so a digest would

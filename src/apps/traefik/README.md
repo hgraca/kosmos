@@ -82,7 +82,12 @@ HSTS from a year to a day, loosened the referrer policy, and dropped `object-src
 portal. `auth.kosmos.local` is therefore left alone, deliberately, and it already satisfies the
 policy on its own.
 
-No `X-Frame-Options` anywhere: single logout frames a sibling subdomain, and XFO compares origins,
-so `DENY` and `SAMEORIGIN` both refuse it. `frame-ancestors` is the only expression that allows one,
-which is why the portal's framing policy is a CSP. The forge keeps Forgejo's own `SAMEORIGIN` —
-adding `frame-ancestors` there would loosen it instead.
+The platform middleware sets no `X-Frame-Options` — it neither adds nor overrides one: single
+logout frames a sibling subdomain, and XFO compares origins, so `DENY` and `SAMEORIGIN` both refuse
+it. `frame-ancestors` is the only expression that allows one, which is why the portal's framing
+policy is a CSP rather than an XFO header.
+
+That is not the same as "no X-Frame-Options anywhere": Forgejo sends its own `SAMEORIGIN` and the
+middleware leaves it alone, which is why `git.kosmos.local` answers with both models' shapes. Adding
+`frame-ancestors` there would loosen Forgejo's policy to every Kosmos host, so it is deliberately
+left out of the forge's route.
