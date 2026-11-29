@@ -119,10 +119,17 @@ function suggestEmail(name, domain, held) {
 function validateSignup(input, domain) {
   const name = String(input.name || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
+  const recovery = String(input.recovery || '').trim().toLowerCase();
   const password = String(input.password || '');
 
   if (!name || name.length > NAME_MAX) return { error: 'name' };
   if (!EMAIL.test(email) || email.length > 254) return { error: 'email' };
+
+  // The person's own address, where a password reset is sent. It has to be a real
+  // address, and it cannot be one of ours: the address Kosmos issues is the login,
+  // and mailing it would be mailing ourselves.
+  if (!EMAIL.test(recovery) || recovery.length > 254) return { error: 'recovery' };
+  if (recovery.endsWith(`@${domain}`)) return { error: 'recovery' };
 
   const at = email.lastIndexOf('@');
   const local = email.slice(0, at);
@@ -137,7 +144,7 @@ function validateSignup(input, domain) {
     return { error: 'password' };
   }
 
-  return { values: { name, email, password } };
+  return { values: { name, email, password, recovery } };
 }
 
 // ── the volume shared with the seeder ────────────────────────────────────────
@@ -226,6 +233,7 @@ function queueSignup(dir, key, values) {
         status: 'creating',
         name: values.name,
         email: values.email,
+        recovery: values.recovery,
         secret: seal(key, values.password),
         at: new Date().toISOString(),
       }),

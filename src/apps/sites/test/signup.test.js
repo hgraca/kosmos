@@ -24,6 +24,7 @@ function valid(overrides = {}) {
   return {
     name: 'Ada Lovelace',
     email: 'ada.lovelace@kosmos.local',
+    recovery: 'ada@example.com',
     password: 'analytic-engine',
     ...overrides,
   };
@@ -103,6 +104,7 @@ test('a well-formed form is accepted', () => {
     values: {
       name: 'Ada Lovelace',
       email: 'ada.lovelace@kosmos.local',
+      recovery: 'ada@example.com',
       password: 'analytic-engine',
     },
   });
@@ -124,6 +126,20 @@ test('an address that would own another account organisation is refused', () => 
   assert.deepEqual(validateSignup(valid({ email: 'ada-org@kosmos.local' }), DOMAIN), {
     error: 'email',
   });
+});
+
+test('the recovery address is required, real, and not one of ours', () => {
+  // Nothing to send a reset to is a refusal, not a default.
+  assert.deepEqual(validateSignup(valid({ recovery: '' }), DOMAIN), { error: 'recovery' });
+  assert.deepEqual(validateSignup(valid({ recovery: undefined }), DOMAIN), { error: 'recovery' });
+  assert.deepEqual(validateSignup(valid({ recovery: 'not-an-address' }), DOMAIN), {
+    error: 'recovery',
+  });
+  // The address Kosmos issues is the login; mailing it would be mailing ourselves.
+  assert.deepEqual(validateSignup(valid({ recovery: 'other@kosmos.local' }), DOMAIN), {
+    error: 'recovery',
+  });
+  assert.deepEqual(validateSignup(valid({ recovery: 'ada@example.com' }), DOMAIN).values.recovery, 'ada@example.com');
 });
 
 test('a short password or a nameless form is refused', () => {

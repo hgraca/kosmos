@@ -45,11 +45,11 @@ if grep -Fq '<header' "$PAGE"; then
   fail "the page header is the design system's, not the page's"
 fi
 
-echo "      - checking the form asks for a name, an address and a password"
+echo "      - checking the form asks for a name, an address, a recovery address\n         and a password"
 if ! grep -Fq 'method="post" action="/signup"' "$PAGE"; then
   fail "the form must post to the portal"
 fi
-for field in name local password; do
+for field in name local recovery password; do
   if ! grep -Fq "name=\"$field\"" "$PAGE"; then
     fail "the form must ask for the $field"
   fi
