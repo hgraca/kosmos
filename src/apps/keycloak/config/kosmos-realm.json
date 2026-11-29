@@ -344,5 +344,6 @@
         ]
       }
     }
-  }
+  },
+  "ssoSessionIdleTimeout": 1800
 }

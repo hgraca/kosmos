@@ -136,6 +136,16 @@ if ! grep -Fq "render-realm.sh" "$CONFIG"; then
   fail "set-config.sh must render through render-realm.sh"
 fi
 
+echo "      - checking a second factor is available, never demanded"
+# The realm sets no default required action, so a member who has not enrolled
+# still signs in; enrolment is armed per person from /account.
+if [ "$(jq -r '.defaultRequiredActions // [] | length' "$REALM")" -ne 0 ]; then
+  fail "the realm must not require an action of everyone: a member who never enrolled still signs in"
+fi
+if [ "$(jq -r '.ssoSessionIdleTimeout' "$REALM")" != "1800" ]; then
+  fail "the idle timeout must be stated, not inherited: the proxy cookie is sized against it"
+fi
+
 echo "      - checking the committed template carries no environment-specific attribute"
 # A committed transport would point a deployment at a host it does not have.
 for attribute in smtpServer resetPasswordAllowed passwordPolicy bruteForceProtected; do
@@ -187,6 +197,22 @@ if [ "$(jq -r 'has("passwordPolicy")' "$local_realm")" != "false" ]; then
 fi
 if [ "$(jq -r '.users[0].credentials[0].value' "$local_realm")" != "kosmos-admin" ]; then
   fail "the local realm must keep the password-is-the-username rule"
+fi
+
+# The realm declares one administrator; `admin` is the master realm's and is not a
+# user here. What matters is that the realm's administrator takes the *realm*
+# administrator's address, not the master administrator's.
+if [ "$(jq -r '.users[0].email' "$local_realm")" != "kosmos-admin@kosmos.local" ]; then
+  fail "the platform administrator must take KEYCLOAK_REALM_ADMIN_EMAIL, not the master administrator's address"
+fi
+if [ "$(jq -r '[.users[] | select(.email == "admin@kosmos.local")] | length' "$local_realm")" -ne 0 ]; then
+  fail "no realm user may carry the master administrator's address"
+fi
+# The two addresses live in different realms, so only .env.dist can keep them
+# apart — and it is the file a new checkout copies.
+if [ "$(grep -E '^KEYCLOAK_ADMIN_EMAIL=' .env.dist | cut -d= -f2)" = \
+     "$(grep -E '^KEYCLOAK_REALM_ADMIN_EMAIL=' .env.dist | cut -d= -f2)" ]; then
+  fail ".env.dist must not give the master administrator and the platform administrator one address"
 fi
 
 # Production has no MTA, so the link is not offered and no transport is set.

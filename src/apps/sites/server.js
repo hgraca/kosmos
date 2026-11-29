@@ -1012,6 +1012,34 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Enrolling a second factor arms the provider's own page: the person is asked
+  // for a code at their next sign-in, and this repository never handles a secret.
+  if (frontDoor && url.pathname === '/account/second-factor' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/second-factor`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SESSIONS_TOKEN}` },
+    }).catch(() => null);
+    if (!answer || !answer.ok) {
+      sendJSON(res, 502, { error: 'the second factor could not be armed' });
+      return;
+    }
+    sendJSON(res, 200, { enrol: true });
+    return;
+  }
+
   // Signing out ends this session here and the provider's by id, so the browser
   // never visits the provider: no window, no navigation, nothing to watch.
   if (frontDoor && url.pathname === '/logout' && req.method === 'POST') {

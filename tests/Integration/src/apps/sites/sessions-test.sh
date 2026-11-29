@@ -83,6 +83,20 @@ if ! grep -Fq "show(true)" "$HEADER"; then
     fail "a refusal must leave the sign-out control visible"
 fi
 
+echo "      - arming a second factor never touches a secret"
+if ! grep -Fq "CONFIGURE_TOTP" "$SESSIONS"; then
+    fail "the session service must arm the provider's own TOTP enrolment"
+fi
+if ! grep -Fq "/second-factor" "$SESSIONS"; then
+    fail "the session service must expose the second-factor route the portal calls"
+fi
+if ! grep -Fq "/account/second-factor" "$SERVER"; then
+    fail "the portal must expose the second-factor route"
+fi
+if ! grep -Fq "trustedWriteOrigin" "$SERVER"; then
+    fail "a write the cookie authorises must check where it came from"
+fi
+
 echo "      - checking the service holds the narrow credential alone"
 grep -Fq "serviceAccountsEnabled" "$SEED" || fail "the service needs its own client"
 grep -Fq "manage-users" "$SEED" || fail "it needs the role that ends a session"
