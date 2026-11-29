@@ -56,11 +56,14 @@ issue() {
 for attempt in 1 2; do
     issue
     missing=no
+    # Captured, not substituted into the loop: a failed listing inside a
+    # here-string would read as an empty one and pass.
+    live="$(live_slugs)" || fail "cannot list the cluster's namespaces while verifying"
     while IFS= read -r slug; do
         [ -n "$slug" ] || continue
         openssl x509 -in "$CERT" -noout -text | grep -q "www.${slug}.kosmos.local" ||
             missing=yes
-    done <<<"$(live_slugs)"
+    done <<<"${live}"
 
     [ "$missing" = no ] && break
     [ "$attempt" -lt 2 ] || fail "the certificate keeps losing an instance's host — re-run once the cluster settles"
