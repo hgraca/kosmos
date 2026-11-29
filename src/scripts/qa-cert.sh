@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Re-issues the host certificate with every live branch instance's hosts in it.
+#
+# The wildcard covers `<slug>.kosmos.local`, so the apex of a branch is already
+# served; `www.<slug>.kosmos.local` is two labels deep and has to be named. The
+# set comes from the cluster, not from arguments, so a teardown cannot leave a
+# stale name behind and a second run cannot forget one.
+#
+#   qa-cert.sh            re-issue and install for every live instance
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
+CERT="${ROOT}/.certs/kosmos.local-cert.pem"
+KEY="${ROOT}/.certs/kosmos.local-key.pem"
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+command -v mkcert >/dev/null || fail "mkcert is not installed"
+
+# A failed listing is not an empty cluster: it would quietly drop every branch
+# name.
+live_slugs() {
+    "${KUBECTL[@]}" get namespaces -l kosmos.local/qa \
+        -o jsonpath='{range .items[*]}{.metadata.labels.kosmos\.local/qa}{"\n"}{end}'
+}
+
+issue() {
+    local slugs names
+    slugs="$(live_slugs)" || fail "cannot list the cluster's namespaces"
+
+    names=('*.kosmos.local' 'kosmos.local' 'localhost2' '127.0.0.2')
+    while IFS= read -r slug; do
+        [ -n "$slug" ] || continue
+        names+=("www.${slug}.kosmos.local")
+    done <<<"${slugs}"
+
+    mkdir -p "${ROOT}/.certs"
+    mkcert -cert-file "$CERT" -key-file "$KEY" "${names[@]}" >/dev/null ||
+        fail "could not issue the certificate"
+
+    "${KUBECTL[@]}" -n kube-system create secret tls traefik-dashboard-tls \
+        --cert="$CERT" --key="$KEY" --dry-run=client -o yaml |
+        "${KUBECTL[@]}" apply -f - >/dev/null || fail "could not install the certificate"
+
+    echo "==> certificate carries ${#names[@]} names"
+}
+
+# Two instances can boot at once, each re-issuing from the list it saw: a write
+# that lost that race does not name the other's host. The certificate is read
+# back against a fresh listing, and redone once if it fell short.
+for attempt in 1 2; do
+    issue
+    missing=no
+    while IFS= read -r slug; do
+        [ -n "$slug" ] || continue
+        openssl x509 -in "$CERT" -noout -text | grep -q "www.${slug}.kosmos.local" ||
+            missing=yes
+    done <<<"$(live_slugs)"
+
+    [ "$missing" = no ] && break
+    [ "$attempt" -lt 2 ] || fail "the certificate keeps losing an instance's host — re-run once the cluster settles"
+    echo "==> an instance appeared while this ran; issuing again" >&2
+done
