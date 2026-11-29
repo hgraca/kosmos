@@ -475,6 +475,17 @@ fi
 # involved. The site server keeps the client secret and does the exchange; the
 # browser only ever sees this platform's own session.
 echo "==> CMS client"
+# A branch instance is the cluster's, not this list's: its namespace is up for as
+# long as someone is looking at it, and its hosts sign in on the same client.
+QA_HOSTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qa-hosts.sh"
+qa_ok=yes
+if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l kosmos.local/qa \
+    -o jsonpath='{range .items[*]}{.metadata.labels.kosmos\.local/qa}{"\n"}{end}' 2>/dev/null)"; then
+    echo "WARN: cannot read the branch instances; leaving the CMS client as it is" >&2
+    qa_slugs=""
+    qa_ok=no
+fi
+
 cms_callbacks="$({
     while IFS=$'\t' read -r user slug; do
         printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
@@ -488,6 +499,8 @@ cms_callbacks="$({
     # marketing site and the CMS share a session and a back-channel URL.
     printf 'https://kosmos.local/login/callback\n'
     printf 'https://www.kosmos.local/login/callback\n'
+    printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" admin
+    printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" login
 } | paste -sd, -)"
 
 logout_hosts="$({
@@ -498,9 +511,10 @@ logout_hosts="$({
     while IFS= read -r org; do
         [ -n "${org}" ] && printf 'https://%s.kosmos.local/\n' "$(slugify_name "${org}")"
     done < <(declared_orgs)
+    printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" logout
 } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
 
-if [ -n "${KADMIN_TOKEN:-}" ]; then
+if [ -n "${KADMIN_TOKEN:-}" ] && [ "${qa_ok}" = yes ]; then
     cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" '{
         clientId: "sites", name: "Sites CMS", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: null,

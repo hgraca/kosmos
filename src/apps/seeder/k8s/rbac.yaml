@@ -64,3 +64,32 @@ subjects:
   - kind: ServiceAccount
     name: seeder
     namespace: kosmos
+---
+# A branch instance's hosts sign in on the same realm, so the seed has to know
+# which instances are up. Namespaces are cluster-scoped: one read-only grant,
+# and nothing else outside this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: seeder-branch-instances
+  labels:
+    app.kubernetes.io/name: seeder
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: seeder-branch-instances
+  labels:
+    app.kubernetes.io/name: seeder
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: seeder-branch-instances
+subjects:
+  - kind: ServiceAccount
+    name: seeder
+    namespace: kosmos
