@@ -62,31 +62,39 @@ session; it expires with `SESSION_LIFE_TIME` otherwise.
 ## Signing up
 
 The platform's header carries **Sign Up**, and it leads to `/signup` — a page of
-the platform site with a form. It asks for a name, a password, and the address the
-platform gives that name; the address is what the person signs in with.
+the platform site with a form. It asks for a name, the password, the address the
+platform gives that name — which is what the person signs in with — and the person's
+own address, where a password reset reaches them.
 
 **This app administers nothing.** It holds no identity-provider credential and
 never calls the provider's admin API: a compromised build or a tenant's code
 running in this pod cannot touch an account. The account is made by
 [the seeder](../seeder/README.md), which already holds the credential it needs.
 
-| Step                                     | What happens                                                                            |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /signup`                            | the platform site's own page (`platform/src/pages/signup.astro`)                        |
-| `GET /signup/account-suggestions?name=…` | the first address that name may take                                                    |
-| `POST /signup`                           | validates the form, **reserves** the address, answers `303`                             |
-| `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                       |
-| `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome                       |
-| `GET /account`                           | what the signed-in person owns: both addresses, the site, the repository and the editor |
-| `POST /account/email`                    | sets the recovery address, through the session service; never the address Kosmos issued |
+| Step                                     | What happens                                                                         |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET /signup`                            | the platform site's own page (`platform/src/pages/signup.astro`)                     |
+| `GET /signup/account-suggestions?name=…` | the first address that name may take                                                 |
+| `POST /signup`                           | validates the form, **reserves** the address, answers `303`                          |
+| `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                    |
+| `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome, and why it failed |
+
+## The account page
+
+| Route                 | What it does                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------- |
+| `GET /account`        | what the signed-in person owns: both addresses, the site, the repository and the editor |
+| `POST /account/email` | sets the recovery address, through the session service; never the address Kosmos issued |
 
 `/account` is a static page of the platform site, so whoever owns the session is
 who the page describes. The one attribute it may write is the person's own
 address: the page posts here, this server asks [the session service](#signing-out)
 with the credential only it holds, and that service writes the realm's `email`
 through the admin API. The address Kosmos issued is the username, and no route
-writes it. it asks `GET /login/session` for `{signedIn, user, email}`
-and renders nothing until the answer arrives. `user` is the realm **username**,
+writes it.
+
+The page asks `GET /login/session` for `{signedIn, user, email}` and renders
+nothing until the answer arrives. `user` is the realm **username**,
 which is the address Kosmos issued; `email` is the person's own recovery address —
 two different attributes, shown as two rows, and the page never derives one from
 the other. A visitor with no session is told to sign in; a failed request says so
