@@ -19,6 +19,10 @@ spec:
       image:
         registry: "quay.io"
         repository: "openbao/openbao"
+        # No digest: this tag does not resolve in the registry, which is one of the
+        # reasons the app is parked (see its DISABLED marker). Pinning a digest that
+        # cannot be looked up would be a guess, so it stays a tag until the chart is
+        # revisited.
         tag: "v2.5.1"
         pullPolicy: IfNotPresent
       standalone:
