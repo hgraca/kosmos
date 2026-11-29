@@ -117,8 +117,8 @@ spec:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
-              - 10.42.0.0/16
-              - 10.43.0.0/16
+              - ${KOSMOS_CLUSTER_CIDR}
+              - ${KOSMOS_SERVICE_CIDR}
       ports:
         - port: 443
           protocol: TCP
@@ -171,17 +171,17 @@ spec:
     # rewrites that to a node on 6443, so the nodes are named by address.
     - to:
         - ipBlock:
-            cidr: 10.43.0.0/16
+            cidr: ${KOSMOS_SERVICE_CIDR}
       ports:
         - port: 443
           protocol: TCP
     - to:
         # The node network this project runs on, as forgejo's policy names it.
         - ipBlock:
-            cidr: 172.31.0.0/16
+            cidr: ${KOSMOS_NODE_CIDR}
         # k3d's own node range: the dev cluster's nodes live here.
         - ipBlock:
-            cidr: 198.18.0.0/15
+            cidr: ${KOSMOS_EDGE_CIDR}
       ports:
         - port: 6443
           protocol: TCP

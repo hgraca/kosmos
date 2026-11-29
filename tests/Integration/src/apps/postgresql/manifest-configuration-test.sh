@@ -68,3 +68,15 @@ if ! grep -Fq 'claimName: postgresql-data-pvc' "$WORKLOAD"; then
 fi
 
 echo "    - postgresql manifests are valid"
+
+# ─── The plaintext transport is a recorded decision, not an oversight ───────
+# Accepted in this app's README with the three conditions that end it. Asserting
+# the setting here means switching to TLS is a visible change to the suite, and
+# nobody removes the reason without meeting the test that says why it was there.
+echo "  - checking the database transport is the recorded plaintext decision"
+if ! grep -Fq 'SSL_MODE = disable' src/apps/forgejo/config/app.ini.template; then
+  fail "Forgejo no longer disables TLS to Postgres: the README records a plaintext decision and the ending conditions — update both together"
+fi
+if ! grep -Fq 'The connection is not encrypted' src/apps/postgresql/README.md; then
+  fail "the plaintext transport must stay recorded in the postgres README with its ending conditions"
+fi

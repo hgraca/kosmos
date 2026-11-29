@@ -40,9 +40,9 @@ spec:
     # network rather than a namespace; authentication is the SSH key itself.
     - from:
         - ipBlock:
-            cidr: 172.31.0.0/16
+            cidr: ${KOSMOS_NODE_CIDR}
         - ipBlock:
-            cidr: 10.42.0.0/16
+            cidr: ${KOSMOS_CLUSTER_CIDR}
       ports:
         - port: 22
           protocol: TCP

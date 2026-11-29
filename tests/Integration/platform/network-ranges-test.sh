@@ -65,11 +65,14 @@ if grep -Fq '$' <<<"$rendered"; then
   fail "a placeholder survived rendering; the API server would reject the manifest"
 fi
 
-echo "      - checking the traefik manifests carry no literal range"
-# This scan is scoped to traefik because it owns the first policy this story
-# writes; the rest of the tree still carries pre-existing literals.
-if grep -rEn '(10\.42\.|10\.43\.|172\.31\.|198\.18\.)' src/apps/traefik/k8s/ >/dev/null 2>&1; then
-  fail "a traefik manifest carries a literal cluster range; use the declared variables"
+echo "      - checking no policy carries a literal range"
+# Every policy this story creates or edits states its ranges as variables; a
+# literal is a copy that drifts when k3d or k3s moves the cluster.
+if grep -rEn '(10\.42\.|10\.43\.|172\.31\.|198\.18\.)' \
+  --include='network-policy*.yaml' src/apps/ >/dev/null 2>&1; then
+  grep -rEn '(10\.42\.|10\.43\.|172\.31\.|198\.18\.)' \
+    --include='network-policy*.yaml' src/apps/ >&2
+  fail "a network policy carries a literal cluster range; use the declared variables"
 fi
 
 echo "    - cluster range declarations are valid"
