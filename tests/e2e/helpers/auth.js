@@ -15,6 +15,12 @@ function passwordFor(username, envVar) {
   return isLocal ? username : process.env[envVar];
 }
 
+// The login is the address Kosmos issued; the forge username and the hostname are
+// its local part, which keeps dots that a slug would replace with dashes.
+function localPart(login) {
+  return String(login || '').split('@')[0];
+}
+
 // A site answers on its owner's login, and the bucket is named after it.
 function slugFor(login) {
   return String(login || '')
@@ -158,5 +164,6 @@ module.exports = {
   loginToCms,
   expectSignedIn,
   slugFor,
+  localPart,
 };
 

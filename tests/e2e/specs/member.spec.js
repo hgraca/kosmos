@@ -10,6 +10,7 @@ const {
   loginToCms,
   signInAtPortal,
   slugFor,
+  localPart,
 } = require('../helpers/auth');
 const { listBucket, s3Credentials } = require('../helpers/s3');
 
@@ -31,15 +32,13 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.locator('[data-address]')).toHaveText(member.username);
   // The configured address, not merely something non-empty: a page that showed
   // the login here would pass a weaker assertion while being wrong.
-  await expect(page.locator('[data-recovery]')).toHaveText(
-    process.env.KEYCLOAK_USER_EMAIL || `${member.username}@kosmos.local`,
-  );
+  await expect(page.locator('[data-recovery]')).toHaveText(process.env.KEYCLOAK_USER_EMAIL);
   await expect(page.locator('[data-site]')).toHaveText(`${slug}.kosmos.local`);
   await expect(page.locator('[data-site]')).toHaveAttribute(
     'href',
     `https://${slug}.kosmos.local/`,
   );
-  await expect(page.locator('[data-git]')).toHaveText(`git.kosmos.local/${member.username}/site`);
+  await expect(page.locator('[data-git]')).toHaveText(`git.kosmos.local/${localPart(member.username)}/site`);
   await expect(page.locator('[data-admin]')).toHaveAttribute(
     'href',
     `https://${slug}.kosmos.local/admin/`,
@@ -49,7 +48,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await loginViaKeycloak(page, member);
   await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
 
-  const org = await page.goto(`https://git.kosmos.local/org/${member.username}-org/dashboard`);
+  const org = await page.goto(`https://git.kosmos.local/org/${localPart(member.username)}-org/dashboard`);
   expect(org.status()).toBe(200);
   await expect(page).not.toHaveURL(/user\/login/);
 
@@ -65,7 +64,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // site — so both halves are asserted here.
   const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`);
   expect(session.status()).toBe(200);
-  const api = `https://${slug}.kosmos.local/admin/api/repos/${member.username}/site/contents`;
+  const api = `https://${slug}.kosmos.local/admin/api/repos/${localPart(member.username)}/site/contents`;
 
   const created = await page.request.post(`${api}/kosmos-write-probe.md`, {
     data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: write probe' },

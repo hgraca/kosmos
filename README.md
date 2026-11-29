@@ -14,12 +14,17 @@ cluster driven by one `Makefile`.
 `make seed` creates the realm, its users and everything attached to them, so
 these accounts work on a fresh cluster with no manual setup.
 
-| User           | Password       | Group            | Can                                                                                                                                                                        |
-| -------------- | -------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kosmos-admin` | `kosmos-admin` | `kosmos-admins`  | the platform administrator: Garage console, Traefik dashboard, Forgejo instance admin, own site at `kosmos-admin.kosmos.local`, own S3 bucket, owner of `kosmos-admin-org` |
-| `user1`        | `user1`        | `kosmos-users`   | own site at `user1.kosmos.local` with its CMS, own `user1/site` repository and `user1-org`, own S3 bucket — no admin surfaces                                              |
-| `user2`        | `user2`        | `kosmos-users`   | same as `user1`, at `user2.kosmos.local` and `user2-org`                                                                                                                   |
-| `admin`        | `admin`        | — (master realm) | Keycloak's own console at `auth.kosmos.local/admin/`; **not** a user of any application                                                                                    |
+| Signs in as                 | Password in `local` | Group            | Can                                                                                                                                                                        |
+| --------------------------- | ------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kosmos-admin@kosmos.local` | the same address    | `kosmos-admins`  | the platform administrator: Garage console, Traefik dashboard, Forgejo instance admin, own site at `kosmos-admin.kosmos.local`, own S3 bucket, owner of `kosmos-admin-org` |
+| `user1@kosmos.local`        | the same address    | `kosmos-users`   | own site at `user1.kosmos.local` with its CMS, own `user1/site` repository and `user1-org`, own S3 bucket — no admin surfaces                                              |
+| `user2@kosmos.local`        | the same address    | `kosmos-users`   | same as `user1`, at `user2.kosmos.local` and `user2-org`                                                                                                                   |
+| `admin`                     | `admin`             | — (master realm) | Keycloak's own console at `auth.kosmos.local/admin/`; **not** a user of any application                                                                                    |
+
+Each account holds two addresses. The one Kosmos issued is the realm **username**
+and the login; the realm's `email` is the person's own, where a password reset is
+sent — the fixtures use `@example.com`, the domain reserved for documentation.
+Kosmos never mails the address it issued.
 
 Two administrators, deliberately different identities: `kosmos-admin` uses the
 platform and cannot open the Keycloak console, `admin` governs Keycloak and cannot
