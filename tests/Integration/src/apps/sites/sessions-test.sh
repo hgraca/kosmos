@@ -83,6 +83,12 @@ if ! grep -Fq "show(true)" "$HEADER"; then
     fail "a refusal must leave the sign-out control visible"
 fi
 
+echo "      - the portal session cannot outlive the realm's"
+ttl="$(grep -oE 'const TOKEN_TTL_MS = [0-9]+ \* 60 \* 1000' "$SERVER" | grep -oE '^const TOKEN_TTL_MS = [0-9]+' | grep -oE '[0-9]+$')"
+if [ -z "$ttl" ] || [ "$ttl" -gt 30 ]; then
+    fail "TOKEN_TTL_MS must be 30 minutes or less: the realm idles a session out at 1800s"
+fi
+
 echo "      - arming a second factor never touches a secret"
 if ! grep -Fq "CONFIGURE_TOTP" "$SESSIONS"; then
     fail "the session service must arm the provider's own TOTP enrolment"

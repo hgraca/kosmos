@@ -49,6 +49,22 @@ test('a path that leaves the repository is not a route', () => {
   assert.equal(isAdminApiRoute('POST', 'orgs/kosmos/teams'), false);
 });
 
+test('a tree path cannot climb out of the repository', () => {
+  // fetch normalises `..`, so admitting it would reach /admin/users.
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/../../admin/users`), false);
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/main:src/../../x`), false);
+  // The shape a real call takes is still admitted.
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/main:src/content`), true);
+});
+
+test('a path the forge would decode differently is not admitted', () => {
+  // The table sees the raw path; the forge decodes what it is handed.
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/%2e%2e%2f%2e%2e%2fadmin`), false);
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/main%2f..%2fx`), false);
+  assert.equal(isAdminApiRoute('POST', `${REPO}%2fcontents`), false);
+  assert.equal(isAdminApiRoute('GET', `${REPO}/git/blobs/%00`), false);
+});
+
 test('a blob or tree path cannot smuggle an extra segment past its pattern', () => {
   assert.equal(isAdminApiRoute('GET', `${REPO}/git/blobs/abc/hooks`), false);
   assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/main:hooks`), true);

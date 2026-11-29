@@ -120,7 +120,9 @@ done
 [ "$code" = "429" ] || fail "the sixth sign-up from one client: expected 429, observed $code"
 after="$(kubectl --kubeconfig ".kube/config" -n kosmos exec deploy/sites -- \
     ls -1 /data/signup/requests 2>/dev/null | wc -l | tr -d ' ' || true)"
-[ "$before" = "$after" ] ||
+# The seeder CronJob settles and removes requests throughout the minute, so the
+# count can shrink on its own. A refusal must never make it grow.
+[ "$after" -le "$before" ] ||
     fail "a refused sign-up wrote to the volume: $before before, $after after"
 
 for path in /login/start /admin/auth/start; do

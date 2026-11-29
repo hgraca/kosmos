@@ -17,15 +17,24 @@ ISSUER="https://auth.kosmos.local"
 SCRATCH="$(mktemp -d)"
 NAME="kosmos-import-check-$$"
 
-# shellcheck disable=SC1091  # the project's own values, read at run time
 set -a
+# shellcheck disable=SC1091  # the project's own values, read at run time
 . ./.env
 set +a
 
+# A local cluster runs on the convention that every password is its own username,
+# and `.env.dist` ships a placeholder the developer replaces. Either way the
+# master administrator's password is not something this test may assume.
+admin_user="${KEYCLOAK_ADMIN_USERNAME:-admin}"
+admin_pass="${KEYCLOAK_ADMIN_PASSWORD:-}"
+case "$admin_pass" in
+  '' | CHANGE_ME*) admin_pass="$admin_user" ;;
+esac
+
 TOKEN="$(curl -sS -X POST "${ISSUER}/realms/master/protocol/openid-connect/token" \
   -d client_id=admin-cli \
-  -d "username=${KEYCLOAK_ADMIN_USERNAME}" \
-  -d "password=${KEYCLOAK_ADMIN_PASSWORD}" \
+  -d "username=${admin_user}" \
+  -d "password=${admin_pass}" \
   -d grant_type=password 2>/dev/null | jq -r '.access_token // empty')"
 [ -n "$TOKEN" ] || fail "could not obtain a master-realm token; is the provider up?"
 
@@ -69,6 +78,20 @@ sessions="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites-session
   fail "the imported session client must be a service account"
 [ "$(jq -r '.standardFlowEnabled' <<<"$sessions")" = "false" ] ||
   fail "the imported session client must not sign a person in"
+
+echo "      - checking the imported session service can actually administer"
+# The client existing is not the point: without this mapping every admin call it
+# makes answers 403, which is what a fresh cluster would have hit.
+sessions_uuid="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites-sessions" | jq -r '.[0].id // empty')"
+[ -n "$sessions_uuid" ] || fail "the imported realm must declare the session client"
+sa_uuid="$(admin "${ISSUER}/admin/realms/${NAME}/clients/${sessions_uuid}/service-account-user" | jq -r '.id // empty')"
+[ -n "$sa_uuid" ] || fail "the imported session client must have a service account"
+mgmt_uuid="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=realm-management" | jq -r '.[0].id // empty')"
+[ -n "$mgmt_uuid" ] || fail "the imported realm has no realm-management client"
+if ! admin "${ISSUER}/admin/realms/${NAME}/users/${sa_uuid}/role-mappings/clients/${mgmt_uuid}" \
+  | jq -r '.[].name' | grep -qx 'manage-users'; then
+  fail "the imported service account must hold manage-users, or every admin call it makes answers 403"
+fi
 
 echo "      - checking no password or secret was printed"
 # The token and the rendered realm hold credentials; neither is echoed anywhere

@@ -79,6 +79,16 @@
       "realmRoles": [
         "default-roles-kosmos"
       ]
+    },
+    {
+      "username": "service-account-sites-sessions",
+      "enabled": true,
+      "serviceAccountClientId": "sites-sessions",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
     }
   ],
   "clients": [

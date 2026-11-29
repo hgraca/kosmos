@@ -51,13 +51,16 @@ if ! grep -Fq 'bash -s' "$SEED"; then
   fail "keycloak_script must run the script as 'bash -s' from a pipe"
 fi
 
-echo "      - checking every declared user is rendered with its own password"
-declared="$(jq -r '.users | length' "$TEMPLATE")"
-rendered="$(grep -c '\.users\[[0-9]*\]\.credentials\[0\]\.value' "$RENDER")"
+echo "      - checking every declared person is rendered with its own password"
+# A service account is the client's own identity, not a person: it carries no
+# password and must not be counted as one the render has to produce.
+person_indices="$(jq -r '.users | to_entries[] | select(.value.serviceAccountClientId == null) | .key' "$TEMPLATE")"
+declared="$(printf '%s\n' "$person_indices" | grep -c . || true)"
+rendered="$(grep -c '\.users\[[0-9]*\]\.credentials\[0\]\.value' "$RENDER" || true)"
 if [ "$rendered" -lt "$declared" ]; then
-  fail "set-config.sh renders $rendered passwords for $declared declared users"
+  fail "set-config.sh renders $rendered passwords for $declared declared people"
 fi
-for i in $(seq 0 $((declared - 1))); do
+for i in $person_indices; do
   if ! grep -Fq ".users[$i].username" "$RENDER"; then
     fail "set-config.sh does not render users[$i] — it would reach Keycloak as a placeholder"
   fi

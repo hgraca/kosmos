@@ -82,10 +82,21 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const token = await adminToken();
-      const armed = await fetch(`${ADMIN}/users/${encodeURIComponent(secondFactor[1])}`, {
+      const account = `${ADMIN}/users/${encodeURIComponent(secondFactor[1])}`;
+      const current = await fetch(account, { headers: { authorization: `Bearer ${token}` } });
+      if (!current.ok) {
+        console.error(`[sessions] the provider answered ${current.status} reading the account`);
+        send(res, 502, { error: 'the provider refused' });
+        return;
+      }
+      // A PUT carries the whole list, so replacing it would drop an action the
+      // provider had already queued (`UPDATE_PASSWORD`, say). Merge instead.
+      const user = await current.json().catch(() => ({}));
+      const actions = new Set([...(user.requiredActions || []), 'CONFIGURE_TOTP']);
+      const armed = await fetch(account, {
         method: 'PUT',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ requiredActions: ['CONFIGURE_TOTP'] }),
+        body: JSON.stringify({ requiredActions: [...actions] }),
       });
       if (!armed.ok) {
         console.error(`[sessions] the provider answered ${armed.status} for a second factor`);

@@ -31,6 +31,12 @@ if ! curl -sS -D - -o /dev/null --max-time 10 "$PORTAL" 2>/dev/null \
   | grep -i '^content-security-policy:' | grep -qi "frame-ancestors" ; then
   fail "the portal must express its framing policy as frame-ancestors, which single logout needs"
 fi
+# A wildcard would let any tenant page frame the portal for clickjacking; only the
+# provider frames us, for its front-channel sign-out.
+if curl -sS -D - -o /dev/null --max-time 10 "$PORTAL" 2>/dev/null \
+  | grep -i '^content-security-policy:' | grep -q '\*'; then
+  fail "the portal's frame-ancestors must name its framers, never a wildcard over every tenant site"
+fi
 
 echo "      - checking the forge gained the headers and kept its own framing"
 expect_header "$FORGE" 'strict-transport-security' '' 'forge hsts' ||
