@@ -47,7 +47,7 @@ spec:
         fsGroup: 1000
       initContainers:
         - name: fix-permissions
-          image: busybox:1.37
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
           # The subPath mount makes kubelet create its parents as root, so the
           # directories Forgejo writes to must exist before the app starts. The
@@ -75,7 +75,7 @@ spec:
               mountPath: /data
       containers:
         - name: forgejo
-          image: codeberg.org/forgejo/forgejo:17.0.1
+          image: codeberg.org/forgejo/forgejo:17.0.1@sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be
           imagePullPolicy: IfNotPresent
           # The image's entrypoint rewrites /etc/passwd and runs an s6 supervisor
           # as root. Running the binary directly keeps the container non-root.

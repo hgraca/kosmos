@@ -43,8 +43,9 @@ if ! grep -Eq 'chart:[[:space:]]+https://traefik\.github\.io/charts/traefik/trae
   fail "helmchart.yaml must pull the Traefik chart from traefik.github.io"
 fi
 echo "      - checking the image tag is pinned to Traefik 3"
-if ! grep -Eq 'tag:[[:space:]]*"?v3\.[0-9]+\.[0-9]+"?' <<<"$file_content"; then
-  fail "helmchart.yaml must pin image.tag to an explicit Traefik 3 release"
+# The chart renders `<repository>:<tag>`, so the digest is folded into the tag.
+if ! grep -Eq 'tag:[[:space:]]*"?v3\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"?' <<<"$file_content"; then
+  fail "helmchart.yaml must pin image.tag to an explicit Traefik 3 release with its digest"
 fi
 
 # ─── Test 4: the chart does not own the dashboard route ─────────────────────

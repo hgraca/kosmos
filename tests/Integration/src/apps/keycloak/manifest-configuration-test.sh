@@ -13,7 +13,7 @@ WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
 INGRESS="src/apps/keycloak/k8s/ingress.yaml"
 
 echo "      - checking the image is pinned"
-if ! grep -Eq 'image:[[:space:]]*quay\.io/keycloak/keycloak:[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' "$WORKLOAD"; then
+if ! grep -Eq 'image:[[:space:]]*quay\.io/keycloak/keycloak:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}([[:space:]]|$)' "$WORKLOAD"; then
   fail "keycloak must run an explicitly pinned quay.io/keycloak/keycloak release — a floating tag moves the identity provider under every client"
 fi
 

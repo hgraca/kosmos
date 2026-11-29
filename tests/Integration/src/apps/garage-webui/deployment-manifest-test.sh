@@ -59,7 +59,7 @@ if grep -Eq 'image:[[:space:]]*[^[:space:]]+:latest([[:space:]]|$)' "$MANIFEST";
 fi
 
 echo "      - checking image is khairul169/garage-webui:1.1.0"
-if ! grep -Eq 'image:[[:space:]]*khairul169/garage-webui:1\.1\.0([[:space:]]|$)' "$MANIFEST"; then
+if ! grep -Eq 'image:[[:space:]]*khairul169/garage-webui:1\.1\.0@sha256:[0-9a-f]{64}([[:space:]]|$)' "$MANIFEST"; then
   fail "Deployment must use image khairul169/garage-webui:1.1.0 — exact pinned tag required"
 fi
 

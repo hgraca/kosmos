@@ -18,9 +18,13 @@ for file in "$WORKLOAD" "$STORAGE"; do
   fi
 done
 
-echo "      - checking the image is pinned"
-if ! grep -Eq 'image:[[:space:]]*postgres:17\.[0-9]+([[:space:]]|$)' "$WORKLOAD"; then
-  fail "postgresql must run an explicitly pinned postgres 17.x image — a floating tag moves the data store under the cluster"
+echo "      - checking the image is pinned by digest"
+# The old assertion stopped at the patch number and so failed on the *more*
+# pinned reference while its message claimed the tag floated. Kept the 17.x major
+# as its first condition — a major bump is still a deliberate edit — and it now
+# requires the digest.
+if ! grep -Eq 'image:[[:space:]]*postgres:17\.[0-9]+@sha256:[0-9a-f]{64}([[:space:]]|$)' "$WORKLOAD"; then
+  fail "postgresql must name a digest, not only a tag — a repointed tag moves the data store under the cluster"
 fi
 
 echo "      - checking the superuser password comes from a secret"
