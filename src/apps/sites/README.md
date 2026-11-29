@@ -16,6 +16,25 @@ the rest, held in its own repository.
 Each user owns a `<user>/site` repository (seeded from `template/`) and edits it
 through Decap at `/admin/`, signed in with their own Kosmos account.
 
+## The session store is in memory, and that is a known limit
+
+Sessions live in a `Map` in this process (`server.js`), keyed by the signed cookie
+value, and the Deployment runs one replica with `strategy: Recreate`. Two
+consequences, recorded rather than discovered:
+
+- **A restart signs every editor out.** The CMS page notices and re-authorises
+  silently — the realm grant is still there — so the cost is a round trip, not a
+  lost edit.
+- **The service cannot be scaled out.** Two replicas would each hold half the
+  sessions, and a request landing on the wrong one would answer `401` to a person
+  who is signed in. The throttling counts are per process for the same reason.
+
+What ends this: a second replica, or the first shared deployment. Either one needs
+the session moved out of the process — a signed cookie holding the grant, or a
+store both replicas read — and the throttle's window moved with it. Until then the
+limit is stated here so nobody scales the Deployment and wonders why sign-ins
+became random.
+
 ## The CMS sign-in
 
 The CMS is a client of the **realm**, not of the forge, which is what makes

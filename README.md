@@ -108,6 +108,8 @@ make test      # integration suite + browser end-to-end flows
 make qa <br>   # boot the branch's own instance, at <branch>.kosmos.local
 make qa-list   # what branch instances are up
 make qa-down <br>  # take that instance away again
+make backup    # the two things a manifest cannot bring back
+make restore   # BACKUP=<dir> [VERIFY=1] — see below
 ```
 
 `make reset` does all of it from scratch; `make purge` deletes the cluster and the
@@ -118,6 +120,29 @@ TLS. `make qa <branch>` leaves this checkout alone and gives the branch an insta
 of its own — see [A branch's own instance](#a-branchs-own-instance). Per-user sites need a wildcard name, which `/etc/hosts` cannot express, so
 host DNS goes through the packaged dnsmasq — `scripts/install-host-dns.sh`
 installs it and `make host-dns-check` verifies it.
+
+## Backup and restore
+
+The cluster is disposable: every resource is a manifest in this repository and comes
+back with `make apply`. Two things are not — the databases and the forge's data.
+
+```sh
+make backup                              # storage/backups/<UTC stamp>/
+make restore BACKUP=<dir> VERIFY=1       # prove it restores, touching nothing
+make restore BACKUP=<dir>                # the real thing: stop, restore, restart
+```
+
+A backup is `pg_dumpall --clean --if-exists` (so roles and databases come back
+together) plus a tar of Forgejo's `/data`, and a `MANIFEST` naming what was taken.
+
+`VERIFY=1` is the habit worth keeping: it restores **each database into its own
+scratch copy**, counts the tables, and drops them again. A restore nobody has
+exercised is a hope, and this is the cheap way to stop hoping — it leaves the
+running cluster untouched. Two databases is not enough to share one scratch
+database: both define a `federated_user`.
+
+`make restore` without `BACKUP` fails rather than guessing which directory you
+meant, because the wrong one silently restores an older day.
 
 ## A branch's own instance
 
