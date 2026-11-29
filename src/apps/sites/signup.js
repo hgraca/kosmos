@@ -60,11 +60,18 @@ function HOSTNAME_OK(host) {
 }
 
 // The addresses this name may have, in order: `first.last`, then the middle
-// initials from the right one at a time, then the whole thing numbered.
+// initials from the right, then the whole thing numbered. One name is enough.
 function* addresses(name) {
   const parts = words(name);
-  if (parts.length < 2 || parts.some((part) => !part)) return;
+  if (!parts.length || parts.some((part) => !part)) return;
   const first = parts[0];
+  if (parts.length === 1) {
+    yield first;
+    for (let suffix = 1; suffix <= SUFFIX_LIMIT; suffix += 1) {
+      yield `${first}.${suffix}`;
+    }
+    return;
+  }
   const last = parts[parts.length - 1];
   // A middle name contributes its initial, never the name: `aaaa.c.dddd`.
   const middles = parts.slice(1, -1).map((part) => part[0]);
@@ -88,7 +95,7 @@ function* addresses(name) {
  */
 function suggestEmail(name, domain, held) {
   const parts = words(name);
-  if (parts.length < 2 || parts.some((part) => !part)) return { error: 'name' };
+  if (!parts.length || parts.some((part) => !part)) return { error: 'name' };
 
   for (const local of addresses(name)) {
     const candidate = Array.isArray(local) ? local.join('.') : local;

@@ -82,6 +82,7 @@ running in this pod cannot touch an account. The account is made by
 
 A name yields `first.last@kosmos.local`, then a middle initial taken from the
 right (`aaaa.c.dddd`), then the whole thing numbered (`aaaa.c.dddd.1`, to `.50`).
+One name is the address on its own — `ada`, then `ada.1` to `ada.50`.
 The address's **local part is the site's hostname** (`aaaa.c.dddd` →
 `aaaa-c-dddd.kosmos.local`) and the **forge username** — one identity, and no `@`
 where a username is expected. A local part that would shadow a platform host
