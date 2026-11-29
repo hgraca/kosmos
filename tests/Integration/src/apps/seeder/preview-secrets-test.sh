@@ -38,6 +38,13 @@ if ! grep -Fq 'sessions.yaml) continue' "$QA"; then
   fail "a preview must skip sessions.yaml, since it is given no credential for it"
 fi
 
+echo "      - checking the app scripts cannot mint the key back"
+# set-secrets creates `signup-key` in whatever namespace it runs against when
+# sign-up is on, so removing the copy is not enough.
+if ! grep -Fq 'SIGNUP_ENABLED=false' src/scripts/qa-branch.sh; then
+  fail "a preview must disable sign-up before running the app scripts, or signup-key reappears"
+fi
+
 echo "      - checking what a preview does still need"
 for needed in 'copy_object configmap mkcert-ca' 'copy_object secret decap-oauth'; do
   if ! grep -Fq "$needed" "$QA"; then

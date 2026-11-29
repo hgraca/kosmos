@@ -93,6 +93,12 @@ fi
 if [ "$(jq -r '[.clients[] | select(.clientId == "sites" or .clientId == "sites-sessions") | select(.secret != null)] | length' "$REALM")" -ne 0 ]; then
   fail "the committed realm must carry no secret for the CMS or session clients — Keycloak mints one at import"
 fi
+# The mapping the seeder used to make at runtime is now declared, or a fresh
+# import yields a client whose admin calls answer 403.
+if [ "$(jq -r '[.users[] | select(.serviceAccountClientId == "sites-sessions")
+                       | .clientRoles["realm-management"] // [] | index("manage-users")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must grant the session service account manage-users, or a fresh import cannot administer"
+fi
 if [ "$(jq -r '[.clients[] | select(.clientId == "signup")] | length' "$REALM")" -ne 0 ]; then
   fail "there is no signup client: nothing creates one and nothing reads one"
 fi

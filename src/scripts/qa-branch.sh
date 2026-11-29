@@ -257,7 +257,12 @@ render_and_apply() {
         esac
         out="${RENDERED}/${app}/${manifest##*/}"
         "$RENDER" "$SLUG" <"$manifest" |
-            KOSMOS_PROJECT_ROOT="$ROOT" envsubst '$KOSMOS_PROJECT_ROOT' >"$out" ||
+            KOSMOS_PROJECT_ROOT="$ROOT" \
+            KOSMOS_CLUSTER_CIDR="${KOSMOS_CLUSTER_CIDR:-10.42.0.0/16}" \
+            KOSMOS_SERVICE_CIDR="${KOSMOS_SERVICE_CIDR:-10.43.0.0/16}" \
+            KOSMOS_NODE_CIDR="${KOSMOS_NODE_CIDR:-172.31.0.0/16}" \
+            KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
+            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then
@@ -303,7 +308,10 @@ run_app_scripts() {
     for script in set-secrets.sh set-config.sh set-configs.sh bootstrap.sh seed.sh; do
         local path="${WORKTREE}/src/apps/${app}/scripts/${script}"
         [ -x "$path" ] || continue
-        (cd "$WORKTREE" && APP="$app" KOSMOS_NAMESPACE="$NAMESPACE" "$path") ||
+        # SIGNUP_ENABLED=false keeps set-secrets from minting `signup-key` here:
+        # a preview serves no sign-up, so the key would be a credential held by a
+        # namespace for a feature it does not run.
+        (cd "$WORKTREE" && APP="$app" KOSMOS_NAMESPACE="$NAMESPACE" SIGNUP_ENABLED=false "$path") ||
             fail "${app}: ${script} failed"
     done
 }

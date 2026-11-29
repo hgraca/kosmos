@@ -61,7 +61,9 @@ const ISSUER = process.env.KC_ISSUER || 'https://auth.kosmos.local/realms/kosmos
 const KC_CLIENT_ID = process.env.KC_CLIENT_ID || '';
 const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
-const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
+// The realm idles a session out at 1800s; a portal cookie that outlives it
+// answers "signed in" for a session the provider has already ended.
+const TOKEN_TTL_MS = 30 * 60 * 1000;
 
 // Signing a person up creates their account with a service account, not with
 // their browser: the portal holds these and the provider only accepts the portal.
@@ -275,14 +277,29 @@ const ADMIN_API_ROUTES = Object.freeze([
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+$/ },
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/commits$/ },
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/blobs\/[^/]+$/ },
-  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/trees\/.+$/ },
+  // `.+` would admit `../../admin/users`, which fetch normalises away.
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/trees\/(?!.*\.\.)[^/]+(?:\/[^/]+)*$/ },
   { method: 'POST', pattern: /^repos\/[^/]+\/[^/]+\/contents$/ },
 ]);
 
-const adminApiMode = process.env.ADMIN_API_ALLOWLIST === 'log' ? 'log' : 'enforce';
+// `log` exists to re-derive the table on a developer's own cluster. Elsewhere
+// it would be a way to run the platform with the control switched off.
+const adminApiMode =
+  process.env.ADMIN_API_ALLOWLIST === 'log' && process.env.KOSMOS_ENV === 'local'
+    ? 'log'
+    : 'enforce';
+
+// The forge decodes what we hand it, so a percent-encoded dot segment or an
+// encoded slash reaches a different endpoint than the one the table checked.
+function admittablePath(rest) {
+  if (/%2e|%2f|%5c|%00/i.test(rest)) return false;
+  const segments = rest.split('/').map((segment) => segment.toLowerCase());
+  return !segments.includes('..') && !segments.includes('.');
+}
 
 function isAdminApiRoute(method, rest) {
   const wanted = method === 'HEAD' ? 'GET' : method;
+  if (!admittablePath(rest)) return false;
   return ADMIN_API_ROUTES.some((route) => route.method === wanted && route.pattern.test(rest));
 }
 
@@ -352,7 +369,15 @@ function trustedWriteOrigin(req, host) {
 function throttled(res, limiter, req, message) {
   const decision = limiter.take(clientAddress(req));
   if (decision.allowed) return false;
-  sendJSON(res, 429, { error: message }, { 'retry-after': String(decision.retryAfterSeconds) });
+  // The caller may still be uploading; answering and leaving it to finish holds
+  // the connection this refusal exists to shed.
+  res.on('finish', () => req.destroy());
+  sendJSON(
+    res,
+    429,
+    { error: message },
+    { 'retry-after': String(decision.retryAfterSeconds), connection: 'close' },
+  );
   return true;
 }
 
@@ -541,8 +566,8 @@ async function verifyIdToken(idToken) {
   const now = Math.floor(Date.now() / 1000);
   if (payload.iss !== ISSUER) return null;
   if (!audience.includes(KC_CLIENT_ID)) return null;
-  if (typeof payload.exp === 'number' && payload.exp <= now) return null;
-  if (typeof payload.iat === 'number' && Math.abs(now - payload.iat) > 120) return null;
+  if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
+  if (typeof payload.iat === 'number' && Math.abs(now - payload.iat) > 300) return null;
   if (!payload.preferred_username) return null;
 
   return {
@@ -557,7 +582,13 @@ async function verifyIdToken(idToken) {
 // the counter bounds how many of those bodies may be resident at once.
 async function handleBackchannel(req, res) {
   if (backchannelBodiesInFlight >= BACKCHANNEL_MAX_INFLIGHT) {
-    sendJSON(res, 503, { error: 'too many logout tokens at once' }, { 'retry-after': '1' });
+    res.on('finish', () => req.destroy());
+    sendJSON(
+      res,
+      503,
+      { error: 'too many logout tokens at once' },
+      { 'retry-after': '1', connection: 'close' },
+    );
     return;
   }
   backchannelBodiesInFlight += 1;
@@ -597,7 +628,9 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
   // frame-ancestors, not X-Frame-Options: single logout frames a sibling
   // subdomain, and only this directive can allow one.
-  'content-security-policy': "frame-ancestors 'self' https://*.kosmos.local",
+  // Only the identity provider frames us (its front-channel sign-out loads
+  // /sso/signout). A wildcard would let any tenant page frame the portal.
+  'content-security-policy': "frame-ancestors 'self' https://auth.kosmos.local",
 };
 
 const server = http.createServer(async (req, res) => {
@@ -1118,6 +1151,12 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
+    // A write carries the domain-wide cookie, and a tenant page can post a form
+    // to this path: only this host's own page is the CMS.
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'a write must come from this site' });
+      return;
+    }
     const rest = url.pathname.slice('/admin/api/'.length);
     if (rest === 'user') {
       sendJSON(res, 200, { login: session.login, email: session.email });
@@ -1151,7 +1190,13 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
     }
 
     if (adminBodiesInFlight >= ADMIN_API_MAX_INFLIGHT) {
-      sendJSON(res, 503, { error: 'too many requests at once' }, { 'retry-after': '1' });
+      res.on('finish', () => req.destroy());
+      sendJSON(
+        res,
+        503,
+        { error: 'too many requests at once' },
+        { 'retry-after': '1', connection: 'close' },
+      );
       return;
     }
     adminBodiesInFlight += 1;

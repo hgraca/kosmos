@@ -237,9 +237,12 @@ fi
 # the template never reaches a realm that already exists. Reconciling here keeps
 # the template the single place a user is declared.
 echo "==> Reconciling realm users"
+# A service account is the client's own identity, not a declared person: creating
+# it as a user would leave a user nobody can sign in as.
 declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
     -o jsonpath='{.data.kosmos-realm\.json}' 2>/dev/null \
-    | jq -c '.users[] | {username, email, password: .credentials[0].value,
+    | jq -c '.users[] | select(.serviceAccountClientId == null)
+             | {username, email, password: .credentials[0].value,
                           groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
 [ -n "${declared_users}" ] || fail "could not read the declared users from the keycloak-realm configmap"
 

@@ -223,7 +223,8 @@ import { TextField } from '@design-system/components/atoms/TextField';
     });
 
     // Signing out empties the panel at once, and voids any answer still in
-    // flight: whoever uses this browser next must not see who was here.    window.addEventListener('kosmos-signed-out', () => {
+    // flight: whoever uses this browser next must not see who was here.
+    window.addEventListener('kosmos-signed-out', () => {
       ask += 1;
       offer('Sign in to see your account.');
       refresh();
