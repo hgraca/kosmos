@@ -2,7 +2,7 @@
 # The list is a variable so `qa` can tell a branch name from a target it would
 # otherwise shadow.
 PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down purge apply seed info creds \
-	host-dns host-dns-check sites-publish qa qa-website qa-website-stop \
+	host-dns host-dns-check sites-publish qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs
 
@@ -373,13 +373,17 @@ sites-dev-logs:
 sites-dev-status:
 	cd "$(SITE_PROJECT)" && npx astro dev status
 
-# Puts a branch on the main checkout and waits until the dev site serves it.
-# `make qa <branch>` or `make qa BRANCH=<branch>`: a worktree holding the branch is
-# released, the sites app is rebuilt only when it differs from what the cluster
-# runs, the platform site is published (a no-op when kosmos/website already
-# matches), and the target returns once the page served is this branch's build.
-qa_goals := $(filter qa,$(MAKECMDGOALS))
-qa_branch_goal := $(firstword $(filter-out qa,$(MAKECMDGOALS)))
+# A branch's own instance, booted from its worktree; the main checkout is left
+# exactly where it is.
+#
+# `make qa <branch>` or `make qa BRANCH=<branch>`: the branch is put in a
+# worktree if it has none, its own namespace and hosts are created, and its site
+# is built, published onto the branch's ref and served at `<branch>.kosmos.local`
+# while the shared instance keeps serving its own. `make qa-down <branch>` takes
+# all of it away again; `make qa-list` shows what is up.
+qa_targets := qa qa-down qa-list
+qa_goals := $(filter $(qa_targets),$(MAKECMDGOALS))
+qa_branch_goal := $(firstword $(filter-out $(qa_targets),$(MAKECMDGOALS)))
 
 ifneq ($(qa_goals),)
 # The branch reaches the recipe through the environment, never through the shell:
@@ -392,6 +396,14 @@ qa:
 	@branch="$${QA_BRANCH:-$$QA_BRANCH_GOAL}"; \
 	if [ -z "$$branch" ]; then printf 'usage: make qa <branch> | make qa BRANCH=<branch>\n'; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/qa-branch.sh "$$branch"
+
+qa-down:
+	@branch="$${QA_BRANCH:-$$QA_BRANCH_GOAL}"; \
+	if [ -z "$$branch" ]; then printf 'usage: make qa-down <branch> | make qa-down BRANCH=<branch>\n'; exit 1; fi; \
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/qa-down.sh "$$branch"
+
+qa-list:
+	@src/scripts/qa-list.sh
 
 # `make qa <branch>` names the branch as a goal; swallow it so make does not look
 # for a target by that name. Only when BRANCH= is not given, or `make qa BRANCH=x

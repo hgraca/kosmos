@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# An instance that cannot be taken down is a leak. These are the rules that make
+# a teardown complete — and that keep it from touching what it does not own.
+set -euo pipefail
+
+fail() {
+    echo "QA INSTANCE LIFECYCLE TEST FAILED: $1" >&2
+    exit 1
+}
+
+echo "    - validating branch instance lifecycle"
+
+DOWN="src/scripts/qa-down.sh"
+LIST="src/scripts/qa-list.sh"
+MAKEFILE="Makefile"
+
+for script in "$DOWN" "$LIST"; do
+    [ -x "$script" ] || fail "missing or not executable: $script"
+    bash -n "$script" || fail "$script does not parse"
+done
+
+echo "      - checking both reach the cluster through the make targets"
+for target in qa-down qa-list; do
+    grep -Eq "^${target}:" "$MAKEFILE" || fail "the Makefile must offer ${target}"
+done
+grep -Fq 'src/scripts/qa-down.sh' "$MAKEFILE" || fail "qa-down must delegate to its script"
+grep -Fq 'src/scripts/qa-list.sh' "$MAKEFILE" || fail "qa-list must delegate to its script"
+grep -Fq 'qa_targets := qa qa-down qa-list' "$MAKEFILE" ||
+    fail "a branch goal has to be swallowed for every qa target, not only qa"
+
+echo "      - checking the teardown is complete"
+grep -Fq 'delete namespace' "$DOWN" || fail "the instance namespace must be deleted"
+grep -Fq 'qa-realm.sh" remove' "$DOWN" || fail "the branch host must leave the realm"
+grep -Fq 'qa-cert.sh' "$DOWN" || fail "the certificate must be re-issued without the branch"
+grep -Fq 'set-coredns-hosts.sh' "$DOWN" || fail "in-cluster resolution must be refreshed"
+grep -Fq 'storage/qa/${SLUG}' "$DOWN" || fail "the instance's own data must go with it"
+grep -Fq 'delete pv' "$DOWN" ||
+    fail "a cluster-scoped volume outlives its namespace and must be removed"
+grep -Fq 'QA_KEEP_WORKTREE' "$DOWN" || fail "the worktree must be keepable on request"
+grep -Fq 'cannot read the cluster' "$DOWN" ||
+    fail "a failed volume listing must fail, never read as nothing to remove"
+grep -Fq 'qa-${SLUG}' "$DOWN" || fail "the instance ref must leave the forge"
+grep -Fq 'image rm' "$DOWN" || fail "the instance image tag must go too"
+grep -Fq 'QA_FORCE' "$DOWN" ||
+    fail "with no namespace there is no owner: a recovery has to be asked for"
+grep -Fq 'storage/qa/"${SLUG}"' "$DOWN" ||
+    fail "a volume is deleted only when its path says it is this instance's"
+grep -Fq 'QA_REF' "$DOWN" && ! grep -Fq 'generate-access-token' "$DOWN" ||
+    fail "the ref must be dropped with the existing credential, not a new token"
+
+echo "      - checking the teardown refuses to guess"
+if out="$(bash "$DOWN" 2>&1)"; then
+    fail "the teardown must refuse to run without a branch"
+fi
+case "$out" in
+    *usage*) ;;
+    *) fail "the refusal must say how to call it, got: $out" ;;
+esac
+
+echo "      - checking it refuses an instance that is another branch's"
+grep -Fq 'kosmos.local/branch' "$DOWN" || fail "the teardown must read who owns the namespace"
+grep -Fq 'refusing to remove it' "$DOWN" ||
+    fail "a namespace owned by another branch must not be deleted"
+grep -Fq -- '--ignore-not-found' "$DOWN" ||
+    fail "a failed namespace read must not read as a missing namespace"
+
+echo "      - checking it only removes the worktree it owns"
+grep -Fq 'status --porcelain' "$DOWN" || fail "a worktree with changes must be kept"
+grep -Fq 'dirname "$holder"' "$DOWN" ||
+    fail "a worktree outside the managed directory belongs to someone else"
+
+echo "      - checking the list reflects the cluster"
+grep -Fq 'kosmos.local/qa' "$LIST" || fail "the list must come from the namespace label"
+grep -Fq 'no branch instances are up' "$LIST" || fail "an empty cluster must say so"
+grep -Fq 'cannot read the cluster' "$LIST" ||
+    fail "a failed listing must fail, never read as an empty cluster"
+
+echo "    branch instance lifecycle is valid"
