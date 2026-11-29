@@ -340,6 +340,13 @@ async function readUpstream(upstream, limit) {
   return { ok: true, body: Buffer.concat(chunks) };
 }
 
+// A write the browser carries this site's cookie for must come from this site's
+// own page. A form POST from a tenant host is same-site, so SameSite does not
+// stop it and only the Origin tells the two apart.
+function trustedWriteOrigin(req, host) {
+  return req.headers.origin === `https://${host}`;
+}
+
 // A refused request is answered before anything is read or written: the point of
 // the limit is that a flood costs the server nothing. Returns true when answered.
 function throttled(res, limiter, req, message) {
@@ -960,6 +967,13 @@ const server = http.createServer(async (req, res) => {
   // that writes it. The address Kosmos issued is the username and is never set
   // here, so a member can change where a reset reaches them and nothing else.
   if (frontDoor && url.pathname === '/account/email' && req.method === 'POST') {
+    // The recovery address is the account's way back in, so a request that can
+    // change it is a request that can take the account: it must come from this
+    // site's own page, not from a tenant's form carrying the same cookie.
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
     // `sessionFor` answers null for a session past its token's life.
     const { session } = sessionFor(req);
     if (!session) {
@@ -1004,7 +1018,7 @@ const server = http.createServer(async (req, res) => {
     // A form POST from a tenant page is same-site, so the cookie goes with it and
     // SameSite does not help: the Origin is the only thing that says this came
     // from the platform's own page.
-    if (req.headers.origin !== `https://${host}`) {
+    if (!trustedWriteOrigin(req, host)) {
       sendJSON(res, 403, { error: 'signing out must come from this site' });
       return;
     }
