@@ -7,7 +7,7 @@ KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 USER="${TRAEFIK_DASHBOARD_USER:-admin}"
 
 # Development runs on guessable credentials: password equals username.
-if [ "${KOSMOS_ENV:-dev}" = "dev" ]; then
+if [ "${KOSMOS_ENV:-local}" = "local" ]; then
     PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-${USER}}"
 else
     PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-}"

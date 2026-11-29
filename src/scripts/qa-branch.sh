@@ -306,8 +306,8 @@ for app in "${apps[@]:-}"; do
     [ -d "${WORKTREE}/src/apps/${app}/k8s" ] || continue
     [ -f "${WORKTREE}/src/apps/${app}/DISABLED" ] && continue
     if [ -f "${WORKTREE}/src/apps/${app}/ENVIRONMENTS" ] &&
-        ! grep -qw "${KOSMOS_ENV:-dev}" "${WORKTREE}/src/apps/${app}/ENVIRONMENTS"; then
-        echo "==> ${app} does not run in ${KOSMOS_ENV:-dev}: skipped"
+        ! grep -qw "${KOSMOS_ENV:-local}" "${WORKTREE}/src/apps/${app}/ENVIRONMENTS"; then
+        echo "==> ${app} does not run in ${KOSMOS_ENV:-local}: skipped"
         continue
     fi
     echo "==> applying ${app} to ${NAMESPACE}"

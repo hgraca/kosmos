@@ -53,7 +53,7 @@ keycloak_admin_username="$(value_or_fallback "$(get_secret_value "keycloak-boots
 keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "password")" "${KEYCLOAK_ADMIN_PASSWORD:-}")"
 
 # Development passwords are the usernames themselves.
-if [ "${KOSMOS_ENV:-dev}" = "dev" ]; then
+if [ "${KOSMOS_ENV:-local}" = "local" ]; then
   keycloak_realm_admin_password="${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}"
   keycloak_admin_password="${KEYCLOAK_ADMIN_USERNAME:-realm-admin}"
 else

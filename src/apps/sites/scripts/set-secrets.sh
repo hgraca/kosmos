@@ -4,14 +4,14 @@
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
-KOSMOS_ENV="${KOSMOS_ENV:-dev}"
+KOSMOS_ENV="${KOSMOS_ENV:-local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.
 signup_enabled="${SIGNUP_ENABLED:-}"
 if [ -z "${signup_enabled}" ]; then
-    if [ "${KOSMOS_ENV}" = "dev" ]; then signup_enabled=true; else signup_enabled=false; fi
+    if [ "${KOSMOS_ENV}" = "local" ]; then signup_enabled=true; else signup_enabled=false; fi
 fi
 
 if [ "${signup_enabled}" != "true" ]; then

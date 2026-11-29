@@ -37,7 +37,7 @@ Two administrators, deliberately different identities: `admin` governs Keycloak
 itself and cannot sign in to any application; `kosmos-admin` uses the platform
 and cannot open the Keycloak console.
 
-In development (`KOSMOS_ENV=dev`, the default) every password **is** its
+In development (`KOSMOS_ENV=local`, the default) every password **is** its
 username — `admin`/`admin`, `kosmos-admin`/`kosmos-admin`, `user1`/`user1`,
 `user2`/`user2`. `scripts/set-config.sh` applies that, and the seeder enforces it
 on users that already exist.
@@ -66,7 +66,7 @@ runs, and both consumers source it — so a fresh cluster and an existing one
 cannot disagree. Two different axes decide them, which a single "dev and staging"
 column used to hide:
 
-| Attribute              | `dev` (a developer's own cluster)     | Every other environment                   |
+| Attribute              | `local` (a developer's own cluster)   | Every other environment                   |
 | ---------------------- | ------------------------------------- | ----------------------------------------- |
 | `smtpServer`           | `mailpit:1025`, no auth               | unset — there is no MTA                   |
 | `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send      |
@@ -75,7 +75,7 @@ column used to hide:
 
 The mail pair follows _whether a transport exists_ — only the developer's cluster
 runs Mailpit — while the policy follows _whether the credentials are disposable_,
-which `dev` is and `staging` is not.
+which `local` is and `staging` is not.
 
 Two paths write them, and both are needed: `scripts/render-realm.sh` renders the
 template that `--import-realm` reads, which only runs for a realm that does not

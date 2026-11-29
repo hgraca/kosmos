@@ -29,7 +29,7 @@ Traefik.
 
 ```sh
 KOSMOS_ENV=prod make apply      # mailpit is skipped
-KOSMOS_ENV=dev  make apply      # mailpit is applied
+KOSMOS_ENV=local  make apply    # mailpit is applied
 ```
 
 The same mechanism covers any future app that must not reach production: add an

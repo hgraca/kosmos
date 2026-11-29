@@ -129,31 +129,31 @@ render_for() { # <env> <out>
     "$RENDER" "$2"
 }
 
-dev_realm="$(mktemp)"
+local_realm="$(mktemp)"
 staging_realm="$(mktemp)"
 prod_realm="$(mktemp)"
-trap 'rm -f "$dev_realm" "$staging_realm" "$prod_realm"' EXIT
+trap 'rm -f "$local_realm" "$staging_realm" "$prod_realm"' EXIT
 
-render_for dev "$dev_realm" || fail "the realm does not render for dev"
+render_for local "$local_realm" || fail "the realm does not render for local"
 render_for staging "$staging_realm" || fail "the realm does not render for staging"
 render_for prod "$prod_realm" || fail "the realm does not render for prod"
 
 # Dev has a mail transport (Mailpit), so the reset link is offered and points at it.
-if [ "$(jq -r '.resetPasswordAllowed' "$dev_realm")" != "true" ]; then
-  fail "dev must offer the password reset, since it has a mail transport"
+if [ "$(jq -r '.resetPasswordAllowed' "$local_realm")" != "true" ]; then
+  fail "the local cluster must offer the password reset: it has a transport"
 fi
-if [ "$(jq -r '.smtpServer.host' "$dev_realm")" != "mailpit" ]; then
-  fail "the dev realm must send through mailpit"
+if [ "$(jq -r '.smtpServer.host' "$local_realm")" != "mailpit" ]; then
+  fail "the local realm must send through mailpit"
 fi
-if [ "$(jq -r '.smtpServer.port' "$dev_realm")" != "1025" ]; then
-  fail "the dev realm must send through the mailpit SMTP port"
+if [ "$(jq -r '.smtpServer.port' "$local_realm")" != "1025" ]; then
+  fail "the local realm must send through the mailpit SMTP port"
 fi
 # Dev passwords are the account's own username, so no policy may apply.
-if [ "$(jq -r 'has("passwordPolicy")' "$dev_realm")" != "false" ]; then
-  fail "dev must not carry a password policy; its passwords are the usernames"
+if [ "$(jq -r 'has("passwordPolicy")' "$local_realm")" != "false" ]; then
+  fail "the local realm must carry no policy; its passwords are the usernames"
 fi
-if [ "$(jq -r '.users[0].credentials[0].value' "$dev_realm")" != "kosmos-admin" ]; then
-  fail "the dev realm must keep the password-is-the-username rule"
+if [ "$(jq -r '.users[0].credentials[0].value' "$local_realm")" != "kosmos-admin" ]; then
+  fail "the local realm must keep the password-is-the-username rule"
 fi
 
 # Production has no MTA, so the link is not offered and no transport is set.
@@ -169,7 +169,7 @@ if [ "$(jq -r '.passwordPolicy' "$prod_realm")" != "length(12) and notUsername a
   fail "prod must carry the password policy"
 fi
 if [ "$(jq -r '.users[0].credentials[0].value' "$prod_realm")" != "realm-secret" ]; then
-  fail "outside dev the realm must take the passwords from the environment"
+  fail "outside local the realm must take the passwords from the environment"
 fi
 
 # Staging is not a development cluster: Mailpit runs on a developer's machine, so
@@ -185,7 +185,7 @@ if [ "$(jq -r '.passwordPolicy' "$staging_realm")" != "length(12) and notUsernam
 fi
 
 # Throttling is not environment-dependent: guessing is throttled everywhere.
-for realm in "$dev_realm" "$staging_realm" "$prod_realm"; do
+for realm in "$local_realm" "$staging_realm" "$prod_realm"; do
   if [ "$(jq -r '.bruteForceProtected' "$realm")" != "true" ]; then
     fail "brute-force protection must be on in every environment"
   fi

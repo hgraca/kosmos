@@ -26,7 +26,7 @@ platform and cannot open the Keycloak console, `admin` governs Keycloak and cann
 sign in to any application. `make creds` prints them, plus the Traefik dashboard's basic-auth pair
 (`admin` / `admin`).
 
-**These passwords exist because `KOSMOS_ENV=dev` is the default: in development
+**These passwords exist because `KOSMOS_ENV=local` is the default: in development
 every password is its own username.** Any other environment takes real secrets
 from `.env` and the seeder stops applying that rule. Two details worth knowing
 before the first login:

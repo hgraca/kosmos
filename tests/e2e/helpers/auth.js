@@ -7,11 +7,12 @@
 
 const { expect } = require('@playwright/test');
 
-// Development runs on guessable credentials: every password is its username.
-const isDev = (process.env.KOSMOS_ENV || 'dev') === 'dev';
+// A developer's own cluster runs on guessable credentials: every password is its
+// username. Anything shared takes the password from `.env`.
+const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
 
 function passwordFor(username, envVar) {
-  return isDev ? username : process.env[envVar];
+  return isLocal ? username : process.env[envVar];
 }
 
 // A site answers on its owner's login, and the bucket is named after it.
