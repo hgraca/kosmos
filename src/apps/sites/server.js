@@ -65,6 +65,7 @@ const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
 // their browser: the portal holds these and the provider only accepts the portal.
 // Signing up writes a request onto the volume this pod shares with the seeder;
 // the portal holds no identity-provider credential at all.
+const { usableSession } = require('./session-guard');
 const {
   validateSignup,
   recoveryProblem,
@@ -182,14 +183,14 @@ function loginOf(value) {
 function pruneSessions() {
   const now = Date.now();
   for (const [key, session] of sessions) {
-    if (now - session.obtained > TOKEN_TTL_MS) sessions.delete(key);
+    if (!usableSession(session, now, TOKEN_TTL_MS)) sessions.delete(key);
   }
 }
 
 function sessionFor(req) {
   const value = cookieValue(req);
   const session = value ? sessions.get(value) : null;
-  if (session && Date.now() - session.obtained > TOKEN_TTL_MS) {
+  if (session && !usableSession(session, Date.now(), TOKEN_TTL_MS)) {
     sessions.delete(value);
     return { value, session: null };
   }
@@ -637,7 +638,7 @@ const server = http.createServer(async (req, res) => {
     const { session } = sessionFor(req);
     // The session must be authorised for this host's site: a portal sign-in
     // opens no CMS, and no session opens someone else's.
-    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS || !sameOwner(session.owner, owner)) {
+    if (!session || !sameOwner(session.owner, owner)) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
@@ -741,8 +742,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (frontDoor && url.pathname === '/login/session') {
+    // `sessionFor` already answers null for one past its token's life, so the
+    // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+    if (!session) {
       sendJSON(res, 200, { signedIn: false });
       return;
     }
@@ -755,8 +758,9 @@ const server = http.createServer(async (req, res) => {
   // that writes it. The address Kosmos issued is the username and is never set
   // here, so a member can change where a reset reaches them and nothing else.
   if (frontDoor && url.pathname === '/account/email' && req.method === 'POST') {
+    // `sessionFor` answers null for a session past its token's life.
     const { session } = sessionFor(req);
-    if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
+    if (!session) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
@@ -785,6 +789,9 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 502, { error: 'the address could not be changed' });
       return;
     }
+    // The portal's own copy is what every later answer reads, so it moves with
+    // the realm: otherwise the next refresh paints the address just replaced.
+    session.email = email;
     sendJSON(res, 200, { email });
     return;
   }
