@@ -9,7 +9,11 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
   `kube-system`. Applied as-is (no envsubst — it contains no `${VAR}` references). The filename
   matches the `helmchart*` glob the Makefile applies directly.
 - `k8s/middleware.yaml` — the `traefik-dashboard-auth` basic-auth middleware, in `kube-system`
-  because Traefik resolves a middleware only inside its route's namespace.
+  because Traefik resolves a middleware only inside its route's namespace; and
+  `security-headers`, in `kosmos` for the same reason, attached per host.
+- `k8s/network-policy.yaml` — the fence around the pod: public entrypoints open, the API on 8080
+  reachable only by the two proxies and the kubelet's probes. Applied through `envsubst`, because
+  the cluster ranges are Make variables.
 - `certs/` — local mkcert-generated certificate for the dashboard TLS secret.
 - `tofu/` — app-scoped OpenTofu assets (none required for Traefik).
 
@@ -30,3 +34,55 @@ release, so `image.tag` names the Traefik build actually run. Both are asserted 
 `make up` applies this chart and waits for the deployment before anything else runs, so a fresh
 cluster has an ingress without a separate `make apply`. Do not re-create a cluster without the
 `--k3s-arg` flag: k3s would install its own 2.x chart alongside this one.
+
+## The API port is fenced, not removed
+
+The dashboard and the API are served on the internal `traefik` entrypoint (8080) with
+`--api.insecure=true` — there is no second authentication in front of the API, which is what makes
+`traefik-api` reachable by the proxy that fronts it. That port used to be reachable from **every
+pod in the cluster**, because no NetworkPolicy selected this pod.
+
+`k8s/network-policy.yaml` now fences it:
+
+| Port       | Open to                                                                    | Why                                                                                                     |
+| ---------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 8000, 8443 | everyone                                                                   | the public entrypoints; their source is a client address or the node's, so a selector cannot express it |
+| 8080       | `kosmos` namespace, pods labelled `oauth2-proxy` or `oauth2-proxy-traefik` | the two proxies are the only things that front the API                                                  |
+| 8080       | `KOSMOS_NODE_CIDR` and `KOSMOS_EDGE_CIDR`                                  | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
+
+The ranges are Make variables (`KOSMOS_CLUSTER_CIDR`, `KOSMOS_SERVICE_CIDR`, `KOSMOS_NODE_CIDR`,
+`KOSMOS_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a
+manifest is a copy that drifts. Egress is deliberately unpoliced: Traefik proxies into `kosmos`,
+`kube-system` and the API server, and an egress list here would be a second place to forget a route.
+
+The metrics port is **not** opened. Nothing scrapes it — SigNoz is deferred — and an unused door is
+still a door; the SigNoz change brings its own rule. Note that `helmchart.yaml`'s
+`prometheus.io/port` says `8082` while the container exposes metrics on `9100`; the annotation is
+wrong today and nothing notices because nothing scrapes it.
+
+## Security headers are attached per host, not per entrypoint
+
+`k8s/middleware.yaml` defines a `security-headers` Middleware in `kosmos`, attached to
+`git.kosmos.local` by one annotation on the forge's Ingress. `sites` sets the same headers itself,
+in `server.js`, because it serves every byte of the portal and every user site.
+
+They are **not** attached to the `websecure` entrypoint, and that is a measurement rather than a
+preference. The identity provider already answers with:
+
+```
+strict-transport-security: max-age=31536000; includeSubDomains
+referrer-policy: no-referrer
+content-security-policy: frame-src 'self'; frame-ancestors 'self'; object-src 'none'
+x-content-type-options: nosniff
+```
+
+An entrypoint middleware replaces those values for every host it serves, so it would have shortened
+HSTS from a year to a day, loosened the referrer policy, and dropped `object-src 'none'` and
+`frame-src 'self'` — weakening the identity provider in order to add headers to the forge and the
+portal. `auth.kosmos.local` is therefore left alone, deliberately, and it already satisfies the
+policy on its own.
+
+No `X-Frame-Options` anywhere: single logout frames a sibling subdomain, and XFO compares origins,
+so `DENY` and `SAMEORIGIN` both refuse it. `frame-ancestors` is the only expression that allows one,
+which is why the portal's framing policy is a CSP. The forge keeps Forgejo's own `SAMEORIGIN` —
+adding `frame-ancestors` there would loosen it instead.

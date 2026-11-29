@@ -9,3 +9,31 @@ metadata:
 spec:
   basicAuth:
     secret: traefik-dashboard-basic-auth
+---
+# The response headers the routes we own answer with, in the namespace those
+# routes live in — Traefik resolves a middleware only inside its route's
+# namespace.
+#
+# It is attached per host, not to the `websecure` entrypoint, and that is a
+# measurement rather than a preference: `auth.kosmos.local` already sends
+# `max-age=31536000`, `no-referrer` and a real CSP. An entrypoint middleware would
+# replace all three and weaken the identity provider to reach the forge and the
+# portal. See `README.md`.
+#
+# No CSP here: Forgejo sends `X-Frame-Options: SAMEORIGIN`, and a `frame-ancestors`
+# from us would loosen it to every Kosmos host. No X-Frame-Options either — single
+# logout frames a sibling subdomain, which XFO cannot express.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  headers:
+    # A day, not a year: a wrong HSTS is not reversible in a browser, and this is
+    # still a development platform.
+    stsSeconds: 86400
+    contentTypeNosniff: true
+    referrerPolicy: "no-referrer"
