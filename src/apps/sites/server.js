@@ -233,6 +233,64 @@ async function readForm(req, limit = 4096) {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
+// The size caps are one decision with `sites.yaml`'s memory limit: each request
+// may hold a body and a reply at once, and the counters bound how many requests
+// may do that together.
+const ADMIN_API_MAX_BODY = Number(process.env.ADMIN_API_MAX_BODY || 8 * 1024 * 1024);
+const ADMIN_API_MAX_RESPONSE = Number(process.env.ADMIN_API_MAX_RESPONSE || 8 * 1024 * 1024);
+const ADMIN_API_MAX_INFLIGHT = Number(process.env.ADMIN_API_MAX_INFLIGHT || 4);
+const BACKCHANNEL_MAX_BODY = 64 * 1024;
+const BACKCHANNEL_MAX_INFLIGHT = Number(process.env.BACKCHANNEL_MAX_INFLIGHT || 8);
+
+// A body above the cap is refused before it is buffered. The declared length is
+// only an early exit — it can lie — so the running total is the enforcement.
+async function readBody(req, limit) {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > limit) return { ok: false, status: 413 };
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) return { ok: false, status: 413 };
+      chunks.push(chunk);
+    }
+  } catch {
+    return { ok: false, status: 400 };
+  }
+  return { ok: true, body: Buffer.concat(chunks) };
+}
+
+// The reply is bounded the same way, and for a different reason: the request
+// size is a client's choice, the reply size is repository content's — one
+// committed 300 MB file would otherwise be four concurrent reads of it.
+async function readUpstream(upstream, limit) {
+  if (!upstream) return { ok: false };
+  const declared = Number(upstream.headers.get('content-length'));
+  const cancel = () =>
+    upstream.body && typeof upstream.body.cancel === 'function'
+      ? upstream.body.cancel().catch(() => {})
+      : Promise.resolve();
+  if (Number.isFinite(declared) && declared > limit) {
+    await cancel();
+    return { ok: false };
+  }
+  if (!upstream.body) return { ok: true, body: Buffer.alloc(0) };
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of upstream.body) {
+      size += chunk.length;
+      // Returning from inside `for await` cancels the source.
+      if (size > limit) return { ok: false };
+      chunks.push(Buffer.from(chunk));
+    }
+  } catch {
+    return { ok: false };
+  }
+  return { ok: true, body: Buffer.concat(chunks) };
+}
+
 // The popup cannot say anything once it closes, so it tells the opener what
 // happened and then closes itself.
 function popupResult(res, status, payload, cookie) {
@@ -957,10 +1015,15 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
   fs.createReadStream(null, { fd: handle }).pipe(res);
 });
 
-server.listen(PORT, () => {
-  const hosts = [
-    ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),
-    ...[...ORGS.entries()].map(([s, o]) => `${s}.kosmos.local -> org ${o}`),
-  ];
-  console.log(`[sites] listening on ${PORT} for: ${hosts.join(', ') || '<nobody yet>'}`);
-});
+// The unit tests import the readers; only the container starts the listener.
+if (require.main === module) {
+  server.listen(PORT, () => {
+    const hosts = [
+      ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),
+      ...[...ORGS.entries()].map(([s, o]) => `${s}.kosmos.local -> org ${o}`),
+    ];
+    console.log(`[sites] listening on ${PORT} for: ${hosts.join(', ') || '<nobody yet>'}`);
+  });
+}
+
+module.exports = { readBody, readUpstream, readForm };
