@@ -8,6 +8,9 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
+    # The platform's headers, applied per host: the `websecure` entrypoint cannot
+    # carry them without overriding the identity provider's stronger ones.
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

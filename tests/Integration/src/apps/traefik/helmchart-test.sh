@@ -143,4 +143,31 @@ if grep -rq --include="*.yaml" --include="*.yml" 'traefik.containo.us' src/apps/
   fail "Traefik 3 dropped the traefik.containo.us group — migrate to traefik.io/v1alpha1"
 fi
 
+# ─── Test 9: the security headers are per route, not per entrypoint ────────
+# `auth.kosmos.local` already sends a year-long HSTS, `no-referrer` and a real
+# CSP. An entrypoint middleware would replace all three and leave the identity
+# provider weaker than it found it, so the headers are attached per host instead.
+echo "      - checking no entrypoint middleware replaces the provider's headers"
+if grep -Eq 'websecure:' <<<"$(sed -n '/^    ports:/,/^    [a-z]/p' <<<"$file_content")"; then
+  fail "the websecure entrypoint must carry no middleware: it would override auth.kosmos.local's own headers"
+fi
+MIDDLEWARE="src/apps/traefik/k8s/middleware.yaml"
+if [ ! -f "$MIDDLEWARE" ]; then
+  fail "Missing $MIDDLEWARE"
+fi
+echo "      - checking the per-host middleware exists where its routes live"
+if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*kosmos'; then
+  fail "security-headers must live in kosmos — Traefik resolves a middleware only in its route's namespace"
+fi
+for key in 'stsSeconds' 'contentTypeNosniff' 'referrerPolicy'; do
+  if ! grep -Fq "$key" "$MIDDLEWARE"; then
+    fail "security-headers must set $key"
+  fi
+done
+for absent in 'frameDeny' 'customFrameOptionsValue' 'contentSecurityPolicy'; do
+  if grep -Fq "$absent" "$MIDDLEWARE"; then
+    fail "security-headers must not set $absent — see the comment in $MIDDLEWARE"
+  fi
+done
+
 echo "    - traefik helmchart and cluster wiring are valid"

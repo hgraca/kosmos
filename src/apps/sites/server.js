@@ -577,7 +577,24 @@ async function handleBackchannel(req, res) {
   }
 }
 
+// The headers these hosts answer with. They live here rather than in a Traefik
+// middleware because the ingress also serves `auth.kosmos.local`, and the
+// identity provider already sends stronger values than any platform default: an
+// entrypoint middleware would replace them and weaken it.
+//
+// No `includeSubDomains`: the pin stops at the hosts this server serves, so it
+// cannot reach into the provider's or the forge's own policy.
+const SECURITY_HEADERS = {
+  'strict-transport-security': 'max-age=86400',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  // frame-ancestors, not X-Frame-Options: single logout frames a sibling
+  // subdomain, and only this directive can allow one.
+  'content-security-policy': "frame-ancestors 'self' https://*.kosmos.local",
+};
+
 const server = http.createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   const url = new URL(req.url, 'http://localhost');
 
   if (url.pathname === '/healthz') {
