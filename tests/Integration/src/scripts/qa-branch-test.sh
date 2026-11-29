@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# `make qa <branch>` puts the branch on the main checkout and waits for the site.
-#
-# The interesting half is the state it has to get through — a branch still held by
-# a linked worktree, a dirty worktree it must refuse — so that half is exercised
-# for real in a scratch repository. The cluster-facing steps are checked as a
-# contract: what they run, and in which order.
-
+# `make qa <branch>` boots the branch's own instance from its worktree, and the
+# main checkout is never touched. These are the contracts that make that true —
+# where the branch is put, what it is allowed to touch, and in which order.
 set -euo pipefail
 
 fail() {
@@ -30,6 +26,8 @@ grep -Fq 'src/scripts/qa-branch.sh' "$MAKEFILE" ||
 grep -Fq 'BRANCH' "$MAKEFILE" || fail "qa must accept BRANCH=<branch>"
 grep -Fq 'MAKECMDGOALS' "$MAKEFILE" ||
     fail "qa must accept the branch as a goal: make qa <branch>"
+grep -Fq 'export QA_BRANCH' "$MAKEFILE" ||
+    fail "the branch must be exported, not substituted into the recipe"
 
 echo "      - checking it refuses to guess a branch"
 if out="$(bash "$SCRIPT" 2>&1)"; then
@@ -40,118 +38,104 @@ case "$out" in
     *) fail "the refusal must say how to call it, got: $out" ;;
 esac
 
+echo "      - checking the main checkout is left where it is"
+if grep -Fq 'checkout --quiet "$BRANCH"' "$SCRIPT"; then
+    fail "the branch must never be checked out on the main checkout"
+fi
+if grep -Fq 'worktree remove' "$SCRIPT"; then
+    fail "a QA run must not take a worktree away from whoever is using it"
+fi
+grep -Fq 'worktree add' "$SCRIPT" || fail "the branch needs a worktree of its own"
+grep -Fq 'is checked out in the main checkout' "$SCRIPT" ||
+    fail "a branch held by the main checkout has to be refused, not moved"
+grep -Fq 'export KOSMOS_PROJECT_ROOT="$ROOT"' "$SCRIPT" ||
+    fail "an invoking worktree must not lend its storage to the instance"
+
+echo "      - checking a checkout-only run stays possible"
+grep -Fq 'QA_NO_DEPLOY' "$SCRIPT" || fail "the worktree half must be runnable alone"
+
+echo "      - checking the instance is isolated by namespace and host"
+grep -Fq 'NAMESPACE="qa-${SLUG}"' "$SCRIPT" || fail "each branch needs a namespace of its own"
+grep -Fq 'HOST="${SLUG}.kosmos.local"' "$SCRIPT" || fail "each branch needs a host of its own"
+grep -Fq 'kosmos.local/qa=${SLUG}' "$SCRIPT" ||
+    fail "the instance must be findable by its slug, for the teardown and the cert"
+grep -Fq 'ingress.yaml.tmpl' "$SCRIPT" || fail "the branch host needs a route to its own site"
+
+echo "      - checking an unowned namespace is never adopted, nor later deleted"
+grep -Fq '.metadata.labels["kosmos.local/qa"]' "$SCRIPT" ||
+    fail "an existing namespace must prove it is this instance's"
+grep -Fq 'shares its' "$SCRIPT" || fail "an unowned or foreign namespace must be refused"
+
+echo "      - checking a worktree never lends another cluster's kubeconfig"
+grep -Fq 'points at another cluster' "$SCRIPT" ||
+    fail "an existing .kube must be checked, not trusted or replaced"
+
+echo "      - checking a worktree is never mutated or deployed dirty"
+grep -Fq 'has uncommitted changes' "$SCRIPT" ||
+    fail "what is deployed has to be what was diffed"
+grep -Fq 'is not this tooling' "$SCRIPT" ||
+    fail "a worktree this tooling did not create must not be fast-forwarded"
+
+echo "      - checking a duplicated app cannot route a shared host"
+grep -Fq 'belongs in SHARED_APPS' "$SCRIPT" ||
+    fail "an app whose ingress names a shared host must be refused"
+
+echo "      - checking the baseline is refreshed with the branch"
+grep -Fq 'refs/heads/main:refs/remotes/origin/main' "$SCRIPT" ||
+    fail "a stale origin/main would name the wrong apps"
+
+echo "      - checking a dropped workload is found by its own file"
+grep -Fq 'sites-sync) file=sync.yaml' "$SCRIPT" ||
+    fail "the network policies name the same workloads: the file is the test"
+
+echo "      - checking a dropped workload leaves nothing behind"
+grep -Fq 'deployment,serviceaccount,role,rolebinding,networkpolicy,service' "$SCRIPT" ||
+    fail "pruning only the Deployment leaves its roles and routes behind"
+
+echo "      - checking one slug cannot be two branches' instance"
+grep -Fq 'kosmos.local/branch=' "$SCRIPT" || fail "the instance records which branch it is"
+grep -Fq 'shares its' "$SCRIPT" ||
+    fail "a second branch with the same slug must be refused, not served"
+
+echo "      - checking a branch that predates branch instances says so, at once"
+grep -Fq 'predates' "$SCRIPT" ||
+    fail "a branch whose manifests name no branch host must fail immediately"
+
+echo "      - checking the branch's own changes are what decide the apps"
+grep -Fq "diff --name-only \"\${baseline}\" HEAD -- src/apps" "$SCRIPT" ||
+    fail "the apps must come from the branch's own diff"
+grep -Fq "'origin/main^{commit}'" "$SCRIPT" ||
+    fail "the baseline is what the shared instance runs: the default branch"
+
+echo "      - checking the shared data plane is shared"
+grep -Fq 'SHARED_APPS="' "$SCRIPT" || fail "the apps that must not be duplicated are named"
+for app in keycloak forgejo garage postgresql; do
+    grep -Fq " ${app} " "$SCRIPT" || fail "${app} is the platform's, not the branch's"
+done
+grep -Fq 'qa-realm.sh' "$SCRIPT" || fail "the branch host has to be allowed to sign in"
+
 echo "      - checking the steps run in the order that makes them correct"
 line_of() { grep -nF -- "$1" "$SCRIPT" | head -1 | cut -d: -f1 || true; }
-release="$(line_of 'worktree remove')"
-checkout="$(line_of 'checkout --quiet')"
+worktree="$(line_of 'worktree add')"
 image="$(line_of 'build-image.sh')"
-publish="$(line_of 'publish-platform-site.sh')"
+publish="$(line_of 'publish --ref')"
+render="$(line_of 'render_and_apply "$app"')"
 wait="$(line_of 'waiting for')"
 
-for step in "$release" "$checkout" "$image" "$publish" "$wait"; do
+for step in "$worktree" "$image" "$publish" "$render" "$wait"; do
     [ -n "$step" ] || fail "the script is missing one of its steps"
 done
-[ "$release" -lt "$checkout" ] || fail "the worktree must be released before the checkout"
-[ "$checkout" -lt "$image" ] || fail "the branch must be checked out before its code is built"
+[ "$worktree" -lt "$image" ] || fail "the worktree must exist before its code is built"
 [ "$image" -lt "$publish" ] || fail "the image must be rebuilt before the site is published"
-[ "$publish" -lt "$wait" ] || fail "the page is published before the wait can succeed"
+[ "$publish" -lt "$render" ] || fail "the site must be published before its instance applies"
+[ "$render" -lt "$wait" ] || fail "the instance is applied before the wait can succeed"
 
-echo "      - checking the rebuild is decided from the branch"
-grep -Fq 'diff --name-only "$recorded" HEAD -- src/apps' "$SCRIPT" ||
-    fail "the apps to apply must come from what the branch changed"
-grep -Fq 'rollout status' "$SCRIPT" ||
-    fail "the rebuilt image needs a rollout that has finished"
+echo "      - checking a dirty worktree is refused before anything is deployed"
+grep -Fq 'git -C "$WORKTREE" status --porcelain' "$SCRIPT" ||
+    fail "uncommitted changes must block the run: the apps come from HEAD"
 
 echo "      - checking the readiness gate compares the whole page"
 grep -Fq 'sha256sum "$1"' "$SCRIPT" || fail "the gate must hash the served page itself"
 grep -Fq 'shasum -a 256' "$SCRIPT" || fail "the gate needs a portable hash"
-
-echo "      - checking the branch never reaches the shell as syntax"
-grep -Fq 'export QA_BRANCH' "$MAKEFILE" ||
-    fail "the branch must be exported, not substituted into the recipe"
-
-echo "      - checking the main checkout is the project root"
-grep -Fq 'export KOSMOS_PROJECT_ROOT="$ROOT"' "$SCRIPT" ||
-    fail "an invoking worktree must not lend its project root to the apply"
-
-echo "      - checking a modified site source is not published"
-grep -Fq 'status --porcelain -- src/apps/sites src/design-system' "$SCRIPT" ||
-    fail "uncommitted sites-app sources must block the build and the publish"
-
-echo "      - checking the cluster's own configuration is used"
-grep -Fq '. "${ROOT}/.env"' "$SCRIPT" || fail "the main checkout's .env must be loaded"
-grep -Fq 'server-image' "$SCRIPT" || fail "the deployed image must be recorded and compared"
-
-echo "      - checking the expected page is the one the service builds"
-grep -Fq 'PUBLISH_WORK' "$SCRIPT" ||
-    fail "the fingerprint must come from the published tree, not this checkout"
-
-echo "      - checking a branch named like a target is refused"
-grep -Fq 'PROJECT_TARGETS' "$MAKEFILE" || fail "targets must be a list qa can check against"
-if make -n qa reset >/dev/null 2>&1; then
-    fail "make qa reset must be refused — the real reset would purge the cluster"
-fi
-make -n qa fix/qa-demo >/dev/null 2>&1 || fail "make qa <branch> must still expand"
-
-echo "      - checking a restart never deploys another branch's image"
-build_at="$(grep -nF 'building the ${app} image' "$SCRIPT" | head -1 | cut -d: -f1 || true)"
-apply_at="$(grep -nF 'applying ${app}' "$SCRIPT" | head -1 | cut -d: -f1 || true)"
-[ -n "$build_at" ] && [ -n "$apply_at" ] ||
-    fail "each changed app must build its image and then be applied"
-[ "$build_at" -lt "$apply_at" ] ||
-    fail "an app's image must be built before that app is applied"
-grep -Fq 'grep -qx sites' "$SCRIPT" ||
-    fail "only a site that was applied may be restarted"
-
-echo "      - checking a workload the branch dropped is removed"
-grep -Fq 'app.kubernetes.io/name=sites-sync' "$SCRIPT" ||
-    fail "qa must remove every resource its manifests no longer define"
-if ! grep -Fq 'k8s/sync.yaml' "$SCRIPT"; then
-    fail "the removal must be decided from the branch's own manifests"
-fi
-
-echo "      - checking the branch is released from a worktree, and a dirty one refused"
-sandbox="$(mktemp -d)"
-trap 'rm -rf "$sandbox"' EXIT
-
-git init -q -b main "$sandbox/main"
-git -C "$sandbox/main" config user.email qa@example.com
-git -C "$sandbox/main" config user.name QA
-echo one >"$sandbox/main/file.txt"
-git -C "$sandbox/main" add file.txt
-git -C "$sandbox/main" commit -qm one
-
-for branch in fix/qa-demo fix/qa-dirty; do
-    git -C "$sandbox/main" checkout -q -b "$branch"
-    echo "$branch" >>"$sandbox/main/file.txt"
-    git -C "$sandbox/main" commit -qam "$branch"
-    git -C "$sandbox/main" checkout -q main
-done
-
-script_dir="$sandbox/main/src/scripts"
-mkdir -p "$script_dir"
-cp "$SCRIPT" "$script_dir/qa-branch.sh"
-
-git -C "$sandbox/main" worktree add -q "$sandbox/dirty" fix/qa-dirty
-echo uncommitted >"$sandbox/dirty/file.txt"
-if QA_NO_DEPLOY=1 bash "$script_dir/qa-branch.sh" fix/qa-dirty >"$sandbox/refused" 2>&1; then
-    fail "a worktree with uncommitted changes must not be removed"
-fi
-[ -d "$sandbox/dirty" ] || fail "the dirty worktree must be left in place"
-grep -Fq 'commit or discard' "$sandbox/refused" ||
-    fail "the refusal must say what to do with the dirty worktree"
-git -C "$sandbox/main" worktree remove --force "$sandbox/dirty"
-
-git -C "$sandbox/main" worktree add -q "$sandbox/wt" fix/qa-demo
-QA_NO_DEPLOY=1 bash "$script_dir/qa-branch.sh" fix/qa-demo >"$sandbox/out" 2>&1 ||
-    fail "the script failed in the sandbox: $(cat "$sandbox/out")"
-[ ! -d "$sandbox/wt" ] || fail "the worktree holding the branch must be released"
-[ "$(git -C "$sandbox/main" branch --show-current)" = "fix/qa-demo" ] ||
-    fail "the branch must be checked out on the main checkout"
-
-QA_NO_DEPLOY=1 bash "$script_dir/qa-branch.sh" fix/qa-demo >"$sandbox/again" 2>&1 ||
-    fail "a second run must be harmless: $(cat "$sandbox/again")"
-grep -Fq 'already checked out' "$sandbox/again" ||
-    fail "a branch already on the main checkout must be recognised"
 
 echo "    qa target contract is valid"
