@@ -32,6 +32,7 @@ import { ThemePicker } from '../ThemePicker';
       <div class="flex items-center gap-2" data-auth>
         <Button variant="small" href="/signup" data-signup>Sign Up</Button>
         <Button variant="small" data-signin>Sign In</Button>
+        <Button variant="small" href="/account" data-account hidden>Account</Button>
         <Button variant="small" data-signout hidden>Sign out</Button>
       </div>
     </div>
@@ -47,12 +48,17 @@ import { ThemePicker } from '../ThemePicker';
   if (auth) {
     const signIn = auth.querySelector('[data-signin]');
     const signOut = auth.querySelector('[data-signout]');
+    // Signing in swaps the controls for the ones a member has: their account and
+    // the way out. The navigation above never changes shape.
+    const member = [...auth.querySelectorAll<HTMLElement>('[data-account], [data-signout]')];
 
     const show = (signedIn: boolean) => {
       for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
         control.hidden = signedIn;
       }
-      (signOut as HTMLElement).hidden = !signedIn;
+      for (const control of member) {
+        control.hidden = !signedIn;
+      }
     };
 
     const refresh = async () => {
@@ -85,6 +91,8 @@ import { ThemePicker } from '../ThemePicker';
       }
 
       show(false);
+      // A page may be showing what the session owned; it clears itself.
+      window.dispatchEvent(new CustomEvent('kosmos-signed-out'));
       const frame = document.createElement('iframe');
       frame.hidden = true;
       frame.src = '/sso/signout';
