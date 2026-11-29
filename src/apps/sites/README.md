@@ -70,13 +70,13 @@ never calls the provider's admin API: a compromised build or a tenant's code
 running in this pod cannot touch an account. The account is made by
 [the seeder](../seeder/README.md), which already holds the credential it needs.
 
-| Step | What happens |
-| --- | --- |
-| `GET /signup` | the platform site's own page (`platform/src/pages/signup.astro`) |
-| `GET /signup/account-suggestions?name=…` | the first address that name may take |
-| `POST /signup` | validates the form, **reserves** the address, answers `303` |
-| `GET /signup/requests/<address>` | `creating`, `created` or `failed` |
-| `GET /signup/done` | the waiting page, which polls the request and reports the outcome |
+| Step                                     | What happens                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| `GET /signup`                            | the platform site's own page (`platform/src/pages/signup.astro`)  |
+| `GET /signup/account-suggestions?name=…` | the first address that name may take                              |
+| `POST /signup`                           | validates the form, **reserves** the address, answers `303`       |
+| `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                 |
+| `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome |
 
 ### The address
 
@@ -103,8 +103,8 @@ named after the address, created with `O_EXCL`:
 - **the password is sealed** with a key both pods carry (`signup-key`, AES-256-CBC
   with a SHA-256 key), so the volume never holds a readable credential, and the
   seeder deletes the payload the moment it reads it;
-- **the outcome is on the request**, so the waiting page shows *created* or
-  *failed* — never a quietly substituted address. A failure is a failure.
+- **the outcome is on the request**, so the waiting page shows _created_ or
+  _failed_ — never a quietly substituted address. A failure is a failure.
 
 The seeder creates the account: the name's first word is the given name and the
 rest the surname, empty when the name is one word. It joins `kosmos-users`, and marks the request. Everything the account owns
@@ -113,10 +113,13 @@ a `site` repository, an ingress rule, a `sites-sync` entry and a bucket. The sit
 itself appears when the sync loop builds it, so the page says "within a minute"
 rather than pretending it is there.
 
-**Out of scope on a development cluster:** email verification, captcha, rate
-limiting and password reset. Keycloak has no SMTP here and Mailpit is a
-development-only app, so every account is created with `emailVerified: true`. All
-of it is required before this route serves anything but a development cluster.
+**Out of scope on a development cluster:** email verification, captcha and rate
+limiting. Every account is created with `emailVerified: true`, and nothing
+throttles the route itself. Keycloak's transport points at Mailpit in development
+— that is what makes the password-reset link work there — but Mailpit runs only on
+a developer's own machine, so no other environment has a transport and the realm
+offers no reset link rather than one that cannot send. All of it is required
+before this route serves anything but a development cluster.
 
 ## Organisation sites
 
@@ -176,11 +179,11 @@ once the site serves the branch's page — so a rebuild is never guessed at.
 Three workloads share one image, so a repository's code never runs beside the
 platform's secrets:
 
-| Workload | Runs | Holds |
-| --- | --- | --- |
-| `sites` (Deployment) | serves `/data/<owner>/published` and the identity routes, and publishes what the CMS edits | the OIDC client secret, the cookie secret, a forge write token |
-| `sites-sync` (Deployment) | watches each owner's HEAD, exports the tree into `/data/<owner>/repo`, creates the build Job, and promotes a finished build into `/data/<owner>/published` | a read-only forge token, the right to create Jobs |
-| `sites-build-<owner>-<sha>` (Job) | `npm ci && npm run build` on the checkout the controller exported | no credential at all, and only that owner's `repo` subtree |
+| Workload                          | Runs                                                                                                                                                       | Holds                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `sites` (Deployment)              | serves `/data/<owner>/published` and the identity routes, and publishes what the CMS edits                                                                 | the OIDC client secret, the cookie secret, a forge write token |
+| `sites-sync` (Deployment)         | watches each owner's HEAD, exports the tree into `/data/<owner>/repo`, creates the build Job, and promotes a finished build into `/data/<owner>/published` | a read-only forge token, the right to create Jobs              |
+| `sites-build-<owner>-<sha>` (Job) | `npm ci && npm run build` on the checkout the controller exported                                                                                          | no credential at all, and only that owner's `repo` subtree     |
 
 The Job mounts the data volume at `/data/<owner>` through `subPath`, so a build
 script can read no other site, and it is handed no remote: the clone lives in

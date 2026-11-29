@@ -42,10 +42,49 @@ username — `admin`/`admin`, `kosmos-admin`/`kosmos-admin`, `user1`/`user1`,
 `user2`/`user2`. `scripts/set-config.sh` applies that, and the seeder enforces it
 on users that already exist.
 
+Anywhere else the realm carries a password policy, and it bites at two different
+moments. A declared user **being created** takes its password from `.env` through
+`kcadm`, so a value shorter than the policy — or equal to its username — fails the
+apply. A declared user that **already exists** keeps the password it has: the
+seeder prints `exists` and does not touch it, deliberately, because a real person
+may have changed it. A realm therefore does not inherit the policy's floor on its
+existing accounts, and moving one from `dev` to `staging` needs
+`make reset-credentials` before the policy means anything. The floor is
+`PASSWORD_MIN` in `src/apps/sites/signup.js`, which the portal enforces on
+sign-up; a test holds the two numbers equal.
+
 Secrets reach the pod as `keycloak-db-credentials` and
 `keycloak-bootstrap-credentials`. `KEYCLOAK_HOSTNAME` is not configurable on
 purpose: the issuer must be `https://auth.kosmos.local` so tokens carry the
 same `iss` that clients validate.
+
+## Realm attributes
+
+The committed template carries no secret and no environment-specific setting.
+`scripts/realm-attributes.sh` decides the ones that depend on where the platform
+runs, and both consumers source it — so a fresh cluster and an existing one
+cannot disagree. Two different axes decide them, which a single "dev and staging"
+column used to hide:
+
+| Attribute              | `dev` (a developer's own cluster)     | Every other environment                   |
+| ---------------------- | ------------------------------------- | ----------------------------------------- |
+| `smtpServer`           | `mailpit:1025`, no auth               | unset — there is no MTA                   |
+| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send      |
+| `passwordPolicy`       | none — a dev password is the username | `length(12) and notUsername and notEmail` |
+| `bruteForceProtected`  | `true`                                | `true`                                    |
+
+The mail pair follows _whether a transport exists_ — only the developer's cluster
+runs Mailpit — while the policy follows _whether the credentials are disposable_,
+which `dev` is and `staging` is not.
+
+Two paths write them, and both are needed: `scripts/render-realm.sh` renders the
+template that `--import-realm` reads, which only runs for a realm that does not
+exist yet; `scripts/bootstrap.sh` then applies the same values through
+`kcadm.sh` on every apply, which is what reaches a realm that already exists.
+
+`render-realm.sh` is separately runnable:
+`tests/Integration/src/apps/keycloak/realm-configuration-test.sh` renders it for
+each environment and asserts the result, rather than grepping the scripts.
 
 ## Routing
 

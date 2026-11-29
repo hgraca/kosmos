@@ -127,7 +127,7 @@ test('an address that would own another account organisation is refused', () => 
 });
 
 test('a short password or a nameless form is refused', () => {
-  assert.deepEqual(validateSignup(valid({ password: 'seven77' }), DOMAIN), { error: 'password' });
+  assert.deepEqual(validateSignup(valid({ password: 'elevenchars' }), DOMAIN), { error: 'password' });
   assert.deepEqual(validateSignup(valid({ name: '   ' }), DOMAIN), { error: 'name' });
 });
 

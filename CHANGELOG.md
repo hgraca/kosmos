@@ -2,6 +2,17 @@
 
 ## 2026-11-29
 
+### A member's own page, and a realm that can send mail
+
+- Added `/account` to the platform site: the two addresses a person holds — the Kosmos address Kosmos issued and their own recovery address, each from its own realm attribute — plus the site, the repository behind it and a link to its editor. It reads the server's session and renders nothing until the answer arrives, so a visitor sees a sign-in prompt and never a guess.
+- The portal's header grows an **Account** control beside **Sign out** once someone is signed in; the navigation above it never changes shape.
+- `GET /login/session` also reports the realm's `email`, which is the recovery address, not the login.
+- The `kosmos` realm now carries a mail transport, a password policy and brute-force protection. `scripts/realm-attributes.sh` decides each per environment and both the template render and `bootstrap.sh` source it, so a fresh cluster and an existing one cannot disagree; `--import-realm` only runs for a realm that does not exist yet, so the second path is what reaches a live one.
+- Development sends through Mailpit and offers a working password reset; any other environment offers no reset link rather than one that cannot send, and carries `length(12) and notUsername and notEmail`. `PASSWORD_MIN` in `signup.js` is the same 12, and a test holds the two numbers equal.
+- `/signup` now demands twelve characters, matching the realm.
+- Mailpit's NetworkPolicy admits Keycloak's egress: without it the reset mail was dropped while the login page promised it was sent.
+- `Notice`, `Card` and `Container` emit their `class` once, so a caller's own classes are no longer dropped; added `Code` and a `Link` inline variant to the design system.
+
 ### QA a branch in an instance of its own
 
 - `make qa <branch>` no longer touches the main checkout: the branch is put in `.agents/worktrees/<slug>` if it has no worktree, and everything the instance runs comes from there.

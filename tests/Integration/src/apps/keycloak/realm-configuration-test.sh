@@ -10,7 +10,8 @@ fail() {
 echo "    - validating the keycloak realm template"
 
 REALM="src/apps/keycloak/config/kosmos-realm.json"
-RENDER="src/apps/keycloak/scripts/set-config.sh"
+RENDER="src/apps/keycloak/scripts/render-realm.sh"
+CONFIG="src/apps/keycloak/scripts/set-config.sh"
 
 if [ ! -f "$REALM" ]; then
   fail "Missing realm template: $REALM"
@@ -95,8 +96,127 @@ for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OID
 done
 for arg in admin_username admin_password admin_email forgejo_secret; do
   if ! grep -Fq -- "--arg $arg" "$RENDER"; then
-    fail "set-config.sh must pass --arg $arg to jq"
+    fail "render-realm.sh must pass --arg $arg to jq"
   fi
 done
+if ! grep -Fq "render-realm.sh" "$CONFIG"; then
+  fail "set-config.sh must render through render-realm.sh"
+fi
+
+echo "      - checking the committed template carries no environment-specific attribute"
+# A committed transport would point a deployment at a host it does not have.
+for attribute in smtpServer resetPasswordAllowed passwordPolicy bruteForceProtected; do
+  if [ "$(jq -r --arg a "$attribute" 'has($a)' "$REALM")" != "false" ]; then
+    fail "the template must not carry $attribute; it is decided per environment"
+  fi
+done
+
+echo "      - checking the rendered realm for each environment"
+# Self-contained: the dummy values here override anything .env provides.
+render_for() { # <env> <out>
+  env \
+    KOSMOS_ENV="$1" \
+    KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=admin \
+    KEYCLOAK_ADMIN_EMAIL=admin@kosmos.local \
+    KEYCLOAK_REALM_ADMIN_USERNAME=kosmos-admin KEYCLOAK_REALM_ADMIN_PASSWORD=realm-secret \
+    KEYCLOAK_REALM_ADMIN_EMAIL=kosmos-admin@kosmos.local \
+    KEYCLOAK_USER_USERNAME=user1 KEYCLOAK_USER_PASSWORD=user-secret \
+    KEYCLOAK_USER_EMAIL=user1@kosmos.local \
+    KEYCLOAK_USER2_USERNAME=user2 KEYCLOAK_USER2_PASSWORD=user2-secret \
+    KEYCLOAK_USER2_EMAIL=user2@kosmos.local \
+    FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
+    OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
+    "$RENDER" "$2"
+}
+
+dev_realm="$(mktemp)"
+staging_realm="$(mktemp)"
+prod_realm="$(mktemp)"
+trap 'rm -f "$dev_realm" "$staging_realm" "$prod_realm"' EXIT
+
+render_for dev "$dev_realm" || fail "the realm does not render for dev"
+render_for staging "$staging_realm" || fail "the realm does not render for staging"
+render_for prod "$prod_realm" || fail "the realm does not render for prod"
+
+# Dev has a mail transport (Mailpit), so the reset link is offered and points at it.
+if [ "$(jq -r '.resetPasswordAllowed' "$dev_realm")" != "true" ]; then
+  fail "dev must offer the password reset, since it has a mail transport"
+fi
+if [ "$(jq -r '.smtpServer.host' "$dev_realm")" != "mailpit" ]; then
+  fail "the dev realm must send through mailpit"
+fi
+if [ "$(jq -r '.smtpServer.port' "$dev_realm")" != "1025" ]; then
+  fail "the dev realm must send through the mailpit SMTP port"
+fi
+# Dev passwords are the account's own username, so no policy may apply.
+if [ "$(jq -r 'has("passwordPolicy")' "$dev_realm")" != "false" ]; then
+  fail "dev must not carry a password policy; its passwords are the usernames"
+fi
+if [ "$(jq -r '.users[0].credentials[0].value' "$dev_realm")" != "kosmos-admin" ]; then
+  fail "the dev realm must keep the password-is-the-username rule"
+fi
+
+# Production has no MTA, so the link is not offered and no transport is set.
+if [ "$(jq -r '.resetPasswordAllowed' "$prod_realm")" != "false" ]; then
+  fail "prod must not offer a reset link without a mail transport"
+fi
+# An empty object is what clears a transport the realm already had, so it is set
+# deliberately rather than left absent.
+if [ "$(jq -r '.smtpServer | length' "$prod_realm")" != "0" ]; then
+  fail "prod must carry no mail transport"
+fi
+if [ "$(jq -r '.passwordPolicy' "$prod_realm")" != "length(12) and notUsername and notEmail" ]; then
+  fail "prod must carry the password policy"
+fi
+if [ "$(jq -r '.users[0].credentials[0].value' "$prod_realm")" != "realm-secret" ]; then
+  fail "outside dev the realm must take the passwords from the environment"
+fi
+
+# Staging is not a development cluster: Mailpit runs on a developer's machine, so
+# a reset link there would send mail into an inbox nobody expects to hold it.
+if [ "$(jq -r '.resetPasswordAllowed' "$staging_realm")" != "false" ]; then
+  fail "staging must not offer a reset link: Mailpit runs on a developer's machine"
+fi
+if [ "$(jq -r '.smtpServer | length' "$staging_realm")" != "0" ]; then
+  fail "staging must carry no mail transport"
+fi
+if [ "$(jq -r '.passwordPolicy' "$staging_realm")" != "length(12) and notUsername and notEmail" ]; then
+  fail "staging must carry the password policy, unlike dev"
+fi
+
+# Throttling is not environment-dependent: guessing is throttled everywhere.
+for realm in "$dev_realm" "$staging_realm" "$prod_realm"; do
+  if [ "$(jq -r '.bruteForceProtected' "$realm")" != "true" ]; then
+    fail "brute-force protection must be on in every environment"
+  fi
+done
+
+echo "      - checking the realm policy matches the password the portal offers"
+# A realm floor above the portal's leaves a sign-up it accepted impossible to
+# reconcile; below it, the hardening is decorative. One number, two files.
+portal_min="$(sed -n 's/^const PASSWORD_MIN = \([0-9][0-9]*\);/\1/p' src/apps/sites/signup.js)"
+[ -n "$portal_min" ] || fail "signup.js must declare PASSWORD_MIN"
+realm_min="$(jq -r '.passwordPolicy' "$prod_realm" | sed -n 's/^length(\([0-9][0-9]*\)).*/\1/p')"
+[ -n "$realm_min" ] || fail "the realm policy must declare a length()"
+if [ "$portal_min" != "$realm_min" ]; then
+  fail "the portal offers $portal_min characters while the realm demands $realm_min"
+fi
+
+echo "      - checking an existing realm is updated through the admin API"
+# The realm import only runs for a realm that does not exist yet, so bootstrap.sh
+# has to write the same attributes or a live cluster never sees them.
+for attribute in bruteForceProtected resetPasswordAllowed passwordPolicy smtpServer; do
+  if ! grep -Fq -- "-s $attribute=" src/apps/keycloak/scripts/bootstrap.sh; then
+    fail "bootstrap.sh must set $attribute on the existing realm"
+  fi
+done
+if ! grep -Fq "realm-attributes.sh" src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must take the attributes from realm-attributes.sh"
+fi
+# Naming the flags is not the same as handing over the values: a -s with an empty
+# operand is silently accepted and changes nothing.
+if ! grep -Fq 'bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON"' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must pass the four values into the pod, not only name the flags"
+fi
 
 echo "    - keycloak realm template is valid"
