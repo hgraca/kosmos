@@ -46,4 +46,23 @@ if ! grep -Fq 'port: 8025' "$POLICY"; then
   fail "the policy must admit the UI"
 fi
 
+echo "      - checking the sender can reach the mail server"
+# Keycloak's own egress policy admits PostgreSQL and DNS only, so a realm pointed
+# at this server needs an allowance here: without it the reset mail is silently
+# dropped and the login page still promises it.
+if ! grep -Fq 'mailpit-allow-keycloak-smtp-egress' "$POLICY"; then
+  fail "the policy must let keycloak reach the mail server"
+fi
+keycloak_egress="$(awk '/mailpit-allow-keycloak-smtp-egress/,/^---/' "$POLICY")"
+if ! printf '%s' "$keycloak_egress" | grep -Fq 'app.kubernetes.io/name: keycloak'; then
+  fail "the allowance must select the keycloak pods"
+fi
+if ! printf '%s' "$keycloak_egress" | grep -Fq 'port: 1025'; then
+  fail "the allowance must open the SMTP port"
+fi
+if ! printf '%s' "$keycloak_egress" | grep -Fq 'policyTypes' \
+  || ! printf '%s' "$keycloak_egress" | grep -Fq 'Egress'; then
+  fail "the allowance must be an egress policy"
+fi
+
 echo "    - mailpit manifests are valid"

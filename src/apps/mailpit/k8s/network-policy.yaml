@@ -45,6 +45,32 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: mailpit-allow-keycloak-smtp-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  # Keycloak's own egress policy allows only PostgreSQL and DNS, so a realm
+  # pointed at this mail server cannot reach it without this allowance. It lives
+  # here rather than with Keycloak because Mailpit is the app that is not
+  # deployed everywhere: no mail server, no edge to it.
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mailpit
+      ports:
+        - port: 1025
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: mailpit-allow-dns-egress
   namespace: kosmos
   labels:
