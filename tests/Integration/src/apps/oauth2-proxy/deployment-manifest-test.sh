@@ -66,4 +66,22 @@ if ! grep -Fq 'port: 8080' src/apps/oauth2-proxy/k8s/network-policy.yaml; then
   fail "the proxy's egress policy must allow port 8080 towards Traefik"
 fi
 
+echo "      - checking the cookie cannot outlive the realm's session"
+# Keycloak's SSO idle timeout is thirty minutes and the realm does not override it.
+# A cookie that expires later than the session it represents answers 401 on a
+# request the person believes is signed in.
+for file in "$DEPLOYMENT" "$DASHBOARD"; do
+  if ! grep -Fq -- '--cookie-expire=30m' "$file"; then
+    fail "$(basename "$file") must expire its cookie at 30m, matching the realm's idle timeout"
+  fi
+  if ! grep -Fq -- '--cookie-refresh=10m' "$file"; then
+    fail "$(basename "$file") must refresh the cookie before it expires, or an active session is dropped at 30m"
+  fi
+done
+expire="$(grep -o -- '--cookie-expire=[0-9]*m' "$DEPLOYMENT" | head -1 | cut -d= -f2 | tr -d m)"
+refresh="$(grep -o -- '--cookie-refresh=[0-9]*m' "$DEPLOYMENT" | head -1 | cut -d= -f2 | tr -d m)"
+if [ -z "$expire" ] || [ -z "$refresh" ] || [ "$refresh" -ge "$expire" ]; then
+  fail "cookie-refresh must stay below cookie-expire, or oauth2-proxy refreshes on every request"
+fi
+
 echo "    oauth2-proxy deployment is valid"
