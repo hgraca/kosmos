@@ -156,6 +156,17 @@ function clearCookie(host) {
   return `${CMS_COOKIE}=; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
+// The provider's end-session URL: what ends a session whose id this server does
+// not hold, and the destination a client follows when it cannot end it here.
+function logoutUrl(origin, session) {
+  if (!KC_CLIENT_ID) return `${origin}/`;
+  const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
+  target.searchParams.set('client_id', KC_CLIENT_ID);
+  target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
+  if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
+  return target.toString();
+}
+
 // The signed payload this browser holds: it names that browser's session.
 function cookieValue(req) {
   const header = req.headers.cookie || '';
@@ -722,16 +733,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/admin/auth/logout') {
+    // The CMS navigates here, so a document — or a browser too old to say — is
+    // the only fetch this answers. A tenant page's <img> arrives as `image`.
+    const dest = req.headers['sec-fetch-dest'];
+    if (dest && dest !== 'document') {
+      sendJSON(res, 403, { error: 'signing out is a navigation, not a subresource' });
+      return;
+    }
     // We hold the ID token, so the provider ends its session without a question
     // and returns the browser to this site.
     const { value, session } = sessionFor(req);
     if (value) sessions.delete(value);
-    const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
-    target.searchParams.set('client_id', KC_CLIENT_ID);
-    target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
-    if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
     res.writeHead(302, {
-      location: target.toString(),
+      location: logoutUrl(origin, session),
       'set-cookie': clearCookie(host),
     });
     res.end();
@@ -911,6 +925,13 @@ const server = http.createServer(async (req, res) => {
   // Signing out ends this session here and the provider's by id, so the browser
   // never visits the provider: no window, no navigation, nothing to watch.
   if (frontDoor && url.pathname === '/logout' && req.method === 'POST') {
+    // A form POST from a tenant page is same-site, so the cookie goes with it and
+    // SameSite does not help: the Origin is the only thing that says this came
+    // from the platform's own page.
+    if (req.headers.origin !== `https://${host}`) {
+      sendJSON(res, 403, { error: 'signing out must come from this site' });
+      return;
+    }
     const { value, session } = sessionFor(req);
 
     // Nothing is cleared until the provider has ended it: a failure has to leave
@@ -929,8 +950,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (!ended) {
+      // The provider session is still open, so the browser has to visit it: the
+      // client follows this URL rather than asking our own /logout again.
       res.writeHead(502, { 'cache-control': 'no-store', 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: 'the provider session is still open' }));
+      res.end(
+        JSON.stringify({
+          error: 'the provider session is still open',
+          logout_url: logoutUrl(origin, session),
+        }),
+      );
       return;
     }
     if (value) sessions.delete(value);
@@ -943,19 +971,9 @@ const server = http.createServer(async (req, res) => {
   // provider ends it here, then drops the CMS by back-channel and the two proxies
   // through the front-channel page. Forgejo has no back-channel endpoint yet.
   if (frontDoor && url.pathname === '/logout') {
-    const { value, session } = sessionFor(req);
-    if (value) sessions.delete(value);
-    const cleared = clearCookie(host);
-    if (!KC_CLIENT_ID) {
-      res.writeHead(302, { location: `${origin}/`, 'set-cookie': cleared });
-      res.end();
-      return;
-    }
-    const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
-    target.searchParams.set('client_id', KC_CLIENT_ID);
-    target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
-    if (session && session.idToken) target.searchParams.set('id_token_hint', session.idToken);
-    res.writeHead(302, { location: target.toString(), 'set-cookie': cleared });
+    // A GET is a navigation any page can trigger with an image tag, so signing
+    // out is a request: anything but POST ends nothing and clears no cookie.
+    res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' });
     res.end();
     return;
   }
