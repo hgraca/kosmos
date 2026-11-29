@@ -38,9 +38,11 @@ itself and cannot sign in to any application; `kosmos-admin` uses the platform
 and cannot open the Keycloak console.
 
 In development (`KOSMOS_ENV=local`, the default) every password **is** its
-username — `admin`/`admin`, `kosmos-admin`/`kosmos-admin`, `user1`/`user1`,
-`user2`/`user2`. `scripts/set-config.sh` applies that, and the seeder enforces it
-on users that already exist.
+username. For the console administrator that is `admin`/`admin`; for the realm's
+users the username is the address Kosmos issued, so `user1@kosmos.local` signs in
+with `user1@kosmos.local`, and likewise `kosmos-admin@kosmos.local` and
+`user2@kosmos.local`. `scripts/render-realm.sh` applies that, and the seeder
+enforces it on users that already exist.
 
 Anywhere else the realm carries a password policy, and it bites at two different
 moments. A declared user **being created** takes its password from `.env` through
