@@ -18,8 +18,9 @@ DOCKERFILE="src/apps/seeder/Dockerfile"
 BUILD="src/apps/seeder/scripts/build-image.sh"
 SECRETS="src/apps/seeder/scripts/set-secrets.sh"
 IGNORE=".dockerignore"
+SEED="src/scripts/seed-platform.sh"
 
-for f in "$CRONJOB" "$RBAC" "$DOCKERFILE" "$BUILD" "$SECRETS" "$IGNORE"; do
+for f in "$CRONJOB" "$RBAC" "$DOCKERFILE" "$BUILD" "$SECRETS" "$IGNORE" "$SEED"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -58,9 +59,19 @@ for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do
     fail "the seeder needs $resource"
   fi
 done
-if grep -Fq 'ClusterRole' "$RBAC"; then
-  fail "the seeder must not hold cluster-wide privilege"
-fi
+# One cluster-wide grant exists — reading which branch instances are up, so
+# their hosts can sign in — and it reaches nothing but namespaces, read-only.
+cluster="$(awk '/kind: ClusterRole$/,/^---$/' "$RBAC")"
+[ -n "$cluster" ] || fail "the seed has to see the branch instances' namespaces"
+printf '%s' "$cluster" | grep -Fq 'resources: ["namespaces"]' ||
+  fail "the one cluster-wide grant is for namespaces"
+printf '%s' "$cluster" | grep -Fq 'verbs: ["get", "list"]' ||
+  fail "the cluster-wide grant must be read-only"
+for forbidden in '"secrets"' '"pods/exec"' '"ingresses"' '"deployments"'; do
+  if printf '%s' "$cluster" | grep -Fq "$forbidden"; then
+    fail "cluster-wide privilege must stop at namespaces, not reach $forbidden"
+  fi
+done
 # `rollout status` is a ListWatch: a Role that grants only list leaves the seed
 # blocked on its first command, every minute.
 for verb_list in '"get", "list", "watch"' '"get", "list", "watch", "patch", "update"'; do
@@ -71,6 +82,20 @@ done
 if ! grep -Fq '"replicasets"' "$RBAC"; then
   fail "a deployment's rollout status watches its replicasets"
 fi
+
+echo "      - checking a branch instance's hosts can sign in"
+grep -Fq 'kosmos.local/qa' "$SEED" ||
+  fail "the seed must list the branch instances' namespaces"
+grep -Fq 'qa-hosts.sh' "$SEED" ||
+  fail "the branch URLs must come from the helper its own test exercises"
+for kind in admin login logout; do
+  grep -Fq "\"\${QA_HOSTS}\" ${kind}" "$SEED" ||
+    fail "the seed must ask for the ${kind} URLs"
+done
+grep -Fq 'qa_ok=no' "$SEED" ||
+  fail "a failed listing must leave the client alone, not empty it"
+grep -Fq '[ "${qa_ok}" = yes ]' "$SEED" ||
+  fail "the client must not be rewritten from a list it could not read"
 
 echo "      - checking the credentials come from a secret, not the manifest"
 if ! grep -Fq 'name: seeder-env' "$CRONJOB"; then

@@ -11,6 +11,7 @@ WORKDIR /app
 # The seed resolves the template and the platform site by repository-relative
 # path, so the layout under /app mirrors the checkout.
 COPY src/scripts/seed-platform.sh /app/seed-platform.sh
+COPY src/scripts/qa-hosts.sh /app/qa-hosts.sh
 COPY src/apps/sites/template /app/src/apps/sites/template
 COPY src/apps/sites/platform /app/src/apps/sites/platform
 # The platform site builds against the design system it is copied with.
