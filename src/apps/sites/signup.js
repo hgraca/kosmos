@@ -109,13 +109,6 @@ function suggestEmail(name, domain, held) {
   return { error: 'exhausted' };
 }
 
-/**
- * Checks what a person typed. The address must be one this platform gives out,
- * and its local part must be something the platform can answer on.
- *
- * @param {{name?: string, email?: string, password?: string}} input
- * @param {string} domain
- */
 // The person's own address, where a password reset is sent. It has to be one a
 // mail server will accept, and it cannot be one of ours: the address Kosmos
 // issues is the login, and mailing it would be mailing ourselves.
@@ -126,6 +119,14 @@ function recoveryProblem(recovery, domain) {
   return '';
 }
 
+/**
+ * Checks what a person typed. The address must be one this platform gives out,
+ * and its local part must be something the platform can answer on; the recovery
+ * address is theirs, and must not be one of this platform's.
+ *
+ * @param {{name?: string, email?: string, recovery?: string, password?: string}} input
+ * @param {string} domain
+ */
 function validateSignup(input, domain) {
   const name = String(input.name || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
@@ -219,7 +220,7 @@ function seal(key, plaintext) {
  *
  * @param {string} dir
  * @param {string} key
- * @param {{name: string, email: string, password: string}} values
+ * @param {{name: string, email: string, recovery: string, password: string}} values
  */
 function queueSignup(dir, key, values) {
   fs.mkdirSync(path.join(dir, 'requests'), { recursive: true });

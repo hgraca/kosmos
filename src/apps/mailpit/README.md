@@ -1,7 +1,7 @@
 # Mailpit
 
 Catch-all SMTP server and web UI for development mail. **It runs only on a
-developer's own cluster** — `ENVIRONMENTS` lists `dev` alone, and `make apply`
+developer's own cluster** — `ENVIRONMENTS` lists `local` alone, and `make apply`
 skips any app whose file does not name the current `KOSMOS_ENV`. The inbox has no
 authentication, which is exactly why it may not reach a shared instance: staging
 is the first environment where a credential is real.

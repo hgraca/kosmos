@@ -26,7 +26,7 @@ ifneq (,$(wildcard .env))
 endif
 
 KOSMOS_NAMESPACE ?= kosmos
-# local | staging — an app's ENVIRONMENTS file limits where it is applied.
+# local | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 KOSMOS_ENV ?= local
 KOSMOS_PROJECT_ROOT ?= $(CURDIR)
 

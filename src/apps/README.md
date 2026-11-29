@@ -21,8 +21,8 @@ an app without one — plus any of:
 
 Two optional marker files decide where an app is applied:
 
-- `ENVIRONMENTS` — the environments it belongs to (`dev staging`). `make apply`
-  skips it anywhere else, which is how a dev-only app never ships.
+- `ENVIRONMENTS` — the environments it belongs to (`local staging`). `make apply`
+  skips it anywhere else, which is how a development-only app never ships.
 - `DISABLED` — parks the app out of the default apply. `make apply APP=<app>`
   still applies it.
 

@@ -11,6 +11,8 @@
 - The seeded fixtures follow the model: `user1@kosmos.local` signs in with `user1@kosmos.local`, and holds `user1@example.com` as its recovery address.
 - `src/apps/keycloak/scripts/bootstrap.sh` no longer carries an apostrophe inside the pod script that closed it; the file parses again.
 
+**Migrating a checkout that predates this:** `.env` is gitignored, so it keeps the old usernames until you change it. Re-copy the `KEYCLOAK_*` block from `.env.dist`, and re-seed — `make purge` gives a realm whose fixtures match it. Until then the two-address model is simply not in effect.
+
 ### A member's own page, and a realm that can send mail
 
 - Added `/account` to the platform site: the two addresses a person holds — the Kosmos address Kosmos issued and their own recovery address, each from its own realm attribute — plus the site, the repository behind it and a link to its editor. It reads the server's session and renders nothing until the answer arrives, so a visitor sees a sign-in prompt and never a guess.
