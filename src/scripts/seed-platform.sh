@@ -17,6 +17,12 @@ PLATFORM_DIR="src/apps/sites/platform"
 KUBECTL=(kubectl)
 if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 
+# A Keycloak username is the address Kosmos issued; the forge rejects an `@`, so
+# every forge path and comparison is built from its local part instead.
+forge_login() {
+    printf '%s' "${1%%@*}"
+}
+
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
 OPS_USER="kosmos-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
@@ -95,8 +101,8 @@ fi
 admin_users="$(forgejo admin user list 2>/dev/null | awk 'NR>1 && $5 == "true" {print $2}')"
 token_user=""
 created_bootstrap=0
-if grep -qx "${KEYCLOAK_REALM_ADMIN_USERNAME}" <<<"${admin_users}"; then
-    token_user="${KEYCLOAK_REALM_ADMIN_USERNAME}"
+if grep -qx "$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")" <<<"${admin_users}"; then
+    token_user="$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")"
 elif [ -n "${admin_users}" ]; then
     token_user="$(head -n1 <<<"${admin_users}")"
 else
@@ -257,7 +263,7 @@ if [ -z "$uid" ]; then
 else
     # Development keeps the password equal to the username, so a changed .env
     # cannot leave a stale password behind.
-    if [ "$SEED_ENV" = dev ]; then
+    if [ "$SEED_ENV" = local ]; then
         $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_USER" >/dev/null || exit 1
     fi
     echo exists
@@ -733,7 +739,7 @@ done <<<"${slugs}"
 # the content outside the platform's own tooling.
 echo "==> Platform site"
 PLATFORM_ORG="kosmos"
-platform_owner="${KEYCLOAK_REALM_ADMIN_USERNAME}"
+platform_owner="$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")"
 if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${PLATFORM_ORG}")" != "200" ]; then
     code="$(api -o /dev/null -w '%{http_code}' -X POST \
         "${FORGEJO_URL}/api/v1/admin/users/${platform_owner}/orgs" \
@@ -777,6 +783,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         org_admins="$(kc "${KADMIN}/groups/${admin_group_id}/members?briefRepresentation=true" \
             | jq -r '.[].username' 2>/dev/null || true)"
         first_admin="$(head -n1 <<<"${org_admins}")"
+        first_admin_login="$(forge_login "${first_admin}")"
 
         if [ -z "${first_admin}" ]; then
             echo "    ${org}: no admins, skipped"
@@ -784,13 +791,14 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         fi
 
         # The Forgejo organisation is created under its first admin, so that
-        # account owns it and can grant the rest.
+        # account owns it and can grant the rest. The forge knows that person by
+        # the local part of their address, never the address itself.
         if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${org}")" != "200" ]; then
             code="$(api -o /dev/null -w '%{http_code}' -X POST \
-                "${FORGEJO_URL}/api/v1/admin/users/${first_admin}/orgs" \
+                "${FORGEJO_URL}/api/v1/admin/users/${first_admin_login}/orgs" \
                 -d "$(jq -nc --arg o "${org}" '{username: $o, visibility: "private"}')")"
             case "${code}" in
-                201|200) echo "    created org ${org} (owner ${first_admin})" ;;
+                201|200) echo "    created org ${org} (owner ${first_admin_login})" ;;
                 *) fail "creating the Forgejo organisation ${org} returned ${code}" ;;
             esac
         fi
@@ -799,9 +807,10 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         owners_team="$(api "${FORGEJO_URL}/api/v1/orgs/${org}/teams" \
             | jq -r '.[] | select(.name == "Owners") | .id' | head -1)"
         while IFS= read -r member; do
-            [ -n "${member}" ] && [ "${member}" != "${first_admin}" ] || continue
+            member_login="$(forge_login "${member}")"
+            [ -n "${member_login}" ] && [ "${member_login}" != "${first_admin_login}" ] || continue
             api -o /dev/null -X PUT \
-                "${FORGEJO_URL}/api/v1/orgs/${org}/teams/${owners_team}/members/${member}" || true
+                "${FORGEJO_URL}/api/v1/orgs/${org}/teams/${owners_team}/members/${member_login}" || true
         done <<<"${org_admins}"
 
         # The website repository, seeded from the same template as a user's.
@@ -831,7 +840,7 @@ fi
 # may this name take", and asks about nothing the realm has not told it.
 if [ -n "${signup_dir}" ] && [ -d "${signup_dir}" ]; then
     jq -n --argjson users "${users_json}" --arg orgs "${org_slugs}" \
-        '{emails: [$users[].email],
+        '{emails: [$users[].username],
           orgs: ($orgs | split(" ") | map(select(. != "") | split("=")[1]))}' \
         > "${signup_dir}/directory.json.tmp" && mv "${signup_dir}/directory.json.tmp" "${signup_dir}/directory.json"
     echo "==> the portal may offer $(jq -r '.emails | length' "${signup_dir}/directory.json") address(es)"

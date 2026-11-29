@@ -124,11 +124,19 @@ if ! grep -Fq "grep -vx 'kosmos'" "$SEED"; then
 fi
 
 echo "      - checking an organisation gets a forge org, an admin, and a site"
-for needle in 'api/v1/admin/users/${first_admin}/orgs' 'Owners' 'api/v1/orgs/${org}/repos' 'seed_site'; do
+for needle in 'api/v1/admin/users/${first_admin_login}/orgs' 'Owners' 'api/v1/orgs/${org}/repos' 'seed_site'; do
   if ! grep -Fq "$needle" "$SEED"; then
     fail "the seed must create the forge organisation, its owners and its website ($needle)"
   fi
 done
+# A Keycloak name is an address and the forge rejects an `@`: every forge path is
+# built from its local part, never from the login.
+if ! grep -Fq 'first_admin_login="$(forge_login "${first_admin}")"' "$SEED"; then
+  fail "the forge name must be the local part of the address, not the login"
+fi
+if ! grep -Fq 'platform_owner="$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")"' "$SEED"; then
+  fail "the platform organisation's owner must be the local part, not the login"
+fi
 
 echo "      - checking the CMS application covers organisation hosts"
 if ! grep -Fq 'declared_orgs' "$SEED" || ! grep -Fq 'cms_callbacks' "$SEED"; then
