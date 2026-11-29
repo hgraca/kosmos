@@ -43,14 +43,42 @@ deployment. That is a namespace-wide privilege. It is deliberately _not_ given t
 the `sites` pod, which builds and serves untrusted user sites: the front door and
 the provisioner are separate concerns, and only the provisioner holds credentials.
 
+### The secret grant is namespace-wide, on purpose
+
+`k8s/rbac.yaml` grants get/list/create/update/patch on **every** Secret in
+`kosmos`, with no `resourceNames`. That is wider than the seed needs for any one
+run, and it is recorded here rather than narrowed (2026-11-29):
+
+- `list` cannot be scoped. A rule with `resourceNames` lists nothing it does not
+  name, so narrowing any part of this would have to drop `list` — and the seed
+  reads the Secret it is about to update before deciding whether to restart a pod,
+  which is a read by name, not a list.
+- The set is not stable. The seed writes `keycloak-db-credentials`,
+  `keycloak-bootstrap-credentials`, `oauth2-proxy-secrets`, `decap-oauth`,
+  `sites-sessions`, `sites-sync`, `sites-users`, `postgresql-credentials` and the
+  Traefik basic-auth Secret, and reads several more. A `resourceNames` allowlist
+  would fail **closed** the next time an app adds one — and it would fail inside a
+  CronJob whose output nobody is watching, which is how a seed stops silently.
+- The failure a `resourceNames` list prevents is already prevented elsewhere: the
+  seed runs as its own ServiceAccount, its Role is namespaced to `kosmos`, and the
+  pods it execs into are the ones it provisions.
+
+An honest narrowing would be a separate ServiceAccount per app with a Role bound
+to that app's Secrets — worth doing when there is more than one provisioner. Until
+then this is the documented boundary, and `k8s/rbac.yaml` carries the same note
+beside the rule.
+
 ## Not in scope
 
-Email verification, captcha and rate limiting: every account is created with
-`emailVerified: true`, and nothing throttles the sign-up route itself. Keycloak
-does have a transport in development — the realm points at Mailpit, which is what
-makes the password-reset link work there — but Mailpit runs only on a
-developer's own machine, so no shared environment can send anything yet. Before
-any deployment that is not a development cluster, the sign-up route needs those three.
+Email verification and captcha: every account is created with `emailVerified:
+true`, and no captcha stands in front of the form. The sign-up route itself _is_
+throttled — the portal answers `429` after five requests a minute from one client
+(`SIGNUP_LIMIT`, `src/apps/sites/ratelimit.js`), which bounds both the disk and the
+realm. Keycloak does have a transport in development — the realm points at
+Mailpit, which is what makes the password-reset link work there — but Mailpit runs
+only on a developer's own machine, so no shared environment can send anything yet.
+Before any deployment that is not a development cluster, verification and a captcha
+are still owed.
 
 ## Troubleshooting
 

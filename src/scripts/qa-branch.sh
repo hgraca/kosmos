@@ -175,8 +175,10 @@ copy_object() {
 
 copy_object configmap mkcert-ca
 copy_object secret decap-oauth
-copy_object secret signup-key
-copy_object secret sites-sessions
+# Not `signup-key` and not `sites-sessions`. A preview takes no sign-up — the
+# portal requires PLATFORM_REF to be HEAD, and a preview serves its own ref — and
+# it runs no session service, so both would be credentials held by a namespace
+# nobody watches. Sign-out falls back to the provider through the portal.
 
 # The sync controller keeps the forge credentials, but serves this instance's
 # platform site only: an empty owner list means no user or organisation site is
@@ -246,7 +248,13 @@ render_and_apply() {
     mkdir -p "${RENDERED}/${app}"
     for manifest in "${WORKTREE}/src/apps/${app}/k8s"/*.yaml; do
         [ -f "$manifest" ] || continue
-        case "${manifest##*/}" in helmchart*) continue ;; esac
+        case "${manifest##*/}" in
+            helmchart*) continue ;;
+            # A preview holds no realm-admin credential, so it runs no session
+            # service: the portal's sign-out falls back to the provider, which is
+            # the one path that needs none.
+            sessions.yaml) continue ;;
+        esac
         out="${RENDERED}/${app}/${manifest##*/}"
         "$RENDER" "$SLUG" <"$manifest" |
             KOSMOS_PROJECT_ROOT="$ROOT" envsubst '$KOSMOS_PROJECT_ROOT' >"$out" ||
