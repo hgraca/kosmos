@@ -166,9 +166,23 @@ for app in "${apps[@]:-}"; do
     (cd "$ROOT" && make apply APP="$app") || fail "applying ${app} failed"
 done
 
+# A role an earlier branch added and this one does not define must go: the image
+# it is restarted with no longer carries the script it runs.
+if [ -f "${ROOT}/src/apps/sites/k8s/sites.yaml" ] && [ ! -f "${ROOT}/src/apps/sites/k8s/sync.yaml" ]; then
+    # Everything the dropped manifest defined, including the identity and the
+    # permission that outlives a Deployment.
+    "${KUBECTL[@]}" -n "$NAMESPACE" delete \
+        deployment,serviceaccount,role,rolebinding,networkpolicy \
+        -l app.kubernetes.io/name=sites-sync --ignore-not-found >/dev/null ||
+        fail "could not remove the sites-sync resources this branch does not define"
+fi
+
 # Nothing restarts a deployment whose image tag never changes.
 if printf '%s\n' "${apps[@]:-}" | grep -qx sites; then
-    for workload in sites sites-sync; do
+    # Only the roles this branch defines: one it dropped was just removed.
+    workloads=(sites)
+    [ -f "${ROOT}/src/apps/sites/k8s/sync.yaml" ] && workloads+=(sites-sync)
+    for workload in "${workloads[@]}"; do
         "${KUBECTL[@]}" -n "$NAMESPACE" rollout restart deployment/"$workload" >/dev/null ||
             fail "could not restart the ${workload} deployment"
         "${KUBECTL[@]}" -n "$NAMESPACE" rollout status deployment/"$workload" --timeout=180s ||

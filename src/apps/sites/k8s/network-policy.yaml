@@ -49,6 +49,14 @@ spec:
   policyTypes:
     - Egress
   egress:
+    # The session service: ending a provider session without a browser.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-sessions
+      ports:
+        - port: 8090
+          protocol: TCP
     # Forgejo: cloning each user's repository.
     - to:
         - namespaceSelector:
@@ -159,17 +167,80 @@ spec:
           protocol: TCP
         - port: 8443
           protocol: TCP
-    # The API server is not a pod: it is the service CIDR's address on 443 and the
-    # node's own 6443. Nothing else on those ports is this controller's business.
+    # The API server is a Service in the cluster's own range on 443; the cluster
+    # rewrites that to a node on 6443, so the nodes are named by address.
     - to:
         - ipBlock:
             cidr: 10.43.0.0/16
-        - ipBlock:
-            cidr: 10.42.0.0/16
       ports:
         - port: 443
           protocol: TCP
+    - to:
+        # The node network this project runs on, as forgejo's policy names it.
+        - ipBlock:
+            cidr: 172.31.0.0/16
+        # k3d's own node range: the dev cluster's nodes live here.
+        - ipBlock:
+            cidr: 198.18.0.0/15
+      ports:
         - port: 6443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# The session service is reachable by the portal alone, and reaches the provider.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-sessions
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sessions
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-sessions
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites
+      ports:
+        - port: 8090
+          protocol: TCP
+  egress:
+    # Only the ingress that fronts the provider, not every pod in its namespace.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
           protocol: TCP
     - to:
         - namespaceSelector:

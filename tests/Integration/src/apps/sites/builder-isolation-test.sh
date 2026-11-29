@@ -85,6 +85,8 @@ grep -Fq "type === 'Failed'" "$SYNC" || fail "a terminal failure must be read as
 grep -Fq "cooldown" "$SYNC" || fail "a failed build must not be retried every interval for ever"
 grep -Fq "async function promote" "$SYNC" ||
     fail "the served tree must be written by the controller alone"
+grep -Fq "ensurePublished" "$SYNC" ||
+    fail "an install with an old stamp must be migrated, not served empty"
 grep -Fq "published" "$SERVER" || fail "the server must serve that tree"
 if grep -Fq "repo', 'dist'" "$SERVER"; then
     fail "the server must not read the tree a build writes"

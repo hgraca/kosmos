@@ -27,8 +27,10 @@ echo "      - checking a working token is reused, not minted again"
 if ! grep -Fq 'stored="$(secret_value sites-sync "$1")"' "$SEED"; then
   fail "the seed must try the token the sites app already holds"
 fi
-if ! grep -q 'curl -fsS -o /dev/null' "$SEED"; then
-  fail "a stored token must be tested before it is trusted"
+# A probe from inside the seeder pod fails on the platform CA, so it would mint a
+# fresh token every run and restart both deployments each minute.
+if grep -Fq 'Authorization: token ${stored}' "$SEED"; then
+  fail "a stored token must be reused, not probed from the pod"
 fi
 if ! grep -Fq 'forgejo admin user generate-access-token' "$SEED"; then
   fail "a token is minted only when there is none that works"
