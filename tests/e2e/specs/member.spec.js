@@ -21,6 +21,30 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await signInAtPortal(page, member);
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
+  // ── the header leads to the account, and it says what the account owns ─────
+  // All of this is rendered by the browser from the server's session, so nothing
+  // below the header is covered by a contract test.
+  await page.getByRole('link', { name: 'Account' }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  // Two addresses, two attributes: the username is the address Kosmos issued,
+  // and `email` is the person's own, where a reset mail goes.
+  await expect(page.locator('[data-address]')).toHaveText(member.username);
+  // The configured address, not merely something non-empty: a page that showed
+  // the login here would pass a weaker assertion while being wrong.
+  await expect(page.locator('[data-recovery]')).toHaveText(
+    process.env.KEYCLOAK_USER_EMAIL || `${member.username}@kosmos.local`,
+  );
+  await expect(page.locator('[data-site]')).toHaveText(`${slug}.kosmos.local`);
+  await expect(page.locator('[data-site]')).toHaveAttribute(
+    'href',
+    `https://${slug}.kosmos.local/`,
+  );
+  await expect(page.locator('[data-git]')).toHaveText(`git.kosmos.local/${member.username}/site`);
+  await expect(page.locator('[data-admin]')).toHaveAttribute(
+    'href',
+    `https://${slug}.kosmos.local/admin/`,
+  );
+
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);
   await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
