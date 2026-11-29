@@ -57,6 +57,17 @@ const suffix =
         </p>
       </TextField>
 
+      <TextField
+        id="recovery"
+        name="recovery"
+        label="Your own email address"
+        type="email"
+        autocomplete="email"
+        required
+        maxlength={254}
+        hint="Where a password reset reaches you. It must not be a Kosmos address."
+      />
+
       <PasswordField
         id="password"
         name="password"
@@ -130,6 +141,8 @@ const suffix =
       name: 'Tell us your name — the address is made from it.',
       email:
         'That address cannot be used: it must end in this platform’s domain, and its name must not be one the platform already answers on.',
+      recovery:
+        'That address cannot be used for recovery: give a working address of your own, outside this platform.',
       password: 'The password needs at least twelve characters.',
       taken: 'That address is already registered. Choose another.',
       exhausted: 'No free address is left for that name. Try a different one.',

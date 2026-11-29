@@ -24,6 +24,8 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   const email = `e2e.${unique}@kosmos.local`;
   const host = `e2e-${unique}`;
   const password = `pw-${unique}-secret`;
+  // The person's own address, where a password reset is sent.
+  const recovery = `e2e.${unique}@example.com`;
 
   // ── the button leads to the form ──────────────────────────────────────────
   await page.goto('https://kosmos.local/');
@@ -34,6 +36,9 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   await page.fill('#name', name);
   await expect(page.locator('#local')).toHaveValue(`e2e.${unique}`, { timeout: 20_000 });
   await expect(page.locator('[data-address]')).toHaveText(`${host}.kosmos.local`);
+  // The person's own address travels with the request: the realm keeps it in
+  // `email`, and a reset is sent there.
+  await page.fill('#recovery', recovery);
   await page.fill('#password', password);
   await page.getByRole('button', { name: 'Create account' }).click();
 

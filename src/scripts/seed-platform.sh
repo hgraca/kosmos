@@ -175,7 +175,16 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
             continue
         fi
 
-        result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_email}" \
+        # The realm's username is the address Kosmos issues; its `email` is the
+        # person's own, which is where a password reset is sent.
+        request_recovery="$(jq -r '.recovery // empty' "${request_file}")"
+        if [ -z "${request_recovery}" ]; then
+            echo "    failed  ${request_email}: the request names no recovery address" >&2
+            mark_request "${request_file}" failed recovery
+            continue
+        fi
+
+        result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_recovery}" \
             SEED_PASS="${request_pass}" SEED_NAME="${request_name}" \
             SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" <<'EOS'
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"

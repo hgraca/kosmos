@@ -479,6 +479,7 @@ const server = http.createServer(async (req, res) => {
           {
             name: fields.name,
             email: `${String(fields.local || '').trim().toLowerCase()}@${SIGNUP_DOMAIN}`,
+            recovery: fields.recovery,
             password: fields.password,
           },
           SIGNUP_DOMAIN,
