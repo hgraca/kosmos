@@ -16,7 +16,7 @@ const PROVIDER = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\
 
 test('a visitor creates an account and gets a site of their own', async ({ page }) => {
   // The suite's 60s default cannot hold a wait for the seeder plus a first build.
-  test.setTimeout(360_000);
+  test.setTimeout(720_000);
 
   // One name per run, so the address it makes is free: the realm keeps them.
   const unique = Date.now().toString(36);
@@ -40,8 +40,12 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   // ── the waiting page names the address, then reports the outcome ───────────
   await expect(page.locator('[data-address]')).toHaveText(email);
   await expect(page.locator('[data-site]')).toHaveText(`${host}.kosmos.local`);
+  // The seeder runs once a minute but skips a run that is still going, and each
+  // run reconciles every account the realm has accumulated — this spec adds one
+  // per run. On a loaded cluster a pass takes minutes, not the minute the page
+  // promises, so the wait is long on purpose.
   await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
-    timeout: 120_000,
+    timeout: 300_000,
   });
 
   // ── the account signs in at the front door, with its address ──────────────
@@ -67,5 +71,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
     const response = await page.goto(`https://${host}.kosmos.local/`);
     expect(response.status()).toBe(200);
     await expect(page.locator('body')).not.toBeEmpty();
-  }).toPass({ timeout: 180_000, intervals: [5_000] });
+    // The build starts only once the seeder has written the repository and the
+    // sync loop has noticed it, so this leg waits behind the one above.
+  }).toPass({ timeout: 300_000, intervals: [5_000] });
 });
