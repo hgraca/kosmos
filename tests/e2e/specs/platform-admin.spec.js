@@ -4,7 +4,14 @@
 // storage console, the ingress dashboard and the forge's instance admin. It
 // still cannot open the Keycloak console, which belongs to the master realm.
 const { test, expect } = require('@playwright/test');
-const { credentials, loginViaKeycloak, loginToCms, signInAtPortal } = require('../helpers/auth');
+const {
+  credentials,
+  loginViaKeycloak,
+  loginToCms,
+  signInAtPortal,
+  slugFor,
+  localPart,
+} = require('../helpers/auth');
 
 test('the platform admin reaches the panels and owns the forge', async ({ page }) => {
   const admin = credentials('admin');
@@ -27,11 +34,11 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await expect(page.locator('body')).toContainText(/user1/i, { timeout: 20_000 });
   await expect(page.locator('body')).toContainText(/user2/i);
 
-  await page.goto(`https://git.kosmos.local/org/${admin.username}-org/dashboard`);
+  await page.goto(`https://git.kosmos.local/org/${localPart(admin.username)}-org/dashboard`);
   await expect(page).not.toHaveURL(/user\/login/);
 
   // ── own site's CMS, and the platform's own site ────────────────────────────
-  await loginToCms(page, admin, `${admin.username}.kosmos.local`);
+  await loginToCms(page, admin, `${slugFor(admin.username)}.kosmos.local`);
   await loginToCms(page, admin, 'kosmos.local');
 
   // The platform page is one editable document: open it and expect its form, so
