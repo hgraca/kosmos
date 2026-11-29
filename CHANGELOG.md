@@ -13,6 +13,11 @@
 - `sites` gained `PLATFORM_HOSTS` and `PLATFORM_REF`; `publish-platform-site.sh` gained `--ref` and `KOSMOS_PUBLISH_SOURCE`.
 - Added `tests/Integration/src/scripts/{qa-render,qa-instance-hosts,qa-instance-lifecycle}-test.sh` and rewrote `qa-branch-test.sh` for the new contract; `src/apps/sites/test/hosts.test.js` covers the two new settings.
 
+### A single name is a whole address
+
+- `/signup` offers a one-word name as the address itself (`ada@kosmos.local`), numbered only once that is held (`ada.1@kosmos.local`); the reserved-host and organisation rules apply as they do to any name.
+- The name field's hint and the refusal message say that, instead of promising a first and a last name.
+
 ## 2026-11-28
 
 ### Userland builds run in their own Job, away from the site's secrets

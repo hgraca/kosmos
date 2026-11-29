@@ -73,10 +73,19 @@ test('every address taken leaves a numbered one', () => {
   });
 });
 
-test('one name is not a name, and an unusable one is refused', () => {
-  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith()), { error: 'name' });
+test('one name is the whole address, and takes a number when it is held', () => {
+  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith()), { email: 'ada@kosmos.local' });
+  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith(['ada@kosmos.local'])), {
+    email: 'ada.1@kosmos.local',
+  });
+  // The single word still obeys the host rules: `auth` is the platform's own.
+  assert.deepEqual(suggestEmail('Auth', DOMAIN, heldWith()), { email: 'auth.1@kosmos.local' });
+});
+
+test('a name with no usable word is refused', () => {
   assert.deepEqual(suggestEmail('   ', DOMAIN, heldWith()), { error: 'name' });
   assert.deepEqual(suggestEmail('!!! ???', DOMAIN, heldWith()), { error: 'name' });
+  assert.deepEqual(suggestEmail('!!!', DOMAIN, heldWith()), { error: 'name' });
 });
 
 test('an address whose host an organisation owns is skipped, not offered', () => {
