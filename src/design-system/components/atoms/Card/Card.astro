@@ -2,12 +2,14 @@
 // A surface that holds content. Padding belongs to the page's layout, so it is
 // passed in rather than baked in.
 interface Props {
-  as?: 'div' | 'li' | 'section' | 'article';
+  as?: 'div' | 'dl' | 'li' | 'section' | 'article';
   variant?: 'raised' | 'quiet';
   [key: string]: unknown;
 }
 
-const { as: Tag = 'div', variant = 'raised', ...rest } = Astro.props;
+// `class` leaves the spread: leaving it in emits the attribute twice, and the
+// browser keeps the first, dropping the caller's classes.
+const { as: Tag = 'div', variant = 'raised', class: className, ...rest } = Astro.props;
 
 const tones = {
   raised: 'bg-surface-raised shadow-raised',
@@ -15,6 +17,6 @@ const tones = {
 }[variant];
 ---
 
-<Tag class:list={['rounded-lg ring-1 ring-border', tones, rest.class]} {...rest}>
+<Tag class:list={['rounded-lg ring-1 ring-border', tones, className]} {...rest}>
   <slot />
 </Tag>

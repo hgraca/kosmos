@@ -3,10 +3,15 @@
 // the reason something did not happen. It starts hidden and is shown by name.
 interface Props {
   tone?: 'danger' | 'info';
+  hidden?: boolean;
+  class?: string;
   [key: string]: unknown;
 }
 
-const { tone = 'danger', ...rest } = Astro.props;
+// `class` and `hidden` are taken out of the spread: leaving them in would emit
+// each attribute a second time, and the browser keeps the first — the page's own
+// class silently dropped.
+const { tone = 'danger', hidden = true, class: className, ...rest } = Astro.props;
 
 const tones = {
   danger: 'border-danger/40 bg-danger/10',
@@ -16,4 +21,4 @@ const tones = {
 const classes = `rounded-md border px-4 py-3 text-sm text-foreground ${tones}`;
 ---
 
-<p role="alert" hidden class={classes} {...rest}><slot /></p>
+<p role="alert" hidden={hidden} class:list={[classes, className]} {...rest}><slot /></p>
