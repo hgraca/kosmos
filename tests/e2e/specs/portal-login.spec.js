@@ -43,7 +43,11 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
 
   // ── signing out at the portal ends the provider session ───────────────────
   await page.goto('https://kosmos.local/');
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  // The document scrolls smoothly, so a scrollTo returns before the position has
+  // changed; an instant jump is what the assertions below need.
+  await page.evaluate(() =>
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }),
+  );
   const scrolled = await page.evaluate(() => window.scrollY);
   expect(scrolled).toBeGreaterThan(0);
 
