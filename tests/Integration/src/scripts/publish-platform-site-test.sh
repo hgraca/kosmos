@@ -43,6 +43,15 @@ echo "      - checking build output is neither copied nor tracked"
 grep -qx 'node_modules/' "$repo/.gitignore" || fail ".gitignore must ignore node_modules"
 grep -qx 'design-system/dist/' "$repo/.gitignore" || fail ".gitignore must ignore generated tokens"
 
+echo "      - checking a file the branch dropped does not survive the stage"
+printf 'stale\n' >"$repo/src/pages/removed.astro"
+printf 'stale\n' >"$repo/scripts/removed.mjs"
+bash "$SCRIPT" stage "$repo"
+[ ! -e "$repo/src/pages/removed.astro" ] ||
+  fail "a page the branch removed must not be published again"
+[ ! -e "$repo/scripts/removed.mjs" ] ||
+  fail "a script the branch removed must not be published again"
+
 echo "      - checking --with-content takes the repository's copy deliberately"
 bash "$SCRIPT" stage "$repo" --with-content
 if grep -Fq "CMS EDIT" "$repo/src/content/site/index.md"; then
@@ -53,5 +62,12 @@ echo "      - checking the make target exists and runs the publish step"
 grep -q '^sites-publish:' Makefile || fail "Makefile must expose sites-publish"
 grep -q 'publish-platform-site.sh publish' Makefile ||
   fail "sites-publish must run the publish step"
+
+echo "      - checking a branch instance publishes onto its own ref"
+grep -Fq -- '--ref <branch>' "$SCRIPT" || fail "the usage must name --ref"
+grep -Fq 'HEAD:refs/heads/${ref}' "$SCRIPT" ||
+  fail "publish must push the ref it was given, never main unconditionally"
+grep -Fq 'changes nothing in the site' "$SCRIPT" ||
+  fail "an unchanged branch must still get its ref, or its instance serves nothing"
 
 echo "    platform site publish rules are valid"

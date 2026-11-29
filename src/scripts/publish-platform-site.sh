@@ -26,9 +26,10 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 
 usage() {
   cat >&2 <<'EOF'
-usage: publish-platform-site.sh <stage <dir> | publish> [--with-content]
+usage: publish-platform-site.sh <stage <dir> | publish> [--with-content] [--ref <branch>]
 
   --with-content   also copy src/content/, which normally stays as the CMS left it
+  --ref <branch>   publish onto <branch> instead of main — a branch instance's own
 EOF
   exit 1
 }
@@ -42,14 +43,16 @@ stage() {
 
   mkdir -p "${dest}/design-system" "${dest}/public" "${dest}/scripts" "${dest}/src"
   rsync -a --delete --exclude dist/ "${DESIGN_SYSTEM}/" "${dest}/design-system/"
-  rsync -a "${PROJECT}/public/" "${dest}/public/"
-  rsync -a "${PROJECT}/scripts/" "${dest}/scripts/"
+  # --delete on every mirrored tree: a page or script the branch dropped must
+  # not survive in the checkout and be published again.
+  rsync -a --delete "${PROJECT}/public/" "${dest}/public/"
+  rsync -a --delete "${PROJECT}/scripts/" "${dest}/scripts/"
   cp "${PROJECT}/package.json" "${PROJECT}/package-lock.json" "${PROJECT}/astro.config.mjs" "${dest}/"
 
   if [ "${with_content}" = "yes" ]; then
-    rsync -a "${PROJECT}/src/" "${dest}/src/"
+    rsync -a --delete "${PROJECT}/src/" "${dest}/src/"
   else
-    rsync -a --exclude content/ "${PROJECT}/src/" "${dest}/src/"
+    rsync -a --delete --exclude content/ "${PROJECT}/src/" "${dest}/src/"
   fi
 
   cat > "${dest}/.gitignore" <<'EOF'
@@ -61,7 +64,7 @@ EOF
 }
 
 publish() {
-  local with_content="${1:-no}"
+  local with_content="${1:-no}" ref="${2:-main}"
 
   echo "==> minting a forge token"
   local token
@@ -72,12 +75,20 @@ publish() {
   [ -n "${token}" ] || fail "the forge returned an empty token"
 
   local remote="https://seed-bootstrap:${token}@git.kosmos.local/${PLATFORM_ORG}/website.git"
-  echo "==> syncing ${PLATFORM_ORG}/website"
+  echo "==> syncing ${PLATFORM_ORG}/website (${ref})"
   if [ -d "${WORK}/.git" ]; then
     git -C "${WORK}" remote set-url origin "${remote}"
-    git -C "${WORK}" pull --quiet --ff-only origin main
+    git -C "${WORK}" fetch --quiet --prune origin
   else
     git clone --quiet "${remote}" "${WORK}"
+    git -C "${WORK}" remote set-url origin "${remote}"
+  fi
+  # The branch this publish writes onto: its own, if it already exists, so a QA
+  # run adds to it; the default branch otherwise, so the first run starts level.
+  if git -C "${WORK}" rev-parse --verify --quiet "refs/remotes/origin/${ref}" >/dev/null; then
+    git -C "${WORK}" checkout --quiet -B "${ref}" "origin/${ref}"
+  else
+    git -C "${WORK}" checkout --quiet -B "${ref}" origin/main
   fi
 
   stage "${WORK}" "${with_content}"
@@ -87,6 +98,15 @@ publish() {
     public scripts src design-system
 
   if git -C "${WORK}" diff --cached --quiet; then
+    # A branch that changes nothing in the site still needs its ref to exist, or
+    # its instance has nothing to serve.
+    if [ "${ref}" != "main" ] &&
+      ! git -C "${WORK}" rev-parse --verify --quiet "refs/remotes/origin/${ref}" >/dev/null; then
+      git -C "${WORK}" push --quiet origin "HEAD:refs/heads/${ref}" ||
+        fail "could not publish ${ref}"
+      echo "==> published ${ref} at the default branch's tip: this branch changes nothing in the site"
+      return 0
+    fi
     echo "==> nothing to publish: the repository already matches"
     return 0
   fi
@@ -103,24 +123,42 @@ Solutions:
 - copy the project and the shared design system into the repository
 - leave src/content as the CMS has it, unless asked otherwise
 EOF
-  git -C "${WORK}" push --quiet origin main
-  echo "==> published: $(git -C "${WORK}" log --oneline -1)"
+  git -C "${WORK}" push --quiet origin "HEAD:refs/heads/${ref}"
+  echo "==> published ${ref}: $(git -C "${WORK}" log --oneline -1)"
   echo "    the sites service rebuilds within a minute"
 }
 
 command="${1:-}"
 shift || true
 
+with="no"
+ref="main"
+positional=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --with-content)
+      with="yes"
+      shift
+      ;;
+    --ref)
+      [ -n "${2:-}" ] || usage
+      ref="$2"
+      shift 2
+      ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+
 case "${command}" in
   stage)
-    [ -n "${1:-}" ] || usage
-    dir="$1"; shift || true
-    with="no"; [ "${1:-}" = "--with-content" ] && with="yes"
-    stage "${dir}" "${with}"
+    if [ "${#positional[@]}" -lt 1 ]; then usage; fi
+    stage "${positional[0]}" "${with}"
     ;;
   publish)
-    with="no"; [ "${1:-}" = "--with-content" ] && with="yes"
-    publish "${with}"
+    publish "${with}" "${ref}"
     ;;
   *) usage ;;
 esac
