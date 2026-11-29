@@ -1,0 +1,59 @@
+# The ingress controller is the one pod every request passes through, so it is
+# also the one pod that had no policy at all: the API and dashboard listen on 8080
+# with `--api.insecure=true`, and with nothing selecting this pod, every
+# namespace could reach them.
+#
+# The dashboard is not closed — it is fenced. Port 8080 stays open to the two
+# proxies that front it and to the node, which is where the kubelet's probes come
+# from: the chart probes 8080 itself, so the same port is both the API and the
+# probe target.
+#
+# Egress is deliberately unpoliced. Traefik proxies to Services in `kosmos`,
+# `kube-system` and the API server; an egress list here would be a second place to
+# forget a route, and the failure would be a 502 with no error to read.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik-ingress
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: traefik
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/instance: traefik-kube-system
+  policyTypes:
+    - Ingress
+  ingress:
+    # The public entrypoints. Their source is a client address or the node's,
+    # depending on the load balancer, so a selector cannot express it.
+    - ports:
+        - port: 8000
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    # The dashboard and API, reached only by the proxies that front them.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kosmos
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - oauth2-proxy
+                  - oauth2-proxy-traefik
+      ports:
+        - port: 8080
+          protocol: TCP
+    # The kubelet's probes arrive on 8080 from a node address, not a pod one.
+    - from:
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+        - ipBlock:
+            cidr: ${KOSMOS_EDGE_CIDR}
+      ports:
+        - port: 8080
+          protocol: TCP
