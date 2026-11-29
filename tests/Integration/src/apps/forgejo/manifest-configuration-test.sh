@@ -14,7 +14,7 @@ INGRESS="src/apps/forgejo/k8s/ingress.yaml"
 STORAGE="src/apps/forgejo/k8s/storage.yaml"
 
 echo "      - checking the image is pinned"
-if ! grep -Eq 'image:[[:space:]]*codeberg\.org/forgejo/forgejo:[0-9]+\.[0-9]+\.[0-9]+([[:space:]]|$)' "$WORKLOAD"; then
+if ! grep -Eq 'image:[[:space:]]*codeberg\.org/forgejo/forgejo:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}([[:space:]]|$)' "$WORKLOAD"; then
   fail "forgejo must run an explicitly pinned codeberg.org/forgejo/forgejo release — a floating tag can migrate the database"
 fi
 

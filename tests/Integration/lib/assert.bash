@@ -73,7 +73,7 @@ run_restricted_probe() {
     shift 2
     local pod="probe-$$-$RANDOM" rc=0
     kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-        --image=busybox:1.37 --restart=Never --rm -i \
+        --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec --restart=Never --rm -i \
         --overrides="$overrides" -- "$@" >/dev/null 2>&1 || rc=$?
     # `--rm` can leave the pod behind when the attach fails; the delete is the
     # guarantee, not the convenience.

@@ -14,7 +14,9 @@ spec:
     # Chart 42.4.0 ships v3.7.17; the image is pinned forward explicitly.
     image:
       repository: traefik
-      tag: v3.7.19
+      # The chart renders `<repository>:<tag>`, and a digest folded into the tag
+      # is a valid reference: a repointed v3.7.19 cannot change what runs.
+      tag: "v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
     deployment:
       podAnnotations:
         prometheus.io/port: "8082"

@@ -74,7 +74,7 @@ spec:
         fsGroup: 1000
       initContainers:
         - name: fix-permissions
-          image: busybox:1.37
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "chown -R 1000:1000 /var/lib/garage"]
           securityContext:
@@ -92,7 +92,7 @@ spec:
             - name: garage-data-pvc
               mountPath: /var/lib/garage/data
         - name: inject-secrets
-          image: busybox:1.37
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -137,7 +137,7 @@ spec:
               mountPath: /etc/garage
       containers:
         - name: garage
-          image: dxflrs/garage:v2.5.0
+          image: dxflrs/garage:v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5
           imagePullPolicy: IfNotPresent
           ports:
             - name: s3

@@ -20,7 +20,7 @@ spec:
         # cannot. On a fresh cluster it comes up before Keycloak, so it waits
         # here for the discovery document instead of crash-looping.
         - name: wait-for-issuer
-          image: busybox:1.37
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           command:
             - sh
             - -c
@@ -40,7 +40,7 @@ spec:
               type: RuntimeDefault
       containers:
         - name: oauth2-proxy
-          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
           imagePullPolicy: IfNotPresent
           args:
             - --provider=keycloak-oidc

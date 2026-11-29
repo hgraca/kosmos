@@ -40,3 +40,31 @@ make integration FILE=<path>
 ```
 
 The tests mirror this folder under `tests/Integration/src/apps/<app>/`.
+
+## Image references are pinned by digest
+
+Every third-party image names both a tag and a digest:
+`image: postgres:17.12@sha256:97fb5337…`. A tag can be repointed upstream without
+a commit here; a digest cannot, so a repointed `17.12` no longer silently changes
+what runs.
+
+`kosmos-sites:local` and `kosmos-seeder:local` keep their tag alone. They are
+built on this machine and pulled with `imagePullPolicy: Never`, so a digest would
+have to be recomputed on every rebuild and would name nothing a registry can
+resolve. `tests/Integration/platform/pod-security-test.sh` excludes those two by
+name and asserts a digest on everything else, including the Traefik chart's
+`image.tag`, which the chart renders as `<repository>:<tag>`.
+
+**Refreshing a digest** — when a tag is deliberately moved:
+
+```bash
+docker buildx imagetools inspect <ref> --format '{{.Manifest.Digest}}'
+# without buildx:
+docker pull <ref> && docker inspect --format '{{index .RepoDigests 0}}' <ref>
+```
+
+That returns the multi-arch index digest, which is the one to pin: containerd
+resolves the platform from it. A digest that cannot be resolved is a reason to
+stop, not to fall back to the tag. After changing one, `make apply APP=<app>` and
+watch the pod become ready — a wrong digest is an `ImagePullBackOff`, visible at
+once.

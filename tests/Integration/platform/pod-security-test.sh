@@ -69,4 +69,21 @@ for file in src/apps/oauth2-proxy/k8s/oauth2-proxy.yaml src/apps/oauth2-proxy/k8
   fi
 done
 
+echo "      - checking every pulled image names a digest"
+# A tag can be repointed without a commit; a digest cannot. The images built on
+# this machine are pulled with `Never`, so a digest would name nothing a registry
+# could resolve.
+pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^kosmos-(sites|seeder):local$' | sort -u)"
+[ -n "$pulled" ] || fail "expected third-party images under src/apps/*/k8s/"
+while IFS= read -r ref; do
+  case "$ref" in
+    *@sha256:*) ;;
+    *) fail "$ref names a tag without a digest — a repointed tag changes what runs" ;;
+  esac
+done <<<"$pulled"
+# The chart renders its own reference, so it is asserted where it lives.
+if ! grep -Eq 'tag:[[:space:]]*"?v3\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"?' src/apps/traefik/k8s/helmchart.yaml; then
+  fail "the Traefik chart must name a digest, or a repointed release slip in through the chart"
+fi
+
 echo "    - the namespace posture is declared and guarded"
