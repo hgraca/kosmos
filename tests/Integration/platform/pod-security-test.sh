@@ -96,4 +96,19 @@ if ! grep -Fq 'No digest: this tag does not resolve' src/apps/openbao/k8s/helmch
   fail "an unpinned chart tag must stay documented beside it"
 fi
 
+echo "      - checking every pod declares the seccomp profile"
+# `enforce: baseline` does not require it, so nothing else would notice if one
+# workload lost it — and the audit label is only useful with the profile set.
+missing=""
+for manifest in src/apps/*/k8s/*.yaml; do
+  case "$(basename "$manifest")" in *helmchart* | *network-policy* | *ingress* | *middleware* | *storage*) continue ;; esac
+  grep -Eq 'kind: (Deployment|StatefulSet|DaemonSet|CronJob|Job)' "$manifest" || continue
+  grep -Fq 'seccompProfile:' "$manifest" || missing="$missing $manifest"
+done
+[ -z "$missing" ] || fail "a workload carries no pod-level seccompProfile:$missing"
+# The builder Job is created by the controller, so a manifest scan cannot see it.
+if ! grep -Fq "seccompProfile: { type: 'RuntimeDefault' }" src/apps/sites/sync.js; then
+  fail "the builder Job must carry the seccomp profile: it is the pod that runs user code"
+fi
+
 echo "    - the namespace posture is declared and guarded"

@@ -24,6 +24,11 @@ spec:
         app.kubernetes.io/name: oauth2-proxy-traefik
         app.kubernetes.io/part-of: oauth2-proxy
     spec:
+      # Every pod in the namespace carries this, so a container that declares no
+      # securityContext is still restricted by the profile it runs under.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: wait-for-issuer
           image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec

@@ -15,6 +15,11 @@ spec:
       labels:
         app.kubernetes.io/name: oauth2-proxy
     spec:
+      # Every pod in the namespace carries this, so a container that declares no
+      # securityContext is still restricted by the profile it runs under.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         # The proxy discovers the issuer once, at start-up, and exits if it
         # cannot. On a fresh cluster it comes up before Keycloak, so it waits

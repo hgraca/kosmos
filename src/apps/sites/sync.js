@@ -294,7 +294,14 @@ function jobFor(owner, head) {
         spec: {
           restartPolicy: 'Never',
           automountServiceAccountToken: false,
-          securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 },
+          // The builder runs user code, so it is the pod that most needs the
+          // profile: a container it starts inherits this one.
+          securityContext: {
+            runAsUser: 1000,
+            runAsGroup: 1000,
+            fsGroup: 1000,
+            seccompProfile: { type: 'RuntimeDefault' },
+          },
           containers: [
             {
               name: 'builder',
