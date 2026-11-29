@@ -4,6 +4,7 @@ import { Container } from '@design-system/components/atoms/Container';
 import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 import { Button } from '@design-system/components/atoms/Button';
 import { Notice } from '@design-system/components/molecules/Notice';
+import { Link } from '@design-system/components/atoms/Link';
 
 // The portal queues the request; the seeder creates the account within a minute.
 // This page asks for the outcome until there is one, and shows it — never a
@@ -34,11 +35,11 @@ import { Notice } from '@design-system/components/molecules/Notice';
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
-        <dd><a data-site href="/" class="text-primary underline-offset-4 hover:underline">—</a></dd>
+        <dd><Link variant="inline" data-site href="/">—</Link></dd>
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your git</dt>
-        <dd><a href="https://git.kosmos.local/" class="text-primary underline-offset-4 hover:underline">git.kosmos.local</a></dd>
+        <dd><Link variant="inline" href="https://git.kosmos.local/">git.kosmos.local</Link></dd>
       </div>
     </dl>
 
@@ -51,16 +52,14 @@ import { Notice } from '@design-system/components/molecules/Notice';
   </Container>
 
   <script>
+    import { hostnameOf, isHostname } from '../../lib/hostname.mjs';
+
     // The address the person asked for, and the site it owns; then the outcome,
     // polled until the seeder has decided it.
-    const SLUG = /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
     const address = new URLSearchParams(window.location.search).get('login') || '';
     const at = address.lastIndexOf('@');
     const local = at === -1 ? address : address.slice(0, at);
-    const host = local
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
+    const host = hostnameOf(local);
 
     const title = document.querySelector('[data-title]');
     const message = document.querySelector('[data-message]');
@@ -72,7 +71,7 @@ import { Notice } from '@design-system/components/molecules/Notice';
     const back = document.querySelector('[data-back]');
 
     if (shown && address) shown.textContent = address;
-    if (site && address && SLUG.test(host)) {
+    if (site && address && isHostname(host)) {
       site.textContent = `${host}.kosmos.local`;
       site.href = `https://${host}.kosmos.local/`;
     }

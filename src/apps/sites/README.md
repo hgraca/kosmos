@@ -70,13 +70,22 @@ never calls the provider's admin API: a compromised build or a tenant's code
 running in this pod cannot touch an account. The account is made by
 [the seeder](../seeder/README.md), which already holds the credential it needs.
 
-| Step                                     | What happens                                                      |
-| ---------------------------------------- | ----------------------------------------------------------------- |
-| `GET /signup`                            | the platform site's own page (`platform/src/pages/signup.astro`)  |
-| `GET /signup/account-suggestions?name=…` | the first address that name may take                              |
-| `POST /signup`                           | validates the form, **reserves** the address, answers `303`       |
-| `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                 |
-| `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome |
+| Step                                     | What happens                                                                            |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /signup`                            | the platform site's own page (`platform/src/pages/signup.astro`)                        |
+| `GET /signup/account-suggestions?name=…` | the first address that name may take                                                    |
+| `POST /signup`                           | validates the form, **reserves** the address, answers `303`                             |
+| `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                       |
+| `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome                       |
+| `GET /account`                           | what the signed-in person owns: both addresses, the site, the repository and the editor |
+
+`/account` is a static page of the platform site, so whoever owns the session is
+who the page describes: it asks `GET /login/session` for `{signedIn, user, email}`
+and renders nothing until the answer arrives. `user` is the realm **username**,
+which is the address Kosmos issued; `email` is the person's own recovery address —
+two different attributes, shown as two rows, and the page never derives one from
+the other. A visitor with no session is told to sign in; a failed request says so
+rather than impersonating a signed-out visitor.
 
 ### The address
 

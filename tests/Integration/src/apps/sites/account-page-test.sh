@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# The account page and the control that leads to it. Both live on every portal
+# page, so they share a document and must not share a data hook.
+
+set -euo pipefail
+
+fail() {
+  echo "ACCOUNT PAGE TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the account page and its entry point"
+
+PAGE="src/apps/sites/platform/src/pages/account.astro"
+HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
+
+if [ ! -f "$PAGE" ]; then
+  fail "Missing account page: $PAGE"
+fi
+if [ ! -f "$HEADER" ]; then
+  fail "Missing portal header: $HEADER"
+fi
+
+echo "      - checking the page looks up its hooks inside its own root"
+# The header carries data hooks of its own, and it renders before the content:
+# a document-wide query finds the header's control first and the page then
+# renders nothing at all.
+if ! grep -Fq 'data-account-page' "$PAGE"; then
+  fail "the account page must declare its own root"
+fi
+root_queries="$(grep -c 'document\.querySelector' "$PAGE" || true)"
+if [ "${root_queries}" -ne 1 ]; then
+  fail "the account page must query the document once, to find its own root"
+fi
+
+echo "      - checking the page does not reuse the header's hook"
+# The header matches [data-account] within its own scope; a page that reuses the
+# name is matched by whichever query runs first.
+if grep -Eq 'data-account([^a-z-]|$)' "$PAGE"; then
+  fail "the account page must not reuse the header's data-account hook"
+fi
+
+echo "      - checking the page shows both addresses, each from its own attribute"
+# The realm's username is the address Kosmos issued and the login; `email` is the
+# person's own, where a reset mail goes. A page that reads one for the other shows
+# the wrong address to whoever sees it.
+if ! grep -Fq 'session.user' "$PAGE"; then
+  fail "the kosmos address must come from the login the realm issued"
+fi
+if ! grep -Fq 'session.email' "$PAGE"; then
+  fail "the recovery address must come from the realm's email attribute"
+fi
+
+echo "      - checking the hostname rule is shared, not copied"
+# A page that re-inlines the rule is how the two drifted apart before.
+DONE="src/apps/sites/platform/src/pages/signup/done.astro"
+for page in "$PAGE" "$DONE"; do
+  if ! grep -Fq "lib/hostname.mjs" "$page"; then
+    fail "$(basename "$page") must take the hostname rule from lib/hostname.mjs"
+  fi
+  if grep -Fq '[^a-z0-9]+' "$page"; then
+    fail "$(basename "$page") carries its own copy of the hostname rule"
+  fi
+done
+
+echo "      - checking the header leads to the account page"
+if ! grep -Fq 'href="/account"' "$HEADER"; then
+  fail "the header must link to /account"
+fi
+if ! grep -Fq 'data-account' "$HEADER"; then
+  fail "the account link must be one of the session-dependent controls"
+fi
+if ! grep -Fq 'data-signout' "$HEADER"; then
+  fail "the header must still carry the sign-out control"
+fi
+
+echo "      - checking the account link is shown only to a signed-in member"
+# The portal's header never changes shape, so the controls swap instead: the
+# link belongs to the same group as sign-out, not beside sign-in.
+if ! grep -Eq "querySelectorAll<HTMLElement>\(\s*'\[data-account\]," "$HEADER"; then
+  fail "the account link must be revealed with sign-out, not beside sign-in"
+fi
+
+echo "    - account page and entry point are valid"
