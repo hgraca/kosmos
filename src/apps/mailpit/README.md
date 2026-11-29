@@ -1,8 +1,10 @@
 # Mailpit
 
-Catch-all SMTP server and web UI for development mail. **It is never deployed to
-production** — `ENVIRONMENTS` lists `dev staging`, and `make apply` skips any app
-whose file does not name the current `KOSMOS_ENV`.
+Catch-all SMTP server and web UI for development mail. **It runs only on a
+developer's own cluster** — `ENVIRONMENTS` lists `dev` alone, and `make apply`
+skips any app whose file does not name the current `KOSMOS_ENV`. The inbox has no
+authentication, which is exactly why it may not reach a shared instance: staging
+is the first environment where a credential is real.
 
 Image: `axllent/mailpit:v1.33.1` (MIT)
 
@@ -14,9 +16,9 @@ delivered to the outside world.
 
 ## Endpoints
 
-| Port | Purpose |
-| --- | --- |
-| `1025` | SMTP, in-cluster only (`mailpit:1025`) |
+| Port   | Purpose                                  |
+| ------ | ---------------------------------------- |
+| `1025` | SMTP, in-cluster only (`mailpit:1025`)   |
 | `8025` | web UI at `https://mailpit.kosmos.local` |
 
 Apps that send mail point at `mailpit:1025` with no TLS and no authentication. The

@@ -22,15 +22,18 @@ for path in \
   fi
 done
 
-echo "      - checking mailpit never reaches production"
-for env in dev staging; do
-  if ! grep -qw "$env" "$ROOT/ENVIRONMENTS"; then
-    fail "ENVIRONMENTS must allow $env"
+echo "      - checking mailpit reaches one developer's cluster only"
+# An unauthenticated inbox may not sit on anything shared, and staging is where a
+# credential stops being disposable. The realm's mail transport derives from this
+# same file, so the deployment and the identity provider cannot drift apart.
+if ! grep -qw "dev" "$ROOT/ENVIRONMENTS"; then
+  fail "ENVIRONMENTS must allow dev"
+fi
+for env in staging prod local; do
+  if grep -qw "$env" "$ROOT/ENVIRONMENTS"; then
+    fail "mailpit must not be applied to $env"
   fi
 done
-if grep -qw "prod" "$ROOT/ENVIRONMENTS"; then
-  fail "mailpit must never be applied to production"
-fi
 
 echo "      - checking the Makefile honours ENVIRONMENTS"
 if ! grep -Fq 'ENVIRONMENTS' Makefile; then
