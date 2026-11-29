@@ -1,0 +1,41 @@
+name: "No fixup commits"
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no_fixups:
+    name: "No fixup commits"
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Fetch all history for this branch
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Fetch base branch
+        run: git fetch origin "${BASE}"
+
+      - name: Prevent fixup commits from being merged
+        run: |
+          # A failed git log must fail the job, never pass it.
+          if ! subjects="$(git log --format=%s "origin/${BASE}..HEAD")"; then
+            echo "ERROR: cannot read origin/${BASE}..HEAD"
+            exit 1
+          fi
+          # No -q: it prints nothing, so offenders would stay empty
+          # and the guard would pass with a fixup present.
+          offenders="$(printf '%s\n' "${subjects}" \
+            | grep -E '^(fixup|squash|amend)!' || true)"
+          if [ -n "${offenders}" ]; then
+            echo "Fixup commits found. Please squash them before merging:"
+            printf '%s\n' "${offenders}"
+            exit 1
+          fi
