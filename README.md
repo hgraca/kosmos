@@ -100,16 +100,59 @@ make apply     # apply every app
 make seed      # realm users, Forgejo accounts, sites, S3 buckets and keys
 make creds     # the credentials above, read from the cluster
 make test      # integration suite + browser end-to-end flows
-make qa <br>   # put a branch on this checkout and wait until the site serves it
+make qa <br>   # boot the branch's own instance, at <branch>.kosmos.local
+make qa-list   # what branch instances are up
+make qa-down <br>  # take that instance away again
 ```
 
 `make reset` does all of it from scratch; `make purge` deletes the cluster and the
 data under `storage/`.
 
 Everything answers on `*.kosmos.local` at `127.0.0.2` with locally-trusted mkcert
-TLS. Per-user sites need a wildcard name, which `/etc/hosts` cannot express, so
+TLS. `make qa <branch>` leaves this checkout alone and gives the branch an instance
+of its own — see [A branch's own instance](#a-branchs-own-instance). Per-user sites need a wildcard name, which `/etc/hosts` cannot express, so
 host DNS goes through the packaged dnsmasq — `scripts/install-host-dns.sh`
 installs it and `make host-dns-check` verifies it.
+
+## A branch's own instance
+
+`make qa <branch>` answers "does this branch's site work?" without moving this
+checkout or replacing what everyone else is using. It puts the branch in
+`.agents/worktrees/<slug>` if it has no worktree, boots an instance from it in
+namespace `qa-<slug>`, and serves it at `https://<slug>.kosmos.local/` (the
+branch's slug is its branch name with `/` and anything else that is not a DNS
+character turned into `-`). A re-run is idempotent, and the target returns only
+once the page served is the page this branch builds.
+
+What the instance owns: its `sites`, `sites-sync` and `sites-sessions` pods, built
+from the branch's own image; its data volume, under `storage/qa/<slug>`; its own
+hosts; and a copy of every other app the branch changed, rendered into its
+namespace. What it shares, because these are the platform rather than the branch: Keycloak,
+Forgejo, Garage (and its console), PostgreSQL, Valkey, OpenBao, Traefik, CoreDNS,
+oauth2-proxy, Mailpit and the seeder. They are singletons — a second Mailpit is
+not a branch's Mailpit — so a branch that changes one of them is QA'd against the
+shared instance of it, and `make qa` says so as it runs. Its site is served from the
+branch's own ref of `kosmos/website` (`qa-<slug>`), published there by the same
+step that publishes `main`, so an unmerged change is visible at one host and
+nowhere else. Sign-in works on the branch's host because its two callback URLs are
+added to the shared realm's `sites` client, and removed again by the teardown.
+
+```sh
+make qa feat/my-change     # -> https://feat-my-change.kosmos.local/
+make qa-list               # host, branch and age of every instance up
+make qa-down feat/my-change
+```
+
+`qa-down` deletes the namespace and the instance's data, takes the branch's hosts
+out of the realm, re-issues the certificate without them — the wildcard covers
+`<slug>.kosmos.local`, but `www.<slug>.kosmos.local` is two labels deep and has to
+be named — and removes the worktree unless it holds uncommitted changes.
+
+Limits worth knowing: a branch that changes Keycloak's realm template, the forge's
+config or the database schema is QA'd against the shared instance of it, since
+duplicating those would mean a second identity provider and a second database. The
+back-channel logout URL stays the shared instance's, so ending a session from the
+realm reaches `kosmos.local`, not a branch host.
 
 ### The cluster's subnet
 
