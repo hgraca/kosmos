@@ -47,7 +47,11 @@ spec:
             - --reverse-proxy=true
             - --skip-provider-button=true
             - --cookie-secure=true
-            - --cookie-expire=8h
+            - --cookie-expire=30m
+            # Re-validated against the realm every ten minutes, so an active
+            # person is never signed out at thirty minutes while an abandoned
+            # cookie cannot outlive the realm's own session.
+            - --cookie-refresh=10m
             # A distinct cookie name keeps the two instances' sessions apart.
             - --cookie-name=_traefik_oauth2
             - --redirect-url=https://traefik.kosmos.local/oauth2/callback

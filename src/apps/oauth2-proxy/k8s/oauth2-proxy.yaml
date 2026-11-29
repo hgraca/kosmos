@@ -42,7 +42,8 @@ spec:
             - --set-xauthrequest=true
             - --skip-provider-button=true
             - --cookie-secure=true
-            - --cookie-expire=8h
+            - --cookie-expire=30m
+            - --cookie-refresh=10m
             # Proxy mode: the ingress points here, and an authenticated request
             # is forwarded to the console behind it.
             - --upstream=http://garage-webui.kosmos.svc.cluster.local:3909/
