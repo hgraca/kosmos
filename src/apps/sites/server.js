@@ -738,7 +738,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, { signedIn: false });
       return;
     }
-    sendJSON(res, 200, { signedIn: true, user: session.login });
+    sendJSON(res, 200, { signedIn: true, user: session.login, email: session.email || '' });
     return;
   }
 

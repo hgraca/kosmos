@@ -43,6 +43,13 @@ if ! grep -Fq "clearCookie(host)" "$SERVER"; then
     fail "the portal's own session must be cleared at the same time"
 fi
 
+echo "      - checking the portal reports the recovery address too"
+# The realm's username is the address Kosmos issued; `email` is the person's own,
+# and the account page shows it as the recovery address.
+if ! grep -Fq "email: session.email" "$SERVER"; then
+    fail "the portal session must report the realm's email attribute"
+fi
+
 echo "      - checking the page never leaves, and never opens a window"
 if ! grep -Fq "fetch('/logout', { method: 'POST' })" "$HEADER"; then
     fail "the header must sign out with a request"
