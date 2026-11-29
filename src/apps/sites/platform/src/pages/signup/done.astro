@@ -76,7 +76,7 @@ import { Link } from '@design-system/components/atoms/Link';
       site.href = `https://${host}.kosmos.local/`;
     }
 
-    const settle = (state) => {
+    const settle = (state, reason) => {
       if (state === 'created') {
         title.textContent = 'Your account is ready';
         message.textContent = 'Sign in with the address and password you chose.';
@@ -86,9 +86,15 @@ import { Link } from '@design-system/components/atoms/Link';
       }
       if (state === 'failed') {
         title.textContent = 'That address could not be created';
-        message.textContent = 'Nothing was created. Choose an address and try again.';
-        banner.textContent =
-          'The address was taken before your request reached us. Nothing was created for it.';
+        message.textContent = 'Nothing was created.';
+        // The seeder says why, and only one of the reasons is about the address.
+        // Saying "taken" for all of them is a claim that is often untrue.
+        banner.textContent = {
+          taken: 'The address was taken before your request reached us. Nothing was created for it.',
+          recovery:
+            'We could not confirm where a password reset should reach you. Nothing was created.',
+          unavailable: 'We could not create your account just now. Nothing was created.',
+        }[reason] || 'Nothing was created. Try again.';
         banner.hidden = false;
         retry.hidden = false;
         back.hidden = true;
@@ -106,7 +112,7 @@ import { Link } from '@design-system/components/atoms/Link';
         });
         if (response.ok) {
           const body = await response.json();
-          if (settle(body.status)) return;
+          if (settle(body.status, body.reason)) return;
         }
       } catch {
         // A portal that cannot answer is not an answer: keep waiting.
