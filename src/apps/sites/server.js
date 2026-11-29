@@ -1101,15 +1101,18 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (!ended) {
-      // The provider session is still open, so the browser has to visit it: the
-      // client follows this URL rather than asking our own /logout again.
-      res.writeHead(502, { 'cache-control': 'no-store', 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          error: 'the provider session is still open',
-          logout_url: logoutUrl(origin, session),
-        }),
-      );
+      // The provider session is still open, so the browser has to visit it. That
+      // page ends the provider's session, so ours must not outlive it: the record
+      // goes and the cookie is cleared before the client leaves, or the next load
+      // reports a session that is already gone.
+      const fallback = logoutUrl(origin, session);
+      if (value) sessions.delete(value);
+      res.writeHead(502, {
+        'cache-control': 'no-store',
+        'content-type': 'application/json',
+        'set-cookie': clearCookie(host),
+      });
+      res.end(JSON.stringify({ error: 'the provider session is still open', logout_url: fallback }));
       return;
     }
     if (value) sessions.delete(value);

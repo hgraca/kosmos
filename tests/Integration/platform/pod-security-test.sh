@@ -81,9 +81,19 @@ while IFS= read -r ref; do
     *) fail "$ref names a tag without a digest — a repointed tag changes what runs" ;;
   esac
 done <<<"$pulled"
-# The chart renders its own reference, so it is asserted where it lives.
-if ! grep -Eq 'tag:[[:space:]]*"?v3\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"?' src/apps/traefik/k8s/helmchart.yaml; then
-  fail "the Traefik chart must name a digest, or a repointed release slip in through the chart"
+# A chart renders `<repository>:<tag>`, so the digest is folded into the tag and
+# asserted where it lives. Every chart that names an image is covered: the scan
+# above reads `image:` lines, and a HelmChart has none.
+for chart in src/apps/traefik/k8s/helmchart.yaml src/apps/valkey/k8s/helmchart.yaml; do
+  if ! grep -Eq 'tag:[[:space:]]*"?[^"]*@sha256:[0-9a-f]{64}"?' "$chart"; then
+    fail "$(basename "$(dirname "$(dirname "$chart")")")'s chart must name a digest, or a repointed release slips in through it"
+  fi
+done
+# OpenBao is the one exception, and it says why beside the tag: its release tag
+# does not resolve in the registry, so a digest would have to be invented. The
+# app is parked; the note is what keeps the exception from becoming silent.
+if ! grep -Fq 'No digest: this tag does not resolve' src/apps/openbao/k8s/helmchart.yaml; then
+  fail "an unpinned chart tag must stay documented beside it"
 fi
 
 echo "    - the namespace posture is declared and guarded"

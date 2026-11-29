@@ -81,6 +81,32 @@ run_restricted_probe() {
     return "$rc"
 }
 
+# run_probe_capture <namespace> <command…>
+#
+# As run_restricted_probe, but keeps what the command printed: an HTTP status line
+# and a refused connection are both non-zero exits for wget.
+run_probe_capture() {
+    local ns="$1"
+    shift 1
+    local pod="probe-$$-$RANDOM" out phase waited=0
+    kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
+        --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
+        --restart=Never -- "$@" >/dev/null 2>&1 || true
+    # Poll for a terminal phase: `wait` wants Succeeded, and a refused connection
+    # ends the pod as Failed, which would cost the whole timeout here.
+    while [ "$waited" -lt 40 ]; do
+        phase="$(kubectl --kubeconfig ".kube/config" -n "$ns" get pod "$pod" \
+            -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+        case "$phase" in Succeeded | Failed) break ;; esac
+        sleep 1
+        waited=$((waited + 1))
+    done
+    out="$(kubectl --kubeconfig ".kube/config" -n "$ns" logs "$pod" 2>&1 || true)"
+    kubectl --kubeconfig ".kube/config" -n "$ns" delete pod "$pod" --ignore-not-found >/dev/null 2>&1 || true
+    printf '%s' "$out"
+    [ "$phase" = Succeeded ]
+}
+
 # probe_from_pod <namespace> <host> <port> <reach|refuse> [<label>]
 #
 # A refusal is only meaningful beside a control: a probe that fails because the
@@ -90,15 +116,31 @@ run_restricted_probe() {
 probe_from_pod() {
     local ns="$1" host="$2" port="$3" want="$4"
     local label="${5:-probe $2:$3}"
-    local rc=0
-    run_restricted_probe "$ns" "$RESTRICTED_OVERRIDES" \
-        wget -q -T 2 -O /dev/null "http://${host}:${port}/" || rc=$?
+    local out rc=0
+    # wget exits non-zero for a 404 as well as for a refused connection, so the
+    # exit code alone cannot tell "was answered" from "was blocked" — and a
+    # control that really means the latter is the whole point of the assertion.
+    # No hardened fragment here: the namespace enforces `baseline`, a plain pod is
+    # admitted, and the fence under test does not depend on the probe's
+    # securityContext. A probe that cannot start proves nothing about a port.
+    out="$(run_probe_capture "$ns" \
+        wget -T 2 -O /dev/null "http://${host}:${port}/" 2>&1)" || rc=$?
+    local answered=no
+    case "$out" in
+        # An HTTP status line means the connection was established and served,
+        # whatever the status: that is "answered".
+        *"HTTP/"*) answered=yes ;;
+        *"can't connect"* | *"Connection refused"* | *"timed out"* | *"Network unreachable"*) ;;
+        *) [ "$rc" -eq 0 ] && answered=yes ;;
+    esac
     case "$want" in
         reach)
-            [ "$rc" -eq 0 ] || { assertion_failed "$label" "reachable (exit 0)" "exit $rc"; return 1; }
+            [ "$answered" = yes ] ||
+                { assertion_failed "$label" "answered" "no answer (exit $rc)"; return 1; }
             ;;
         refuse)
-            [ "$rc" -ne 0 ] || { assertion_failed "$label" "refused (non-zero)" "exit 0"; return 1; }
+            [ "$answered" = no ] ||
+                { assertion_failed "$label" "refused" "answered"; return 1; }
             ;;
         *)
             printf '%s: want must be reach or refuse, got %s\n' "$label" "$want" >&2

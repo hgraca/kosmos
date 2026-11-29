@@ -11,7 +11,7 @@ spec:
     image:
       registry: docker.io
       repository: valkey/valkey
-      tag: "8.0.1"
+      tag: "8.0.1@sha256:c5d4f082b76d433a38274ebb38a43cff19829a062928bdcc45611135ef54e608"
       pullPolicy: IfNotPresent
     architecture: standalone
     auth:
