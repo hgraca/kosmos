@@ -118,6 +118,18 @@ async function remoteHead(owner) {
 
 // The controller keeps the clone where no build can reach it and exports the
 // tree in, so a build has no .git to put a hook in and no credential to read.
+// An install built by the old in-process loop has a stamp but no published tree:
+// promote what it already built, rather than serve nothing until the next change.
+async function ensurePublished(owner) {
+  const key = ownerKey(owner);
+  const target = path.join(DATA_DIR, key, 'published');
+  if (fs.existsSync(target)) return;
+  const built = path.join(DATA_DIR, key, 'repo', 'dist');
+  if (!fs.existsSync(built)) return;
+  await promote(owner);
+  console.log(`[sites-sync] published ${key} from the tree it already had`);
+}
+
 // Only a controller-written tree is ever served; a half-built dist never is.
 async function promote(owner) {
   const key = ownerKey(owner);
@@ -339,7 +351,10 @@ async function build(owner, head) {
     settled.add(job.metadata.name);
   }
 
-  if (head === stampFor(owner)) return false;
+  if (head === stampFor(owner)) {
+    await ensurePublished(owner);
+    return false;
+  }
 
   const existing = (await jobs(owner)).filter((job) => !settled.has(job.metadata.name));
   if (existing.length) return false; // one build at a time per owner
@@ -361,7 +376,11 @@ async function tick() {
   for (const owner of owners()) {
     try {
       const head = await remoteHead(owner);
-      if (!head || head === stampFor(owner)) continue;
+      if (head === stampFor(owner)) {
+        await ensurePublished(owner);
+        continue;
+      }
+      if (!head) continue;
       if (await build(owner, head)) {
         console.log(`[sites-sync] started ${jobName(owner, head)}`);
       }

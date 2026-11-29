@@ -64,24 +64,32 @@ import { ThemePicker } from '../ThemePicker';
       }
     };
 
-    // Signing out ends the provider session, which navigates: it happens in a
-    // popup so the page the reader is on stays where it is.
-    signOut?.addEventListener('click', () => {
-      const width = 460;
-      const height = 640;
-      const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
-      const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-      const popup = window.open(
-        '/logout',
-        'kosmos-sign-out',
-        `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
-      );
-      // A blocked popup is not a sign-out: leave through the page instead.
-      if (!popup) {
+    // Signing out happens here and at the provider at once: the server ends its
+    // own session and asks a tiny service to end the realm's, so the browser never
+    // leaves this page. The proxies keep their own sessions; the front-channel
+    // page ends those in a hidden frame.
+    let signingOut = false;
+    signOut?.addEventListener('click', async () => {
+      if (signingOut) return;
+      signingOut = true;
+      try {
+        const response = await fetch('/logout', { method: 'POST' });
+        if (!response.ok) throw new Error(String(response.status));
+      } catch {
+        // The provider still holds the session: leaving through the page is the
+        // only way left to end it safely.
         window.location.assign('/logout');
         return;
+      } finally {
+        signingOut = false;
       }
-      window.setTimeout(refresh, 1200);
+
+      show(false);
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      frame.src = '/sso/signout';
+      document.body.append(frame);
+      window.setTimeout(() => frame.remove(), 5_000);
     });
 
     signIn?.addEventListener('click', () => {

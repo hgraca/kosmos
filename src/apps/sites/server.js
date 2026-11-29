@@ -14,6 +14,9 @@ const DATA_DIR = process.env.DATA_DIR || '/data';
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
 const TOKEN = process.env.FORGE_TOKEN || '';
+// The service that can end a provider session without a browser.
+const SESSIONS_URL = process.env.SESSIONS_URL || '';
+const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN || '';
 // "<user>=<slug>" pairs: the slug is the hostname, the user is the directory.
 const SITES = new Map(
   (process.env.USERS || '')
@@ -117,7 +120,11 @@ function cookieAttributes(host) {
 }
 
 function issueCookie(user, host) {
-  const value = `${user}.${Date.now()}`;
+  // The login may contain dots, and two browsers may hold the same account: the
+  // payload names the record (a nonce), so each browser keeps its own session.
+  const value = `${Buffer.from(user).toString('base64url')}.${Date.now()}.${crypto
+    .randomBytes(6)
+    .toString('hex')}`;
   return `kosmos_cms=${value}.${signValue(value)}; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=28800`;
 }
 
@@ -125,17 +132,45 @@ function clearCookie(host) {
   return `kosmos_cms=; Path=/${cookieAttributes(host)}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
-function cookieUser(req) {
+// The signed payload this browser holds: it names that browser's session.
+function cookieValue(req) {
   const header = req.headers.cookie || '';
   const match = /(?:^|;\s*)kosmos_cms=([^;]+)/.exec(header);
   if (!match || !CMS_COOKIE_SECRET) return null;
   const parts = match[1].split('.');
-  if (parts.length !== 3) return null;
-  const [user, issued, signature] = parts;
-  const value = `${user}.${issued}`;
+  if (parts.length !== 4) return null;
+  const signature = parts.pop();
+  const value = parts.join('.');
   if (signValue(value) !== signature) return null;
-  if (Date.now() - Number(issued) > TOKEN_TTL_MS) return null;
-  return user;
+  const issued = Number(value.split('.')[1]);
+  if (!issued || Date.now() - issued > TOKEN_TTL_MS) return null;
+  return value;
+}
+
+function cookieValueOf(cookie) {
+  return cookie.split(';')[0].slice('kosmos_cms='.length).split('.').slice(0, 3).join('.');
+}
+
+function loginOf(value) {
+  return value ? Buffer.from(value.split('.')[0], 'base64url').toString('utf8') : '';
+}
+
+// One record per browser, so nothing else would ever remove an abandoned one.
+function pruneSessions() {
+  const now = Date.now();
+  for (const [key, session] of sessions) {
+    if (now - session.obtained > TOKEN_TTL_MS) sessions.delete(key);
+  }
+}
+
+function sessionFor(req) {
+  const value = cookieValue(req);
+  const session = value ? sessions.get(value) : null;
+  if (session && Date.now() - session.obtained > TOKEN_TTL_MS) {
+    sessions.delete(value);
+    return { value, session: null };
+  }
+  return { value, session: session || null };
 }
 
 function sendJSON(res, status, body) {
@@ -520,7 +555,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    sessions.set(login, {
+    pruneSessions();
+    const cookie = issueCookie(login, host);
+    sessions.set(cookieValueOf(cookie), {
       login,
       email,
       sub: claims.sub,
@@ -529,7 +566,7 @@ const server = http.createServer(async (req, res) => {
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
     });
-    res.writeHead(302, { location: '/admin/', 'set-cookie': issueCookie(login, host) });
+    res.writeHead(302, { location: '/admin/', 'set-cookie': cookie });
     res.end();
     return;
   }
@@ -537,9 +574,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/admin/auth/logout') {
     // We hold the ID token, so the provider ends its session without a question
     // and returns the browser to this site.
-    const login = cookieUser(req);
-    const session = login && sessions.get(login);
-    if (login) sessions.delete(login);
+    const { value, session } = sessionFor(req);
+    if (value) sessions.delete(value);
     const target = new URL(`${ISSUER}/protocol/openid-connect/logout`);
     target.searchParams.set('client_id', KC_CLIENT_ID);
     target.searchParams.set('post_logout_redirect_uri', `${origin}/`);
@@ -564,9 +600,9 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 400, { error: 'invalid logout token' });
       return;
     }
-    for (const [login, session] of sessions) {
+    for (const [key, session] of sessions) {
       if ((claims.sid && session.sid === claims.sid) || (!claims.sid && session.sub === claims.sub)) {
-        sessions.delete(login);
+        sessions.delete(key);
       }
     }
     sendJSON(res, 200, { ok: true });
@@ -574,8 +610,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/admin/auth/session') {
-    const login = cookieUser(req);
-    const session = login && sessions.get(login);
+    const { session } = sessionFor(req);
     // The session must be authorised for this host's site: a portal sign-in
     // opens no CMS, and no session opens someone else's.
     if (!session || Date.now() - session.obtained > TOKEN_TTL_MS || !sameOwner(session.owner, owner)) {
@@ -665,8 +700,10 @@ const server = http.createServer(async (req, res) => {
     // Signing in at the front door grants no CMS rights: each site authorises
     // its own editors when they open its /admin/. A session already scoped to a
     // site keeps that scope.
-    const previous = sessions.get(login);
-    sessions.set(login, {
+    pruneSessions();
+    const previous = [...sessions.values()].find((record) => record.login === login);
+    const cookie = issueCookie(login, host);
+    sessions.set(cookieValueOf(cookie), {
       login,
       email: claims.email || '',
       sub: claims.sub,
@@ -675,13 +712,12 @@ const server = http.createServer(async (req, res) => {
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
     });
-    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, issueCookie(login, host));
+    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, cookie);
     return;
   }
 
   if (frontDoor && url.pathname === '/login/session') {
-    const login = cookieUser(req);
-    const session = login && sessions.get(login);
+    const { session } = sessionFor(req);
     if (!session || Date.now() - session.obtained > TOKEN_TTL_MS) {
       sendJSON(res, 200, { signedIn: false });
       return;
@@ -690,13 +726,43 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Signing out ends this session here and the provider's by id, so the browser
+  // never visits the provider: no window, no navigation, nothing to watch.
+  if (frontDoor && url.pathname === '/logout' && req.method === 'POST') {
+    const { value, session } = sessionFor(req);
+
+    // Nothing is cleared until the provider has ended it: a failure has to leave
+    // the page a session to hand to the full-page logout.
+    let ended = true;
+    if (session) {
+      if (session.sid && SESSIONS_URL && SESSIONS_TOKEN) {
+        const answer = await fetch(`${SESSIONS_URL}/sessions/${encodeURIComponent(session.sid)}`, {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${SESSIONS_TOKEN}` },
+        }).catch(() => null);
+        ended = Boolean(answer && (answer.ok || answer.status === 404));
+      } else {
+        ended = false; // no id to end it by: the browser has to visit the provider
+      }
+    }
+
+    if (!ended) {
+      res.writeHead(502, { 'cache-control': 'no-store', 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'the provider session is still open' }));
+      return;
+    }
+    if (value) sessions.delete(value);
+    res.writeHead(204, { 'set-cookie': clearCookie(host), 'cache-control': 'no-store' });
+    res.end();
+    return;
+  }
+
   // Signing out at the portal ends the provider session for every app: the
   // provider ends it here, then drops the CMS by back-channel and the two proxies
   // through the front-channel page. Forgejo has no back-channel endpoint yet.
   if (frontDoor && url.pathname === '/logout') {
-    const login = cookieUser(req);
-    const session = login && sessions.get(login);
-    if (login) sessions.delete(login);
+    const { value, session } = sessionFor(req);
+    if (value) sessions.delete(value);
     const cleared = clearCookie(host);
     if (!KC_CLIENT_ID) {
       res.writeHead(302, { location: `${origin}/`, 'set-cookie': cleared });
@@ -729,8 +795,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
   // Decap talks to this origin and this server forwards to the forge with its own
   // token, refusing anything outside the site the session may edit.
   if (url.pathname.startsWith('/admin/api/')) {
-    const login = cookieUser(req);
-    const session = login && sessions.get(login);
+    const { session } = sessionFor(req);
     if (!session || !sameOwner(session.owner, owner)) {
       sendJSON(res, 401, { error: 'not signed in' });
       return;

@@ -103,6 +103,13 @@ apply_at="$(grep -nF 'applying ${app}' "$SCRIPT" | head -1 | cut -d: -f1 || true
 grep -Fq 'grep -qx sites' "$SCRIPT" ||
     fail "only a site that was applied may be restarted"
 
+echo "      - checking a workload the branch dropped is removed"
+grep -Fq 'app.kubernetes.io/name=sites-sync' "$SCRIPT" ||
+    fail "qa must remove every resource its manifests no longer define"
+if ! grep -Fq 'k8s/sync.yaml' "$SCRIPT"; then
+    fail "the removal must be decided from the branch's own manifests"
+fi
+
 echo "      - checking the branch is released from a worktree, and a dirty one refused"
 sandbox="$(mktemp -d)"
 trap 'rm -rf "$sandbox"' EXIT

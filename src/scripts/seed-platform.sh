@@ -40,6 +40,12 @@ secret_exists_in_cluster() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
 
+restart_workload() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$1" >/dev/null
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$1" --timeout=180s >/dev/null
+}
+
 secret_value() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" \
         -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
@@ -111,8 +117,9 @@ mint_token() { # <secret key> <scopes> <name>
     if [ "${token_store}" = "${TOKEN_SCHEME}" ]; then
         local stored
         stored="$(secret_value sites-sync "$1")"
-        if [ -n "${stored}" ] && curl -fsS -o /dev/null \
-                -H "Authorization: token ${stored}" "${FORGEJO_URL}/api/v1/user" >/dev/null 2>&1; then
+        # Reuse without asking: a check from inside the seeder pod fails on the
+        # platform CA, and a fresh token on every run restarts both deployments.
+        if [ -n "${stored}" ]; then
             printf '%s' "${stored}"
             return
         fi
@@ -532,6 +539,83 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
     fi
 fi
 
+# --- 8b. the session service -----------------------------------------------
+#
+# The portal signs a person out without a browser by asking this service, so it
+# holds the one credential that can end a provider session. Nothing else in the
+# cluster reaches it, and it reaches nothing but the provider.
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    sessions_id="$(kc "${KADMIN}/clients?clientId=sites-sessions" | jq -r '.[0].id // empty')"
+    if [ -z "${sessions_id}" ]; then
+        kc -o /dev/null -X POST "${KADMIN}/clients" -d "$(jq -nc '{
+            clientId: "sites-sessions", name: "Sites sessions", enabled: true,
+            protocol: "openid-connect", publicClient: false,
+            serviceAccountsEnabled: true, standardFlowEnabled: false,
+            directAccessGrantsEnabled: false
+        }')"
+        sessions_id="$(kc "${KADMIN}/clients?clientId=sites-sessions" | jq -r '.[0].id')"
+        echo "    created the sessions client"
+    fi
+
+    # Keycloak 26.8 accepts an admin token only when it carries the built-in
+    # `kc-admin-api` scope: the scope and the audience come from it together.
+    admin_scope="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="kc-admin-api") | .id // empty')"
+    if [ -n "${admin_scope}" ]; then
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${sessions_id}/default-client-scopes/${admin_scope}"
+    else
+        echo "    WARN: this identity provider has no kc-admin-api scope; the session service cannot administer it" >&2
+    fi
+
+    # A token carries a client role only through the `roles` scope.
+    roles_scope="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id // empty')"
+    if [ -n "${roles_scope}" ]; then
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${sessions_id}/default-client-scopes/${roles_scope}"
+    fi
+
+    sa_user="$(kc "${KADMIN}/clients/${sessions_id}/service-account-user" | jq -r '.id // empty')"
+    realm_mgmt="$(kc "${KADMIN}/clients?clientId=realm-management" | jq -r '.[0].id // empty')"
+    if [ -n "${sa_user}" ] && [ -n "${realm_mgmt}" ]; then
+        # The whole role, not a summary: the mapping endpoint wants its container.
+        role_json="$(kc "${KADMIN}/clients/${realm_mgmt}/roles/manage-users")"
+        if [ -n "${role_json}" ] && [ "${role_json}" != "null" ]; then
+            # Idempotent: the mapping endpoint accepts the same role twice.
+            kc -o /dev/null -X POST "${KADMIN}/users/${sa_user}/role-mappings/clients/${realm_mgmt}" \
+                -d "[${role_json}]"
+        fi
+        mapped="$(kc "${KADMIN}/users/${sa_user}/role-mappings/clients/${realm_mgmt}" |
+            jq -r '[.[].name] | index("manage-users") // "missing"')"
+        [ "${mapped}" = "missing" ] &&
+            echo "    WARN: the session service was not granted manage-users" >&2
+    fi
+
+    sessions_secret="$(kc "${KADMIN}/clients/${sessions_id}/client-secret" | jq -r '.value // empty')"
+    stored_sessions="$(secret_value sites-sessions token)"
+    sessions_token="${stored_sessions:-$(openssl rand -hex 32)}"
+    if [ -n "${sessions_secret}" ]; then
+        previous="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-sessions \
+            -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sessions \
+            --from-literal=client-id=sites-sessions \
+            --from-literal=client-secret="${sessions_secret}" \
+            --from-literal=token="${sessions_token}" \
+            --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+        if [ "${previous}" != "${sessions_secret}" ]; then
+            for workload in sites-sessions sites; do
+                restart_workload "$workload"
+            done
+            echo "==> the session service restarted with its credential"
+        fi
+        # Whatever changed on the client, the pod reads it at boot: one annotation
+        # is a cheaper, honest roll than trusting a cached token to expire.
+        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sessions >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sessions --type merge -p \
+                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-sessions-hash\":\"$(printf '%s' "${sessions_secret}${sessions_token}" | sha256sum | cut -c1-16)\"}}}}}" >/dev/null
+        fi
+    else
+        echo "    could not read the sessions client secret; sign-out will fall back to the provider" >&2
+    fi
+fi
+
 # The forge OAuth application this used to need is no longer a door.
 old_app_id="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -r '.[]? | select(.name == "decap") | .id' | head -1)"
 if [ -n "${old_app_id}" ]; then
@@ -775,6 +859,19 @@ running_signup_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sit
 signup_current=true
 [ "${signup_hash}" = "${running_signup_hash}" ] || signup_current=false
 
+if ! ${sync_current}; then
+    # Which input moved: a token that is minted afresh would restart the app on
+    # every run, so the difference is named rather than guessed at.
+    diff_key() { [ "$2" = "$(secret_value sites-sync "$3")" ] || echo "    differs: $1"; }
+    diff_key users "${desired_users}" users
+    diff_key orgs "${org_slugs}" orgs
+    diff_key seed-token "${TOKEN}" seed-token
+    diff_key build-token "${READ_TOKEN}" token
+    diff_key forge-token "${FORGE_TOKEN}" forge-token
+    [ "${TOKEN_SCHEME}" = "${token_store}" ] ||
+        echo "    differs: token-scheme (stored '${token_store}')"
+fi
+
 if ${sync_current} && ${signup_current}; then
     echo "==> the sites app already serves every account"
 else
@@ -800,11 +897,8 @@ else
             "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
     fi
     for workload in sites sites-sync; do
-        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$workload" >/dev/null 2>&1; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$workload" >/dev/null
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$workload" --timeout=180s >/dev/null
-            echo "==> ${workload} restarted with the new accounts"
-        fi
+        restart_workload "$workload"
+        echo "==> ${workload} restarted with the new accounts"
     done
 fi
 
