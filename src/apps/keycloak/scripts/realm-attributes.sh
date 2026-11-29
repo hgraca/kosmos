@@ -13,12 +13,12 @@
 #
 # shellcheck disable=SC2034  # the values are the interface, consumed by the caller
 
-KOSMOS_ENV="${KOSMOS_ENV:-dev}"
+KOSMOS_ENV="${KOSMOS_ENV:-local}"
 MAIL_APP="src/apps/mailpit"
 
 # The apply loop's own rule, so the realm cannot disagree with what is deployed:
 # a DISABLED app never runs, and an ENVIRONMENTS file limits it to the
-# environments it names. Mailpit carries `dev` alone, because an unauthenticated
+# environments it names. Mailpit carries `local` alone, because an unauthenticated
 # inbox may not sit on a shared instance.
 realm_mail_available() {
     if [ -f "${MAIL_APP}/DISABLED" ]; then
@@ -43,9 +43,9 @@ else
     REALM_RESET_PASSWORD="false"
 fi
 
-# A dev password is the account's own username, by design, so a policy here would
+# A development password is the account's own username, so a policy here would
 # reject every declared account at import.
-if [ "$KOSMOS_ENV" = "dev" ]; then
+if [ "$KOSMOS_ENV" = "local" ]; then
     REALM_PASSWORD_POLICY=""
 else
     REALM_PASSWORD_POLICY="length(12) and notUsername and notEmail"

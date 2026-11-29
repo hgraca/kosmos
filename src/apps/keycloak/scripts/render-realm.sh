@@ -38,7 +38,7 @@ fi
 # Development runs on guessable credentials: every declared user's password is
 # its own username, so nothing in the environment has to be looked up. Any other
 # environment takes the secrets from .env.
-if [ "${KOSMOS_ENV:-dev}" = "dev" ]; then
+if [ "${KOSMOS_ENV:-local}" = "local" ]; then
     realm_admin_password="$KEYCLOAK_REALM_ADMIN_USERNAME"
     user_password="$KEYCLOAK_USER_USERNAME"
     user2_password="$KEYCLOAK_USER2_USERNAME"

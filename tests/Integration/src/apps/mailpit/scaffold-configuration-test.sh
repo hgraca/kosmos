@@ -26,10 +26,10 @@ echo "      - checking mailpit reaches one developer's cluster only"
 # An unauthenticated inbox may not sit on anything shared, and staging is where a
 # credential stops being disposable. The realm's mail transport derives from this
 # same file, so the deployment and the identity provider cannot drift apart.
-if ! grep -qw "dev" "$ROOT/ENVIRONMENTS"; then
-  fail "ENVIRONMENTS must allow dev"
+if ! grep -qw "local" "$ROOT/ENVIRONMENTS"; then
+  fail "ENVIRONMENTS must allow local"
 fi
-for env in staging prod local; do
+for env in staging prod dev; do
   if grep -qw "$env" "$ROOT/ENVIRONMENTS"; then
     fail "mailpit must not be applied to $env"
   fi

@@ -17,11 +17,11 @@ PLATFORM_DIR="src/apps/sites/platform"
 KUBECTL=(kubectl)
 if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 
-KOSMOS_ENV="${KOSMOS_ENV:-dev}"
+KOSMOS_ENV="${KOSMOS_ENV:-local}"
 OPS_USER="kosmos-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
 # the username, so the fallback covers a Secret that has not caught up yet.
-if [ "${KOSMOS_ENV}" = "dev" ]; then
+if [ "${KOSMOS_ENV}" = "local" ]; then
     seed_master_pass="${KEYCLOAK_ADMIN_USERNAME}"
 else
     seed_master_pass="${KEYCLOAK_ADMIN_PASSWORD}"
