@@ -240,4 +240,16 @@ fi
 [ ! -e "$sandbox/data/scratch/built" ] ||
     fail "the builder must never write the stamp the controller owns"
 
+echo "      - checking a ref with no branch is reported, not skipped in silence"
+grep -Fq 'nothing at ${refspec}' "$SYNC" ||
+    fail "a ref that holds nothing must be visible, or an instance watches forever"
+
+echo "      - checking the image carries every module its scripts require"
+modules="$(grep -hoE "require\('\./[a-z-]+'\)" src/apps/sites/*.js |
+    sed -E "s|.*\./([a-z-]+).*|\1|" | sort -u)"
+[ -n "$modules" ] || fail "the app requires no local module: the check is looking at nothing"
+for module in $modules; do
+    grep -Fq "${module}.js" "$DOCKERFILE" || fail "the image must copy ${module}.js"
+done
+
 echo "    sites builder isolation is valid"

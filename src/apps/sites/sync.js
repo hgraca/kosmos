@@ -12,11 +12,16 @@ const path = require('node:path');
 
 const run = promisify(execFile);
 
+const { platformRef } = require('./hosts');
+
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
 const TOKEN = process.env.SYNC_TOKEN || '';
 const TOKEN_USER = process.env.SYNC_USER || 'seed-bootstrap';
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
+// A branch instance watches its own ref of the platform's repository; the shared
+// instance follows the default branch.
+const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
 const NAMESPACE = process.env.NAMESPACE || 'kosmos';
 const IMAGE = process.env.BUILDER_IMAGE || 'kosmos-sites:local';
@@ -59,6 +64,16 @@ function owners() {
 
 function ownerKey(owner) {
   return owner.kind === 'user' ? owner.name : `org-${owner.name}`;
+}
+
+// The platform's own site is the one a branch instance re-points; every other
+// owner keeps following the default branch.
+function isPlatform(owner) {
+  return Boolean(PLATFORM_ORG) && owner.name === PLATFORM_ORG && owner.repo === 'website';
+}
+
+function refspecFor(owner) {
+  return isPlatform(owner) && PLATFORM_REF !== 'HEAD' ? `refs/heads/${PLATFORM_REF}` : 'HEAD';
 }
 
 function forgeURL(owner) {
@@ -111,7 +126,9 @@ function stampFor(owner) {
 }
 
 async function remoteHead(owner) {
-  const out = (await run('git', ['ls-remote', cloneURL(owner), 'HEAD'], { timeout: 60_000 })).stdout
+  const out = (
+    await run('git', ['ls-remote', cloneURL(owner), refspecFor(owner)], { timeout: 60_000 })
+  ).stdout
     .trim();
   return out.split('\t')[0] || '';
 }
@@ -163,15 +180,23 @@ async function fetchTree(owner) {
   await fsp.mkdir(path.dirname(repo), { recursive: true });
 
   let head;
+  const ref = refspecFor(owner);
   if (!fs.existsSync(path.join(scm, 'HEAD'))) {
     await run('git', ['clone', '--quiet', '--bare', cloneURL(owner), scm], {
       timeout: 300_000,
     });
-    head = (await run('git', ['-C', scm, 'rev-parse', 'HEAD'])).stdout.trim();
+    if (ref === 'HEAD') {
+      head = (await run('git', ['-C', scm, 'rev-parse', 'HEAD'])).stdout.trim();
+    } else {
+      await run('git', ['-C', scm, 'fetch', '--quiet', '--depth', '1', 'origin', ref], {
+        timeout: 300_000,
+      });
+      head = (await run('git', ['-C', scm, 'rev-parse', 'FETCH_HEAD'])).stdout.trim();
+    }
   } else {
     // The token rotates, and a rewritten branch is not a fast-forward.
     await run('git', ['-C', scm, 'remote', 'set-url', 'origin', cloneURL(owner)]);
-    await run('git', ['-C', scm, 'fetch', '--quiet', '--depth', '1', 'origin', 'HEAD'], {
+    await run('git', ['-C', scm, 'fetch', '--quiet', '--depth', '1', 'origin', ref], {
       timeout: 300_000,
     });
     head = (await run('git', ['-C', scm, 'rev-parse', 'FETCH_HEAD'])).stdout.trim();
@@ -372,15 +397,27 @@ async function build(owner, head) {
   return true;
 }
 
+// A ref that does not exist is a configuration answer, not a quiet tick: it
+// would otherwise watch an owner forever and serve nothing.
+const missing = new Set();
+
 async function tick() {
   for (const owner of owners()) {
     try {
       const head = await remoteHead(owner);
+      if (!head) {
+        const refspec = refspecFor(owner);
+        if (!missing.has(refspec)) {
+          missing.add(refspec);
+          console.error(`[sites-sync] ${owner.name}: nothing at ${refspec}`);
+        }
+        continue;
+      }
+      missing.delete(refspecFor(owner));
       if (head === stampFor(owner)) {
         await ensurePublished(owner);
         continue;
       }
-      if (!head) continue;
       if (await build(owner, head)) {
         console.log(`[sites-sync] started ${jobName(owner, head)}`);
       }

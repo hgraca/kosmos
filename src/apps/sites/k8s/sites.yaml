@@ -111,9 +111,12 @@ spec:
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/ssl/certs/mkcert-rootCA.pem
             # The platform's own site lives in this organisation's repository,
-            # served on the bare hosts rather than a <slug> one.
+            # served on the bare hosts rather than a <slug> one. A branch's
+            # instance answers on its own hosts instead.
             - name: PLATFORM_ORG
               value: kosmos
+            - name: PLATFORM_HOSTS
+              value: kosmos.local,www.kosmos.local
             - name: ORGS
               valueFrom:
                 secretKeyRef:

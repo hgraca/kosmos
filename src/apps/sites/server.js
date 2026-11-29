@@ -38,9 +38,13 @@ const ORGS = new Map(
     }),
 );
 // `kosmos.local` and `www.kosmos.local` are the platform's own site: the same
-// machinery, addressed without a slug.
+// machinery, addressed without a slug. A branch instance answers on its own
+// hosts, so the list is configuration.
+const { platformHosts, platformScope } = require('./hosts');
+
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
-const PLATFORM_HOSTS = new Set(['kosmos.local', 'www.kosmos.local']);
+const PLATFORM_HOSTS = platformHosts(process.env.PLATFORM_HOSTS);
+const PLATFORM_SCOPE = platformScope(PLATFORM_HOSTS);
 
 // The CMS signs in through the forge, but Forgejo shows a consent page on every
 // login for a public client. Doing the exchange here, with a confidential
@@ -109,6 +113,9 @@ function signValue(value) {
 // One sign-in for every Kosmos host: portal and CMS
 // alike; the cookie sits on the domain they share.
 function cookieScope(host) {
+  // The platform's own site is scoped to its instance, not to the domain: a
+  // branch's session must not overwrite the shared one's.
+  if (PLATFORM_HOSTS.has(host)) return PLATFORM_SCOPE;
   // A bare host or an IP has no parent to share with.
   if (!host.includes('.') || /^[\d.]+$/.test(host)) return '';
   return host.split('.').slice(-2).join('.');
