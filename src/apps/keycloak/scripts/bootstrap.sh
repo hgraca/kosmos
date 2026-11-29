@@ -67,7 +67,7 @@ fi
     # Written even when there is no transport: an empty object clears the one a
     # realm already had, or a moved environment keeps sending to a dead host.
     "$K" update realms/kosmos -s smtpServer="$4" >/dev/null 2>&1 ||
-        { echo "cannot set the kosmos realm's mail transport" >&2; exit 1; }
+        { echo "cannot set the kosmos realm mail transport" >&2; exit 1; }
 ' bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" ||
     fail "could not set the realm attributes"
 
