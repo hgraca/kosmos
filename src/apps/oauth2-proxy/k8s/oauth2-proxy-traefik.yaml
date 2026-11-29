@@ -34,6 +34,16 @@ spec:
               until wget -q -O /dev/null --no-check-certificate
               https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration;
               do echo "waiting for the issuer"; sleep 3; done
+          # It waits on a URL and writes nothing, so it needs no privilege: the
+          # image's default user is root for no reason but the default.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
       containers:
         - name: oauth2-proxy
           image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6

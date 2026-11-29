@@ -317,7 +317,7 @@ set-certificates-secret:
 	@printf "Added certificates as a secret\n"
 
 .ensure-kosmos-namespace:
-	kubectl --kubeconfig ".kube/config" create namespace "$(KOSMOS_NAMESPACE)" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
+	kubectl --kubeconfig ".kube/config" apply -f src/platform/k8s/namespace.yaml >/dev/null
 
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi

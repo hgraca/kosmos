@@ -1,0 +1,56 @@
+# The namespace every Kosmos workload runs in, with the posture it is admitted
+# under and the ceiling it runs against.
+#
+# `enforce: baseline` rather than `restricted`: four `fix-permissions` init
+# containers must run as root, because the volumes are static `hostPath` PVs and
+# the kubelet does not apply `fsGroup` to those. Replacing them with the dynamic
+# provisioner is the storage migration that retires the init containers; until
+# then `restricted` is recorded as the target and audited, not enforced.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kosmos
+  labels:
+    app.kubernetes.io/part-of: kosmos
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Compute and pod count only. `secrets`, `services` and `persistentvolumeclaims`
+# are deliberately unbounded: the seeder writes one Secret per account and the
+# sites controller creates one Job per build, so a quota on those turns a normal
+# sign-up or a page edit into a quota failure.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: kosmos-platform
+  namespace: kosmos
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    limits.cpu: "8"
+    limits.memory: 16Gi
+    pods: "40"
+    count/jobs.batch: "10"
+---
+# A container that declares no resources would be rejected by the quota above,
+# so the defaults are here in the same document set: a workload is admitted
+# rather than refused for saying nothing.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: kosmos-container-defaults
+  namespace: kosmos
+spec:
+  limits:
+    - type: Container
+      max:
+        cpu: "2"
+        memory: 2Gi
+      default:
+        cpu: 100m
+        memory: 128Mi
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi

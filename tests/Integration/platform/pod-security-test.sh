@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The namespace's posture is a manifest, and a manifest nobody checks is a
+# comment. This asserts the three documents and the containers that were
+# hardened to live under them.
+
+set -euo pipefail
+
+fail() {
+  echo "POD SECURITY TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the namespace's security posture"
+
+NAMESPACE="src/platform/k8s/namespace.yaml"
+[ -f "$NAMESPACE" ] || fail "missing $NAMESPACE — the namespace would be created bare"
+
+echo "      - checking the namespace declares the posture"
+for pair in \
+  'pod-security.kubernetes.io/enforce: baseline' \
+  'pod-security.kubernetes.io/audit: restricted' \
+  'pod-security.kubernetes.io/warn: restricted'; do
+  if ! grep -Fq "$pair" "$NAMESPACE"; then
+    fail "the namespace must carry '$pair'"
+  fi
+done
+# `restricted` is the target, not today's setting: four fix-permissions init
+# containers must run as root because the volumes are static hostPath PVs where
+# the kubelet applies no fsGroup.
+if grep -Fq 'pod-security.kubernetes.io/enforce: restricted' "$NAMESPACE"; then
+  fail "enforce must stay baseline until the storage migration retires the root init containers"
+fi
+
+echo "      - checking the namespace bounds what it runs"
+for key in 'requests.cpu' 'requests.memory' 'limits.cpu' 'limits.memory' 'pods:' 'count/jobs.batch'; do
+  if ! grep -Fq "$key" "$NAMESPACE"; then
+    fail "the ResourceQuota must bound $key"
+  fi
+done
+# A quota on these would turn a normal sign-up or a page edit into a failure.
+for unbounded in 'secrets:' 'services:' 'persistentvolumeclaims:'; do
+  if grep -Fq "    $unbounded" "$NAMESPACE"; then
+    fail "the quota must not bound $unbounded: the seeder and the build jobs create them normally"
+  fi
+done
+
+echo "      - checking a container that says nothing is still admitted"
+for key in 'default:' 'defaultRequest:' 'max:'; do
+  if ! grep -Fq "$key" "$NAMESPACE"; then
+    fail "the LimitRange must declare $key, or the quota rejects a container that declares no resources"
+  fi
+done
+
+echo "      - checking the makefile owns the namespace"
+if ! grep -Fq 'apply -f src/platform/k8s/namespace.yaml' Makefile; then
+  fail "the namespace must be applied from its manifest, not created bare"
+fi
+
+echo "      - checking the init containers that had no posture gained one"
+for file in src/apps/oauth2-proxy/k8s/oauth2-proxy.yaml src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml; do
+  if ! grep -A18 'name: wait-for-issuer' "$file" | grep -Fq 'runAsNonRoot: true'; then
+    fail "$(basename "$file")'s wait-for-issuer must run as a non-root user"
+  fi
+  if ! grep -A20 'name: wait-for-issuer' "$file" | grep -Fq 'runAsUser: 65534'; then
+    fail "$(basename "$file")'s wait-for-issuer must name the uid the flag is satisfiable with"
+  fi
+  if ! grep -A22 'name: wait-for-issuer' "$file" | grep -Fq 'seccompProfile:'; then
+    fail "$(basename "$file")'s wait-for-issuer must carry a seccomp profile"
+  fi
+done
+
+echo "    - the namespace posture is declared and guarded"
