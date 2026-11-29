@@ -10,3 +10,13 @@ qa_slug() {
         cut -c1-40 |
         sed -E 's/-+$//'
 }
+
+# Hosts the shared platform already answers on: a branch may not take one, or
+# its ingress would fight the platform's for the name.
+QA_RESERVED="auth git s3 garage garage-webui mailpit traefik traefik-fallback oauth2-proxy www kosmos"
+qa_reserved_slug() {
+    case " ${QA_RESERVED} " in
+        *" ${1:-} "*) return 0 ;;
+    esac
+    return 1
+}

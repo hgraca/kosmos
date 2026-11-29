@@ -92,6 +92,11 @@ echo "      - checking a dropped workload leaves nothing behind"
 grep -Fq 'deployment,serviceaccount,role,rolebinding,networkpolicy,service' "$SCRIPT" ||
     fail "pruning only the Deployment leaves its roles and routes behind"
 
+echo "      - checking a branch cannot take a host the platform serves"
+grep -Fq 'qa_reserved_slug' "$SCRIPT" || fail "the boot must refuse a shared host"
+grep -Fq 'a host the platform already serves' "$SCRIPT" ||
+    fail "the refusal must say why the name is unavailable"
+
 echo "      - checking one slug cannot be two branches' instance"
 grep -Fq 'kosmos.local/branch=' "$SCRIPT" || fail "the instance records which branch it is"
 grep -Fq 'shares its' "$SCRIPT" ||
