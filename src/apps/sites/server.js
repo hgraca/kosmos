@@ -176,7 +176,7 @@ function cookieValue(req) {
   if (parts.length !== 4) return null;
   const signature = parts.pop();
   const value = parts.join('.');
-  if (signValue(value) !== signature) return null;
+  if (!sameSecret(signValue(value), signature)) return null;
   const issued = Number(value.split('.')[1]);
   if (!issued || Date.now() - issued > TOKEN_TTL_MS) return null;
   return value;
@@ -452,11 +452,21 @@ async function realmKeys() {
   return jwks;
 }
 
-// A back-channel logout token is a JWT with the logout event claim, no nonce, and
-// either a session id or a subject. Only a token that verifies against the
-// realm's keys may end a session.
-async function verifyLogoutToken(token) {
-  const parts = token.split('.');
+// Constant time, because a comparison whose duration depends on how much of a
+// signature matched is a comparison that answers questions. Lengths first:
+// timingSafeEqual throws on a mismatch rather than answering false.
+function sameSecret(offered, expected) {
+  if (!offered || !expected) return false;
+  const a = Buffer.from(String(offered));
+  const b = Buffer.from(String(expected));
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// A JWT's signature against the realm's current keys. Both token kinds share
+// this and nothing else: what a token must *claim* differs between them.
+async function verifiedPayload(token) {
+  const parts = String(token || '').split('.');
   if (parts.length !== 3) return null;
   let header;
   let payload;
@@ -466,20 +476,32 @@ async function verifyLogoutToken(token) {
   } catch {
     return null;
   }
-
   const keys = await realmKeys();
   const jwk = keys.find((key) => key.kid === header.kid);
   if (!jwk) {
     jwks = null; // the realm rotated keys; fetch them again next time
     return null;
   }
-  const verified = crypto.verify(
-    'RSA-SHA256',
-    Buffer.from(`${parts[0]}.${parts[1]}`),
-    crypto.createPublicKey({ key: jwk, format: 'jwk' }),
-    Buffer.from(parts[2], 'base64url'),
-  );
-  if (!verified) return null;
+  let verified = false;
+  try {
+    verified = crypto.verify(
+      'RSA-SHA256',
+      Buffer.from(`${parts[0]}.${parts[1]}`),
+      crypto.createPublicKey({ key: jwk, format: 'jwk' }),
+      Buffer.from(parts[2], 'base64url'),
+    );
+  } catch {
+    return null;
+  }
+  return verified ? payload : null;
+}
+
+// A back-channel logout token is a JWT with the logout event claim, no nonce, and
+// either a session id or a subject. Only a token that verifies against the
+// realm's keys may end a session.
+async function verifyLogoutToken(token) {
+  const payload = await verifiedPayload(token);
+  if (!payload) return null;
 
   const events = payload.events || {};
   const isLogout = Object.keys(events).includes('http://schemas.openid.net/event/backchannel-logout');
@@ -488,6 +510,29 @@ async function verifyLogoutToken(token) {
   if (!isLogout || payload.iss !== ISSUER || !audience.includes(KC_CLIENT_ID)) return null;
   if (!fresh || payload.nonce || (!payload.sid && !payload.sub)) return null;
   return payload;
+}
+
+// The claims are the authority, so the token carrying them is verified before it
+// is read. Arriving over TLS says where it came from; it does not say this realm
+// signed it.
+async function verifyIdToken(idToken) {
+  const payload = await verifiedPayload(idToken);
+  if (!payload) return null;
+
+  const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.iss !== ISSUER) return null;
+  if (!audience.includes(KC_CLIENT_ID)) return null;
+  if (typeof payload.exp === 'number' && payload.exp <= now) return null;
+  if (typeof payload.iat === 'number' && Math.abs(now - payload.iat) > 120) return null;
+  if (!payload.preferred_username) return null;
+
+  return {
+    login: payload.preferred_username,
+    email: payload.email || '',
+    sub: payload.sub,
+    sid: payload.sid,
+  };
 }
 
 // An anonymous caller supplies this body, so the per-body cap bounds bytes and
@@ -671,7 +716,7 @@ const server = http.createServer(async (req, res) => {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
     const expected = new RegExp(`(?:^|;\\s*)${CMS_STATE_COOKIE}=([^;]+)`).exec(req.headers.cookie || '');
-    if (!code || !expected || state !== expected[1]) {
+    if (!code || !expected || !sameSecret(state, expected[1])) {
       deny(res, 'The sign-in link has expired or was tampered with. Start again from the CMS.', 400);
       return;
     }
@@ -701,12 +746,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     // The claims are the authority: who is this, and may they edit this site.
-    const claims = JSON.parse(
-      Buffer.from(exchanged.body.id_token.split('.')[1], 'base64url').toString('utf8'),
-    );
-    const login = claims.preferred_username || '';
-    const email = claims.email || '';
-    if (!login || !(await mayEdit(owner, login))) {
+    const claims = await verifyIdToken(exchanged.body.id_token);
+    if (!claims) {
+      deny(res, 'Signing in could not be verified. Try again in a moment.', 502);
+      return;
+    }
+    const login = claims.login;
+    const email = claims.email;
+    if (!(await mayEdit(owner, login))) {
       deny(
         res,
         owner.kind === 'user'
@@ -798,7 +845,7 @@ const server = http.createServer(async (req, res) => {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
     const expected = /(?:^|;\s*)kosmos_login_state=([^;]+)/.exec(req.headers.cookie || '');
-    if (!code || !expected || state !== expected[1]) {
+    if (!code || !expected || !sameSecret(state, expected[1])) {
       popupResult(res, 400, {
         type: 'kosmos-sign-in-failed',
         error: 'The sign-in link has expired. Close this window and start again.',
@@ -836,17 +883,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const claims = JSON.parse(
-      Buffer.from(exchanged.body.id_token.split('.')[1], 'base64url').toString('utf8'),
-    );
-    const login = claims.preferred_username || '';
-    if (!login) {
+    const claims = await verifyIdToken(exchanged.body.id_token);
+    if (!claims) {
       popupResult(res, 502, {
         type: 'kosmos-sign-in-failed',
-        error: 'The identity provider did not say who signed in.',
+        error: 'Signing in could not be verified. Try again in a moment.',
       });
       return;
     }
+    const login = claims.login;
 
     // Signing in at the front door grants no CMS rights: each site authorises
     // its own editors when they open its /admin/. A session already scoped to a
@@ -1130,4 +1175,11 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readBody, readUpstream, readForm, isAdminApiRoute, ADMIN_API_ROUTES };
+module.exports = {
+  readBody,
+  readUpstream,
+  readForm,
+  isAdminApiRoute,
+  ADMIN_API_ROUTES,
+  sameSecret,
+};
