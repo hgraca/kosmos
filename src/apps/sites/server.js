@@ -197,9 +197,21 @@ function sessionFor(req) {
   return { value, session: session || null };
 }
 
-function sendJSON(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+function sendJSON(res, status, body, headers = {}) {
+  res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
+}
+
+// A refused body answers first and closes the connection second: the client may
+// still be sending, and a socket left carrying those bytes is the whole problem.
+function refuseBody(res, req, status) {
+  res.on('finish', () => req.destroy());
+  sendJSON(
+    res,
+    status,
+    { error: status === 413 ? 'the request is too large' : 'the request was not read' },
+    { connection: 'close' },
+  );
 }
 
 // A refusal is for a person, not for a machine: the CMS callback is where a
@@ -241,6 +253,30 @@ const ADMIN_API_MAX_RESPONSE = Number(process.env.ADMIN_API_MAX_RESPONSE || 8 * 
 const ADMIN_API_MAX_INFLIGHT = Number(process.env.ADMIN_API_MAX_INFLIGHT || 4);
 const BACKCHANNEL_MAX_BODY = 64 * 1024;
 const BACKCHANNEL_MAX_INFLIGHT = Number(process.env.BACKCHANNEL_MAX_INFLIGHT || 8);
+
+// The five endpoints Decap's Gitea backend actually calls, and nothing else: the
+// batch `POST /contents` carries create, update and delete together, so no other
+// method on it is reachable. Editorial workflow is off in every site config, so
+// no pull-request path is admitted either.
+const ADMIN_API_ROUTES = Object.freeze([
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+$/ },
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/commits$/ },
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/blobs\/[^/]+$/ },
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/trees\/.+$/ },
+  { method: 'POST', pattern: /^repos\/[^/]+\/[^/]+\/contents$/ },
+]);
+
+const adminApiMode = process.env.ADMIN_API_ALLOWLIST === 'log' ? 'log' : 'enforce';
+
+function isAdminApiRoute(method, rest) {
+  const wanted = method === 'HEAD' ? 'GET' : method;
+  return ADMIN_API_ROUTES.some((route) => route.method === wanted && route.pattern.test(rest));
+}
+
+// The caps bound one body; these bound how many bodies-and-replies may be
+// resident together, which is what turns "64 KiB each" into a ceiling.
+let adminBodiesInFlight = 0;
+let backchannelBodiesInFlight = 0;
 
 // A body above the cap is refused before it is buffered. The declared length is
 // only an early exit — it can lie — so the running total is the enforcement.
@@ -441,6 +477,37 @@ async function verifyLogoutToken(token) {
   if (!isLogout || payload.iss !== ISSUER || !audience.includes(KC_CLIENT_ID)) return null;
   if (!fresh || payload.nonce || (!payload.sid && !payload.sub)) return null;
   return payload;
+}
+
+// An anonymous caller supplies this body, so the per-body cap bounds bytes and
+// the counter bounds how many of those bodies may be resident at once.
+async function handleBackchannel(req, res) {
+  if (backchannelBodiesInFlight >= BACKCHANNEL_MAX_INFLIGHT) {
+    sendJSON(res, 503, { error: 'too many logout tokens at once' }, { 'retry-after': '1' });
+    return;
+  }
+  backchannelBodiesInFlight += 1;
+  try {
+    const read = await readBody(req, BACKCHANNEL_MAX_BODY);
+    if (!read.ok) {
+      refuseBody(res, req, read.status);
+      return;
+    }
+    const token = new URLSearchParams(read.body.toString('utf8')).get('logout_token');
+    const claims = token ? await verifyLogoutToken(token) : null;
+    if (!claims) {
+      sendJSON(res, 400, { error: 'invalid logout token' });
+      return;
+    }
+    for (const [key, session] of sessions) {
+      if ((claims.sid && session.sid === claims.sid) || (!claims.sid && session.sub === claims.sub)) {
+        sessions.delete(key);
+      }
+    }
+    sendJSON(res, 200, { ok: true });
+  } finally {
+    backchannelBodiesInFlight -= 1;
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -675,20 +742,7 @@ const server = http.createServer(async (req, res) => {
   // ends anywhere, and this server drops the session it names. No browser is
   // involved, so signing out elsewhere ends this one too.
   if (url.pathname === '/admin/auth/backchannel') {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const token = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('logout_token');
-    const claims = token ? await verifyLogoutToken(token) : null;
-    if (!claims) {
-      sendJSON(res, 400, { error: 'invalid logout token' });
-      return;
-    }
-    for (const [key, session] of sessions) {
-      if ((claims.sid && session.sid === claims.sid) || (!claims.sid && session.sub === claims.sub)) {
-        sessions.delete(key);
-      }
-    }
-    sendJSON(res, 200, { ok: true });
+    await handleBackchannel(req, res);
     return;
   }
 
@@ -949,28 +1003,55 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
       url.searchParams.set('branch', PLATFORM_REF);
     }
 
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const upstream = await fetch(`${FORGEJO}/api/v1/${rest}${url.search}`, {
-      method: req.method,
-      headers: {
-        authorization: `token ${TOKEN}`,
-        accept: req.headers.accept || 'application/json',
-        ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}),
-      },
-      ...(chunks.length ? { body: Buffer.concat(chunks) } : {}),
-    }).catch(() => null);
-    if (!upstream) {
-      sendJSON(res, 502, { error: 'the forge is unreachable' });
+    // The allowlist runs before anything is read: an unlisted path is not the
+    // CMS's, and it never reaches the forge with this server's token.
+    if (!isAdminApiRoute(req.method, rest)) {
+      if (adminApiMode === 'log') {
+        console.warn(`[cms] unlisted path ${req.method} ${rest}`);
+      } else {
+        sendJSON(res, 403, { error: 'this path is not part of the CMS' });
+        return;
+      }
+    }
+
+    if (adminBodiesInFlight >= ADMIN_API_MAX_INFLIGHT) {
+      sendJSON(res, 503, { error: 'too many requests at once' }, { 'retry-after': '1' });
       return;
     }
-    const body = Buffer.from(await upstream.arrayBuffer());
-    res.writeHead(upstream.status, {
-      'content-type': upstream.headers.get('content-type') || 'application/json',
-      'cache-control': 'no-store',
-    });
-    res.end(body);
-    return;
+    adminBodiesInFlight += 1;
+    try {
+      const request = await readBody(req, ADMIN_API_MAX_BODY);
+      if (!request.ok) {
+        refuseBody(res, req, request.status);
+        return;
+      }
+      const upstream = await fetch(`${FORGEJO}/api/v1/${rest}${url.search}`, {
+        method: req.method,
+        headers: {
+          authorization: `token ${TOKEN}`,
+          accept: req.headers.accept || 'application/json',
+          ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}),
+        },
+        ...(request.body.length ? { body: request.body } : {}),
+      }).catch(() => null);
+      if (!upstream) {
+        sendJSON(res, 502, { error: 'the forge is unreachable' });
+        return;
+      }
+      const reply = await readUpstream(upstream, ADMIN_API_MAX_RESPONSE);
+      if (!reply.ok) {
+        sendJSON(res, 502, { error: 'the forge answered too large' });
+        return;
+      }
+      res.writeHead(upstream.status, {
+        'content-type': upstream.headers.get('content-type') || 'application/json',
+        'cache-control': 'no-store',
+      });
+      res.end(reply.body);
+      return;
+    } finally {
+      adminBodiesInFlight -= 1;
+    }
   }
 
   // <slug>.kosmos.local -> that user's build. The host is the site's identity;
@@ -1015,6 +1096,11 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
   fs.createReadStream(null, { fd: handle }).pipe(res);
 });
 
+// The time limits are a decision, not a Node default.
+server.requestTimeout = 30_000;
+server.headersTimeout = 10_000;
+server.keepAliveTimeout = 5_000;
+
 // The unit tests import the readers; only the container starts the listener.
 if (require.main === module) {
   server.listen(PORT, () => {
@@ -1026,4 +1112,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { readBody, readUpstream, readForm };
+module.exports = { readBody, readUpstream, readForm, isAdminApiRoute, ADMIN_API_ROUTES };
