@@ -64,6 +64,12 @@ grep -A1 'name: PLATFORM_REF' "$work/sync.yaml" | grep -q "value: ${NS}$" ||
 grep -q "value: ${SLUG}.kosmos.local,www.${SLUG}.kosmos.local$" "$work/sites.yaml" ||
     fail "the platform hosts must be the instance's own"
 
+echo "      - checking the server knows which instance it is"
+grep -A1 'name: PLATFORM_REF' "$work/sites.yaml" | grep -q "value: ${NS}$" ||
+    fail "the sites Deployment must carry the ref, or the preview reads as shared"
+grep -A1 'name: PLATFORM_REF' "$work/sync.yaml" | grep -q "value: ${NS}$" ||
+    fail "the sync must follow the same ref the server serves"
+
 echo "      - checking the shared apps stay shared"
 grep -q 'value: https://git.kosmos.local$' "$work/sites.yaml" ||
     fail "the forge is shared: its address must not be rewritten"
