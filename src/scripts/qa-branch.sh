@@ -13,11 +13,11 @@ set -euo pipefail
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# The first entry of git's own worktree list is the main checkout, whatever
-# branch it is on: its storage, its kubeconfig and its .env are the platform's.
-ROOT="$(git -C "${SCRIPT_DIR}/../.." worktree list --porcelain 2>/dev/null |
-    sed -n 's/^worktree //p' | head -1 || true)"
-[ -n "$ROOT" ] || fail "not inside a git checkout"
+# The main checkout owns storage, .kube and .env.
+# git's common dir names it from any checkout.
+COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/null || true)"
+[ -n "$COMMON_DIR" ] || fail "not inside a git checkout"
+ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 
 BRANCH="${1:-}"
 [ -n "$BRANCH" ] || fail "usage: make qa <branch> | make qa BRANCH=<branch>"

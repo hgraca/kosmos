@@ -11,9 +11,9 @@ set -euo pipefail
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(git -C "${SCRIPT_DIR}/../.." worktree list --porcelain 2>/dev/null |
-    sed -n 's/^worktree //p' | head -1 || true)"
-[ -n "$ROOT" ] || fail "not inside a git checkout"
+COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/null || true)"
+[ -n "$COMMON_DIR" ] || fail "not inside a git checkout"
+ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 
 BRANCH="${1:-}"
 [ -n "$BRANCH" ] || fail "usage: make qa-down <branch> | make qa-down BRANCH=<branch>"

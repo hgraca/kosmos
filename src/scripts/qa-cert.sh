@@ -9,11 +9,12 @@
 #   qa-cert.sh            re-issue and install for every live instance
 set -euo pipefail
 
-# The main checkout owns .certs and the kubeconfig, even when this runs from a
-# worktree: they are the platform's, not a branch's.
-ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" worktree list --porcelain |
-    sed -n 's/^worktree //p' | head -1)"
-[ -n "$ROOT" ] || { echo "ERROR: not inside a git checkout" >&2; exit 1; }
+# The main checkout owns .certs and the kubeconfig, even from
+# a worktree: they are the platform's, not a branch's.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/null || true)"
+[ -n "$COMMON_DIR" ] || { echo "ERROR: not inside a git checkout" >&2; exit 1; }
+ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
 CERT="${ROOT}/.certs/kosmos.local-cert.pem"
 KEY="${ROOT}/.certs/kosmos.local-key.pem"

@@ -28,7 +28,9 @@ endif
 KOSMOS_NAMESPACE ?= kosmos
 # local | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 KOSMOS_ENV ?= local
-KOSMOS_PROJECT_ROOT ?= $(CURDIR)
+# Root is the main checkout, never the worktree.
+KOSMOS_GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
+KOSMOS_PROJECT_ROOT ?= $(if $(KOSMOS_GIT_COMMON_DIR),$(abspath $(KOSMOS_GIT_COMMON_DIR)/..),$(CURDIR))
 
 # The platform site's own Astro project, and where its dev server listens.
 SITE_PROJECT ?= src/apps/sites/platform
