@@ -65,15 +65,29 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`);
   expect(session.status()).toBe(200);
   const api = `https://${slug}.kosmos.local/admin/api/repos/${localPart(member.username)}/site/contents`;
+  // A write must prove it came from this site.
+  const write = { origin: `https://${slug}.kosmos.local` };
+
+  // Without that proof the proxy refuses it, before the repository is touched.
+  const refused = await page.request.post(`${api}/kosmos-probe.md`, {
+    data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: no origin' },
+    failOnStatusCode: false,
+  });
+  expect(refused.status()).toBe(403);
+  // A refused write leaves nothing behind.
+  const absent = await page.request.get(`${api}/kosmos-probe.md`);
+  expect(absent.status()).toBe(404);
 
   const created = await page.request.post(`${api}/kosmos-write-probe.md`, {
     data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: write probe' },
+    headers: write,
     failOnStatusCode: false,
   });
   expect([200, 201]).toContain(created.status());
 
   const removed = await page.request.delete(`${api}/kosmos-write-probe.md`, {
     data: { message: 'test: drop the probe', sha: (await created.json()).content.sha },
+    headers: write,
     failOnStatusCode: false,
   });
   expect(removed.status()).toBe(200);
@@ -81,7 +95,11 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // The proxy refuses a repository this session does not own.
   const foreign = await page.request.put(
     `https://${slug}.kosmos.local/admin/api/repos/kosmos-admin/site/contents/probe.md`,
-    { data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' }, failOnStatusCode: false },
+    {
+      data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' },
+      headers: write,
+      failOnStatusCode: false,
+    },
   );
   expect(foreign.status()).toBe(403);
 
