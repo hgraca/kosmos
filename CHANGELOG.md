@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-11
+
+### The compose-era policy validators are retired
+
+- `tests/policy.rego` and `tests/policy-validator.py` are deleted. They evaluated a compose document (`input.services` / `input.networks`) the repository no longer has, and nothing invoked them: no `make` target, no `tests/Integration` script, no CI workflow.
+- The Python validator could not run as committed — it loaded `tests/policy.yaml` and `.infra/docker-compose.yml`, neither of which exists.
+- The rules themselves were never executed and were not migrated into the current test suite. Kubernetes has direct equivalents — probes for healthchecks, `restartPolicy`, Service ports, `PersistentVolumeClaim`s — and some are asserted by `tests/Integration/platform/` and the per-app manifest tests, but no test checks them together the way the validator intended.
+
 ## 2026-11-29
 
 ### Two addresses per person, and an environment called what it is
