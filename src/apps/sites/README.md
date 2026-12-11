@@ -173,8 +173,12 @@ server simply asks.
 An organisation is declared by a `<name>-admins` group in the realm. `make seed`
 creates the Forgejo organisation under its first admin, puts the other admins in
 the Owners team, creates and seeds `<org>/website`, and serves it at
-`<org>.kosmos.local`. The platform's own organisation is skipped by that loop:
-its site is seeded separately, from `platform/`.
+`<org>.kosmos.local`. The forge's OIDC source maps `<org>-admins` to that
+organisation's Owners team, and `make apply` reconciles that map from the realm:
+run it after declaring an organisation, and an admin added to the group later
+joins the team on their next sign-in rather than needing a re-seed. The
+platform's own organisation is skipped by that loop: its site is seeded
+separately, from `platform/`.
 
 ## The platform site
 

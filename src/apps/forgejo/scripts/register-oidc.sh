@@ -3,8 +3,8 @@
 # named keycloak is left alone, because Forgejo stores it in the database rather
 # than in app.ini — changing it is `forgejo admin auth update-oauth`.
 #
-# No group grants instance administration: running the forge is operator work,
-# done through the CLI. A platform user administers their own organisation.
+# Only the platform's admin group carries the instance flag; every other
+# organisation's admins are mapped to that organisation and nothing more.
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
@@ -43,6 +43,16 @@ source_id="$(awk -v n="${IDENTITY_NAME}" '$2 == n {print $1; exit}' <<<"$existin
 # A cluster registered under the earlier name is renamed in place.
 [ -n "${source_id}" ] || source_id="$(awk '$2 == "keycloak" {print $1; exit}' <<<"$existing")"
 
+# One `<org>-admins` group per declared organisation, mapped to that
+# organisation's Owners team. Enumerated, never patterned: a later organisation
+# can only ever match its own entry, so it never reaches another's scope.
+GROUP_TEAM_MAP="$("$(dirname "$0")/group-team-map.sh")" || exit 1
+if [ -z "${GROUP_TEAM_MAP}" ] || [ "${GROUP_TEAM_MAP}" = "{}" ]; then
+    echo "FATAL: the realm declares no <org>-admins group" >&2
+    exit 1
+fi
+MAP_ARGS=(--group-team-map "${GROUP_TEAM_MAP}")
+
 # Editing app.ini cannot change a source Forgejo keeps in its database, so an
 # existing one is updated in place. `add` is the fallback when the list raced a
 # restart and came back empty.
@@ -64,7 +74,8 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     --auto-discover-url "https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
     --scopes "openid email profile groups" \
     --group-claim-name groups \
-    --admin-group "${ADMIN_GROUP}" 2>&1)"; then
+    --admin-group "${ADMIN_GROUP}" \
+    "${MAP_ARGS[@]}" 2>&1)"; then
     if grep -Fq 'already exists' <<<"$out"; then
         echo "Keycloak authentication source already registered"
         exit 0

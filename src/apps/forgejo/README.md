@@ -18,7 +18,9 @@ the CoreDNS hosts block (the discovery URL is the public Keycloak host):
 forgejo admin auth add-oauth --provider openidConnect \
   --auto-discover-url https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration \
   --scopes "openid email profile groups" \
-  --group-claim-name groups --admin-group ""
+  --group-claim-name groups --admin-group kosmos-admins \
+  --group-team-map '{"kosmos-admins": {"kosmos": ["Owners"]},
+                     "acme-admins": {"acme": ["Owners"]}}'
 ```
 
 `groups` is requested like any other scope: the realm declares it as a client
@@ -26,10 +28,20 @@ scope carrying the group-membership mapper, and the Forgejo client has it as a
 default scope. Without that, Keycloak answers `invalid_scope`.
 
 **Members of `kosmos-admins` are the forge's instance administrators.** That is
-the platform organisation's admin group, and today there is one organisation. When
-more Keycloak organisations are added, only the platform organisation's admins
-keep the instance flag; another organisation's admin gets its own Forgejo
-organisation and nothing more.
+the platform organisation's admin group, and it is the only group passed as
+`--admin-group`; the instance flag is computed from that one group at every
+sign-in and is not part of the team map.
+
+**Every other organisation's admins govern that organisation and nothing more.**
+`<org>-admins` is mapped to the `<org>` Forgejo organisation's Owners team in
+`--group-team-map`, one entry per declared organisation, read from the realm at
+apply time. The map is enumerated rather than patterned: a group can only match
+its own entry, so a second organisation reaches its own organisation's Owners
+and never the platform's, or the instance flag. Forgejo applies the map at every
+sign-in and only ever adds team membership, so a grant an owner made by hand
+survives. Removal is deliberately left off (`--group-team-map-removal`): taking
+someone out of `<org>-admins` must not silently strip what the organisation's
+owners granted them.
 
 Every user also owns a Forgejo organisation of their own — `make seed` creates
 `<user>-org` and leaves that user as its owner (Forgejo shares one namespace

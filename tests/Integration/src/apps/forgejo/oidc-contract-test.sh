@@ -113,6 +113,80 @@ if ! grep -Fq -- '--admin-group "${ADMIN_GROUP}"' src/apps/forgejo/scripts/regis
   fail "the admin group must be passed to the OIDC source"
 fi
 
+echo "      - checking every organisation's admin scope is mapped explicitly"
+if ! grep -Fq -- '--group-team-map' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "each <org>-admins group must be mapped to its own organisation's Owners team"
+fi
+if ! grep -Fq -- '"${MAP_ARGS[@]}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the map must reach the forgejo admin auth command, not be computed and dropped"
+fi
+if ! grep -Fq 'admin/realms/kosmos/groups' src/apps/forgejo/scripts/group-team-map.sh; then
+  fail "the admin groups must be read from the realm, not from a list committed here"
+fi
+if ! grep -Fq 'group-team-map.sh' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the map must be built by a script that can be exercised on its own"
+fi
+if grep -Fq -- '--dyn-group-maps' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the mapping must be enumerated, never patterned: a later organisation could match another's entry"
+fi
+if grep -Fq -- '--group-team-map-removal' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the mapping must only add: removal would strip the teams the seed grants"
+fi
+
+map_filter="src/apps/forgejo/scripts/group-team-map.jq"
+if [ ! -f "$map_filter" ]; then
+  fail "the group-to-team filter is missing"
+fi
+map_fixture='[{"name":"kosmos-users"},{"name":"kosmos-admins"},
+              {"name":"acme-users"},{"name":"acme-admins"},
+              {"name":"zeta-users"},{"name":"zeta-admins"}]'
+map_expected='{"acme-admins":{"acme":["Owners"]},"kosmos-admins":{"kosmos":["Owners"]},"zeta-admins":{"zeta":["Owners"]}}'
+map_actual="$(jq -c -f "$map_filter" <<<"${map_fixture}")"
+if [ "${map_actual}" != "${map_expected}" ]; then
+  fail "each declared <org>-admins group must map to its own organisation's Owners team — got ${map_actual}"
+fi
+if ! jq -e 'to_entries | all(.key as $k | (.value | keys) == [($k | sub("-admins$"; ""))])' \
+  <<<"${map_actual}" >/dev/null; then
+  fail "a group must map to its own organisation and never to another's"
+fi
+if [ "$(jq -c -f "$map_filter" <<<'[]')" != '{}' ]; then
+  fail "a realm with no organisations must yield an empty map, never a wildcard"
+fi
+
+map_script="src/apps/forgejo/scripts/group-team-map.sh"
+if [ ! -x "$map_script" ]; then
+  fail "the group-to-team map must be an executable script"
+fi
+stub_dir="$(mktemp -d)"
+trap 'rm -rf "$stub_dir"' EXIT
+mkdir -p "$stub_dir/page" "$stub_dir/fail"
+cat >"$stub_dir/page/curl" <<'STUB'
+#!/usr/bin/env bash
+url=""
+for arg in "$@"; do case "${arg}" in http*) url="${arg}" ;; esac; done
+case "${url}" in
+  *token*) printf '{"access_token":"token"}' ;;
+  *first=200\&*) printf '[{"name":"acme-admins"},{"name":"acme-users"}]' ;;
+  *) jq -nc '[range(0;200) | {name: ("u" + (. | tostring) + "-users")}]' ;;
+esac
+STUB
+cat >"$stub_dir/fail/curl" <<'STUB'
+#!/usr/bin/env bash
+url=""
+for arg in "$@"; do case "${arg}" in http*) url="${arg}" ;; esac; done
+case "${url}" in *token*) printf '{"access_token":"token"}' ;; *) exit 22 ;; esac
+STUB
+chmod +x "$stub_dir/page/curl" "$stub_dir/fail/curl"
+
+paged="$(PATH="$stub_dir/page:$PATH" "$map_script")"
+if [ "$(jq -r 'keys | join(",")' <<<"${paged}")" != "acme-admins" ]; then
+  fail "an organisation past the first page of the realm must still be mapped — got ${paged}"
+fi
+PATH="$stub_dir/fail:$PATH" "$map_script" >/dev/null 2>"$stub_dir/err" || true
+if ! grep -Fq 'FATAL: cannot read the realm' "$stub_dir/err"; then
+  fail "an unreadable realm must fail the map with a FATAL:, never ship a partial one"
+fi
+
 echo "      - checking the sign-in page offers no local login"
 if ! grep -Fq 'ENABLE_INTERNAL_SIGNIN = false' src/apps/forgejo/config/app.ini.template; then
   fail "the forge must not offer a username/password form — every user signs in through the identity provider"

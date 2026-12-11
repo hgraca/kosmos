@@ -555,7 +555,7 @@ slugify_name() {
 # deployment, not by a repository.
 declared_orgs() {
     [ -n "${KADMIN_TOKEN:-}" ] || return 0
-    kc "${KADMIN}/groups?briefRepresentation=true&max=200" \
+    kc_all "${KADMIN}/groups" \
         | jq -r '.[].name' 2>/dev/null | grep -- '-admins$' \
         | sed 's/-admins$//' | grep -vx 'kosmos' || true
 }
@@ -642,6 +642,20 @@ KADMIN_TOKEN="$(curl -sS -X POST "https://auth.kosmos.local/realms/master/protoc
 if [ -n "${KADMIN_TOKEN}" ]; then
     kc() { curl -sS -H "Authorization: Bearer ${KADMIN_TOKEN}" -H 'Content-Type: application/json' "$@"; }
     KADMIN="https://auth.kosmos.local/admin/realms/kosmos"
+
+    # Keycloak answers one page of a list unless asked for the next. Reading every
+    # page keeps an organisation past the first one declared and seeded, not just
+    # mapped.
+    kc_all() {
+        local path="$1" first=0 page out='[]'
+        while :; do
+            page="$(kc "${path}?briefRepresentation=true&first=${first}&max=200")" || return 1
+            out="$(jq -c --argjson page "${page}" '. + $page' <<<"${out}")" || return 1
+            if [ "$(jq 'length' <<<"${page}")" -lt 200 ]; then break; fi
+            first=$((first + 200))
+        done
+        printf '%s\n' "${out}"
+    }
 
     if [ -z "$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')" ]; then
         kc -X POST "${KADMIN}/client-scopes" -o /dev/null -d '{"name":"roles","protocol":"openid-connect","attributes":{"include.in.token.scope":"true","display.on.consent.screen":"false"}}'
@@ -995,9 +1009,9 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         org_slug="$(slugify_name "${org}")"
 
         # The admins of the organisation, by username.
-        admin_group_id="$(kc "${KADMIN}/groups?briefRepresentation=true&max=200" \
+        admin_group_id="$(kc_all "${KADMIN}/groups" \
             | jq -r --arg n "${org}-admins" '.[] | select(.name == $n) | .id' | head -1)"
-        org_admins="$(kc "${KADMIN}/groups/${admin_group_id}/members?briefRepresentation=true" \
+        org_admins="$(kc_all "${KADMIN}/groups/${admin_group_id}/members" \
             | jq -r '.[].username' 2>/dev/null || true)"
         first_admin="$(head -n1 <<<"${org_admins}")"
         first_admin_login="$(forge_login "${first_admin}")"
