@@ -46,4 +46,14 @@ spec:
       services:
         - name: sites
           port: 8080
+    # That 404 is a page of the portal, built by Astro, so the stylesheet and
+    # favicon it links have to answer on this host too. Left unrouted they fall
+    # through to the provider, which has neither, and the page renders unstyled
+    # while every routing rule above still reads correct.
+    - match: Host(`auth.kosmos.local`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))
+      kind: Rule
+      priority: 100001
+      services:
+        - name: sites
+          port: 8080
   tls: {}

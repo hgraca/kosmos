@@ -116,8 +116,10 @@ fi
 echo "      - serving a request does not kill the server"
 sandbox="$(mktemp -d)"
 PORT_FOR_TEST=18099
+PORT_FOR_BARE=18100
 cleanup() {
     if [ -n "${server_pid:-}" ]; then kill "$server_pid" 2>/dev/null || true; fi
+    if [ -n "${bare_pid:-}" ]; then kill "$bare_pid" 2>/dev/null || true; fi
     rm -rf "$sandbox"
 }
 trap cleanup EXIT
@@ -167,6 +169,54 @@ traversal_code="$(curl -s -o "$sandbox/traversal.out" -w '%{http_code}' \
     "http://127.0.0.1:${PORT_FOR_TEST}/..%2fpublished%2findex.html")"
 [ "$traversal_code" = "404" ] || fail "a traversal segment was served (${traversal_code})"
 grep -q 'secret' "$sandbox/traversal.out" && fail "the server served a file outside dist"
+
+echo "      - checking the identity host serves the portal 404's assets, and nothing else"
+mkdir -p "$sandbox/serve/org-kosmos/published/_astro"
+echo 'body{color:red}' >"$sandbox/serve/org-kosmos/published/_astro/app.css"
+echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$sandbox/serve/org-kosmos/published/favicon.svg"
+echo 'the platform page' >"$sandbox/serve/org-kosmos/published/index.html"
+# The platform owner's repository root, beside `published`: the file a traversal
+# would have to reach for this check to prove anything.
+echo '{"name":"platform-secret"}' >"$sandbox/serve/org-kosmos/package.json"
+
+asset_code="$(curl -s -o "$sandbox/asset.out" -w '%{http_code}' -H 'Host: auth.kosmos.local' \
+    "http://127.0.0.1:${PORT_FOR_TEST}/_astro/app.css")"
+[ "$asset_code" = "200" ] || fail "the identity host must serve the 404's assets (${asset_code})"
+grep -q 'color:red' "$sandbox/asset.out" || fail "the identity host served another owner's file"
+
+icon_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auth.kosmos.local' \
+    "http://127.0.0.1:${PORT_FOR_TEST}/favicon.svg")"
+[ "$icon_code" = "200" ] || fail "the identity host must serve the favicon (${icon_code})"
+
+# The host names no site of its own, so everything else of the platform's build —
+# and of any site — stays where it belongs.
+for path in /index.html /package.json /_astrofoo/app.css; do
+    other_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auth.kosmos.local' \
+        "http://127.0.0.1:${PORT_FOR_TEST}${path}")"
+    [ "$other_code" = "404" ] || fail "${path} must not be served on the identity host (${other_code})"
+done
+
+asset_traversal="$(curl -s -o "$sandbox/asset-traversal.out" -w '%{http_code}' \
+    -H 'Host: auth.kosmos.local' \
+    "http://127.0.0.1:${PORT_FOR_TEST}/_astro/..%2f..%2fpackage.json")"
+[ "$asset_traversal" = "404" ] || fail "a traversal on the identity host was served (${asset_traversal})"
+grep -q 'platform-secret' "$sandbox/asset-traversal.out" &&
+    fail "the identity host served a file outside the platform's build"
+
+# Without a platform organisation there is no build to serve, and a 404 is the
+# honest answer — not an owner invented from an empty name.
+PLATFORM_ORG= PORT="$PORT_FOR_BARE" DATA_DIR="$sandbox/serve" USERS="user1=user1" \
+    node "$SERVER" >"$sandbox/bare.log" 2>&1 &
+bare_pid=$!
+for _ in $(seq 1 40); do
+    curl -sf "http://127.0.0.1:${PORT_FOR_BARE}/healthz" >/dev/null 2>&1 && break
+    sleep 0.25
+done
+bare_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: auth.kosmos.local' \
+    "http://127.0.0.1:${PORT_FOR_BARE}/_astro/app.css")"
+[ "$bare_code" = "404" ] || fail "without a platform organisation the identity host must 404 (${bare_code})"
+kill "$bare_pid" 2>/dev/null || true
+unset bare_pid
 
 kill "$server_pid" 2>/dev/null || true
 unset server_pid

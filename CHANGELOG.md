@@ -8,6 +8,12 @@
 - The Python validator could not run as committed — it loaded `tests/policy.yaml` and `.infra/docker-compose.yml`, neither of which exists.
 - The rules themselves were never executed and were not migrated into the current test suite. Kubernetes has direct equivalents — probes for healthchecks, `restartPolicy`, Service ports, `PersistentVolumeClaim`s — and some are asserted by `tests/Integration/platform/` and the per-app manifest tests, but no test checks them together the way the validator intended.
 
+### The portal's 404 on the identity host loads its own assets
+
+- `auth.kosmos.local` routes `/_astro/*` and `/favicon.svg` to `sites`. The page answering the closed account console is built by Astro for `kosmos.local`, so with those paths unrouted its stylesheet resolved to Keycloak and the page arrived unstyled — while every routing rule above it still read correct.
+- `sites` serves those two paths out of the platform's own build on the identity host, and serves nothing else there: the account-console paths still answer the portal's 404, and every other path on that host is the provider's. `tests/Integration/src/apps/sites/builder-isolation-test.sh` proves it against a started server, including traversal refusal and the case with no platform organisation configured.
+- `tests/Integration/src/apps/keycloak/ingress-front-door-test.sh` asks the running cluster instead of grepping the manifest: it fetches the account-console path, proves by the body that the portal answered, requires 200 for every path the page's `<link>` and `<script>` tags name, and requires `/admin/` and the realm's JWKS to still be the provider's. The grep is what hid this defect, and a check that the answer is not the portal's 404 is what the old `/admin` grep claimed but never made.
+
 ## 2026-11-29
 
 ### Two addresses per person, and an environment called what it is

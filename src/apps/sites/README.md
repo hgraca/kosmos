@@ -252,6 +252,15 @@ Ingress (`sites-users`) that routes every site **by host** to this service — o
 rule each for `<slug>.kosmos.local`, `kosmos.local` and `www.kosmos.local` —
 because the host list is data, not configuration.
 
+The identity host is not one of them: `auth.kosmos.local` is routed from
+`src/apps/keycloak/k8s/ingressroute-account.yaml`, because its rules are the
+provider's, not a site's. Two of those rules reach this service — the closed
+account console, which answers the portal's 404, and the rule for the assets that
+404 is built from, `/_astro/*` and `/favicon.svg`. They are served out of the
+platform's own build, since the identity host owns no build of its own, and they
+are the only paths of any site reachable through it; everything else on that host
+is Keycloak's.
+
 ## Egress
 
 The build needs the public npm registry, so the policy allows TCP 443 out. Clones
