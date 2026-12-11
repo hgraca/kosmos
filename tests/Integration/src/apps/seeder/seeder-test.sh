@@ -113,4 +113,15 @@ if ! grep -Fq 'mkcert-ca' "$CRONJOB"; then
   fail "the seed reaches the platform by its own hostnames and needs its CA"
 fi
 
+echo "      - checking the realm is read page by page"
+grep -Fq 'kc_all()' "$SEED" ||
+  fail "the seed must walk every page of the realm's lists"
+grep -Fq 'first=${first}&max=200' "$SEED" ||
+  fail "the seed must ask for the next page, not stop at the first"
+for capped in 'groups?briefRepresentation=true&max=200' 'members?briefRepresentation=true'; do
+  if grep -Fq "$capped" "$SEED"; then
+    fail "a single page must not stand in for the realm's list: $capped"
+  fi
+done
+
 echo "    seeder contract is valid"
