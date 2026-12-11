@@ -47,6 +47,12 @@ const { platformHosts, platformScope, platformRef, cookieName } = require('./hos
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 const PLATFORM_HOSTS = platformHosts(process.env.PLATFORM_HOSTS);
 const PLATFORM_SCOPE = platformScope(PLATFORM_HOSTS);
+// The identity provider is shared by every instance, so its host is not
+// configuration: a branch instance brings its own portal, never its own provider.
+const IDENTITY_HOST = 'auth.kosmos.local';
+// What the portal's 404 on that host is built from — Astro's assets and the
+// favicon. Nothing else of the platform's build is reachable there.
+const IDENTITY_ASSET = /^\/(?:_astro\/|favicon\.svg$)/;
 // A branch instance serves its own ref of the platform's site, read-only.
 const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
 const PREVIEW = PLATFORM_REF !== 'HEAD';
@@ -420,6 +426,54 @@ function sendNotFound(res, owner) {
   res.end('not found');
 }
 
+// The platform's own build — the repository behind the portal — for the answers
+// that belong to the platform rather than to a site host.
+function platformOwner() {
+  return PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null;
+}
+
+// Serves one file out of an owner's published build: the host that names its
+// owner, and the identity host, whose 404 is the portal's page.
+function serveFromSite(res, owner, requestPath) {
+  if (!owner) {
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('no such site');
+    return;
+  }
+
+  const root = path.resolve(DATA_DIR, ownerKey(owner), 'published');
+  const relative = requestPath === '/' ? 'index.html' : requestPath.replace(/^\/+/, '');
+  const file = resolveFile(root, relative);
+
+  if (!file) {
+    sendNotFound(res, owner);
+    return;
+  }
+
+  // Checked as a path, opened without following a link, then re-checked through
+  // the descriptor: a build owns this tree and can swap the file between any two
+  // of those steps.
+  let handle;
+  try {
+    handle = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  } catch {
+    sendNotFound(res, owner);
+    return;
+  }
+  try {
+    const opened = fs.readlinkSync(`/proc/self/fd/${handle}`);
+    if (!opened.startsWith(`${fs.realpathSync(root)}${path.sep}`)) {
+      throw new Error('outside the site');
+    }
+  } catch {
+    fs.closeSync(handle);
+    sendNotFound(res, owner);
+    return;
+  }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(null, { fd: handle }).pipe(res);
+}
+
 function fetchJSON(url, init) {
   return fetch(url, init).then(async (response) => ({
     status: response.status,
@@ -656,8 +710,16 @@ const server = http.createServer(async (req, res) => {
   // Its account console is closed — a person manages their account in the portal
   // — so it answers the portal's own 404. The sign-in screen and every protocol
   // endpoint keep working, and /admin/ still admits `admin` alone.
-  if (host === 'auth.kosmos.local' && /^\/realms\/[^/]+\/account(\/|$)/.test(url.pathname)) {
-    sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+  if (host === IDENTITY_HOST && /^\/realms\/[^/]+\/account(\/|$)/.test(url.pathname)) {
+    sendNotFound(res, platformOwner());
+    return;
+  }
+
+  // The page answering the closed account console is the portal's, so the files
+  // it is built from answer here too; unserved they reach the provider, which has
+  // neither, and the page arrives unstyled. Nothing else of a build is reachable.
+  if (host === IDENTITY_HOST && IDENTITY_ASSET.test(url.pathname)) {
+    serveFromSite(res, platformOwner(), url.pathname);
     return;
   }
 
@@ -674,7 +736,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (frontDoor && url.pathname === '/signup/account-suggestions') {
-      sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+      sendNotFound(res, platformOwner());
       return;
     }
   }
@@ -716,7 +778,7 @@ const server = http.createServer(async (req, res) => {
   // answers the ones only the server can see.
   if (frontDoor && url.pathname === '/signup' && req.method === 'POST') {
     if (!SIGNUP_ON) {
-      sendNotFound(res, PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null);
+      sendNotFound(res, platformOwner());
       return;
     }
     if (throttled(res, SIGNUP_LIMIT, req, 'too many sign-ups from here')) return;
@@ -1245,44 +1307,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
 
   // <slug>.kosmos.local -> that user's build. The host is the site's identity;
   // the path is the file inside it.
-  if (!owner) {
-    res.writeHead(404, { 'content-type': 'text/plain' });
-    res.end('no such site');
-    return;
-  }
-
-  const root = path.resolve(DATA_DIR, ownerKey(owner), 'published');
-  const relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
-  const file = resolveFile(root, relative);
-
-  if (!file) {
-    sendNotFound(res, owner);
-    return;
-  }
-
-  // Opened without following a link: the checks above and the open are two steps,
-  // and a build can swap the file in between.
-  let handle;
-  try {
-    handle = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-  } catch {
-    sendNotFound(res, owner);
-    return;
-  }
-  // The checks above and the open are two steps, and a build owns this tree: the
-  // descriptor is what was actually opened, so it decides whether to serve it.
-  try {
-    const opened = fs.readlinkSync(`/proc/self/fd/${handle}`);
-    if (!opened.startsWith(`${fs.realpathSync(root)}${path.sep}`)) {
-      throw new Error('outside the site');
-    }
-  } catch {
-    fs.closeSync(handle);
-    sendNotFound(res, owner);
-    return;
-  }
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(null, { fd: handle }).pipe(res);
+  serveFromSite(res, owner, url.pathname);
 });
 
 // The time limits are a decision, not a Node default.

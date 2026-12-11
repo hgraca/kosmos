@@ -90,13 +90,23 @@ each environment and asserts the result, rather than grepping the scripts.
 
 ## Routing
 
-`https://auth.kosmos.local` is the platform's identity page and lands on the
-`kosmos` account console. Keycloak's own root would send a visitor to the
-master-realm admin console, where a `kosmos` user appears signed out and their
-password is refused — that console belongs to `admin` and is reached explicitly
-at `/admin/`. `k8s/ingressroute-account.yaml` carries that redirect, with an
-explicit router priority because the Ingress for the same host outranks it by rule
-length.
+`https://auth.kosmos.local` is the platform's identity page, not a destination:
+the bare host redirects to the portal, and both realms' account-console paths
+(`/realms/{kosmos,master}/account…`) are answered with the portal's own 404 — a
+person manages their account inside the portal. Keycloak's own root would send a
+visitor to the master-realm admin console, where a `kosmos` user appears signed
+out and their password is refused — that console belongs to `admin` and is
+reached explicitly at `/admin/`.
+
+`k8s/ingressroute-account.yaml` carries those routes with an explicit router
+priority because the Ingress for the same host outranks them by rule length. The
+same file routes the assets the portal's 404 is built from (`/_astro/*` and
+`/favicon.svg`): Astro builds them for `kosmos.local`, so left unrouted they reach
+the provider instead and the page comes back unstyled. The integration test asks
+the running cluster for the answer — the page, and each asset it links — because
+a manifest check passes while the page is still broken. That image is not rebuilt
+by `make apply`: run `src/apps/sites/scripts/build-image.sh` and roll the
+deployment, or a tree ahead of the image fails exactly as the defect does.
 
 `https://auth.kosmos.local` through Traefik (`KC_HOSTNAME` +
 `KC_PROXY_HEADERS=xforwarded`). The host machine needs the matching `/etc/hosts`
