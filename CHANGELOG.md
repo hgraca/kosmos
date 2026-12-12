@@ -2,6 +2,12 @@
 
 ## 2026-12-12
 
+### Password recovery and the second factor gain end-to-end coverage
+
+- `tests/e2e/specs/password-recovery.spec.js` walks the provider's own reset as a person does: the login page's **Forgot Password?** link, the one-time mail read out of Mailpit through its API, the new password set from the link, and a fresh sign-in that only the new password opens. It runs for a member and for the platform admin, and is skipped outside `local`, where the realm ships `resetPasswordAllowed=false`.
+- `tests/e2e/specs/second-factor.spec.js` arms the second factor from `/account`, reads the TOTP secret from the provider's enrolment page, and proves the password alone stops at the code challenge before completing the sign-in with a code. The provider refuses a code it has already seen and spends it for the policy's window, so the challenge takes a code from a later window; `helpers/totp.js` computes it, and `make unit` checks the generator against RFC 6238's vectors.
+- Both specs start from the account's declared password with no pending action, and put it back in a `finally`, through the admin API (`helpers/keycloak-admin.js`) — a failed run must not lock a seeded account out of the rest of the suite. The recovery address is read from the realm's `email`, not from `.env`, which can drift from it.
+
 ### A malformed path no longer takes every site down
 
 - `sites` decodes the request path in `resolveFile`, which the handler reaches for every host. A path that is not valid percent-encoding made `decodeURIComponent` throw, and on Node 24 that rejects out of the async handler: with no listener for it, the process ends and every site — the portal included — goes with it. Verified against an unguarded server: `/%E0%A4%A` killed it on the first request. The decode now answers the same 404 as any other path this server cannot serve, and `builder-isolation-test.sh` asserts both the 404 and that the server is still alive afterwards.

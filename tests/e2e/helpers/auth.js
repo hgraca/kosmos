@@ -53,6 +53,27 @@ function credentials(kind) {
 }
 
 /**
+ * Opens the provider's sign-in page in the popup the header's button creates and
+ * returns it, so a caller can drive a step the helpers do not know — an OTP
+ * challenge, an enrolment, a password reset.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
+async function openSignIn(page) {
+  const [popup] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Sign In' }).click(),
+  ]);
+  // The popup starts blank and navigates to the provider, so wait for the form
+  // rather than for its first load.
+  await popup.waitForURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
+    timeout: 20_000,
+  });
+  return popup;
+}
+
+/**
  * Signs in at the portal, the way a person does: the `Sign In` button on
  * `kosmos.local` opens the identity provider in a popup, and the popup hands the
  * result back to the page that opened it.
@@ -78,13 +99,7 @@ async function signInAtPortal(page, user) {
   await expect(signIn).toBeVisible();
   await expect(signUp).toBeVisible();
 
-  const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
-
-  // The popup starts blank and navigates to the provider, so wait for the form
-  // rather than for its first load.
-  await popup.waitForURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
-    timeout: 20_000,
-  });
+  const popup = await openSignIn(page);
   await popup.fill('#username', user.username);
   await popup.fill('#password', user.password);
   await popup.click('#kc-login');
@@ -159,6 +174,7 @@ async function loginToCms(page, user, siteHost) {
 
 module.exports = {
   credentials,
+  openSignIn,
   signInAtPortal,
   loginViaKeycloak,
   loginToCms,
