@@ -1,6 +1,7 @@
 ---
 // Pages are plain markdown files under src/content/pages so Decap CMS can edit
 // them through the Forgejo backend without a build step in the editor.
+import '../styles/site.css';
 const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: true }))
   .map(([path, mod]) => ({
     slug: path.split('/').pop().replace(/\.md$/, ''),
@@ -11,25 +12,49 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
   .sort((a, b) => a.slug.localeCompare(b.slug));
 ---
 
-<html lang="en">
+<!doctype html>
+<html lang="en" data-kosmos="slate">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Kosmos</title>
     <meta name="description" content="Self-hosted cloud, EU-sovereign and built on FOSS." />
-    <style>
-      :root { color-scheme: light dark; }
-      body {
-        margin: 0 auto; max-width: 46rem; padding: 3rem 1.25rem 5rem;
-        font: 1.05rem/1.65 system-ui, sans-serif;
-      }
-      header { margin-bottom: 3rem; }
-      h1 { font-size: 2.2rem; letter-spacing: -0.02em; margin: 0 0 .5rem; }
-      h2 { font-size: 1.3rem; margin-top: 2.5rem; }
-      .tagline { opacity: .75; margin: 0; }
-      article + article { border-top: 1px solid rgba(128,128,128,.35); margin-top: 2.5rem; padding-top: 2rem; }
-      footer { margin-top: 4rem; opacity: .6; font-size: .9rem; }
-    </style>
+    <script is:inline>
+      // Match the visitor's choice on the platform: read the shared
+      // `kosmos-theme` cookie before paint, as Keycloak and Forgejo do.
+      (function () {
+        'use strict';
+        var VARIANTS = ['slate', 'zinc', 'nord', 'dracula', 'night', 'safe', 'contrast'];
+        var variant = 'slate';
+        var mode = null;
+        try {
+          var match = document.cookie.match(/(?:^|;\s*)kosmos-theme=([^;]*)/);
+          if (match) {
+            var parts = decodeURIComponent(match[1]).split(':');
+            if (VARIANTS.indexOf(parts[0]) !== -1) variant = parts[0];
+            if (parts[1] === 'dark' || parts[1] === 'light') mode = parts[1];
+          }
+        } catch (e) {
+          // A malformed cookie just means the markup default stands.
+        }
+        var root = document.documentElement;
+        root.setAttribute('data-kosmos', variant);
+        if (mode) {
+          root.setAttribute('data-mode', mode);
+          root.style.colorScheme = mode;
+        } else {
+          // No choice yet: follow the operating system, and keep native controls
+          // in step if it changes while the page is open.
+          var dark = window.matchMedia('(prefers-color-scheme: dark)');
+          var sync = function () {
+            root.style.colorScheme = dark.matches ? 'dark' : 'light';
+          };
+          sync();
+          if (dark.addEventListener) dark.addEventListener('change', sync);
+        }
+      })();
+    </script>
   </head>
   <body>
     <header>

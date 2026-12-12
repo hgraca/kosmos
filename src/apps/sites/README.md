@@ -16,6 +16,12 @@ the rest, held in its own repository.
 Each user owns a `<user>/site` repository (seeded from `template/`) and edits it
 through Decap at `/admin/`, signed in with their own Kosmos account.
 
+The seed writes a site **once** and then leaves it alone — the repository is
+where the owner edits, so re-seeding would overwrite their content. A change to
+`template/` therefore reaches only sites seeded afterwards; an existing site
+picks it up on a fresh seed (a reset or a new deployment), and a customised site
+is migrated deliberately, never by the one-minute reconciler rewriting it.
+
 ## The session store is in memory, and that is a known limit
 
 Sessions live in a `Map` in this process (`server.js`), keyed by the signed cookie
@@ -204,7 +210,9 @@ separately, from `platform/`.
 
 `platform/` is the Kosmos landing page — its own Astro project, with its own
 dependencies: Tailwind 4 through `@tailwindcss/vite` and daisyUI 5 on the
-`dracula` theme, dark only. The user-site template keeps none of that.
+`dracula` theme, dark only. The user-site template keeps none of that framework,
+but it wears the same design-system tokens: it composes them in plain CSS, so a
+seeded site is on-brand without the utility toolchain.
 
 Every word of copy lives in `src/content/site/index.md` frontmatter, and
 `public/admin/config.yml` exposes each field to Decap, so the page is editable
