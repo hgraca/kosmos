@@ -118,6 +118,8 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   const own = await listBucket(page.request, `user-${slug}`, creds);
   expect(own.status()).toBe(200);
 
-  const other = await listBucket(page.request, 'user-admin', creds);
+  // The administrator's bucket is seeded from their configured login too, so a
+  // deployment that renames it is not asked for a bucket that does not exist.
+  const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
   expect(other.status()).toBe(403);
 });
