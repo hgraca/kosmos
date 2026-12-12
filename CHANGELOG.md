@@ -2,6 +2,13 @@
 
 ## 2026-12-12
 
+### A seeded site wears the platform's design
+
+- The user-site template — the source every `<user>/site` and `<org>/website` is seeded from — now composes the shared design-system tokens in plain CSS: the same palette, type scale and spacing as the platform, without the Tailwind/daisyUI toolchain the platform carries. It loads the Inter typeface the token stack names first, and reads the shared `kosmos-theme` cookie before paint so a site matches the visitor's chosen variant and mode, exactly as the Keycloak and Forgejo themes do.
+- The shared `--font-sans` stack now names the loaded **`Inter Variable`** face. The token said `Inter`, but `@fontsource-variable/inter` registers `Inter Variable`, so the face never matched and every app — the platform included — silently fell back to `system-ui`. The stack now lists the variable face first, so the platform and a seeded site both render Inter.
+- `seed_site` copies `src/design-system` into every seeded site, and now fails loudly if a named shared directory is missing rather than seeding a repository that cannot build. Both the user and the organisation site seeds pass it.
+- `tests/Integration/src/apps/sites/template-tokens-test.sh` holds the contract: it asserts the template imports and builds against the tokens, that both seed calls copy the design system, and that a seeded template resolves and generates them.
+
 ### A malformed path no longer takes every site down
 
 - `sites` decodes the request path in `resolveFile`, which the handler reaches for every host. A path that is not valid percent-encoding made `decodeURIComponent` throw, and on Node 24 that rejects out of the async handler: with no listener for it, the process ends and every site — the portal included — goes with it. Verified against an unguarded server: `/%E0%A4%A` killed it on the first request. The decode now answers the same 404 as any other path this server cannot serve, and `builder-isolation-test.sh` asserts both the 404 and that the server is still alive afterwards.

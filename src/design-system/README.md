@@ -142,9 +142,9 @@ The choice is saved in localStorage, which is scoped to one origin, so the
 runtime also mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on the
 shared parent domain. Applications that answer on their own hostname read it
 back and set the same two attributes before the first paint — the Keycloak login
-theme and Forgejo each do, with a small inline script. An `auto` choice is
-written as the mode it resolved to, because only the origin that asked for the
-visitor's place can resolve it.
+and account themes, Forgejo and every seeded site each do, with a small inline
+script. An `auto` choice is written as the mode it resolved to, because only the
+origin that asked for the visitor's place can resolve it.
 
 ## Variants
 
@@ -193,6 +193,8 @@ offer it; no other variant is affected.
 
 ## In a seeded site
 
-The platform site is seeded into its own repository, so `seed_site` copies
-`src/design-system` into that repository. The app resolves it there through the
-same alias — one specifier, two layouts, no per-app copy of any definition.
+The platform site, every user site and every organisation site are seeded into
+their own repositories, so `seed_site` copies `src/design-system` into each. The
+app resolves it there through the same alias. The copy is frozen at seed time —
+a site is written once and then left to its owner — so a design-system change
+reaches a seeded site only when it is re-seeded or republished.
