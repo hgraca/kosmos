@@ -35,6 +35,26 @@ store both replicas read — and the throttle's window moved with it. Until then
 limit is stated here so nobody scales the Deployment and wonders why sign-ins
 became random.
 
+## The portal sign-in
+
+`Sign In` on the platform site opens the provider in a popup and the header swaps
+when it reports back; the server does the code exchange with the secret, so the
+browser never holds one. The routes serve the platform's hosts only (`frontDoor`):
+
+| Route                 | Does                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `GET /login/start`    | `503` when no provider client is configured; otherwise sets a state cookie and sends the popup to the provider            |
+| `GET /login/callback` | checks the state, exchanges the code, writes the shared session, then posts the result to the opener and spends the state |
+| `GET /login/session`  | `{signedIn, user, email}` for the header and `/account`                                                                   |
+| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                            |
+
+The session is **identity only**: what it may edit is decided per host, by
+`mayEdit`, when the CMS signs in, and the session records that host as its
+`owner`. `/admin/auth/session` and every `/admin/api/*` path refuse a session
+whose `owner` is another site, so a portal sign-in (owner `null`) opens no CMS.
+The record expires with the realm's 30-minute idle timeout, and a write that the
+domain-wide cookie authorises must name this site's origin.
+
 ## The CMS sign-in
 
 The CMS is a client of the **realm**, not of the forge, which is what makes

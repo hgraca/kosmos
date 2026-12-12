@@ -6,6 +6,13 @@
 
 - `sites` decodes the request path in `resolveFile`, which the handler reaches for every host. A path that is not valid percent-encoding made `decodeURIComponent` throw, and on Node 24 that rejects out of the async handler: with no listener for it, the process ends and every site — the portal included — goes with it. Verified against an unguarded server: `/%E0%A4%A` killed it on the first request. The decode now answers the same 404 as any other path this server cannot serve, and `builder-isolation-test.sh` asserts both the 404 and that the server is still alive afterwards.
 
+### The portal's sign-in edges are hardened
+
+- `GET /login/start` answers `503` when the provider client is not configured, instead of redirecting to an authorize URL with an empty `client_id` and a provider error page.
+- `GET /login/callback` spends the `kosmos_login_state` cookie on every outcome, so a completed or failed sign-in does not leave it valid for its full ten minutes.
+- The header trusts only its own popup's `message` (`event.source`), falls back to a full-page sign-in when `window.open` returns `null`, and re-reads the session on `focus` in case the popup's report was missed.
+- `src/apps/sites/README.md` documents the portal's `/login/*` routes and `POST /logout`, and the owner guard that keeps a session to the one site it was authorised for.
+
 ## 2026-12-11
 
 ### The compose-era policy validators are retired

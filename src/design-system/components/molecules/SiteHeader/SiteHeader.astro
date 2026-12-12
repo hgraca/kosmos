@@ -48,6 +48,7 @@ import { ThemePicker } from '../ThemePicker';
   if (auth) {
     const signIn = auth.querySelector('[data-signin]');
     const signOut = auth.querySelector('[data-signout]');
+    let popup: Window | null = null;
     // Signing in swaps the controls for the ones a member has: their account and
     // the way out. The navigation above never changes shape.
     const member = [...auth.querySelectorAll<HTMLElement>('[data-account], [data-signout]')];
@@ -115,17 +116,23 @@ import { ThemePicker } from '../ThemePicker';
       // A popup is placed in desktop coordinates: it needs
       // this screen's origin, not only its width.
       const { left, top } = popupPosition(window, width, height);
-      window.open(
+      popup = window.open(
         '/login/start',
         'kosmos-sign-in',
         `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
       );
+      // A blocked popup returns null: sign in on this page rather than nothing.
+      if (!popup) window.location.assign('/login/start');
     });
 
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
+      if (popup && event.source !== popup) return;
       if (event.data && event.data.type === 'kosmos-signed-in') refresh();
     });
+    // The popup posts before it closes; if it was dismissed instead, the
+    // header still follows the session the moment this window is back.
+    window.addEventListener('focus', refresh);
 
     refresh();
   }

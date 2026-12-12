@@ -49,6 +49,12 @@ fi
 if ! printf '%s' "$login_exchange" | grep -Fq 'kosmos_login_state'; then
   fail "the callback must reject a state that does not match the cookie"
 fi
+if ! grep -Fq 'the identity provider is not configured' "$SERVER"; then
+  fail "sign-in must answer 503 rather than redirect to an empty client id"
+fi
+if ! grep -Fq 'kosmos_login_state=; Path=/login' "$SERVER"; then
+  fail "the callback must spend the state cookie, not leave it valid"
+fi
 
 echo "      - checking the popup reports back instead of navigating the page"
 if ! grep -Fq 'window.opener.postMessage' "$SERVER"; then
@@ -62,6 +68,15 @@ if ! grep -Fq "event.origin !== window.location.origin" "$HEADER"; then
 fi
 if ! grep -Fq 'window.open(' "$HEADER"; then
   fail "signing in must open a popup, not navigate away"
+fi
+if ! grep -Fq 'event.source !== popup' "$HEADER"; then
+  fail "the header must only trust its own popup's report"
+fi
+if ! grep -Fq "if (!popup) window.location.assign('/login/start')" "$HEADER"; then
+  fail "a blocked popup must fall back to a full-page sign-in"
+fi
+if ! grep -Fq "addEventListener('focus', refresh)" "$HEADER"; then
+  fail "regaining focus must re-read the session, in case a report was missed"
 fi
 
 echo "      - checking the popup is centred on the screen it opens from"
