@@ -83,6 +83,14 @@ fi
 if ! grep -Fq "decap-cms-user" "$PAGE"; then
   fail "the page must seed the key Decap restores its session from"
 fi
+# The CMS is allowed exactly the endpoints it calls, so it is pinned: a newer
+# bundle asks for a route the proxy refuses, and the editor loads nothing. The
+# platform's own shim serves kosmos.local/admin/, so it is pinned too.
+for shim_page in "$PAGE" src/apps/sites/platform/public/admin/index.html; do
+  if ! grep -Eq 'unpkg\.com/decap-cms@[0-9]+\.[0-9]+\.[0-9]+/' "$shim_page"; then
+    fail "$shim_page must pin Decap to an exact version, not a range"
+  fi
+done
 
 echo "      - checking the deployment receives the values"
 for key in KC_CLIENT_ID KC_CLIENT_SECRET CMS_COOKIE_SECRET NODE_EXTRA_CA_CERTS; do

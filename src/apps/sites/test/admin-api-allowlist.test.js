@@ -12,12 +12,29 @@ const { isAdminApiRoute } = require('../server');
 
 const REPO = 'repos/kosmos/website';
 
-test('the five endpoints Decap calls are admitted', () => {
+test('the six endpoints Decap calls are admitted', () => {
   assert.equal(isAdminApiRoute('GET', REPO), true, 'the repository, for permissions');
   assert.equal(isAdminApiRoute('GET', `${REPO}/commits`), true, 'last author and date');
   assert.equal(isAdminApiRoute('GET', `${REPO}/git/blobs/abc123`), true, 'file content');
   assert.equal(isAdminApiRoute('GET', `${REPO}/git/trees/main:src/content`), true, 'listing');
   assert.equal(isAdminApiRoute('POST', `${REPO}/contents`), true, 'the batch write');
+  assert.equal(isAdminApiRoute('GET', `${REPO}/branches/main`), true, 'the head listFiles reads');
+});
+
+test('the branch read is a read, and reaches nothing beyond it', () => {
+  assert.equal(isAdminApiRoute('HEAD', `${REPO}/branches/main`), true);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    assert.equal(
+      isAdminApiRoute(method, `${REPO}/branches/main`),
+      false,
+      `${method} on a branch must be refused`,
+    );
+  }
+  assert.equal(
+    isAdminApiRoute('GET', `${REPO}/branches/main/protection`),
+    false,
+    'a branch read is not a door to its settings',
+  );
 });
 
 test('HEAD is treated as the GET it is', () => {
