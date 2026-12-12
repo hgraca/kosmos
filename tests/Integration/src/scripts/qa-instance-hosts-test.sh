@@ -55,12 +55,57 @@ fi
 if bash "$REALM" add 'not a slug' >/dev/null 2>&1; then
     fail "the realm step must refuse a slug that is not a DNS label"
 fi
-if out="$(env -u KEYCLOAK_ADMIN_USERNAME -u KEYCLOAK_ADMIN_PASSWORD bash "$REALM" add qa-x 2>&1)"; then
+if out="$(env -u KEYCLOAK_ADMIN_USERNAME -u KEYCLOAK_ADMIN_PASSWORD \
+    KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" bash "$REALM" add qa-x 2>&1)"; then
     fail "the realm step must refuse to run without the platform administrator"
 fi
 case "$out" in
     *KEYCLOAK_ADMIN*) ;;
     *) fail "the refusal must name the missing credential, got: $out" ;;
+esac
+# The issuer decides the realm the step administers, so a malformed one must
+# stop it before any credential is used.
+if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse an issuer that names no realm"
+fi
+case "$out" in
+    *"must be a realm issuer"*) ;;
+    *) fail "the refusal must name the issuer shape, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER=/realms/kosmos bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse an issuer with no scheme"
+fi
+case "$out" in
+    *"must be an absolute URL"*) ;;
+    *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://x/realms/kosmos?x=1' bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse an issuer carrying a query"
+fi
+case "$out" in
+    *"query or fragment"*) ;;
+    *) fail "the refusal must name the query rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='ftp://x/realms/kosmos' bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse a non-http(s) issuer"
+fi
+case "$out" in
+    *"must be an absolute URL"*) ;;
+    *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://x/a/../realms/kosmos' bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse dot segments"
+fi
+case "$out" in
+    *"dot segments"*) ;;
+    *) fail "the refusal must name the dot-segment rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER=https://x/realms/kosmos/ bash "$REALM" add qa-x 2>&1)"; then
+    fail "the realm step must refuse an issuer that does not end at the realm"
+fi
+case "$out" in
+    *"must end at the realm name"*) ;;
+    *) fail "the refusal must name the trailing segment, got: $out" ;;
 esac
 
 echo "      - checking the certificate follows the cluster, not an argument"

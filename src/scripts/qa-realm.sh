@@ -29,8 +29,8 @@ case "$slug" in
         ;;
 esac
 
-BASE="${KOSMOS_AUTH_URL:-https://auth.kosmos.local}"
-REALM="${KOSMOS_REALM:-kosmos}"
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+REALM="${ISSUER##*/realms/}"
 CLIENT="${KOSMOS_PORTAL_CLIENT:-sites}"
 HOST="${slug}.kosmos.local"
 
@@ -38,6 +38,23 @@ fail() {
     echo "ERROR: $*" >&2
     exit 1
 }
+
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+fi
+case "${ISSUER}" in
+*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+esac
+case "${ISSUER}" in
+*/realms/*) ;;
+*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+esac
+case "${REALM}" in
+"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+esac
+# Strip only the final suffix, so a prefix containing /realms/ survives.
+BASE="${ISSUER%/realms/${REALM}}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD; do
     if [ -z "${!var:-}" ]; then

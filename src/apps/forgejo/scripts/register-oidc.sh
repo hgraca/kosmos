@@ -13,6 +13,24 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 # belongs to, not the product behind it.
 IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-Kosmos}"
 ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"
+# The realm's public issuer, as Keycloak publishes it: the forge must reach it
+# over that same URL or the token's iss claim will not match.
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    echo "ERROR: KOSMOS_ISSUER must be an absolute URL: ${ISSUER}" >&2
+    exit 1
+fi
+case "${ISSUER}" in
+*\?* | *\#*) echo "ERROR: KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" >&2; exit 1 ;;
+*/./* | */../* | */. | */..) echo "ERROR: KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" >&2; exit 1 ;;
+esac
+case "${ISSUER}" in
+*/realms/*) ;;
+*) echo "ERROR: KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" >&2; exit 1 ;;
+esac
+case "${ISSUER##*/realms/}" in
+"" | */*) echo "ERROR: KOSMOS_ISSUER must end at the realm name: ${ISSUER}" >&2; exit 1 ;;
+esac
 
 for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
@@ -29,7 +47,7 @@ done
 code=""
 for _ in $(seq 1 60); do
     code="$(curl -s -o /dev/null -w '%{http_code}' \
-        https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration 2>/dev/null || true)"
+        "${ISSUER}/.well-known/openid-configuration" 2>/dev/null || true)"
     if [ "${code}" = "200" ]; then break; fi
     sleep 5
 done
@@ -71,7 +89,7 @@ if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
     --provider openidConnect \
     --key "$FORGEJO_OIDC_CLIENT_ID" \
     --secret "$FORGEJO_OIDC_CLIENT_SECRET" \
-    --auto-discover-url "https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration" \
+    --auto-discover-url "${ISSUER}/.well-known/openid-configuration" \
     --scopes "openid email profile groups" \
     --group-claim-name groups \
     --admin-group "${ADMIN_GROUP}" \

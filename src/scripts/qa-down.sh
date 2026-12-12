@@ -25,12 +25,34 @@ SLUG="$(qa_slug "$BRANCH")"
 NAMESPACE="qa-${SLUG}"
 
 export KOSMOS_PROJECT_ROOT="$ROOT"
+# An explicit issuer wins over the file: .env is the checkout's
+# default, not an override of what the caller already chose.
+issuer_set="${KOSMOS_ISSUER+x}"
+caller_issuer="${KOSMOS_ISSUER:-}"
 if [ -f "${ROOT}/.env" ]; then
     set -a
     # shellcheck disable=SC1091
     . "${ROOT}/.env"
     set +a
 fi
+# Restore when it was set at all, so an empty value stays empty.
+[ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
+
+# Validated before anything is deleted: the realm step runs last, and a bad
+# issuer must not leave a half-torn-down instance behind.
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+fi
+case "${ISSUER}" in
+*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*/realms/*) ;;
+*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+esac
+case "${ISSUER##*/realms/}" in
+"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+esac
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")

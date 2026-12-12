@@ -2,6 +2,14 @@
 
 ## 2026-12-12
 
+### The realm issuer is one value
+
+- `KOSMOS_ISSUER` is the single declaration of the realm's public issuer. The portal, the session service, both oauth2-proxy instances, the forge's OIDC registration, the seed, the branch realm helper and `make creds` read it instead of repeating the URL.
+- Keycloak's `KC_HOSTNAME`, its ingress and the account-console routes render that address, so a host change cannot leave them publishing another.
+- The portal and the session service refuse to boot without `KC_ISSUER`, and the in-cluster seeder receives the issuer through `seeder-env`.
+
+**Migrating a checkout that predates this:** `.env` is gitignored and will not carry `KOSMOS_ISSUER`; the Makefile default covers it, so nothing has to change unless your issuer is not `https://auth.kosmos.local/realms/kosmos`.
+
 ### A malformed path no longer takes every site down
 
 - `sites` decodes the request path in `resolveFile`, which the handler reaches for every host. A path that is not valid percent-encoding made `decodeURIComponent` throw, and on Node 24 that rejects out of the async handler: with no listener for it, the process ends and every site — the portal included — goes with it. Verified against an unguarded server: `/%E0%A4%A` killed it on the first request. The decode now answers the same 404 as any other path this server cannot serve, and `builder-isolation-test.sh` asserts both the 404 and that the server is still alive afterwards.

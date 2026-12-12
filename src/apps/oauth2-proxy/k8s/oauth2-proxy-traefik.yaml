@@ -37,7 +37,7 @@ spec:
             - -c
             - >-
               until wget -q -O /dev/null --no-check-certificate
-              https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration;
+              ${KOSMOS_ISSUER}/.well-known/openid-configuration;
               do echo "waiting for the issuer"; sleep 3; done
           # It waits on a URL and writes nothing, so it needs no privilege: the
           # image's default user is root for no reason but the default.
@@ -55,7 +55,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --provider=keycloak-oidc
-            - --oidc-issuer-url=https://auth.kosmos.local/realms/kosmos
+            - --oidc-issuer-url=${KOSMOS_ISSUER}
             - --client-id=oauth2-proxy
             - --email-domain=*
             - --http-address=0.0.0.0:4180

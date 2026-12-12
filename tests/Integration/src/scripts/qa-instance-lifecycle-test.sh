@@ -47,6 +47,20 @@ grep -Fq 'storage/qa/"${SLUG}"' "$DOWN" ||
     fail "a volume is deleted only when its path says it is this instance's"
 grep -Fq 'QA_REF' "$DOWN" && ! grep -Fq 'generate-access-token' "$DOWN" ||
     fail "the ref must be dropped with the existing credential, not a new token"
+# The realm step runs last; a malformed issuer must stop the run before the
+# namespace and the data are already gone.
+guard_line="$(grep -n 'must be an absolute URL' "$DOWN" | cut -d: -f1 | head -1)"
+delete_line="$(grep -n 'delete namespace' "$DOWN" | cut -d: -f1 | head -1)"
+if [ -z "$guard_line" ] || [ -z "$delete_line" ] || [ "$guard_line" -ge "$delete_line" ]; then
+    fail "the issuer guard must precede the namespace deletion"
+fi
+# A caller's issuer must survive the .env read, or teardown can hit another realm.
+grep -Fq 'caller_issuer="${KOSMOS_ISSUER:-}"' "$DOWN" ||
+    fail "an explicit issuer must be remembered before sourcing .env"
+grep -Fq 'issuer_set="${KOSMOS_ISSUER+x}"' "$DOWN" ||
+    fail "an explicitly empty issuer must be preserved, not read from .env"
+grep -Fq 'export KOSMOS_ISSUER="${caller_issuer}"' "$DOWN" ||
+    fail "an explicit issuer must win over the checkout's .env"
 
 echo "      - checking the teardown refuses to guess"
 if out="$(bash "$DOWN" 2>&1)"; then

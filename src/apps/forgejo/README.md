@@ -12,11 +12,12 @@ login**: `app.ini` sets `DISABLE_REGISTRATION` and
 Keycloak.
 
 The source is registered by `scripts/register-oidc.sh`, after `make apply` rebuilds
-the CoreDNS hosts block (the discovery URL is the public Keycloak host):
+the CoreDNS hosts block. The discovery URL is the configured issuer,
+`KOSMOS_ISSUER`, not a literal:
 
 ```
 forgejo admin auth add-oauth --provider openidConnect \
-  --auto-discover-url https://auth.kosmos.local/realms/kosmos/.well-known/openid-configuration \
+  --auto-discover-url "${KOSMOS_ISSUER}/.well-known/openid-configuration" \
   --scopes "openid email profile groups" \
   --group-claim-name groups --admin-group kosmos-admins \
   --group-team-map '{"kosmos-admins": {"kosmos": ["Owners"]},

@@ -8,6 +8,34 @@
 # Idempotent: re-running it converges on the same state.
 set -euo pipefail
 
+fail() {
+    echo "SEED FAILED: $1" >&2
+    exit 1
+}
+
+# Validated before any side effect: a wrong issuer must stop
+# the seed, not leave half a reconcile behind.
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+fi
+case "${ISSUER}" in
+*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+esac
+case "${ISSUER}" in
+*/realms/*) ;;
+*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+esac
+REALM="${ISSUER##*/realms/}"
+case "${REALM}" in
+"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+esac
+# The imported realm is kosmos: allowing another would
+# make one run mutate the old realm and the new one.
+[ "${REALM}" = "kosmos" ] || fail "KOSMOS_ISSUER must name the realm kosmos: ${ISSUER}"
+AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
+
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
 TEMPLATE_DIR="src/apps/sites/template"
@@ -32,11 +60,6 @@ if [ "${KOSMOS_ENV}" = "local" ]; then
 else
     seed_master_pass="${KEYCLOAK_ADMIN_PASSWORD}"
 fi
-
-fail() {
-    echo "SEED FAILED: $1" >&2
-    exit 1
-}
 
 forgejo() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
@@ -636,12 +659,14 @@ echo "==> default role wired for ${usernames}"
 # console's profile call answers 403 even though the user holds the roles. The
 # two account clients keep whatever scopes existed at import time, which is why
 # they have to be attached explicitly here.
-KADMIN_TOKEN="$(curl -sS -X POST "https://auth.kosmos.local/realms/master/protocol/openid-connect/token" \
+# The kcadm calls name kosmos literally; the startup guard above keeps REALM
+# equal to it, so no run reaches a second realm.
+KADMIN_TOKEN="$(curl -sS -X POST "${AUTH_ORIGIN}/realms/master/protocol/openid-connect/token" \
     -d client_id=admin-cli -d "username=${KEYCLOAK_ADMIN_USERNAME}" \
     -d "password=${KEYCLOAK_ADMIN_PASSWORD}" -d grant_type=password 2>/dev/null | jq -r '.access_token // empty')"
 if [ -n "${KADMIN_TOKEN}" ]; then
     kc() { curl -sS -H "Authorization: Bearer ${KADMIN_TOKEN}" -H 'Content-Type: application/json' "$@"; }
-    KADMIN="https://auth.kosmos.local/admin/realms/kosmos"
+    KADMIN="${AUTH_ORIGIN}/admin/realms/${REALM}"
 
     # Keycloak answers one page of a list unless asked for the next. Reading every
     # page keeps an organisation past the first one declared and seeded, not just

@@ -26,6 +26,16 @@ for f in "$SESSIONS" "$SERVER" "$HEADER" "$MANIFEST" "$SITES" "$POLICY" "$SEED";
 done
 for f in "$SESSIONS" "$SERVER"; do node --check "$f" || fail "$f does not parse"; done
 
+# A spawn that must not be able to listen forever. `timeout` is GNU coreutils
+# and absent from stock macOS/BSD, so the bound is optional, not a dependency.
+run_bounded() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 10 "$@"
+    else
+        "$@"
+    fi
+}
+
 echo "      - checking the portal ends the provider session itself"
 if ! grep -Fq "req.method === 'POST'" "$SERVER"; then
     fail "signing out must be a request, not a navigation"
@@ -39,6 +49,16 @@ fi
 if ! grep -Fq "const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN" "$SERVER"; then
     fail "the bearer must be declared, not assumed"
 fi
+for f in "$MANIFEST" "$SITES"; do
+    if ! grep -A1 'name: KC_ISSUER' "$f" | grep -Fq 'value: ${KOSMOS_ISSUER}'; then
+        fail "$f must bind KC_ISSUER to KOSMOS_ISSUER"
+    fi
+done
+for f in "$SESSIONS" "$SERVER"; do
+    if grep -Fq 'auth.kosmos.local/realms' "$f"; then
+        fail "$f must not carry a second copy of the issuer"
+    fi
+done
 if ! grep -Fq "clearCookie(host)" "$SERVER"; then
     fail "the portal's own session must be cleared at the same time"
 fi
@@ -117,6 +137,63 @@ grep -Fq "app.kubernetes.io/name: sites-sessions" "$POLICY" || fail "the service
 grep -Fq "port: 8090" "$POLICY" || fail "the policy must name its port"
 grep -Fq "kind: Service" "$MANIFEST" || fail "the service needs a Service"
 
+echo "      - refusing to start with a malformed issuer"
+for f in "$SESSIONS" "$SERVER"; do
+    if KC_ISSUER= node "$f" >/dev/null 2>&1; then
+        fail "$f must refuse to boot without KC_ISSUER, not guess a realm"
+    fi
+    # A set-but-malformed value must name the variable, not throw a bare
+    # TypeError from URL parsing.
+    if out="$(KC_ISSUER=not-a-url node "$f" 2>&1)"; then
+        fail "$f must refuse a KC_ISSUER that is not a URL"
+    fi
+    case "$out" in
+        *KC_ISSUER*) ;;
+        *) fail "$f must name KC_ISSUER in the refusal, got: $out" ;;
+    esac
+    # Both build protocol endpoints from the whole issuer, so both must
+    # refuse a value that names no realm.
+    if out="$(run_bounded env KC_ISSUER=https://auth.example.com node "$f" 2>&1)"; then
+        fail "$f must refuse an issuer that names no realm"
+    fi
+    case "$out" in
+        *"must name a realm"*) ;;
+        *) fail "$f must name the realm rule, got: $out" ;;
+    esac
+    # A trailing slash leaves the realm segment unterminated.
+    if out="$(run_bounded env KC_ISSUER=https://x/realms/kosmos/ node "$f" 2>&1)"; then
+        fail "$f must refuse an issuer ending at a slash"
+    fi
+    case "$out" in
+        *"must not end at a slash"*) ;;
+        *) fail "$f must refuse a trailing slash by name, got: $out" ;;
+    esac
+    # A query or fragment would be appended into every endpoint.
+    if out="$(run_bounded env KC_ISSUER='https://x/realms/kosmos?x=1' node "$f" 2>&1)"; then
+        fail "$f must refuse an issuer carrying a query"
+    fi
+    case "$out" in
+        *"query or fragment"*) ;;
+        *) fail "$f must refuse a query by name, got: $out" ;;
+    esac
+    # Only http(s) is a provider address.
+    if out="$(run_bounded env KC_ISSUER='ftp://x/realms/kosmos' node "$f" 2>&1)"; then
+        fail "$f must refuse a non-http(s) issuer"
+    fi
+    case "$out" in
+        *"http(s)"*) ;;
+        *) fail "$f must refuse the scheme by name, got: $out" ;;
+    esac
+    # A value the URL parser normalizes maps to another path.
+    if out="$(run_bounded env KC_ISSUER='https://x/a/../realms/kosmos' node "$f" 2>&1)"; then
+        fail "$f must refuse an issuer that needs normalization"
+    fi
+    case "$out" in
+        *"normalization"*) ;;
+        *) fail "$f must refuse normalization by name, got: $out" ;;
+    esac
+done
+
 echo "      - ending a session, against a stub provider"
 sandbox="$(mktemp -d)"
 cleanup() {
@@ -130,6 +207,7 @@ cat >"$sandbox/stub.js" <<'JS'
 const http = require('node:http');
 const fs = require('node:fs');
 const file = process.argv[2];
+const pathFile = process.argv[3];
 http
   .createServer((req, res) => {
     if (req.url.endsWith('/protocol/openid-connect/token')) {
@@ -137,12 +215,13 @@ http
       res.end(JSON.stringify({ access_token: 'admin-token', expires_in: 60 }));
       return;
     }
-    if (req.method === 'DELETE' && req.url.startsWith('/admin/realms/kosmos/sessions/')) {
+    if (req.method === 'DELETE' && /^(?:\/keycloak)?\/admin\/realms\/kosmos\/sessions\//.test(req.url)) {
       if (req.headers.authorization !== 'Bearer admin-token') {
         res.writeHead(401).end();
         return;
       }
       fs.appendFileSync(file, `${req.url.split('/').pop()}\n`);
+      fs.appendFileSync(pathFile, `${req.url}\n`);
       res.writeHead(204).end();
       return;
     }
@@ -150,7 +229,7 @@ http
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
@@ -173,5 +252,25 @@ grep -qx 'abc-123' "$sandbox/seen" || fail "the session id never reached the pro
 code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
     -H 'Authorization: Bearer wrong' "http://127.0.0.1:18096/sessions/abc-123")"
 [ "$code" = "401" ] || fail "a wrong bearer must be refused, got ${code}"
+
+# A path-prefixed issuer must keep its prefix on the admin and token URLs, the
+# way the shell consumers preserve everything before /realms/.
+kill "$sessions_pid" 2>/dev/null || true
+unset sessions_pid
+KC_ISSUER="http://127.0.0.1:18095/keycloak/realms/kosmos" \
+    KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
+    SESSIONS_TOKEN=let-me-in PORT=18097 node "$SESSIONS" >>"$sandbox/sessions.log" 2>&1 &
+sessions_pid=$!
+for _ in $(seq 1 40); do
+    curl -sf "http://127.0.0.1:18097/healthz" >/dev/null 2>&1 && break
+    sleep 0.25
+done
+curl -sf "http://127.0.0.1:18097/healthz" >/dev/null 2>&1 ||
+    fail "the prefixed service never answered: $(cat "$sandbox/sessions.log")"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+    -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18097/sessions/abc-123")"
+[ "$code" = "204" ] || fail "a prefixed issuer must still end a session, got ${code}"
+grep -qx '/keycloak/admin/realms/kosmos/sessions/abc-123' "$sandbox/seen-path" ||
+    fail "the admin URL dropped the issuer's path prefix"
 
 echo "    session service contract is valid"

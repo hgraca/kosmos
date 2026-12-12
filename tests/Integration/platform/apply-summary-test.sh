@@ -62,7 +62,6 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 required_urls=(
-  'https://auth.kosmos.local'
   'https://git.kosmos.local'
   'https://traefik.kosmos.local/dashboard/'
 )
@@ -72,6 +71,11 @@ for url in "${required_urls[@]}"; do
     fail "show-credentials.sh is missing required URL: $url"
   fi
 done
+# The provider's address is the issuer's origin, so the script derives it rather
+# than carrying a copy that can drift from the manifests.
+if ! grep -Fq 'KOSMOS_ISSUER' "$CONSOLIDATED_SCRIPT"; then
+  fail "show-credentials.sh must take the provider URL from KOSMOS_ISSUER"
+fi
 
 # ─── Test 3: Script runtime output — URLs section present ───────────────────
 
@@ -90,8 +94,9 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
   KOSMOS_NAMESPACE="kosmos" \
+  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
-  "$CONSOLIDATED_SCRIPT"
+  "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 if [ -z "$script_output" ]; then
@@ -104,6 +109,67 @@ for url in "${required_urls[@]}"; do
     fail "show-credentials.sh output is missing required URL: $url"
   fi
 done
+# The provider address is the issuer's origin, derived: a wrong strip would
+# print the realm URL as the console.
+if ! grep -Eq 'Keycloak: +https://auth\.kosmos\.local$' <<<"$script_output"; then
+  fail "show-credentials.sh must print the provider's origin, not the realm URL"
+fi
+
+# ─── malformed issuer is refused, not printed ───────────────────────────────
+
+echo "      - checking a malformed issuer is refused"
+
+if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER="https://auth.example.com" \
+  "$CONSOLIDATED_SCRIPT" 2>&1)"; then
+  fail "show-credentials.sh must refuse an issuer that names no realm"
+fi
+case "$out" in
+  *"must be a realm issuer"*) ;;
+  *) fail "the refusal must name the issuer shape, got: $out" ;;
+esac
+if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER="/realms/kosmos" \
+  "$CONSOLIDATED_SCRIPT" 2>&1)"; then
+  fail "show-credentials.sh must refuse an issuer with no scheme"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' \
+  "$CONSOLIDATED_SCRIPT" 2>&1)"; then
+  fail "show-credentials.sh must refuse an issuer carrying a query"
+fi
+case "$out" in
+  *"query or fragment"*) ;;
+  *) fail "the refusal must name the query rule, got: $out" ;;
+esac
+if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' \
+  "$CONSOLIDATED_SCRIPT" 2>&1)"; then
+  fail "show-credentials.sh must refuse a non-http(s) issuer"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' \
+  "$CONSOLIDATED_SCRIPT" 2>&1)"; then
+  fail "show-credentials.sh must refuse dot segments"
+fi
+case "$out" in
+  *"dot segments"*) ;;
+  *) fail "the refusal must name the dot-segment rule, got: $out" ;;
+esac
+# A prefix that itself contains /realms/ must survive the origin derivation.
+nested_output="$({
+  PATH="$stub_bin_dir:$PATH" \
+  KOSMOS_NAMESPACE="kosmos" \
+  KOSMOS_ISSUER="https://auth.kosmos.local/realms/prefix/realms/kosmos" \
+  VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
+  "$CONSOLIDATED_SCRIPT" 2>&1
+} || true)"
+if ! grep -Eq 'Keycloak: +https://auth\.kosmos\.local/realms/prefix$' <<<"$nested_output"; then
+  fail "the provider origin must strip only the final /realms/<realm> suffix"
+fi
 
 # ─── Test 4: Credentials table still present in output ──────────────────────
 

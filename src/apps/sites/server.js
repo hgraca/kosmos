@@ -47,11 +47,8 @@ const { platformHosts, platformScope, platformRef, cookieName } = require('./hos
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 const PLATFORM_HOSTS = platformHosts(process.env.PLATFORM_HOSTS);
 const PLATFORM_SCOPE = platformScope(PLATFORM_HOSTS);
-// The identity provider is shared by every instance, so its host is not
-// configuration: a branch instance brings its own portal, never its own provider.
-const IDENTITY_HOST = 'auth.kosmos.local';
-// What the portal's 404 on that host is built from — Astro's assets and the
-// favicon. Nothing else of the platform's build is reachable there.
+// What the portal's 404 on the identity host is built from — Astro's assets and
+// the favicon. Nothing else of the platform's build is reachable there.
 const IDENTITY_ASSET = /^\/(?:_astro\/|favicon\.svg$)/;
 // A branch instance serves its own ref of the platform's site, read-only.
 const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
@@ -63,7 +60,51 @@ const CMS_STATE_COOKIE = `${CMS_COOKIE}_state`;
 // login for a public client. Doing the exchange here, with a confidential
 // client, makes the first authorisation the last one: the browser never holds
 // the secret, and the token it needs is handed over on each visit.
-const ISSUER = process.env.KC_ISSUER || 'https://auth.kosmos.local/realms/kosmos';
+// The realm's public issuer, supplied by the manifest. Not defaulted: a wrong
+// one would sign people in against a realm this deployment does not have.
+const ISSUER = process.env.KC_ISSUER;
+if (!ISSUER) throw new Error('KC_ISSUER must be set to the realm issuer');
+let issuerUrl;
+try {
+  issuerUrl = new URL(ISSUER);
+} catch {
+  throw new Error(`KC_ISSUER is not a URL: ${ISSUER}`);
+}
+if (!/^https?:$/.test(issuerUrl.protocol)) {
+  throw new Error(`KC_ISSUER must be an http(s) URL: ${ISSUER}`);
+}
+// OIDC paths are appended to the raw value: a query or
+// fragment would turn every endpoint into a tainted path.
+if (issuerUrl.search || issuerUrl.hash) {
+  throw new Error(`KC_ISSUER must not carry a query or fragment: ${ISSUER}`);
+}
+// The same shape the scripts and the session service hold: a
+// value without a realm builds endpoints no provider will answer.
+const issuerSegments = issuerUrl.pathname.split('/').filter(Boolean);
+const ISSUER_REALM = issuerSegments[issuerSegments.length - 1];
+if (issuerSegments[issuerSegments.length - 2] !== 'realms' || !ISSUER_REALM) {
+  throw new Error(`KC_ISSUER must name a realm: ${ISSUER}`);
+}
+if (issuerUrl.pathname.endsWith('/')) {
+  throw new Error(`KC_ISSUER must not end at a slash: ${ISSUER}`);
+}
+// A value the parser had to normalize maps to another path.
+if (issuerUrl.href !== ISSUER) {
+  throw new Error(`KC_ISSUER must not need normalization: ${ISSUER}`);
+}
+// The provider's own origin, derived: the CSP and the account-console route
+// must agree with the issuer, and a second copy is what drifts.
+const ISSUER_ORIGIN = issuerUrl.origin;
+// hostname, not host: the request side is port-stripped already.
+const ISSUER_HOST = issuerUrl.hostname;
+// The issuer's path, and whatever precedes /realms/<realm>, so a provider
+// mounted under a prefix still matches its account console.
+const ISSUER_PATH = issuerUrl.pathname;
+const ISSUER_PREFIX = ISSUER_PATH.slice(0, -`/realms/${ISSUER_REALM}`.length);
+const ACCOUNT_PATHS = [`${ISSUER_PATH}/account`, `${ISSUER_PREFIX}/realms/master/account`];
+function isAccountPath(pathname) {
+  return ACCOUNT_PATHS.some((base) => pathname === base || pathname.startsWith(`${base}/`));
+}
 const KC_CLIENT_ID = process.env.KC_CLIENT_ID || '';
 const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
@@ -699,7 +740,7 @@ const SECURITY_HEADERS = {
   // subdomain, and only this directive can allow one.
   // Only the identity provider frames us (its front-channel sign-out loads
   // /sso/signout). A wildcard would let any tenant page frame the portal.
-  'content-security-policy': "frame-ancestors 'self' https://auth.kosmos.local",
+  'content-security-policy': `frame-ancestors 'self' ${ISSUER_ORIGIN}`,
 };
 
 const server = http.createServer(async (req, res) => {
@@ -720,7 +761,7 @@ const server = http.createServer(async (req, res) => {
   // Its account console is closed — a person manages their account in the portal
   // — so it answers the portal's own 404. The sign-in screen and every protocol
   // endpoint keep working, and /admin/ still admits `admin` alone.
-  if (host === IDENTITY_HOST && /^\/realms\/[^/]+\/account(\/|$)/.test(url.pathname)) {
+  if (host === ISSUER_HOST && isAccountPath(url.pathname)) {
     sendNotFound(res, platformOwner());
     return;
   }
@@ -728,7 +769,7 @@ const server = http.createServer(async (req, res) => {
   // The page answering the closed account console is the portal's, so the files
   // it is built from answer here too; unserved they reach the provider, which has
   // neither, and the page arrives unstyled. Nothing else of a build is reachable.
-  if (host === IDENTITY_HOST && IDENTITY_ASSET.test(url.pathname)) {
+  if (host === ISSUER_HOST && IDENTITY_ASSET.test(url.pathname)) {
     serveFromSite(res, platformOwner(), url.pathname);
     return;
   }

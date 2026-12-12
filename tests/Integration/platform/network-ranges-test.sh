@@ -25,8 +25,35 @@ for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_
   fi
 done
 
+# The issuer travels the same pipeline, and an empty substitution would reach the
+# cluster as the literal `${KOSMOS_ISSUER}` — accepted by kubectl, rejected at run.
+if ! grep -Eq '^KOSMOS_ISSUER \?= https://[^ ]+/realms/[^ ]+$' "$MAKEFILE"; then
+  fail "KOSMOS_ISSUER must be declared in Makefile as a ?= default naming a realm"
+fi
+# Rendering a malformed override is how a broken host reaches the cluster.
+if ! grep -Fq '$(error KOSMOS_ISSUER must be' "$MAKEFILE"; then
+  fail "the Makefile must refuse a malformed issuer before rendering"
+fi
+# A port is not a Kubernetes host or a Traefik Host() rule, only http(s) can
+# reach the provider, and the imported realm is kosmos.
+for bad in 'https://auth.example.com:8443/realms/kosmos' \
+    'ftp://auth.example.com/realms/kosmos' \
+    'https://auth_example.com/realms/kosmos' \
+    'https://Auth.Example.com/realms/kosmos' \
+    'https://auth.example.com/a/../realms/kosmos' \
+    'https://auth.example.com/realms/kosmos' \
+    'https://auth.example.com/realms/other'; do
+  if make -s KOSMOS_ISSUER="$bad" --eval='p: ; @:' p >/dev/null 2>&1; then
+    fail "the Makefile must reject the issuer ${bad}"
+  fi
+done
+# The mkcert wildcard and dnsmasq cover kosmos.local subdomains.
+if ! make -s KOSMOS_ISSUER='https://login.kosmos.local/realms/kosmos' --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "a kosmos.local issuer host must be accepted"
+fi
+
 echo "      - checking the manifest pipeline passes all of them to envsubst"
-for var in KOSMOS_PROJECT_ROOT KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+for var in KOSMOS_PROJECT_ROOT KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR KOSMOS_ISSUER KOSMOS_ISSUER_REALM KOSMOS_ISSUER_ORIGIN KOSMOS_ISSUER_HOST KOSMOS_ISSUER_PREFIX KOSMOS_ISSUER_HTTP_PATH; do
   if ! grep -Fq "\$\$${var}" "$MAKEFILE"; then
     fail "envsubst's name list must name $var — a Make variable is not in the child's environment otherwise"
   fi
