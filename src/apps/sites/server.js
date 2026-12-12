@@ -323,12 +323,14 @@ const ADMIN_API_MAX_INFLIGHT = Number(process.env.ADMIN_API_MAX_INFLIGHT || 4);
 const BACKCHANNEL_MAX_BODY = 64 * 1024;
 const BACKCHANNEL_MAX_INFLIGHT = Number(process.env.BACKCHANNEL_MAX_INFLIGHT || 8);
 
-// The five endpoints Decap's Gitea backend actually calls, and nothing else: the
+// The six endpoints Decap's Gitea backend actually calls, and nothing else: the
 // batch `POST /contents` carries create, update and delete together, so no other
 // method on it is reachable. Editorial workflow is off in every site config, so
-// no pull-request path is admitted either.
+// no pull-request path is admitted either. The branch read is `listFiles`
+// asking for its head; its protection settings stay out of reach.
 const ADMIN_API_ROUTES = Object.freeze([
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+$/ },
+  { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/branches\/[^/]+$/ },
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/commits$/ },
   { method: 'GET', pattern: /^repos\/[^/]+\/[^/]+\/git\/blobs\/[^/]+$/ },
   // `.+` would admit `../../admin/users`, which fetch normalises away.
