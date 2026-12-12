@@ -39,6 +39,10 @@ git init --quiet --bare --initial-branch=main "$tmp/remote.git"
 # The function under test, lifted from the seed script so the real code runs.
 eval "$(awk '/^seed_site\(\) \{/{copy=1} copy{print} copy && /^\}$/{exit}' "$SEED")"
 TEMPLATE_DIR="$SITE"
+# No forge here: the marker probe answers 404 for a fresh repository, so
+# seed_site falls through to the local clone instead of erroring on set -u.
+FORGEJO_URL="http://forgejo.invalid"
+api() { echo 404; }
 seed_site "$tmp/site" "$tmp/remote.git" test test-site "test/site" \
   "$SITE" "$MARKER" >/dev/null
 [ -f "$tmp/site/$MARKER" ] || fail "a site without its own content must be seeded"
