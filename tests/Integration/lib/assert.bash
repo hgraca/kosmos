@@ -36,6 +36,18 @@ expect_status() {
     [ "$got" = "$want" ] || { assertion_failed "$label" "$want" "$got"; return 1; }
 }
 
+# wait_for_status <url> <code> [<seconds>]
+# A Recreate deploy answers 503 meanwhile: wait it out.
+wait_for_status() {
+    local url="$1" want="$2" seconds="${3:-180}"
+    local deadline=$(( $(date +%s) + seconds ))
+    while :; do
+        [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null || true)" = "$want" ] && return 0
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 3
+    done
+}
+
 # expect_header <url> <Header-Name> [<expected-value>] [<label>]
 #
 # Called against error responses too, not only 200: a middleware placed after the

@@ -19,10 +19,22 @@ MAKEFILE="Makefile"
 [ -f "$GUARD" ] || fail "missing $GUARD"
 
 echo "      - checking a subnet already in use on this host is refused"
-# docker0 owns 172.17.0.0/16 whenever Docker runs, so a probe cannot miss it.
-if bash "$GUARD" 172.17.0.0/16 >/dev/null 2>&1; then
-  fail "172.17.0.0/16 is docker0's and must be refused"
-fi
+# The subnet belongs to the host, so it cannot be a fixed default: Docker's
+# bridge is not always 172.17/16, and another bridge or a VPN counts too.
+cluster_net="$(sed -n 's/^K3D_SUBNET ?= //p' "$MAKEFILE")"
+in_use=""
+while IFS= read -r addr; do
+  IFS=./ read -r o1 o2 _ _ <<<"$addr"
+  candidate="${o1}.${o2}.0.0/16"
+  [ -n "$candidate" ] || continue
+  [ "$candidate" = "$cluster_net" ] && continue
+  if ! bash "$GUARD" "$candidate" >/dev/null 2>&1; then
+    in_use="$candidate"
+    break
+  fi
+done < <(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}')
+[ -n "$in_use" ] ||
+  fail "no /16 this host owns is refused — the guard cannot protect the cluster"
 
 echo "      - checking malformed input is refused rather than guessed at"
 for bad in "" "198.18.0.0" "198.18.0.0/24" "198.18.1.0/16"; do

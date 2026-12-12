@@ -14,11 +14,17 @@ fail() {
 
 echo "    - validating the platform's response headers"
 
-PORTAL="https://kosmos.local/"
+SITE="https://kosmos.local"
+PORTAL="$SITE/"
 FORGE="https://git.kosmos.local/"
 IDP="https://auth.kosmos.local/realms/kosmos/protocol/openid-connect/auth"
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
+
+# The seeder rolls sites; a Recreate deploy has no
+# second replica, so wait for the portal to serve.
+wait_for_status "$SITE/healthz" 200 ||
+  fail "the portal did not answer for 3 minutes — is the sites app up?"
 
 echo "      - checking the portal answers with the platform's headers"
 expect_header "$PORTAL" 'strict-transport-security' 'max-age=86400' 'portal hsts' ||
