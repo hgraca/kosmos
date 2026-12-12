@@ -143,6 +143,14 @@ second="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: user1.kosmos.local' \
 [ "$second" = "404" ] || fail "the second request must be served too, got ${second}"
 kill -0 "$server_pid" 2>/dev/null || fail "the server died on a page request: $(cat "$sandbox/server.log")"
 
+# A path that is not valid percent-encoding makes `decodeURIComponent` throw. On
+# Node 24 that rejects out of the async handler and, with no listener for it,
+# ends the process — every site and the portal with it.
+bad_code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: user1.kosmos.local' \
+    "http://127.0.0.1:${PORT_FOR_TEST}/%E0%A4%A")"
+[ "$bad_code" = "404" ] || fail "a path that is not valid encoding must answer 404, got ${bad_code}"
+kill -0 "$server_pid" 2>/dev/null || fail "the server died on a malformed path: $(cat "$sandbox/server.log")"
+
 # A build controls dist, so a symlink in it must never be followed.
 mkdir -p "$sandbox/serve/user1/published"
 echo ok >"$sandbox/serve/user1/published/index.html"

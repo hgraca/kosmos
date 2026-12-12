@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-12
+
+### A malformed path no longer takes every site down
+
+- `sites` decodes the request path in `resolveFile`, which the handler reaches for every host. A path that is not valid percent-encoding made `decodeURIComponent` throw, and on Node 24 that rejects out of the async handler: with no listener for it, the process ends and every site — the portal included — goes with it. Verified against an unguarded server: `/%E0%A4%A` killed it on the first request. The decode now answers the same 404 as any other path this server cannot serve, and `builder-isolation-test.sh` asserts both the 404 and that the server is still alive afterwards.
+
 ## 2026-12-11
 
 ### The compose-era policy validators are retired
