@@ -119,7 +119,14 @@ function resolveFile(root, requestPath) {
   const base = path.relative(DATA_DIR, root);
   if (!base || base.startsWith('..')) return null;
 
-  const decoded = decodeURIComponent(requestPath);
+  // A path that is not valid percent-encoding is one request this server cannot
+  // answer, never a reason to end the process every site shares.
+  let decoded;
+  try {
+    decoded = decodeURIComponent(requestPath);
+  } catch {
+    return null;
+  }
   // path.join would normalise '..' away before it could be refused.
   if (decoded.split(/[\\/]/).includes('..')) return null;
 
