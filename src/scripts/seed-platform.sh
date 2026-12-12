@@ -933,8 +933,11 @@ seed_site() {
     cp "${tpl}/package.json" "${tpl}/astro.config.mjs" "${dir}/"
     [ -f "${tpl}/package-lock.json" ] && cp "${tpl}/package-lock.json" "${dir}/"
 
+    # A shared dir is a build dependency: a missing one fails the seed
+    # rather than shipping a repository that cannot build.
     for entry in ${shared}; do
-        [ -e "${entry}" ] && cp -r "${entry}" "${dir}/"
+        [ -e "${entry}" ] || fail "seeding ${label}: missing shared dir ${entry}"
+        cp -r "${entry}" "${dir}/"
     done
 
     sed -i "s|repo: .*|repo: ${owner}/${repo_name}|" "${dir}/public/admin/config.yml"
@@ -958,8 +961,9 @@ while IFS=$'\t' read -r username slug; do
     remote="https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${username}/site.git"
     # Seeded once, then left alone: the repository is where the owner edits, and a
     # recurring seed would overwrite that every minute. The marker is a file the
-    # template writes, so an empty repository still gets its site.
-    seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site" "" "astro.config.mjs"
+    # template writes, so an empty repository still gets its site. The design
+    # system travels with it, so a user's site builds against the same tokens.
+    seed_site "${repo}" "${remote}" "${username}" "site" "${username}/site" "" "astro.config.mjs" "src/design-system"
 done <<<"${slugs}"
 
 # --- 9a. the platform's own site --------------------------------------------
@@ -1054,10 +1058,11 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
             *) [ "${code}" = "200" ] || fail "creating ${org}/website returned ${code}" ;;
         esac
 
-        # The site itself, seeded exactly as a user's repository is.
+        # The site itself, seeded exactly as a user's repository is — the same
+        # template, and the same design system it builds against.
         seed_site "${work}/org-${org}" \
             "https://seed-bootstrap:${TOKEN}@${FORGEJO_URL#https://}/${org}/website.git" \
-            "${org}" "website" "${org}/website" "" "astro.config.mjs"
+            "${org}" "website" "${org}/website" "" "astro.config.mjs" "src/design-system"
 
         org_slugs="${org_slugs}${org}=${org_slug} "
     done <<<"${org_names}"
