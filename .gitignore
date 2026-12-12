@@ -1,6 +1,5 @@
 .env
 .kube
-.infra/traefik/certs
 .certs/
 backups/
 .hosts
