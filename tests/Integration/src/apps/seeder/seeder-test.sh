@@ -59,6 +59,11 @@ for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do
     fail "the seeder needs $resource"
   fi
 done
+# One seed at a time: the CronJob shares a Lease with a workstation run, and a
+# token minted twice would restart the sites deployment on every pass.
+if ! grep -Fq 'coordination.k8s.io' "$RBAC" || ! grep -Fq 'resources: ["leases"]' "$RBAC"; then
+  fail "the seeder needs leases to serialise its runs"
+fi
 # One cluster-wide grant exists — reading which branch instances are up, so
 # their hosts can sign in — and it reaches nothing but namespaces, read-only.
 cluster="$(awk '/kind: ClusterRole$/,/^---$/' "$RBAC")"

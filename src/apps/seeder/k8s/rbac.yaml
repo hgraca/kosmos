@@ -33,6 +33,12 @@ rules:
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list"]
+  # One seed at a time: a workstation run and this CronJob share a Lease, so
+  # neither mints a token the other has just replaced. A release expires the
+  # lease; nothing deletes it, so `delete` is not granted.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "patch"]
   # The seed restarts the sites deployment once, when the accounts it serves have
   # changed, and waits for the rollout.
   - apiGroups: ["apps"]

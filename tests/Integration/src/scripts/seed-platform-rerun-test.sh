@@ -74,4 +74,88 @@ if ! grep -Fq 'printf '\''%s\t%s\n'\'' "${forge_user}" "$(slugify_name "${forge_
   fail "each account's hostname must be the local part of its login"
 fi
 
+echo "      - checking only one seed runs at a time"
+if ! grep -Fq 'kind: Lease' "$SEED" || ! grep -Fq 'coordination.k8s.io/v1' "$SEED"; then
+  fail "a workstation run and the CronJob must share a Lease"
+fi
+if ! grep -Fq 'trap seed_cleanup EXIT' "$SEED"; then
+  fail "the seed must release the lock on every exit"
+fi
+# A second EXIT trap replaces the first, which is how a lock leaks for its
+# whole duration: the sites step must assign its directory, not trap it.
+if grep -Fq "trap 'rm -rf" "$SEED" || ! grep -Fq 'SEED_WORK="${work}"' "$SEED"; then
+  fail "one cleanup trap must own both the temp dir and the lock"
+fi
+# A live lease belongs to its holder: only an expired one may be taken over,
+# and the test ops make the takeover atomic against a renewal or a waiter.
+if ! grep -Fq 'path: "/spec/holderIdentity"' "$SEED"; then
+  fail "a live lease must be left to the run that holds it"
+fi
+if ! grep -Fq '{op: "test", path: "/spec/renewTime", value: $renew}' "$SEED"; then
+  fail "a takeover must test the renewTime it read"
+fi
+# A read that fails is not a free lease: taking it then is the second seed.
+if ! grep -Fq 'if ! exists="$(seed_lock_exists)"; then' "$SEED"; then
+  fail "an unreadable lease must fail closed"
+fi
+# A run longer than the lease would be taken over mid-write without this.
+if ! grep -Fq 'seed_lock_renew_loop &' "$SEED"; then
+  fail "the holder must renew the lease while it works"
+fi
+# A renewal must be tied to the state it last wrote: otherwise a delayed one
+# can revive a lease another run has since taken or released.
+if ! grep -Fq '{op: "test", path: "/spec/renewTime", value: $last}' "$SEED"; then
+  fail "a renewal must test the renewTime it last wrote"
+fi
+# An expired lease is never renewed back: a delayed renewal would undo it.
+if ! grep -Fq 'if [ "${remaining}" -le 0 ]; then' "$SEED"; then
+  fail "a renewal must refuse an already-expired lease"
+fi
+if ! grep -Fq 'SEED_LOCK_RENEWED_AT="${renewal}"' "$SEED"; then
+  fail "an acquired lease must seed the renewal state"
+fi
+# The duration is the taker's, not the one the run before it wrote.
+if ! grep -Fq '{op: "replace", path: "/spec.leaseDurationSeconds", value: $seconds}' "$SEED"; then
+  fail "a takeover must write its own lease duration"
+fi
+if ! grep -Fq 'SEED LOCK LOST' "$SEED"; then
+  fail "a run that lost the lease must stop writing"
+fi
+# Get-then-delete is a race: the release must be bound to the holder.
+if ! grep -Fq '1970-01-01T00:00:00.000000Z' "$SEED" || grep -Fq 'delete lease' "$SEED"; then
+  fail "a release must expire the lease, never delete another run's"
+fi
+# A renewal already in flight still tests for the old holder: the tombstone
+# makes it fail instead of resurrecting a released lease.
+if ! grep -Fq 'value: ("released:" + $me)' "$SEED"; then
+  fail "a release must leave a tombstone a late renewal cannot match"
+fi
+# A create whose confirmation cannot be read must not hold the lock anyway.
+if ! grep -Fq 'for attempt in 1 2 3' "$SEED"; then
+  fail "a create must be confirmed before the run believes it holds the lock"
+fi
+# After a failed renewal, ownership must be proven, not assumed.
+if ! grep -Fq 'renewal failed; stopping' "$SEED"; then
+  fail "any failed renewal must stop the run"
+fi
+# The renewal interval must follow the duration: a near-equal pair expires
+# before the first renewal.
+if ! grep -Fq 'SEED_LOCK_RENEW_SECONDS=$(( SEED_LOCK_SECONDS / 3 ))' "$SEED"; then
+  fail "the renewal interval must be derived from the lease duration"
+fi
+# The CronJob cannot wait out another run without blowing its 600s deadline.
+if ! grep -Fq 'SEED_LOCK_WAIT_SECONDS:-0' "$SEED"; then
+  fail "the in-cluster run must leave a pass it cannot get the lock for"
+fi
+if ! grep -Fq 'SEED_LOCK_WAIT_SECONDS:-600' "$SEED"; then
+  fail "a workstation run must wait for the run that holds the lock"
+fi
+# The lock is only worth anything if it is taken before the first cluster read:
+# a run that reads the realm, waits, then writes would write a stale map.
+lock_line="$(grep -nF 'if ! seed_lock_acquire; then' "$SEED" | head -1 | cut -d: -f1)"
+first_line="$(grep -nF 'rollout status deployment/forgejo' "$SEED" | head -1 | cut -d: -f1)"
+if [ -z "$lock_line" ] || [ -z "$first_line" ] || [ "$lock_line" -ge "$first_line" ]; then
+  fail "the lock must be taken before the seed reads the cluster"
+fi
+
 echo "    seed re-run contract is valid"
