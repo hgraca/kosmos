@@ -8,6 +8,7 @@ KOSMOS_ENV="${KOSMOS_ENV:-local}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
     KEYCLOAK_REALM_ADMIN_USERNAME \
+    KOSMOS_ISSUER \
     OAUTH2_PROXY_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
@@ -18,6 +19,7 @@ done
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic seeder-env \
     --from-literal=KOSMOS_ENV="${KOSMOS_ENV}" \
     --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}" \
+    --from-literal=KOSMOS_ISSUER="${KOSMOS_ISSUER}" \
     --from-literal=KEYCLOAK_ADMIN_USERNAME="${KEYCLOAK_ADMIN_USERNAME}" \
     --from-literal=KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" \
     --from-literal=KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME}" \

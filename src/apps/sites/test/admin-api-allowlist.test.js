@@ -1,7 +1,10 @@
-// The CMS gets the five endpoints it calls and nothing else. The point of the
+// The CMS gets the six endpoints it calls and nothing else. The point of the
 // table is what it refuses: a webhook, a deploy key or a collaborator edit is not
 // an editorial action, and each of them would otherwise run with the server's own
 // forge token.
+// `server` refuses to load without a realm issuer; the modules under test do
+// not care which one it is.
+process.env.KC_ISSUER ??= 'https://auth.kosmos.local/realms/kosmos';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

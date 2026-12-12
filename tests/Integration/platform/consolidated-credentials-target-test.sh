@@ -86,9 +86,10 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
   KOSMOS_NAMESPACE="kosmos" \
+  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
   GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
-  "$CONSOLIDATED_SCRIPT"
+  "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 if [ -z "$script_output" ]; then

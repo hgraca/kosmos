@@ -1,5 +1,8 @@
 // Both directions are bounded, and the bound must hold without reading the whole
 // body first — a cap that only rejects after buffering is the defect it replaces.
+// `server` refuses to load without a realm issuer; the modules under test do
+// not care which one it is.
+process.env.KC_ISSUER ??= 'https://auth.kosmos.local/realms/kosmos';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

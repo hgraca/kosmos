@@ -1,5 +1,8 @@
 // The comparisons that decide whether a signature or a state value is ours. They
 // must answer the same question in the same time, whatever misses.
+// `server` refuses to load without a realm issuer; the modules under test do
+// not care which one it is.
+process.env.KC_ISSUER ??= 'https://auth.kosmos.local/realms/kosmos';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

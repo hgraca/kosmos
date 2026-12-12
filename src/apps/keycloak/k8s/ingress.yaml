@@ -11,7 +11,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: auth.kosmos.local
+    - host: ${KOSMOS_ISSUER_HOST}
       http:
         paths:
           - path: /
