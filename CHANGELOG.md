@@ -2,6 +2,11 @@
 
 ## 2026-12-12
 
+### One command rebuilds and rolls the sites image
+
+- The image is tagged `kosmos-sites:local` and pulled never, so an imported build reached no pod until the pod was replaced — and nothing in the Makefile replaced it. A source change to the app stayed invisible until the whole cluster was rebuilt.
+- `make sites-rebuild` runs `src/apps/sites/scripts/rebuild.sh`: build the image, import it into the k3d node, restart `sites`, `sites-sessions` and `sites-sync`, and wait for each roll. The app README points at it from the image section.
+
 ### A seeded site wears the platform's design
 
 - The user-site template — the source every `<user>/site` and `<org>/website` is seeded from — now composes the shared design-system tokens in plain CSS: the same palette, type scale and spacing as the platform, without the Tailwind/daisyUI toolchain the platform carries. It loads the Inter typeface the token stack names first, and reads the shared `kosmos-theme` cookie before paint so a site matches the visitor's chosen variant and mode, exactly as the Keycloak and Forgejo themes do.

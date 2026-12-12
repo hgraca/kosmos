@@ -2,7 +2,7 @@
 # The list is a variable so `qa` can tell a branch name from a target it would
 # otherwise shadow.
 PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down purge apply seed info creds \
-	host-dns host-dns-check sites-publish qa qa-down qa-list qa-website qa-website-stop \
+	host-dns host-dns-check sites-publish sites-rebuild qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs
 
@@ -389,6 +389,13 @@ set-configs:
 sites-publish:
 	@if [ ! -x "src/scripts/publish-platform-site.sh" ]; then printf "Missing publish script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
+
+# Rebuilds the image this app runs and replaces the pods that run it. The tag is
+# pulled never, so without the restart a source change stays invisible.
+sites-rebuild:
+	@if [ ! -x "src/apps/sites/scripts/rebuild.sh" ]; then printf "Missing rebuild script\n"; exit 1; fi; \
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" K3D_CLUSTER="$(K3D_CLUSTER)" \
+		src/apps/sites/scripts/rebuild.sh
 
 # A branch's website on a port of its own, for a look before it merges. The
 # branch is put in a worktree if it is not in one, and the port is remembered so

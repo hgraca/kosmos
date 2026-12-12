@@ -300,3 +300,8 @@ go through Traefik to Forgejo, which is why 443 is also listed for `kube-system`
 docker build -t kosmos-sites:local src/apps/sites
 k3d image import kosmos-sites:local -c kosmos
 ```
+
+The manifests pull that tag **never**, so an imported image reaches nothing until
+the pods are replaced: `make sites-rebuild` runs the import above and restarts the
+three deployments (`src/apps/sites/scripts/rebuild.sh`). A source change to this
+app is live only after it.
