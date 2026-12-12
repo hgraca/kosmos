@@ -2,6 +2,11 @@
 
 ## 2026-12-12
 
+### A fresh cluster seeds in one pass
+
+- The seed restarted `sites` while wiring the session service, before it had created the `sites-sync` Secret — and `sites` reads `FORGE_TOKEN` and `USERS` from that Secret, both required. On a fresh cluster the pod could not start, the rollout timed out, and `make up` stopped half-seeded.
+- `sites` is now restarted there only when that Secret already exists; a fresh cluster starts it later, once the seed has written the Secret and restarts it with the new accounts.
+
 ### One command rebuilds and rolls the sites image
 
 - The image is tagged `kosmos-sites:local` and pulled never, so an imported build reached no pod until the pod was replaced — and nothing in the Makefile replaced it. A source change to the app stayed invisible until the whole cluster was rebuilt.
