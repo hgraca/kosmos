@@ -70,6 +70,9 @@ spec:
                   name: sites-sessions
                   key: token
                   optional: true
+            # Required: the server refuses to boot without it.
+            - name: KC_ISSUER
+              value: ${KOSMOS_ISSUER}
             # The CMS publishes through this server; the build Job holds no token.
             - name: FORGE_TOKEN
               valueFrom:

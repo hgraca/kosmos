@@ -35,6 +35,53 @@ fi
 if ! grep -Fq 'set-password' "$SEED"; then
   fail "a user created by the seed needs the password from the template"
 fi
+# The admin base is derived from the issuer, so a malformed one must stop the
+# seed rather than administer nothing while reporting success.
+if ! grep -Fq 'must be a realm issuer' "$SEED"; then
+  fail "the seed must refuse an issuer that names no realm"
+fi
+if ! grep -Fq 'must be an absolute URL' "$SEED"; then
+  fail "the seed must refuse an issuer with no scheme"
+fi
+if ! grep -Fq 'query or fragment' "$SEED"; then
+  fail "the seed must refuse an issuer carrying a query"
+fi
+if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$SEED" 2>&1)"; then
+  fail "the seed must refuse a non-http(s) issuer"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$SEED" 2>&1)"; then
+  fail "the seed must refuse dot segments"
+fi
+case "$out" in
+  *"dot segments"*) ;;
+  *) fail "the refusal must name the dot-segment rule, got: $out" ;;
+esac
+if ! grep -Fq 'AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"' "$SEED"; then
+  fail "the admin origin must strip only the final realm suffix"
+fi
+# The imported realm is fixed: an issuer naming another one would make a single
+# run target the old realm and the new one.
+if ! grep -Fq 'must name the realm kosmos' "$SEED"; then
+  fail "the seed must refuse an issuer that names another realm"
+fi
+if out="$(KOSMOS_ISSUER=https://auth.kosmos.local/realms/other bash "$SEED" 2>&1)"; then
+  fail "the seed must refuse an issuer naming a realm it does not import"
+fi
+case "$out" in
+  *"must name the realm kosmos"*) ;;
+  *) fail "the refusal must name the imported realm, got: $out" ;;
+esac
+# The guard has to run before the first cluster call, or a bad issuer leaves
+# partial mutations behind.
+guard_line="$(grep -n 'must name the realm kosmos' "$SEED" | cut -d: -f1 | head -1)"
+first_call="$(grep -nF '"${KUBECTL[@]}"' "$SEED" | head -1 | cut -d: -f1)"
+if [ -z "$guard_line" ] || [ -z "$first_call" ] || [ "$guard_line" -ge "$first_call" ]; then
+  fail "the issuer guard must precede the first cluster call"
+fi
 
 echo "      - checking membership goes through the user/groups sub-resource"
 if ! grep -Fq 'users/$uid/groups/$gid' "$SEED"; then

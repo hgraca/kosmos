@@ -22,7 +22,10 @@ echo "    - validating the identity-provider front door"
 
 ROUTE="src/apps/keycloak/k8s/ingressroute-account.yaml"
 INGRESS="src/apps/keycloak/k8s/ingress.yaml"
-IDENTITY="https://auth.kosmos.local"
+# The manifests render the issuer, so the live host is the configured one — the
+# Makefile's default when the suite runs without the variable.
+issuer="${KOSMOS_ISSUER:-$(sed -n 's/^KOSMOS_ISSUER ?= //p' Makefile)}"
+IDENTITY="${issuer%/realms/*}"
 # `sites` is deployed from a fixed image tag and nothing rebuilds it but `make up`
 # and its own build script, so a tree ahead of the running image fails here exactly
 # as the defect does. The remedy belongs in the message, not in a runbook.
@@ -35,8 +38,13 @@ echo "      - checking the bare host leads to the portal, not to an account page
 if ! grep -Fq 'replacement: https://kosmos.local/' "$ROUTE"; then
   fail "auth.kosmos.local/ must lead to the portal"
 fi
-if grep -Fq '/realms/kosmos/account/' "$ROUTE"; then
-  fail "auth.kosmos.local/ must not send anyone to the account console"
+# The host and the console path are the issuer's, rendered — a literal left in
+# either file is the drift the refactor removes.
+if grep -v '^[[:space:]]*#' "$ROUTE" "$INGRESS" | grep -Fq 'auth.kosmos.local'; then
+  fail "the identity-provider manifests must render the issuer, not repeat it"
+fi
+if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`)' "$ROUTE"; then
+  fail "the account console must be routed at the issuer's own path"
 fi
 
 echo "      - checking the account console is closed to everyone"
@@ -76,8 +84,8 @@ echo "      - checking the admin console still admits the master-realm admin"
 if grep -Fq 'PathPrefix(`/admin`' "$ROUTE"; then
   fail "no rule may capture /admin/: it is the only way into keycloak"
 fi
-if ! grep -Fq 'host: auth.kosmos.local' "$INGRESS"; then
-  fail "the ingress for auth.kosmos.local must keep routing the provider itself"
+if ! grep -Fq 'host: ${KOSMOS_ISSUER_HOST}' "$INGRESS"; then
+  fail "the ingress must keep routing the configured issuer host"
 fi
 # Absence of a rule is not reachability: the console is the provider's answer, and
 # the portal's own 404 arriving instead would satisfy the greps above.

@@ -22,8 +22,11 @@ for flag in '--auto-discover-url' '--group-claim-name groups' '--admin-group' '-
     fail "bootstrap.sh must pass $flag"
   fi
 done
-if ! grep -Fq 'realms/kosmos/.well-known/openid-configuration' "$bootstrap"; then
-  fail "the discovery URL must target the kosmos realm"
+if ! grep -Fq 'KOSMOS_ISSUER' "$bootstrap"; then
+  fail "the discovery URL must come from KOSMOS_ISSUER, not a second literal"
+fi
+if ! grep -Fq '${ISSUER}/.well-known/openid-configuration' "$bootstrap"; then
+  fail "the discovery URL must target the realm's public issuer"
 fi
 if ! grep -Fq 'openid email profile groups' "$bootstrap"; then
   fail "the groups scope must be requested — it is a client scope in the realm"
@@ -120,8 +123,11 @@ fi
 if ! grep -Fq -- '"${MAP_ARGS[@]}"' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the map must reach the forgejo admin auth command, not be computed and dropped"
 fi
-if ! grep -Fq 'admin/realms/kosmos/groups' src/apps/forgejo/scripts/group-team-map.sh; then
-  fail "the admin groups must be read from the realm, not from a list committed here"
+if ! grep -Fq 'KOSMOS_ISSUER' src/apps/forgejo/scripts/group-team-map.sh; then
+  fail "the realm must come from KOSMOS_ISSUER, not a second literal"
+fi
+if ! grep -Fq '${AUTH_ORIGIN}/admin/realms/${REALM}/groups' src/apps/forgejo/scripts/group-team-map.sh; then
+  fail "the admin groups must be read from the issuer's realm, not a list committed here"
 fi
 if ! grep -Fq 'group-team-map.sh' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the map must be built by a script that can be exercised on its own"
@@ -190,6 +196,53 @@ fi
 echo "      - checking the sign-in page offers no local login"
 if ! grep -Fq 'ENABLE_INTERNAL_SIGNIN = false' src/apps/forgejo/config/app.ini.template; then
   fail "the forge must not offer a username/password form — every user signs in through the identity provider"
+fi
+
+echo "      - checking a malformed issuer is refused before the poll"
+if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$bootstrap" 2>&1)"; then
+  fail "register-oidc.sh must refuse an issuer that names no realm"
+fi
+case "$out" in
+  *"must be a realm issuer"*) ;;
+  *) fail "the refusal must name the issuer shape, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER=/realms/kosmos bash "$bootstrap" 2>&1)"; then
+  fail "register-oidc.sh must refuse an issuer with no scheme"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER=/realms/kosmos bash src/apps/forgejo/scripts/group-team-map.sh 2>&1)"; then
+  fail "group-team-map.sh must refuse an issuer with no scheme"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the map helper must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' bash "$bootstrap" 2>&1)"; then
+  fail "register-oidc.sh must refuse an issuer carrying a query"
+fi
+case "$out" in
+  *"query or fragment"*) ;;
+  *) fail "the refusal must name the query rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$bootstrap" 2>&1)"; then
+  fail "register-oidc.sh must refuse a non-http(s) issuer"
+fi
+case "$out" in
+  *"must be an absolute URL"*) ;;
+  *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$bootstrap" 2>&1)"; then
+  fail "register-oidc.sh must refuse dot segments"
+fi
+case "$out" in
+  *"dot segments"*) ;;
+  *) fail "the refusal must name the dot-segment rule, got: $out" ;;
+esac
+if ! grep -Fq 'AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"' src/apps/forgejo/scripts/group-team-map.sh; then
+  fail "the map helper must strip only the final realm suffix"
 fi
 
 echo "      - checking the seeder gives every user an organisation"

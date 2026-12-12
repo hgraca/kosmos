@@ -76,10 +76,14 @@ spec:
                 secretKeyRef:
                   name: keycloak-bootstrap-credentials
                   key: password
+            # Publishes the issuer's address, sub-path included.
             - name: KC_HOSTNAME
-              value: https://auth.kosmos.local
+              value: ${KOSMOS_ISSUER_ORIGIN}${KOSMOS_ISSUER_PREFIX}
             - name: KC_PROXY_HEADERS
               value: xforwarded
+            # The proxy forwards the prefix unchanged, so Keycloak serves it.
+            - name: KC_HTTP_RELATIVE_PATH
+              value: ${KOSMOS_ISSUER_HTTP_PATH}
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HTTP_PORT

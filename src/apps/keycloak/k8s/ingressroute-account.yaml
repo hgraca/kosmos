@@ -30,7 +30,7 @@ spec:
   routes:
     # The Ingress for the same host ranks by rule length, so an exact path has
     # to say explicitly that it wins.
-    - match: Host(`auth.kosmos.local`) && Path(`/`)
+    - match: Host(`${KOSMOS_ISSUER_HOST}`) && Path(`/`)
       kind: Rule
       priority: 100000
       middlewares:
@@ -40,7 +40,7 @@ spec:
           port: 8080
     # The account console belongs to the portal, so it is not an identity-provider
     # page: `sites` answers it with the platform's 404.
-    - match: Host(`auth.kosmos.local`) && (PathPrefix(`/realms/kosmos/account`) || PathPrefix(`/realms/master/account`))
+    - match: Host(`${KOSMOS_ISSUER_HOST}`) && (PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`) || PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/master/account`))
       kind: Rule
       priority: 100001
       services:
@@ -50,7 +50,7 @@ spec:
     # favicon it links have to answer on this host too. Left unrouted they fall
     # through to the provider, which has neither, and the page renders unstyled
     # while every routing rule above still reads correct.
-    - match: Host(`auth.kosmos.local`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))
+    - match: Host(`${KOSMOS_ISSUER_HOST}`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))
       kind: Rule
       priority: 100001
       services:
