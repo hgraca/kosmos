@@ -887,7 +887,17 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
             --from-literal=token="${sessions_token}" \
             --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
         if [ "${previous}" != "${sessions_secret}" ]; then
-            for workload in sites-sessions sites; do
+            # `sites` reads FORGE_TOKEN and USERS from the sites-sync secret, which
+            # this script creates further down: on a fresh cluster a restart here
+            # would only wait out its timeout. A secret of an older shape is
+            # reconciled before a restart is worth waiting on.
+            workloads=(sites-sessions)
+            if secret_exists_in_cluster sites-sync &&
+                [ -n "$(secret_value sites-sync forge-token)" ] &&
+                [ -n "$(secret_value sites-sync users)" ]; then
+                workloads+=(sites)
+            fi
+            for workload in "${workloads[@]}"; do
                 restart_workload "$workload"
             done
             echo "==> the session service restarted with its credential"
