@@ -81,7 +81,228 @@ keycloak_script() {
         "$@" bash -s
 }
 
+# --- one seed at a time -----------------------------------------------------
+#
+# `make seed` on a workstation and the CronJob are the same script and may run
+# at once. Each mints the forge tokens and writes the secret, so two runs never
+# agree on what the other wrote: the secret changes and the sites deployment
+# restarts on every pass, dropping every portal session. A Lease serialises
+# them: the holder does the work, the other leaves it alone.
+SEED_LOCK="seed-lock"
+SEED_LOCK_SECONDS="${SEED_LOCK_SECONDS:-900}"
+# A duration shorter than the renewal margin would expire before the first
+# renewal, so it is floored; the interval is a third of it, capped at 60s.
+if [ "${SEED_LOCK_SECONDS}" -lt 30 ]; then
+    echo "WARN: SEED_LOCK_SECONDS=${SEED_LOCK_SECONDS} is below the 30s floor; using 30" >&2
+    SEED_LOCK_SECONDS=30
+fi
+SEED_LOCK_RENEW_SECONDS=$(( SEED_LOCK_SECONDS / 3 ))
+[ "${SEED_LOCK_RENEW_SECONDS}" -le 60 ] || SEED_LOCK_RENEW_SECONDS=60
+# A workstation run waits for the holder. The CronJob cannot — its job has a
+# 600s deadline — so it leaves the pass to the run that holds the lock.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    SEED_LOCK_WAIT_SECONDS="${SEED_LOCK_WAIT_SECONDS:-0}"
+else
+    SEED_LOCK_WAIT_SECONDS="${SEED_LOCK_WAIT_SECONDS:-600}"
+fi
+SEED_LOCK_HOLDER="${HOSTNAME:-host}-$$-$(date +%s)"
+SEED_LOCK_RENEWED_AT=""
+
+# The lease's identity; a failed read is not "no holder", so callers fail closed.
+seed_lock_exists() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get lease "$SEED_LOCK" \
+        -o name --ignore-not-found 2>/dev/null
+}
+
+seed_lock_holder() {
+    local holder
+    holder="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get lease "$SEED_LOCK" \
+        -o jsonpath='{.spec.holderIdentity}' 2>/dev/null)" || return 1
+    printf '%s\n' "${holder}"
+}
+
+# RFC3339 to epoch seconds; fails rather than calling a broken value stale.
+seed_lock_epoch() {
+    local value="${1%%.*}" epoch
+    epoch="$(printf '%s' "${value%Z}Z" | jq -R 'fromdateiso8601' 2>/dev/null)" || return 1
+    [ -n "${epoch}" ] || return 1
+    printf '%s\n' "${epoch}"
+}
+
+# Seconds left on the holder's lease; fails when that cannot be told.
+seed_lock_remaining() {
+    local renew duration epoch left
+    renew="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get lease "$SEED_LOCK" \
+        -o jsonpath='{.spec.renewTime}' 2>/dev/null)" || return 1
+    duration="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get lease "$SEED_LOCK" \
+        -o jsonpath='{.spec.leaseDurationSeconds}' 2>/dev/null)" || return 1
+    [ -n "${renew}" ] && [ -n "${duration}" ] || return 1
+    epoch="$(seed_lock_epoch "${renew}")" || return 1
+    left=$(( epoch + duration - $(date +%s) ))
+    if [ "${left}" -gt 0 ]; then echo "${left}"; else echo 0; fi
+}
+
+seed_lock_take() {
+    local exists holder renew remaining renewal payload attempt
+    # Fail closed: a lease that cannot be read is not a free one, and a run
+    # that took it on that guess would be the second seed the lock exists to
+    # prevent.
+    if ! exists="$(seed_lock_exists)"; then
+        return 1
+    fi
+    # Lease timestamps are MicroTime: the API rejects one
+    # without a fraction; the lock compares whole seconds.
+    renewal="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
+    if [ -z "${exists}" ]; then
+        # A create that loses the race fails with AlreadyExists and changes
+        # nothing, so the caller simply retries.
+        cat <<EOF | "${KUBECTL[@]}" create -f - >/dev/null 2>&1 || true
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: ${SEED_LOCK}
+  namespace: ${KOSMOS_NAMESPACE}
+spec:
+  holderIdentity: "${SEED_LOCK_HOLDER}"
+  leaseDurationSeconds: ${SEED_LOCK_SECONDS}
+  acquireTime: "${renewal}"
+  renewTime: "${renewal}"
+EOF
+        # Confirm what was created: an unverified lease would be held for its
+        # whole duration by a run that then reported failure.
+        for attempt in 1 2 3; do
+            if [ "$(seed_lock_holder 2>/dev/null)" = "${SEED_LOCK_HOLDER}" ]; then
+                SEED_LOCK_RENEWED_AT="${renewal}"
+                return 0
+            fi
+            sleep 1
+        done
+        seed_lock_release
+        return 1
+    fi
+    holder="$(seed_lock_holder)" || return 1
+    renew="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get lease "$SEED_LOCK" \
+        -o jsonpath='{.spec.renewTime}' 2>/dev/null)" || return 1
+    remaining="$(seed_lock_remaining)" || return 1
+    if [ "${remaining}" -gt 0 ]; then
+        return 1
+    fi
+    # Expired: take it over. The test on renewTime closes the window between
+    # the read and this patch: a holder that renewed in it has a newer value,
+    # so the patch fails instead of stealing a live lease.
+    payload="$(jq -nc --arg holder "${holder}" --arg renew "${renew}" \
+        --arg me "${SEED_LOCK_HOLDER}" --arg now "${renewal}" \
+        --argjson seconds "${SEED_LOCK_SECONDS}" '[
+            {op: "test", path: "/spec/holderIdentity", value: $holder},
+            {op: "test", path: "/spec/renewTime", value: $renew},
+            {op: "replace", path: "/spec/holderIdentity", value: $me},
+            {op: "replace", path: "/spec/renewTime", value: $now},
+            {op: "replace", path: "/spec.leaseDurationSeconds", value: $seconds}
+        ]')"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch lease "$SEED_LOCK" \
+        --type=json -p "${payload}" >/dev/null 2>&1 || true
+    # Confirm the takeover; a read that cannot, releases rather than holds.
+    for attempt in 1 2 3; do
+        if [ "$(seed_lock_holder 2>/dev/null)" = "${SEED_LOCK_HOLDER}" ]; then
+            SEED_LOCK_RENEWED_AT="${renewal}"
+            return 0
+        fi
+        sleep 1
+    done
+    seed_lock_release
+    return 1
+}
+
+# The holder renews while it works: a run longer than the lease would let a
+# second seed take over in the middle of the first one's writes. The test on
+# the renewTime we last wrote ties the renewal to the lease state we saw: a
+# takeover, a release or an expiry-and-steal changed it, so this fails.
+seed_lock_renew() {
+    local payload now remaining
+    # An expired lease is never renewed back to life: a delayed renewal would
+    # otherwise undo the expiry a waiting run has already acted on.
+    remaining="$(seed_lock_remaining)" || return 1
+    if [ "${remaining}" -le 0 ]; then
+        return 1
+    fi
+    now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
+    payload="$(jq -nc --arg me "${SEED_LOCK_HOLDER}" --arg last "${SEED_LOCK_RENEWED_AT}" \
+        --arg now "${now}" '[
+            {op: "test", path: "/spec/holderIdentity", value: $me},
+            {op: "test", path: "/spec/renewTime", value: $last},
+            {op: "replace", path: "/spec/renewTime", value: $now}
+        ]')"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch lease "$SEED_LOCK" \
+        --type=json -p "${payload}" >/dev/null 2>&1 || return 1
+    SEED_LOCK_RENEWED_AT="${now}"
+}
+
+seed_lock_renew_loop() {
+    while sleep "${SEED_LOCK_RENEW_SECONDS}"; do
+        # The run that started this loop is gone: stop before renewing a lock
+        # nobody is using.
+        kill -0 "$$" 2>/dev/null || exit 0
+        # Any failed renewal is treated as loss: the lease may already have
+        # expired, and seeding without it is the second run the lock exists
+        # to prevent.
+        if ! seed_lock_renew; then
+            echo "SEED LOCK LOST: renewal failed; stopping" >&2
+            kill -TERM "$$" 2>/dev/null || true
+            exit 0
+        fi
+    done
+}
+
+# A release leaves a tombstone holder: an in-flight renewal tests for the old
+# one, so it fails instead of bringing the released lease back to life.
+seed_lock_release() {
+    local payload
+    payload="$(jq -nc --arg me "${SEED_LOCK_HOLDER}" '[
+        {op: "test", path: "/spec/holderIdentity", value: $me},
+        {op: "replace", path: "/spec/holderIdentity", value: ("released:" + $me)},
+        {op: "replace", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
+    ]')"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch lease "$SEED_LOCK" \
+        --type=json -p "${payload}" >/dev/null 2>&1 || true
+}
+
+# One EXIT trap, because a second one replaces the first: the sites step
+# assigns its temporary directory here instead of trapping it again.
+SEED_WORK=""
+SEED_LOCK_RENEW_PID=""
+seed_cleanup() {
+    if [ -n "${SEED_LOCK_RENEW_PID}" ]; then
+        kill "${SEED_LOCK_RENEW_PID}" 2>/dev/null || true
+    fi
+    if [ -n "${SEED_WORK}" ]; then rm -rf "${SEED_WORK}"; fi
+    seed_lock_release
+}
+
+seed_lock_acquire() {
+    local deadline
+    deadline=$(( $(date +%s) + SEED_LOCK_WAIT_SECONDS ))
+    while :; do
+        if seed_lock_take; then
+            trap seed_cleanup EXIT
+            seed_lock_renew_loop &
+            SEED_LOCK_RENEW_PID=$!
+            return 0
+        fi
+        if [ "$(date +%s)" -ge "${deadline}" ]; then
+            return 1
+        fi
+        sleep 5
+    done
+}
+
 echo "==> Seeding the platform"
+
+# Before the first read: a second run must not read the realm or mint a token
+# while this one is between the read and the write.
+if ! seed_lock_acquire; then
+    echo "==> another seed is running; leaving this pass to it"
+    exit 0
+fi
 
 # --- 1. the OIDC source must exist before accounts can be bound to it ---------
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=300s >/dev/null
@@ -653,7 +874,7 @@ fi
 # --- 9. one site repository per user, seeded from the website template -------
 echo "==> Sites"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+SEED_WORK="${work}"
 
 # Writes a site template into a repository: the same content for a person's
 # site and an organisation's, differing only in the repository it points at.
