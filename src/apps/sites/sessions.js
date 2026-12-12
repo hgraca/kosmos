@@ -9,19 +9,49 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 
 const PORT = Number(process.env.PORT || 8090);
-const ISSUER = process.env.KC_ISSUER || 'https://auth.kosmos.local/realms/kosmos';
+// Supplied by the manifest, never defaulted: this service deletes sessions at
+// whatever issuer it is given, so a guessed one is a guessed realm.
+const ISSUER = process.env.KC_ISSUER;
+if (!ISSUER) throw new Error('KC_ISSUER must be set to the realm issuer');
 const CLIENT_ID = process.env.KC_SESSIONS_CLIENT_ID || '';
 const CLIENT_SECRET = process.env.KC_SESSIONS_CLIENT_SECRET || '';
 const TOKEN = process.env.SESSIONS_TOKEN || '';
 
-const issuer = new URL(ISSUER);
-const ADMIN = `${issuer.origin}/admin/realms/${issuer.pathname.split('/').filter(Boolean).pop()}`;
+let issuer;
+try {
+  issuer = new URL(ISSUER);
+} catch {
+  throw new Error(`KC_ISSUER is not a URL: ${ISSUER}`);
+}
+if (!/^https?:$/.test(issuer.protocol)) {
+  throw new Error(`KC_ISSUER must be an http(s) URL: ${ISSUER}`);
+}
+// Endpoints are built from the parsed path: a query or
+// fragment would otherwise land inside every derived URL.
+if (issuer.search || issuer.hash) {
+  throw new Error(`KC_ISSUER must not carry a query or fragment: ${ISSUER}`);
+}
+// The realm is the issuer's last segment under /realms/, the same rule the
+// scripts hold: a value without one would administer a realm named undefined.
+const segments = issuer.pathname.split('/').filter(Boolean);
+const REALM = segments[segments.length - 2] === 'realms' ? segments[segments.length - 1] : '';
+if (!REALM) throw new Error(`KC_ISSUER must name a realm: ${ISSUER}`);
+if (issuer.pathname.endsWith('/')) {
+  throw new Error(`KC_ISSUER must not end at a slash: ${ISSUER}`);
+}
+// A value the parser had to normalize maps to another path.
+if (issuer.href !== ISSUER) {
+  throw new Error(`KC_ISSUER must not need normalization: ${ISSUER}`);
+}
+// Everything before /realms/<realm>, so a path-prefixed issuer keeps its prefix.
+const AUTH_BASE = `${issuer.origin}${issuer.pathname.slice(0, -`/realms/${REALM}`.length)}`;
+const ADMIN = `${AUTH_BASE}/admin/realms/${REALM}`;
 
 let cached = { value: '', expires: 0 };
 
 async function adminToken() {
   if (cached.value && cached.expires > Date.now() + 5_000) return cached.value;
-  const response = await fetch(`${issuer.origin}/realms/${issuer.pathname.split('/').filter(Boolean).pop()}/protocol/openid-connect/token`, {
+  const response = await fetch(`${AUTH_BASE}/realms/${REALM}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({

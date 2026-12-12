@@ -39,7 +39,7 @@ spec:
             - name: PORT
               value: "8090"
             - name: KC_ISSUER
-              value: https://auth.kosmos.local/realms/kosmos
+              value: ${KOSMOS_ISSUER}
             - name: KC_SESSIONS_CLIENT_ID
               valueFrom:
                 secretKeyRef:

@@ -158,8 +158,12 @@ if ! grep -Fq 'sameOwner(session.owner, owner)' "$SERVER"; then
 fi
 
 echo "      - checking the account console answers with the portal's 404"
-if ! grep -Fq 'realms\/[^/]+\/account' "$SERVER"; then
-  fail "the server must answer the identity provider's account console"
+if ! grep -Fq 'function isAccountPath' "$SERVER" ||
+    ! grep -Fq 'isAccountPath(url.pathname)' "$SERVER"; then
+  fail "the server must answer the issuer's account console, prefix included"
+fi
+if ! grep -Fq 'const ISSUER_PATH = issuerUrl.pathname' "$SERVER"; then
+  fail "the account path must be derived from the configured issuer"
 fi
 if ! grep -Fq 'function sendNotFound' "$SERVER"; then
   fail "a missing page must answer with the portal's own 404"

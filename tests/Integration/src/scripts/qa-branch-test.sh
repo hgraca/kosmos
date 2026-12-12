@@ -38,6 +38,73 @@ case "$out" in
     *) fail "the refusal must say how to call it, got: $out" ;;
 esac
 
+echo "      - checking it refuses a malformed issuer"
+if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+    fail "the script must refuse an issuer that names no realm"
+fi
+case "$out" in
+    *"must be a realm issuer"*) ;;
+    *) fail "the refusal must name the issuer shape, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER=/realms/kosmos bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+    fail "the script must refuse an issuer with no scheme"
+fi
+case "$out" in
+    *"must be an absolute URL"*) ;;
+    *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+    fail "the script must refuse an issuer carrying a query"
+fi
+case "$out" in
+    *"query or fragment"*) ;;
+    *) fail "the refusal must name the query rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+    fail "the script must refuse a non-http(s) issuer"
+fi
+case "$out" in
+    *"must be an absolute URL"*) ;;
+    *) fail "the refusal must name the scheme rule, got: $out" ;;
+esac
+if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+    fail "the script must refuse dot segments"
+fi
+case "$out" in
+    *"dot segments"*) ;;
+    *) fail "the refusal must name the dot-segment rule, got: $out" ;;
+esac
+
+# The script reads the main checkout's .env, and a sourced assignment would
+# replace an inherited one: the caller's value has to survive that read. A
+# throwaway checkout is the only way to have the file carry the key without
+# depending on the machine's own .env.
+echo "      - checking an explicit issuer wins over the checkout's .env"
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+mkdir -p "$probe/src/scripts/qa"
+cp "$SCRIPT" "$probe/src/scripts/"
+cp src/scripts/qa/slug.sh "$probe/src/scripts/qa/"
+git -C "$probe" init -q
+printf 'KOSMOS_ISSUER=https://auth.kosmos.local/realms/kosmos\n' >"$probe/.env"
+if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
+    fail "an explicit issuer must not be replaced by the checkout's .env"
+fi
+case "$out" in
+    *"must be a realm issuer"*"https://auth.example.com"*) ;;
+    *) fail "the refusal must quote the caller's issuer, got: $out" ;;
+esac
+# An explicit empty value is still the caller's choice, not a reason to read
+# the checkout's default.
+echo "      - checking an explicitly empty issuer is not replaced"
+if out="$(KOSMOS_ISSUER= bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
+    fail "an explicitly empty issuer must not be replaced by .env"
+fi
+case "$out" in
+    *"must be set"*) ;;
+    *) fail "the refusal must say the issuer is missing, got: $out" ;;
+esac
+
 echo "      - checking the main checkout is left where it is"
 if grep -Fq 'checkout --quiet "$BRANCH"' "$SCRIPT"; then
     fail "the branch must never be checked out on the main checkout"

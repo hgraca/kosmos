@@ -19,11 +19,35 @@ EXEC_SHELL=/bin/bash
 ## SECONDEXPANSION is needed to be able to resolve `psr4: .docker-wrap-$$@` to `psr4: .docker-wrap-psr4`
 #.SECONDEXPANSION:
 
+# The realm's public issuer. `.env` wins when it sets one; the default keeps a
+# checkout that has not copied .env.dist working, so no manifest renders empty.
+KOSMOS_ISSUER ?= https://auth.kosmos.local/realms/kosmos
+
 # Load .env if it exists
 ifneq (,$(wildcard .env))
 	include .env
 	export
 endif
+# The default must reach recipes even when there is no .env to export it.
+export KOSMOS_ISSUER
+# Refuse a malformed issuer here: it must never reach a rendered manifest.
+# The value is quoted for the shell (a single quote is escaped) so an override
+# can never become a command.
+KOSMOS_ISSUER_SH := $(subst ','\'',$(KOSMOS_ISSUER))
+KOSMOS_ISSUER_VALID := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | grep -Eq '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.kosmos\.local(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/kosmos$$' && echo yes)
+ifeq ($(KOSMOS_ISSUER_VALID),)
+$(error KOSMOS_ISSUER must be https://<host>.kosmos.local[/<prefix>]/realms/kosmos: $(KOSMOS_ISSUER))
+endif
+# Still one declaration: Keycloak's host and the routes are derived from it, so
+# an override cannot leave them publishing the old address.
+KOSMOS_ISSUER_REALM := $(lastword $(subst /, ,$(KOSMOS_ISSUER)))
+# Scheme and host only; the path prefix travels separately.
+KOSMOS_ISSUER_ORIGIN := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*#\1#')
+KOSMOS_ISSUER_HOST := $(lastword $(subst ://, ,$(KOSMOS_ISSUER_ORIGIN)))
+KOSMOS_ISSUER_PATH := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://[^/]+##')
+KOSMOS_ISSUER_PREFIX := $(patsubst %/realms/$(KOSMOS_ISSUER_REALM),%,$(KOSMOS_ISSUER_PATH))
+# Keycloak serves under the prefix the proxy forwards unchanged.
+KOSMOS_ISSUER_HTTP_PATH := $(if $(KOSMOS_ISSUER_PREFIX),$(KOSMOS_ISSUER_PREFIX),/)
 
 KOSMOS_NAMESPACE ?= kosmos
 # local | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
@@ -166,7 +190,7 @@ test: unit integration e2e
 unit:
 	@printf "\n==> Running unit tests\n"
 	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
-	@node --test src/apps/sites/test/ src/design-system/test/
+	@KC_ISSUER="$(KOSMOS_ISSUER)" node --test src/apps/sites/test/ src/design-system/test/
 
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
@@ -304,7 +328,7 @@ reset-credentials:
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"

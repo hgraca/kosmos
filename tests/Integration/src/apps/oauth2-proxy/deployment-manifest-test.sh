@@ -10,9 +10,13 @@ fail() {
 echo "    - validating the oauth2-proxy deployment"
 
 DEPLOYMENT="src/apps/oauth2-proxy/k8s/oauth2-proxy.yaml"
+DASHBOARD="src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml"
 
 if [ ! -f "$DEPLOYMENT" ]; then
   fail "Missing $DEPLOYMENT"
+fi
+if [ ! -f "$DASHBOARD" ]; then
+  fail "Missing $DASHBOARD — the Traefik dashboard needs its own proxy instance"
 fi
 
 echo "      - checking the proxy forwards to the console behind it"
@@ -29,9 +33,14 @@ echo "      - checking the provider is Keycloak OIDC against the realm"
 if ! grep -Fq -- '--provider=keycloak-oidc' "$DEPLOYMENT"; then
   fail "oauth2-proxy must use the keycloak-oidc provider"
 fi
-if ! grep -Fq -- '--oidc-issuer-url=https://auth.kosmos.local/realms/kosmos' "$DEPLOYMENT"; then
-  fail "oauth2-proxy must discover the kosmos realm on the public issuer URL"
-fi
+for f in "$DEPLOYMENT" "$DASHBOARD"; do
+  if ! grep -Fq -- '--oidc-issuer-url=${KOSMOS_ISSUER}' "$f"; then
+    fail "$f must take its issuer URL from KOSMOS_ISSUER, not a second literal"
+  fi
+  if ! grep -Fq -- '${KOSMOS_ISSUER}/.well-known/openid-configuration' "$f"; then
+    fail "$f must wait on the same address the proxy discovers"
+  fi
+done
 
 echo "      - checking it waits for the issuer instead of crash-looping"
 # The proxy resolves the discovery document once, at start-up, and exits if the
@@ -47,10 +56,6 @@ if ! grep -Fq 'wait-for-issuer' "$DEPLOYMENT"; then
 fi
 
 # ─── The dashboard has its own instance ────────────────────────────────────
-DASHBOARD="src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml"
-if [ ! -f "$DASHBOARD" ]; then
-  fail "Missing $DASHBOARD — the Traefik dashboard needs its own proxy instance"
-fi
 echo "      - checking the dashboard proxy forwards to Traefik's internal API"
 if ! grep -Fq 'traefik-api.kube-system.svc.cluster.local:80' "$DASHBOARD"; then
   fail "the dashboard proxy must forward to the API service on plain 80"

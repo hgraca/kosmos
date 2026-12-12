@@ -4,7 +4,6 @@
 # never silently left unmapped.
 set -euo pipefail
 
-REALM_URL="https://auth.kosmos.local"
 GROUP_PAGE=200
 MAX_PAGES=100
 
@@ -13,7 +12,27 @@ fatal() {
     exit 1
 }
 
-token="$(curl -sS --max-time 10 -X POST "${REALM_URL}/realms/master/protocol/openid-connect/token" \
+# Origin and realm come from one declared issuer,
+# so a host move cannot leave this on the old realm.
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    fatal "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+fi
+case "${ISSUER}" in
+*\?* | *\#*) fatal "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fatal "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+esac
+case "${ISSUER}" in
+*/realms/*) ;;
+*) fatal "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+esac
+REALM="${ISSUER##*/realms/}"
+case "${REALM}" in
+"" | */*) fatal "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+esac
+AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
+
+token="$(curl -sS --max-time 10 -X POST "${AUTH_ORIGIN}/realms/master/protocol/openid-connect/token" \
     --data-urlencode client_id=admin-cli \
     --data-urlencode "username=${KEYCLOAK_ADMIN_USERNAME:-}" \
     --data-urlencode "password=${KEYCLOAK_ADMIN_PASSWORD:-}" \
@@ -25,7 +44,7 @@ groups='[]'
 first=0
 for _ in $(seq 1 "${MAX_PAGES}"); do
     page="$(curl -sS --max-time 10 --fail -H "Authorization: Bearer ${token}" \
-        "${REALM_URL}/admin/realms/kosmos/groups?briefRepresentation=true&first=${first}&max=${GROUP_PAGE}")" \
+        "${AUTH_ORIGIN}/admin/realms/${REALM}/groups?briefRepresentation=true&first=${first}&max=${GROUP_PAGE}")" \
         || fatal "cannot read the realm's groups; org admin scope cannot be mapped"
     groups="$(jq -c --argjson page "${page}" '. + $page' <<<"${groups}")" \
         || fatal "the realm's group list is not JSON"

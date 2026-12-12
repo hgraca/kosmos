@@ -125,6 +125,7 @@ cleanup() {
 trap cleanup EXIT
 
 PORT="$PORT_FOR_TEST" DATA_DIR="$sandbox/serve" USERS="user1=user1" PLATFORM_ORG=kosmos \
+    KC_ISSUER=https://auth.kosmos.local/realms/kosmos \
     node "$SERVER" >"$sandbox/server.log" 2>&1 &
 server_pid=$!
 
@@ -214,6 +215,7 @@ grep -q 'platform-secret' "$sandbox/asset-traversal.out" &&
 # Without a platform organisation there is no build to serve, and a 404 is the
 # honest answer — not an owner invented from an empty name.
 PLATFORM_ORG= PORT="$PORT_FOR_BARE" DATA_DIR="$sandbox/serve" USERS="user1=user1" \
+    KC_ISSUER=https://auth.kosmos.local/realms/kosmos \
     node "$SERVER" >"$sandbox/bare.log" 2>&1 &
 bare_pid=$!
 for _ in $(seq 1 40); do

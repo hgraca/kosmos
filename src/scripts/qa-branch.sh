@@ -39,14 +39,39 @@ IMAGE="kosmos-sites:${NAMESPACE}"
 # The platform's own configuration, the way the Makefile exports it. The project
 # root is the main checkout: an invoking worktree must not lend its storage.
 export KOSMOS_PROJECT_ROOT="$ROOT"
+# An explicitly-set issuer wins over the file: .env is this checkout's default,
+# not an override of what the caller already chose. Under `make qa` from a
+# linked worktree, that is the invoking checkout's value — read the file for
+# the platform's, not the issuer's.
+issuer_set="${KOSMOS_ISSUER+x}"
+caller_issuer="${KOSMOS_ISSUER:-}"
 if [ -f "${ROOT}/.env" ]; then
     set -a
     # shellcheck disable=SC1091
     . "${ROOT}/.env"
     set +a
 fi
+# Restore when it was set at all, so an empty value stays empty.
+[ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+# The issuer is shared by every instance, and a malformed one would boot a
+# preview against a realm that does not exist.
+ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${ISSUER}" =~ ^https?://[^/]+ ]]; then
+    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+fi
+case "${ISSUER}" in
+*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+esac
+case "${ISSUER}" in
+*/realms/*) ;;
+*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+esac
+case "${ISSUER##*/realms/}" in
+"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+esac
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
 WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 DATA_ROOT="${ROOT}/storage/qa/${SLUG}"
@@ -262,7 +287,8 @@ render_and_apply() {
             KOSMOS_SERVICE_CIDR="${KOSMOS_SERVICE_CIDR:-10.43.0.0/16}" \
             KOSMOS_NODE_CIDR="${KOSMOS_NODE_CIDR:-172.31.0.0/16}" \
             KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
-            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR' >"$out" ||
+            KOSMOS_ISSUER="${ISSUER}" \
+            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then

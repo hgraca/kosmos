@@ -109,6 +109,11 @@ fi
 if ! grep -Fq 'create secret generic seeder-env' "$SECRETS"; then
   fail "the app must write the secret it reads"
 fi
+# The CronJob runs the same seed as a workstation with no .env to read, so the
+# issuer has to travel through the secret the manifest already mounts.
+if ! grep -Fq 'from-literal=KOSMOS_ISSUER="${KOSMOS_ISSUER}"' "$SECRETS"; then
+  fail "the in-cluster seed must receive KOSMOS_ISSUER, or it reconciles a stale host"
+fi
 if grep -Fq 'KEYCLOAK_ADMIN_PASSWORD:' "$CRONJOB"; then
   fail "no credential may be written into the manifest"
 fi

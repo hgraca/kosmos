@@ -78,10 +78,30 @@ else
   garage_admin_token="$garage_admin_token_fallback"
 fi
 
+# The provider's address is the issuer's origin, not a second literal.
+auth_origin="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+if [[ ! "${auth_origin}" =~ ^https?://[^/]+ ]]; then
+    echo "ERROR: KOSMOS_ISSUER must be an absolute URL: ${auth_origin}" >&2
+    exit 1
+fi
+case "${auth_origin}" in
+*\?* | *\#*) echo "ERROR: KOSMOS_ISSUER must not carry a query or fragment: ${auth_origin}" >&2; exit 1 ;;
+*/./* | */../* | */. | */..) echo "ERROR: KOSMOS_ISSUER must not contain dot segments: ${auth_origin}" >&2; exit 1 ;;
+esac
+case "${auth_origin}" in
+*/realms/*) ;;
+*) echo "ERROR: KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${auth_origin}" >&2; exit 1 ;;
+esac
+realm="${auth_origin##*/realms/}"
+case "${realm}" in
+"" | */*) echo "ERROR: KOSMOS_ISSUER must end at the realm name: ${auth_origin}" >&2; exit 1 ;;
+esac
+auth_origin="${auth_origin%/realms/${realm}}"
+
 printf 'Service URLs:\n'
 
 printf '  Garage Web UI:     https://garage.kosmos.local (SSO — kosmos-admins only)\n'
-printf '  Keycloak:          https://auth.kosmos.local\n'
+printf '  Keycloak:          %s\n' "$auth_origin"
 printf '  Forgejo:           https://git.kosmos.local\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'

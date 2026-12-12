@@ -73,8 +73,16 @@ grep -A1 'name: PLATFORM_REF' "$work/sync.yaml" | grep -q "value: ${NS}$" ||
 echo "      - checking the shared apps stay shared"
 grep -q 'value: https://git.kosmos.local$' "$work/sites.yaml" ||
     fail "the forge is shared: its address must not be rewritten"
-grep -q 'value: https://auth.kosmos.local/realms/kosmos$' "$work/sessions.yaml" ||
+grep -q 'value: ${KOSMOS_ISSUER}$' "$work/sessions.yaml" ||
     fail "the identity provider is shared: its address must not be rewritten"
+KOSMOS_ISSUER=https://auth.kosmos.local/realms/kosmos envsubst '$KOSMOS_ISSUER' <"$work/sessions.yaml" |
+    grep -q 'value: https://auth.kosmos.local/realms/kosmos$' ||
+    fail "the shared issuer must render to the provider every instance signs in to"
+# The branch apply runs its own envsubst list, and a variable missing from it
+# reaches the cluster as the literal placeholder.
+if ! grep -Fq '$KOSMOS_ISSUER' src/scripts/qa-branch.sh; then
+    fail "the branch apply must pass KOSMOS_ISSUER to envsubst"
+fi
 
 echo "      - checking a slug is a DNS label or nothing"
 if "$SCRIPT" 'not a slug' </dev/null >/dev/null 2>&1; then

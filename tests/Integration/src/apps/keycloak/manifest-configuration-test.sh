@@ -11,6 +11,21 @@ echo "    - validating keycloak manifests"
 
 WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
 INGRESS="src/apps/keycloak/k8s/ingress.yaml"
+ACCOUNT="src/apps/keycloak/k8s/ingressroute-account.yaml"
+
+# Keycloak's host and routes render from the issuer, so no override can leave
+# them publishing a different address.
+make_issuer="$(sed -n 's/^KOSMOS_ISSUER ?= //p' Makefile)"
+[ -n "$make_issuer" ] || fail "the Makefile must declare a KOSMOS_ISSUER default"
+case "$make_issuer" in
+*://*/realms/*) ;;
+*) fail "KOSMOS_ISSUER's default must be an absolute realm issuer: ${make_issuer}" ;;
+esac
+for derived in KOSMOS_ISSUER_ORIGIN KOSMOS_ISSUER_HOST KOSMOS_ISSUER_REALM KOSMOS_ISSUER_PREFIX KOSMOS_ISSUER_HTTP_PATH; do
+  if ! grep -Eq "^${derived} :=" Makefile; then
+    fail "the Makefile must derive ${derived} from KOSMOS_ISSUER"
+  fi
+done
 
 echo "      - checking the image is pinned"
 if ! grep -Eq 'image:[[:space:]]*quay\.io/keycloak/keycloak:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}([[:space:]]|$)' "$WORKLOAD"; then
@@ -46,8 +61,11 @@ if grep -A1 -Fq 'name: KC_BOOTSTRAP_ADMIN_PASSWORD' "$WORKLOAD" | grep -Fq 'valu
 fi
 
 echo "      - checking the issuer stays the public URL"
-if ! grep -Fq 'value: https://auth.kosmos.local' "$WORKLOAD"; then
-  fail "KC_HOSTNAME must be https://auth.kosmos.local so the iss claim matches"
+if ! grep -Fq 'value: ${KOSMOS_ISSUER_ORIGIN}${KOSMOS_ISSUER_PREFIX}' "$WORKLOAD"; then
+  fail "KC_HOSTNAME must render the issuer's origin and sub-path"
+fi
+if ! grep -Fq 'value: ${KOSMOS_ISSUER_HTTP_PATH}' "$WORKLOAD"; then
+  fail "KC_HTTP_RELATIVE_PATH must render the issuer's prefix"
 fi
 if ! grep -Fq 'value: xforwarded' "$WORKLOAD"; then
   fail "KC_PROXY_HEADERS must be xforwarded behind Traefik"
@@ -78,11 +96,24 @@ if ! grep -Fq 'cpu: 1000m' "$WORKLOAD" || ! grep -Fq 'memory: 1Gi' "$WORKLOAD"; 
 fi
 
 echo "      - checking the ingress"
-if ! grep -Fq 'host: auth.kosmos.local' "$INGRESS"; then
-  fail "ingress must route auth.kosmos.local"
+if ! grep -Fq 'host: ${KOSMOS_ISSUER_HOST}' "$INGRESS"; then
+  fail "ingress must render the issuer's host"
 fi
 if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then
   fail "ingress must use the traefik class"
+fi
+# The account console is answered on the same host: a
+# literal there would be the drift this refactor removes.
+route_count="$(grep -c -- '- match:' "$ACCOUNT" || true)"
+host_rules="$(grep -cF 'Host(`' "$ACCOUNT" || true)"
+issuer_rules="$(grep -cF 'Host(`${KOSMOS_ISSUER_HOST}`)' "$ACCOUNT" || true)"
+[ "$route_count" -eq "$host_rules" ] && [ "$host_rules" -eq "$issuer_rules" ] ||
+  fail "every account-console route must render the issuer's host"
+if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`)' "$ACCOUNT"; then
+  fail "the account-console route must render the issuer's prefix and realm"
+fi
+if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/master/account`)' "$ACCOUNT"; then
+  fail "the master account route must render the issuer's prefix"
 fi
 
 echo "    - keycloak manifests are valid"
