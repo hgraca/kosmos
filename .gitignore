@@ -47,3 +47,12 @@ src/design-system/dist/
 # >>> DEVBOT - config backup
 opencode.jsonc.pre-v2.bak
 # <<< DEVBOT - config backup
+
+# >>> DEVBOT - graphify
+# graphify-out/ must be in .gitignore (not only .git/info/exclude): the
+# opencodebase-index file watcher (chokidar) reads .gitignore to skip paths,
+# but never reads .git/info/exclude. Without this it watches all ~80K AST
+# cache files under graphify-out/cache/ast/ and exhausts inotify watches
+# (ENOSPC: no space left on device).
+graphify-out/
+# <<< DEVBOT - graphify
