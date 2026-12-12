@@ -405,7 +405,10 @@ function popupResult(res, status, payload, cookie) {
   const data = JSON.stringify(payload).replace(/</g, '\\u003c');
   const message = String(payload.error || 'You are signed in.').replace(/</g, '&lt;');
   const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
-  if (cookie) headers['set-cookie'] = cookie;
+  // The state is spent whether the sign-in succeeded or not: leaving its cookie
+  // set for its full ten minutes is a second callback this flow never needs.
+  const spendState = 'kosmos_login_state=; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
+  headers['set-cookie'] = cookie ? [cookie, spendState] : spendState;
   res.writeHead(status, headers);
   res.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Kosmos</title></head>
@@ -970,6 +973,12 @@ const server = http.createServer(async (req, res) => {
   // grants share it. The popup opens this, the provider asks for a password, and
   // the callback tells the opener and closes itself.
   if (frontDoor && url.pathname === '/login/start') {
+    // Without a client the authorize URL carries an empty id and the provider
+    // answers an error page: say so here instead of sending the person there.
+    if (!KC_CLIENT_ID || !KC_CLIENT_SECRET) {
+      sendJSON(res, 503, { error: 'the identity provider is not configured' });
+      return;
+    }
     if (throttled(res, START_LIMIT, req, 'too many sign-in attempts')) return;
     const state = crypto.randomBytes(16).toString('base64url');
     const target = new URL(`${ISSUER}/protocol/openid-connect/auth`);
