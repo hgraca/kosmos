@@ -24,6 +24,10 @@ trap 'rm -rf "$SCRATCH"' EXIT
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 
+# A Recreate deploy answers 503 meanwhile.
+wait_for_status "$SITE/healthz" 200 ||
+  fail "the portal did not answer for 3 minutes — is the sites app up?"
+
 status_of() {
     curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$@" 2>/dev/null || true
 }
