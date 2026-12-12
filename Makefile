@@ -166,7 +166,7 @@ test: unit integration e2e
 unit:
 	@printf "\n==> Running unit tests\n"
 	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
-	@node --test src/apps/sites/test/ src/design-system/test/
+	@node --test src/apps/sites/test/ src/design-system/test/ tests/e2e/helpers/totp.test.js
 
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"

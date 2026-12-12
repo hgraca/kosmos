@@ -1,0 +1,108 @@
+// The narrow administration the auth specs need to stay repeatable.
+//
+// They change a real account's password and second factor, and a test that fails
+// half-way must not leave the next run — or the next spec — with an account it
+// cannot sign in to. So each one starts from a known state and puts it back
+// afterwards. The master-realm administrator performs it, as the console user
+// does; the specs never hold a realm password of their own.
+
+const AUTH = 'https://auth.kosmos.local';
+const REALM = 'kosmos';
+
+const { credentials } = require('./auth');
+
+function headers(token) {
+  return { authorization: `Bearer ${token}` };
+}
+
+async function adminToken(request) {
+  const console = credentials('console');
+  const response = await request.post(`${AUTH}/realms/master/protocol/openid-connect/token`, {
+    form: {
+      grant_type: 'password',
+      client_id: 'admin-cli',
+      username: console.username,
+      password: console.password,
+    },
+  });
+  if (!response.ok()) throw new Error(`admin token: ${response.status()} ${await response.text()}`);
+  return (await response.json()).access_token;
+}
+
+async function userId(request, token, username) {
+  const response = await request.get(
+    `${AUTH}/admin/realms/${REALM}/users?exact=true&username=${encodeURIComponent(username)}`,
+    { headers: headers(token) },
+  );
+  if (!response.ok()) throw new Error(`find ${username}: ${response.status()}`);
+  const [user] = await response.json();
+  if (!user) throw new Error(`no realm user ${username}`);
+  return user.id;
+}
+
+async function setPasswordWith(request, token, id, password) {
+  const response = await request.put(`${AUTH}/admin/realms/${REALM}/users/${id}/reset-password`, {
+    headers: headers(token),
+    data: { type: 'password', value: password, temporary: false },
+  });
+  if (!response.ok()) throw new Error(`reset password: ${response.status()} ${await response.text()}`);
+}
+
+async function removeSecondFactorsWith(request, token, id) {
+  const listed = await request.get(`${AUTH}/admin/realms/${REALM}/users/${id}/credentials`, {
+    headers: headers(token),
+  });
+  if (!listed.ok()) throw new Error(`list credentials: ${listed.status()}`);
+  for (const credential of await listed.json()) {
+    if (credential.type !== 'otp') continue;
+    const removed = await request.delete(
+      `${AUTH}/admin/realms/${REALM}/users/${id}/credentials/${credential.id}`,
+      { headers: headers(token) },
+    );
+    if (!removed.ok()) throw new Error(`remove second factor: ${removed.status()}`);
+  }
+}
+
+// Puts the account back to the state the suite expects: its declared password, no
+// second factor, and no required action left over from an interrupted run. Only
+// `requiredActions` is sent, which the provider merges — the email (the recovery
+// address) is never touched.
+async function ensureAccount(request, account) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, account.username);
+  await removeSecondFactorsWith(request, token, id);
+  const cleared = await request.put(`${AUTH}/admin/realms/${REALM}/users/${id}`, {
+    headers: headers(token),
+    data: { requiredActions: [] },
+  });
+  if (!cleared.ok()) throw new Error(`clear required actions: ${cleared.status()}`);
+  await setPasswordWith(request, token, id, account.password);
+}
+
+async function setPassword(request, account, password) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, account.username);
+  await setPasswordWith(request, token, id, password);
+}
+
+// The address a reset is mailed to: the realm's `email` attribute, which is the
+// person's own — never their login, which is the username.
+async function recoveryAddress(request, account) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, account.username);
+  const response = await request.get(`${AUTH}/admin/realms/${REALM}/users/${id}`, {
+    headers: headers(token),
+  });
+  if (!response.ok()) throw new Error(`read ${account.username}: ${response.status()}`);
+  const { email } = await response.json();
+  if (!email) throw new Error(`${account.username} has no recovery address`);
+  return email;
+}
+
+async function removeSecondFactors(request, account) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, account.username);
+  await removeSecondFactorsWith(request, token, id);
+}
+
+module.exports = { ensureAccount, setPassword, removeSecondFactors, recoveryAddress };
