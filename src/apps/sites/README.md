@@ -80,13 +80,38 @@ parent domain, so one sign-in covers the portal, both platform hostnames and
 every `<slug>` site. It names who is signed in and nothing more — what a session
 may edit is decided on the server, from the host it was authorised for.
 
-`public/admin/index.html` calls the session endpoint before Decap initialises and
-seeds Decap's own session storage, so the CMS opens already signed in. Decap then
-talks to `/admin/api/…` on this origin: the server forwards to the forge with
-**its own** token, refusing any path outside the site the session may edit. The
-browser never holds a forge credential.
+`src/pages/admin/index.astro` calls the session endpoint before Decap initialises
+and seeds Decap's own session storage, so the CMS opens already signed in. Decap
+then talks to `/admin/api/…` on this origin: the server forwards to the forge
+with **its own** token, refusing any path outside the site the session may edit.
+The browser never holds a forge credential.
 
 Sessions live in memory, so a restart costs one silent re-authorisation.
+
+### What the CMS wears
+
+The document — the session shim that seeds Decap's session, the pinned
+`decap-cms@3.17.3` bundle, and the `CMS_MANUAL_INIT` gate that starts the editor
+only once that session settles — is one shared template,
+`src/design-system/components/templates/CmsAdmin`. Both the platform site and
+every seeded site open `/admin/` through it, so there is no second copy of the
+sign-in plumbing to keep in step. It is built by Astro rather than served from
+`public/`, because only a build knows the hashed name of a stylesheet.
+
+What a site supplies itself is its preview: the seeded template hands Decap its
+own stylesheet as the preview style and registers a template for the `pages`
+collection that renders an entry the way the site does — title, tagline, body —
+so the preview pane reads like the page the visitor gets. That template is markup
+kept in step with `src/pages/index.astro` by hand: a page component cannot be
+bundled into Decap's frame, so a change to the article's shape is a change in two
+places. The palette comes with the stylesheet: the preview frame names no variant,
+so it wears the design system's default one and follows the operating system's
+mode.
+
+Decap's own chrome — sidebar, fields, toolbar — keeps its own look. The library
+offers a logo and a preview style, and nothing that restyles the editor itself,
+so an "admin colours" change would mean overriding internals rather than using
+the API.
 
 ## Signing out
 

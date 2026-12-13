@@ -1,0 +1,31 @@
+---
+// The editor for this site. The document — the session shim and the pinned
+// Decap bundle — is the shared template's; the preview is this site's.
+import { CmsAdmin } from '@design-system/components/templates/CmsAdmin';
+---
+
+<CmsAdmin>
+  <script>
+    // The preview is the site: its stylesheet, and the article the page
+    // composes. Decap offers no hook for its own chrome.
+    import previewStyle from '../../styles/site.css?url';
+
+    const PagePreview = createClass({
+      render() {
+        const entry = this.props.entry;
+        const title = entry.getIn(['data', 'title']);
+        const description = entry.getIn(['data', 'description']);
+        return h(
+          'article',
+          {},
+          h('h2', {}, title),
+          description ? h('p', { className: 'tagline' }, description) : null,
+          h('div', {}, this.props.widgetFor('body')),
+        );
+      },
+    });
+
+    CMS.registerPreviewStyle(previewStyle);
+    CMS.registerPreviewTemplate('pages', PagePreview);
+  </script>
+</CmsAdmin>

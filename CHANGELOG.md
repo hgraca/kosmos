@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-13
+
+### The CMS preview reads like the site
+
+- Decap's preview pane rendered an entry in Decap's own typography, so the editor never showed what a visitor would see. The admin page is now built by Astro — `src/pages/admin/index.astro` instead of a file in `public/` — and hands the site's own stylesheet to the editor as its preview style: the same typeface, scale, spacing and layout, and the design system's default palette (following the operating system's mode), because a preview frame names no variant of its own.
+- The document the editor is served — the session shim, the pinned bundle and the init gate — is now one shared template, `src/design-system/components/templates/CmsAdmin`. The platform site and every seeded site open `/admin/` through it, so the copy the platform kept in `public/admin/index.html` is gone.
+- A preview template for the `pages` collection renders the entry as the site does — title, tagline, body — instead of a list of fields.
+- The preview frame names no variant, so it wears the design system's default one — Slate, unless the operating system asks for dark. Decap's own chrome keeps its look: the library themes the preview only, and offers no hook for the editor around it.
+
+### The design system dresses a document that names no variant
+
+- Colour tokens were emitted only under `:root[data-kosmos="<variant>"]`, so any surface without our root — a CMS preview frame, an email, an embed — had no palette at all and rendered unstyled.
+- The contract now declares `meta.defaultVariant` (Slate), and the generator emits that palette on a plain `:root` too, with `prefers-color-scheme` choosing the mode. A document that sets `data-kosmos` is unaffected: the variant selector outranks the plain root. The Keycloak and Forgejo themes receive the same block and ignore it for the same reason.
+
 ## 2026-12-12
 
 ### A fresh cluster seeds in one pass

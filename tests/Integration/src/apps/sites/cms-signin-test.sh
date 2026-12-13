@@ -13,9 +13,10 @@ echo "    - validating the CMS sign-in contract"
 
 SERVER="src/apps/sites/server.js"
 MANIFEST="src/apps/sites/k8s/sites.yaml"
-PAGE="src/apps/sites/template/public/admin/index.html"
+PAGE="src/apps/sites/template/src/pages/admin/index.astro"
+ADMIN="src/design-system/components/templates/CmsAdmin/CmsAdmin.astro"
 
-for f in "$SERVER" "$MANIFEST" "$PAGE"; do
+for f in "$SERVER" "$MANIFEST" "$PAGE" "$ADMIN"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -61,7 +62,7 @@ fi
 if ! grep -Fq "Max-Age=0" "$SERVER"; then
   fail "logging out must clear the session cookie"
 fi
-if ! grep -Fq "/admin/auth/logout" "$PAGE"; then
+if ! grep -Fq "/admin/auth/logout" "$ADMIN"; then
   fail "Decap's own logout clears only its storage; the page must end the session too"
 fi
 
@@ -74,23 +75,21 @@ if ! grep -Fq 'expired or was tampered with' "$SERVER"; then
 fi
 
 echo "      - checking the page seeds Decap's session before it initialises"
-shim="$(grep -n 'admin/auth/session' "$PAGE" | head -1 | cut -d: -f1)"
-decap="$(grep -n 'script src="https://unpkg.com/decap-cms' "$PAGE" | head -1 | cut -d: -f1)"
+shim="$(grep -nm1 'admin/auth/session' "$ADMIN" | cut -d: -f1)"
+decap="$(grep -nm1 'script src="https://unpkg.com/decap-cms' "$ADMIN" | cut -d: -f1)"
 [ -n "$shim" ] && [ -n "$decap" ] || fail "the page must both call the session endpoint and load Decap"
 if [ "$shim" -ge "$decap" ]; then
   fail "the session must be seeded before decap-cms.js loads"
 fi
-if ! grep -Fq "decap-cms-user" "$PAGE"; then
+if ! grep -Fq "decap-cms-user" "$ADMIN"; then
   fail "the page must seed the key Decap restores its session from"
 fi
 # The CMS is allowed exactly the endpoints it calls, so it is pinned: a newer
-# bundle asks for a route the proxy refuses, and the editor loads nothing. The
-# platform's own shim serves kosmos.local/admin/, so it is pinned too.
-for shim_page in "$PAGE" src/apps/sites/platform/public/admin/index.html; do
-  if ! grep -Eq 'unpkg\.com/decap-cms@[0-9]+\.[0-9]+\.[0-9]+/' "$shim_page"; then
-    fail "$shim_page must pin Decap to an exact version, not a range"
-  fi
-done
+# bundle asks for a route the proxy refuses, and the editor loads nothing. One
+# shared document serves every site's /admin/, so the pin is asserted there once.
+if ! grep -Eq 'unpkg\.com/decap-cms@[0-9]+\.[0-9]+\.[0-9]+/' "$ADMIN"; then
+  fail "$ADMIN must pin Decap to an exact version, not a range"
+fi
 
 echo "      - checking the deployment receives the values"
 for key in KC_CLIENT_ID KC_CLIENT_SECRET CMS_COOKIE_SECRET NODE_EXTRA_CA_CERTS; do

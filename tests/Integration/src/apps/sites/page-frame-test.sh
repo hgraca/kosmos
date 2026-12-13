@@ -37,7 +37,18 @@ shopt -s globstar nullglob
 pages=("$PAGES_DIR"/**/*.astro)
 [ "${#pages[@]}" -gt 0 ] || fail "no pages under $PAGES_DIR"
 
+# The CMS editor is a document, not a portal page: it opens full-screen for Decap
+# and wears the shared editor template instead of the portal frame. It is the one
+# page allowed to skip BaseLayoutWithHeader, and it may not carry the frame either.
+ADMIN_PAGE="$PAGES_DIR/admin/index.astro"
+portal=()
 for page in "${pages[@]}"; do
+  [ "$page" = "$ADMIN_PAGE" ] && continue
+  portal+=("$page")
+done
+[ "${#portal[@]}" -gt 0 ] || fail "no portal pages under $PAGES_DIR"
+
+for page in "${portal[@]}"; do
   name="${page#"$PAGES_DIR"/}"
   for owned in '<SiteHeader' '<main' '<BaseLayout '; do
     if grep -Fq "$owned" "$page"; then
@@ -47,13 +58,24 @@ for page in "${pages[@]}"; do
 done
 
 echo "      - checking every page starts from the one layout"
-for page in "${pages[@]}"; do
+for page in "${portal[@]}"; do
   name="${page#"$PAGES_DIR"/}"
   if ! grep -Fq '<BaseLayoutWithHeader' "$page"; then
     fail "$name does not render BaseLayoutWithHeader — a page supplies content only"
   fi
   if ! grep -Fq "from '@design-system/components/templates/BaseLayoutWithHeader'" "$page"; then
     fail "$name must import the layout from the design system"
+  fi
+done
+
+echo "      - checking the editor is the shared document, not a page of its own"
+[ -f "$ADMIN_PAGE" ] || fail "missing $ADMIN_PAGE"
+if ! grep -Fq "from '@design-system/components/templates/CmsAdmin'" "$ADMIN_PAGE"; then
+  fail "the editor must build from the shared template, not a copy of it"
+fi
+for owned in '<html' '<body' '<SiteHeader' '<main' '<script src='; do
+  if grep -Fq "$owned" "$ADMIN_PAGE"; then
+    fail "the editor page renders $owned — the shared template owns the document"
   fi
 done
 
@@ -65,7 +87,7 @@ if ! grep -Fq "$FRAME" "$CONTAINER"; then
   fail "the shared container must be $FRAME, or the frame is not one width"
 fi
 
-for page in "${pages[@]}"; do
+for page in "${portal[@]}"; do
   name="${page#"$PAGES_DIR"/}"
   # The frame may be the shared container or the same width inline; what matters
   # is that the page uses the one width, not where the class sits.
