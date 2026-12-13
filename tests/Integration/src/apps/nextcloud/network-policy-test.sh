@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  echo "NEXTCLOUD NETWORK POLICY TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the nextcloud network policy"
+
+POLICY="src/apps/nextcloud/k8s/network-policy.yaml"
+[ -f "$POLICY" ] || fail "missing $POLICY"
+
+echo "      - checking the pod is denied by default"
+grep -Fq 'app.kubernetes.io/name: nextcloud' "$POLICY" || fail "the policies must select the nextcloud pods"
+grep -Eq '^[[:space:]]*-[[:space:]]*Ingress([[:space:]]|$)' "$POLICY" || fail "the default deny must cover ingress"
+grep -Eq '^[[:space:]]*-[[:space:]]*Egress([[:space:]]|$)' "$POLICY" || fail "the default deny must cover egress"
+
+echo "      - checking traffic arrives only from the ingress controller"
+grep -Fq 'kubernetes.io/metadata.name: kube-system' "$POLICY" || fail "Traefik is the only legitimate source"
+awk '/name: nextcloud-allow-http-from-ingress/,/^---/' "$POLICY" | grep -Fq 'port: 8080' ||
+  fail "the ingress reaches the container through the Service's 8080"
+grep -Fq 'number: 8080' src/apps/nextcloud/k8s/ingress.yaml ||
+  fail "the Ingress must target the Service's port, which the chart sets to 8080"
+
+echo "      - checking every dependency it talks to is admitted"
+for dependency in 'app.kubernetes.io/name: postgresql:5432' 'app.kubernetes.io/name: valkey:6379'; do
+  label="${dependency%:*}"
+  port="${dependency##*:}"
+  grep -Fq "$label" "$POLICY" || fail "egress must admit ${label}"
+  grep -Fq "port: $port" "$POLICY" || fail "egress must admit port $port"
+done
+grep -Fq 'port: 53' "$POLICY" || fail "the pod must resolve the issuer, which needs DNS"
+
+echo "      - checking no egress rule is wider than a named peer"
+# The SSRF switch is on for the issuer; the policy is what bounds where a
+# user-supplied URL can go, so a namespace-wide peer would undo it.
+if awk '/policyTypes/ && /Egress/ { inside = 1 } inside && /namespaceSelector:/ { ns = 1 } inside && /podSelector:/ && ns { ns = 0 } inside && /^---/ { inside = 0 } END { exit ns ? 0 : 1 }' "$POLICY"; then
+  fail "every namespace peer must be narrowed by a podSelector"
+fi
+
+echo "      - checking the database admits the drive in"
+grep -Fq 'nextcloud' src/apps/postgresql/k8s/network-policy.yaml ||
+  fail "the postgresql policy lists its consumers; the drive is one"
+grep -Fq 'port: 5432' src/apps/postgresql/k8s/network-policy.yaml ||
+  fail "the postgresql policy must open 5432 to it"
+
+echo "      - checking the cache admits the drive back"
+grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/valkey/k8s/network-policy.yaml ||
+  fail "the valkey policy must name its consumer"
+grep -Fq 'port: 6379' src/apps/valkey/k8s/network-policy.yaml ||
+  fail "the valkey policy must open 6379 to it"
+
+echo "      - checking the mail edge lives beside the mail server"
+# One allowance per sender, owned by the app that is not deployed everywhere.
+grep -Fq 'mailpit-allow-nextcloud-smtp-egress' src/apps/mailpit/k8s/network-policy.yaml ||
+  fail "mailpit's policy must admit the drive's mail"
+grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/mailpit/k8s/network-policy.yaml ||
+  fail "the allowance must select the sender"
+
+echo "    - nextcloud network policy is valid"

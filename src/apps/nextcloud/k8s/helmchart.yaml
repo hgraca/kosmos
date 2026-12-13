@@ -1,0 +1,177 @@
+# Nextcloud on the upstream chart, pointed at everything Kosmos already runs.
+#
+# The chart's own MariaDB, Redis, nginx and ingress are all switched off: the
+# database is the shared instance, the cache and the sessions are Valkey, the
+# ingress is the app's own manifest, and the image is ours because `user_oidc`
+# and the theme app are not part of the release the image ships.
+#
+# Applied as-is: the Makefile passes `helmchart*.yaml` through untouched, so no
+# value here may carry a `${…}` placeholder.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: nextcloud
+  namespace: kube-system
+spec:
+  chart: https://github.com/nextcloud/helm/releases/download/nextcloud-9.4.6/nextcloud-9.4.6.tgz
+  targetNamespace: kosmos
+  valuesContent: |-
+    fullnameOverride: nextcloud
+    replicaCount: 1
+    image:
+      registry: docker.io
+      repository: library/kosmos-nextcloud
+      flavor: apache
+      tag: "35-apache"
+      pullPolicy: IfNotPresent
+    # The stateful workload recreates rather than overlapping: two instances
+    # against one data directory is how a drive loses files.
+    nextcloud:
+      strategy:
+        type: Recreate
+      host: cloud.kosmos.local
+      trustedDomains:
+        - cloud.kosmos.local
+      username: admin
+      existingSecret:
+        enabled: true
+        secretName: nextcloud-credentials
+      # SMTP through Mailpit where one runs. The secret decides: under local it
+      # carries the dev inbox, elsewhere it carries an empty host, and the
+      # image's smtp.config.php then writes no transport at all.
+      mail:
+        enabled: true
+        fromAddress: kosmos
+        domain: kosmos.local
+        smtp:
+          secure: ""
+          port: 1025
+          authtype: ""
+      # Sessions live in Redis, which is what lets the drive run more than one
+      # pod: PHP's files handler keeps a session on the pod that made it. The
+      # image writes that ini itself, at every start, from the REDIS_HOST_USER
+      # and REDIS_HOST_PASSWORD below — including phpredis's mandatory locking
+      # settings. It is not written here as well: a second ini is scanned later
+      # and silently wins, and the one written without the ACL user
+      # authenticates as `default`, which the ACL refuses.
+      #
+      # The hook re-copies the apps out of the built image, because the
+      # entrypoint syncs them into the instance on install or upgrade alone — a
+      # rebuilt image would otherwise leave the previous copy on the volume, and
+      # an app added later would never arrive at all.
+      hooks:
+        before-starting: |
+          #!/bin/sh
+          set -eu
+          # The entrypoint syncs the image into the instance on install or
+          # upgrade only, so an app added to the image later would never arrive.
+          for app in user_oidc calendar contacts; do
+            mkdir -p "/var/www/html/apps/$app"
+            rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
+          done
+          mkdir -p /var/www/html/custom_apps/kosmos_theme
+          rsync -a --delete /usr/src/nextcloud/custom_apps/kosmos_theme/ /var/www/html/custom_apps/kosmos_theme/
+      extraEnv:
+        - name: REDIS_HOST
+          value: valkey
+        - name: REDIS_HOST_PORT
+          value: "6379"
+        - name: REDIS_HOST_USER
+          valueFrom:
+            secretKeyRef:
+              name: nextcloud-valkey-credentials
+              key: username
+        - name: REDIS_HOST_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nextcloud-valkey-credentials
+              key: password
+      extraInitContainers:
+        # The claim is a hostPath PV, so kubelet applies no fsGroup to it and the
+        # directories it creates for the subPath mounts belong to root. The
+        # instance writes as www-data (33).
+        - name: fix-permissions
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "chown -R 33:33 /www"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - CHOWN
+                - DAC_OVERRIDE
+          volumeMounts:
+            - name: nextcloud-main
+              mountPath: /www
+      # Instance policy that names no environment: the language and the locale
+      # the platform speaks, and the fallback region a phone number without a
+      # prefix is parsed as. The rest is what a new account starts from, which
+      # the seeder sets.
+      configs:
+        kosmos.config.php: |-
+          <?php
+          $CONFIG = array (
+            'trusted_domains' => array (0 => 'cloud.kosmos.local'),
+            'overwrite.cli.url' => 'https://cloud.kosmos.local',
+            'overwriteprotocol' => 'https',
+            // Nextcloud ships `en` (US) and `en_GB`; there is no English-EU one.
+            'default_language' => 'en_GB',
+            'default_locale' => 'en_GB',
+            // Only a number typed without a prefix is parsed as this region;
+            // E.164 is what the platform asks for.
+            'default_phone_region' => 'PT',
+            'filelocking.enabled' => true,
+            // The cache and the lock keys carry this prefix, and the Valkey ACL
+            // grants the app its own prefix and nothing else.
+            'memcache_customprefix' => 'nextcloud',
+            'maintenance_window_start' => 3,
+            // The issuer resolves to Traefik's cluster address, which the SSRF
+            // guard refuses. `user_oidc.httpclient.allowlocal` is not in the
+            // release the image carries (v8.13.0), so the global switch is the
+            // only lever — and the pod's NetworkPolicy, not this flag, is what
+            // bounds where an outbound request can go.
+            'allow_local_remote_servers' => true,
+          );
+    internalDatabase:
+      enabled: false
+    externalDatabase:
+      enabled: true
+      type: postgresql
+      existingSecret:
+        enabled: true
+        secretName: nextcloud-db-credentials
+        usernameKey: username
+        passwordKey: password
+        hostKey: host
+        databaseKey: database
+    mariadb:
+      enabled: false
+    redis:
+      enabled: false
+    persistence:
+      enabled: true
+      existingClaim: nextcloud-data-pvc
+    # The app ships its own Ingress: this one has to carry the platform's
+    # security headers and the Traefik router annotations.
+    ingress:
+      enabled: false
+    cronjob:
+      enabled: true
+      type: sidecar
+      sidecar:
+        command:
+          - /cron.sh
+    # Sized to the namespace's quota, like every other app: the pod's limit is
+    # what `limits.cpu` counts against it, and a 2-CPU ceiling left the platform
+    # unable to admit its own cron jobs.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
