@@ -14,26 +14,16 @@
 # shellcheck disable=SC2034  # the values are the interface, consumed by the caller
 
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
-MAIL_APP="src/apps/mailpit"
 
-# The apply loop's own rule, so the realm cannot disagree with what is deployed:
-# a DISABLED app never runs, and an ENVIRONMENTS file limits it to the
-# environments it names. Mailpit carries `local` alone, because an unauthenticated
-# inbox may not sit on a shared instance.
-realm_mail_available() {
-    if [ -f "${MAIL_APP}/DISABLED" ]; then
-        return 1
-    fi
-    if [ -f "${MAIL_APP}/ENVIRONMENTS" ] && ! grep -qw "$KOSMOS_ENV" "${MAIL_APP}/ENVIRONMENTS"; then
-        return 1
-    fi
-    return 0
-}
+# The apply loop's own rule, so the realm cannot disagree with what is deployed;
+# the same helper decides Forgejo's mailer.
+# shellcheck source=src/scripts/mailpit-available.sh
+. src/scripts/mailpit-available.sh
 
 REALM_BRUTE_FORCE="true"
 
 # Without a transport the reset link can only fail, so it is not offered at all.
-if realm_mail_available; then
+if mailpit_available; then
     REALM_SMTP_JSON='{"host":"mailpit","port":"1025","from":"no-reply@kosmos.local","fromDisplayName":"Kosmos","ssl":"false","starttls":"false","auth":"false"}'
     REALM_RESET_PASSWORD="true"
 else
