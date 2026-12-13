@@ -2,6 +2,7 @@
   "meta": {
     "name": "Kosmos Design System",
     "version": "0.1.0",
+    "defaultVariant": "slate",
     "colorSpace": "oklch"
   },
   "typography": {
