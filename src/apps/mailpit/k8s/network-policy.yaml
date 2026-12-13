@@ -71,6 +71,30 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: mailpit-allow-forgejo-smtp-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  # Forgejo's egress policy admits PostgreSQL, Traefik and DNS only, so its
+  # mailer cannot reach this server without the allowance.
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mailpit
+      ports:
+        - port: 1025
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: mailpit-allow-dns-egress
   namespace: kosmos
   labels:

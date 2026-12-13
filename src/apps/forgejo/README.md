@@ -120,9 +120,20 @@ otherwise, the same behaviour as the login theme.
 | `FORGEJO_INTERNAL_TOKEN`                                  | internal API token                            |
 | `FORGEJO_OIDC_CLIENT_ID` / `_CLIENT_SECRET`               | the Keycloak client                           |
 
-`scripts/set-config.sh` renders `config/app.ini.template` into the
-`forgejo-config` ConfigMap: the template is committed, the rendered file (which
-carries the database password) is not.
+`scripts/set-config.sh` applies `scripts/render-config.sh`, which renders
+`config/app.ini.template` into the `forgejo-config` ConfigMap: the template is
+committed, the rendered file (which carries the database password) is not.
+
+## Mail
+
+Forgejo can send notification mail, and under `local` every message it sends is
+caught by Mailpit instead of being delivered. `config/mailer.ini` holds that
+transport — `mailpit:1025`, no TLS, no credentials, subject prefix `[Kosmos]` —
+and `render-config.sh` appends it, with `ENABLE_NOTIFY_MAIL = true`, only when
+Mailpit runs in the environment (`src/scripts/mailpit-available.sh`, the apply
+loop's own rule). Anywhere else the rendered `app.ini` carries no `[mailer]` at
+all, so Forgejo has nowhere to send. Mailpit's policy admits the egress; the
+forge's own policy opens nothing else.
 
 ## Storage
 

@@ -10,9 +10,22 @@ Image: `axllent/mailpit:v1.33.1` (MIT)
 
 ## What it is for
 
-Every outgoing message the platform would send — Nextcloud share notices, Forgejo
-notifications, password resets — lands here instead of a real inbox. Nothing is
+Every outgoing message the platform would send — Forgejo notifications,
+Keycloak password resets — lands here instead of a real inbox. Nothing is
 delivered to the outside world.
+
+## Who sends to it
+
+| App      | Transport                                   | Rendered in                   |
+| -------- | ------------------------------------------- | ----------------------------- |
+| Keycloak | realm `smtpServer` → `mailpit:1025`, no TLS | `scripts/realm-attributes.sh` |
+| Forgejo  | `[mailer]` → `mailpit:1025`, no TLS or auth | `config/mailer.ini`           |
+
+Both render the transport only where this app runs, through the same
+`src/scripts/mailpit-available.sh` rule the apply loop uses; outside `local`
+there is no transport at all, so nothing can leave the machine. The relay and
+forward options stay off for the same reason — they would turn the dev inbox
+into a path that really delivers.
 
 ## Branding
 

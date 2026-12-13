@@ -38,6 +38,22 @@ if ! grep -Fq 'number: 8025' "$INGRESS"; then
   fail "ingress must target the web UI port"
 fi
 
+echo "      - checking the one branding lever is in use"
+# Mailpit embeds its UI and offers no theme, stylesheet or logo override, so the
+# label is the only thing that makes this inbox recognisably Kosmos's.
+if ! grep -Fq 'name: MP_LABEL' "$WORKLOAD" || ! grep -Fq 'value: Kosmos dev mail' "$WORKLOAD"; then
+  fail "the label is Mailpit's only branding lever; it must stay set"
+fi
+
+echo "      - checking nothing is forwarded to a real inbox"
+# Mailpit can relay and forward; either turns the dev inbox into a path that
+# really delivers the mail this cluster is meant to swallow.
+for var in MP_SMTP_RELAY_ALL MP_SMTP_RELAY_MATCHING MP_SMTP_FORWARD_CONFIG; do
+  if grep -Fq "$var" "$WORKLOAD"; then
+    fail "$var would deliver development mail to a real address"
+  fi
+done
+
 echo "      - checking the network policy"
 if ! grep -Fq 'port: 1025' "$POLICY"; then
   fail "the policy must admit SMTP"
@@ -47,22 +63,50 @@ if ! grep -Fq 'port: 8025' "$POLICY"; then
 fi
 
 echo "      - checking the sender can reach the mail server"
-# Keycloak's own egress policy admits PostgreSQL and DNS only, so a realm pointed
-# at this server needs an allowance here: without it the reset mail is silently
-# dropped and the login page still promises it.
-if ! grep -Fq 'mailpit-allow-keycloak-smtp-egress' "$POLICY"; then
-  fail "the policy must let keycloak reach the mail server"
+# Both senders' own egress policies admit only their dependencies, so a realm or
+# a mailer pointed at this server needs an allowance here: without it the message
+# is silently dropped and the app still promises it was sent.
+for sender in keycloak forgejo; do
+  name="mailpit-allow-${sender}-smtp-egress"
+  if ! grep -Fq "$name" "$POLICY"; then
+    fail "the policy must let $sender reach the mail server"
+  fi
+  allowance="$(awk -v name="$name" '$0 ~ "name: " name "$" {inside=1} inside && /^---/ {inside=0} inside' "$POLICY")"
+  if ! printf '%s' "$allowance" | grep -Fq "app.kubernetes.io/name: $sender"; then
+    fail "$name must select the $sender pods"
+  fi
+  # The target is what makes the edge real; the policy's own labels carry
+  # mailpit's name too, so only the nested selector's indentation proves it.
+  if ! printf '%s' "$allowance" | awk '/^  egress:/ { inside = 1 } inside' |
+    grep -Eq '^ {12,}app\.kubernetes\.io/name: mailpit$'; then
+    fail "$name must send its egress to the mailpit pods"
+  fi
+  if ! printf '%s' "$allowance" | grep -Fq 'port: 1025'; then
+    fail "$name must open the SMTP port"
+  fi
+  if ! printf '%s' "$allowance" | grep -Fq 'policyTypes' \
+    || ! printf '%s' "$allowance" | grep -Fq 'Egress'; then
+    fail "$name must be an egress policy"
+  fi
+done
+
+echo "      - checking a parked mail server takes the transports with it"
+# Exercised on a stand-in tree: touching the real marker would park the
+# developer's inbox, and the suite must be safe to interrupt.
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+repo_root="$PWD"
+mkdir -p "$probe/src/apps/mailpit"
+printf 'local\n' >"$probe/src/apps/mailpit/ENVIRONMENTS"
+probe_available() {
+  (cd "$probe" && KOSMOS_ENV=local bash -c '. "$1"; mailpit_available' _ "$repo_root/src/scripts/mailpit-available.sh")
+}
+if ! probe_available; then
+  fail "an inbox the environment declares must report a transport"
 fi
-keycloak_egress="$(awk '/mailpit-allow-keycloak-smtp-egress/,/^---/' "$POLICY")"
-if ! printf '%s' "$keycloak_egress" | grep -Fq 'app.kubernetes.io/name: keycloak'; then
-  fail "the allowance must select the keycloak pods"
-fi
-if ! printf '%s' "$keycloak_egress" | grep -Fq 'port: 1025'; then
-  fail "the allowance must open the SMTP port"
-fi
-if ! printf '%s' "$keycloak_egress" | grep -Fq 'policyTypes' \
-  || ! printf '%s' "$keycloak_egress" | grep -Fq 'Egress'; then
-  fail "the allowance must be an egress policy"
+: >"$probe/src/apps/mailpit/DISABLED"
+if probe_available; then
+  fail "a DISABLED inbox must report no transport"
 fi
 
 echo "    - mailpit manifests are valid"

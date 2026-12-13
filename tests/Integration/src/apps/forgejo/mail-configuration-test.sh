@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  echo "FORGEJO MAIL TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating forgejo's mail transport"
+
+TEMPLATE="src/apps/forgejo/config/app.ini.template"
+RENDER="src/apps/forgejo/scripts/render-config.sh"
+
+[ -f "$TEMPLATE" ] || fail "Missing config template: $TEMPLATE"
+[ -f "$RENDER" ] || fail "Missing renderer: $RENDER"
+
+echo "      - checking the committed template carries no transport"
+# A committed transport would point a deployment at a host it does not have, so
+# the mailer is decided per environment exactly like the realm's.
+if grep -Eq '^\[mailer\]' "$TEMPLATE"; then
+  fail "the template must not carry a [mailer] section"
+fi
+if ! grep -Fq '__NOTIFY_MAIL_SETTING__' "$TEMPLATE"; then
+  fail "the template must leave notification mail to the environment"
+fi
+
+render_for() { # <env> <out>
+  (cd "$probe" && env \
+    KOSMOS_ENV="$1" \
+    FORGEJO_POSTGRESQL_DATABASE=forgejo \
+    FORGEJO_POSTGRESQL_USERNAME=forgejo \
+    FORGEJO_POSTGRESQL_PASSWORD=db-secret \
+    FORGEJO_SECRET_KEY=instance-secret \
+    FORGEJO_INTERNAL_TOKEN=internal-token \
+    FORGEJO_JWT_SECRET=jwt-secret \
+    FORGEJO_LFS_JWT_SECRET=lfs-jwt-secret \
+    bash src/apps/forgejo/scripts/render-config.sh "$2")
+}
+
+# The renders run on a stand-in tree built from these files, so a parked inbox
+# in the real checkout cannot fail a test about a configuration valid there.
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+mkdir -p "$probe/src/apps/forgejo/config" "$probe/src/apps/forgejo/scripts" \
+  "$probe/src/apps/mailpit" "$probe/src/scripts"
+cp src/apps/forgejo/config/app.ini.template src/apps/forgejo/config/mailer.ini \
+  "$probe/src/apps/forgejo/config/"
+cp src/apps/forgejo/scripts/render-config.sh "$probe/src/apps/forgejo/scripts/"
+cp src/scripts/mailpit-available.sh "$probe/src/scripts/"
+printf 'local\n' >"$probe/src/apps/mailpit/ENVIRONMENTS"
+
+local_ini="$(mktemp)"
+staging_ini="$(mktemp)"
+prod_ini="$(mktemp)"
+parked_ini="$(mktemp)"
+trap 'rm -rf "$probe"; rm -f "$local_ini" "$staging_ini" "$prod_ini" "$parked_ini"' EXIT
+
+render_for local "$local_ini" || fail "app.ini does not render for local"
+render_for staging "$staging_ini" || fail "app.ini does not render for staging"
+render_for prod "$prod_ini" || fail "app.ini does not render for prod"
+
+mailer_section() { # <file>
+  awk '/^\[mailer\]/{found=1} found' "$1"
+}
+
+echo "      - checking local mail goes to the dev inbox"
+[ -n "$(mailer_section "$local_ini")" ] || fail "the local app.ini must carry a mailer"
+for setting in \
+  'ENABLED = true' \
+  'PROTOCOL = smtp' \
+  'SMTP_ADDR = mailpit' \
+  'SMTP_PORT = 1025' \
+  'FROM = no-reply@kosmos.local'; do
+  mailer_section "$local_ini" | grep -Fq "$setting" || fail "the local mailer must set: $setting"
+done
+if ! grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$local_ini"; then
+  fail "notifications must be mailed under local, or the inbox only ever sees the provider's mail"
+fi
+# Mailpit takes plain SMTP without credentials; a TLS or auth setting here is a
+# transport that would fail against it.
+if mailer_section "$local_ini" | grep -Eq '^(USER|PASSWD|SEND_AS_PLAIN_TEXT) '; then
+  fail "the dev mailer must not authenticate"
+fi
+
+echo "      - checking no shared environment sends mail"
+for env in staging prod; do
+  case "$env" in
+    staging) realm="$staging_ini" ;;
+    prod) realm="$prod_ini" ;;
+  esac
+  [ -z "$(mailer_section "$realm")" ] || fail "$env must carry no mailer: there is no mail server to catch it"
+  if grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$realm"; then
+    fail "$env must not ask for notification mail without a transport"
+  fi
+done
+
+echo "      - checking a parked inbox renders no transport"
+: >"$probe/src/apps/mailpit/DISABLED"
+render_for local "$parked_ini" || fail "app.ini does not render with the inbox parked"
+[ -z "$(mailer_section "$parked_ini")" ] || fail "a parked inbox must not be mailed"
+if grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$parked_ini"; then
+  fail "a parked inbox must not ask for notification mail"
+fi
+rm -f "$probe/src/apps/mailpit/DISABLED"
+
+echo "      - checking no mail host other than the dev inbox is named"
+for file in "$local_ini" "$staging_ini" "$prod_ini"; do
+  for host in $(grep -rhoE 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' "$file" | sed -E 's/.*=[[:space:]]*//'); do
+    [ "$host" = "mailpit" ] || fail "a rendered transport points at $host, not mailpit"
+  done
+done
+
+echo "    - forgejo mail transport is valid"

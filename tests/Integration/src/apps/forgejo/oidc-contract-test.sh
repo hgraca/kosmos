@@ -10,7 +10,7 @@ fail() {
 echo "    - validating forgejo OIDC contract"
 
 bootstrap="src/apps/forgejo/scripts/register-oidc.sh"
-render="src/apps/forgejo/scripts/set-config.sh"
+render="src/apps/forgejo/scripts/render-config.sh"
 template="src/apps/forgejo/config/app.ini.template"
 
 echo "      - checking Keycloak is the only authentication source"
@@ -87,11 +87,18 @@ if ! grep -Fq '__INTERNAL_TOKEN__' "$template"; then
 fi
 
 echo "      - checking the render substitutes every placeholder"
-for placeholder in __DB_NAME__ __DB_USER__ __DB_PASSWORD__ __SECRET_KEY__ __INTERNAL_TOKEN__ __JWT_SECRET__ __LFS_JWT_SECRET__; do
+# Derived from the template, so a placeholder added later is covered without
+# anyone remembering to extend a list here.
+placeholders="$(grep -o '__[A-Z_]*__' "$template" | sort -u)"
+[ -n "$placeholders" ] || fail "the template carries no placeholders: the scan is broken"
+for placeholder in $placeholders; do
   if ! grep -Fq "$placeholder" "$render"; then
-    fail "set-config.sh does not substitute $placeholder"
+    fail "render-config.sh does not substitute $placeholder"
   fi
 done
+if ! grep -Fq 'render-config.sh' "src/apps/forgejo/scripts/set-config.sh"; then
+  fail "set-config.sh must render through render-config.sh"
+fi
 
 echo "    - forgejo OIDC contract is valid"
 
