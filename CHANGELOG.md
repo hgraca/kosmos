@@ -2,6 +2,13 @@
 
 ## 2026-12-13
 
+### A backup is no longer an outage
+
+- The drive was scaled to zero for its own backup, so every backup took it down — and on a cluster that runs a locally-built image, a stopped pod can lose that image to the node's garbage collector and come back to `ImagePullBackOff`. It is now quiesced in maintenance mode and copied from inside the running pod; a restore extracts the same way, ends the drive's database connections for the dump instead of its pod, recreates the pod so its opcache and mounts are the restored ones, and leaves maintenance mode last. `config/` is overwritten rather than emptied, because the chart mounts files inside it.
+- The posture probe now says when it never started — an evicted probe image, an unfinished pod — instead of reporting it as a port that refused. Retrying costs one round and only for a pull failure.
+- `make qa` names each shared app the branch changed and says its version is not what answers: sharing is right for a fixed hostname or a cluster-scoped volume, but it means a change to that app is QA'd against the main instance.
+- A new account finds `Welcome.md` in its drive rather than Nextcloud's own welcome files, and the signup spec proves it end to end.
+
 ### Nextcloud joins the platform
 
 - The drive, the calendar and the contacts answer on `cloud.kosmos.local`, signed in through Keycloak and drawn from the design system. The realm declares a confidential `nextcloud` client, `user_oidc` carries the sign-in, and the local password form is switched off — Keycloak is the only door, with `?direct=1` left as the way in when the provider is unreachable.
