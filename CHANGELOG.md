@@ -2,6 +2,10 @@
 
 ## 2026-12-13
 
+### Mailpit keeps its own look
+
+- The pinned `axllent/mailpit:v1.33.1` embeds its UI in the binary and offers no theme, stylesheet or logo override — `--label` is the only branding flag. A custom image and a rewriting proxy were considered and rejected for a developer-only surface; the decision and its reasoning are in `src/apps/mailpit/README.md`, and the manifest test keeps the label asserted.
+
 ### The CMS preview reads like the site
 
 - Decap's preview pane rendered an entry in Decap's own typography, so the editor never showed what a visitor would see. The admin page is now built by Astro — `src/pages/admin/index.astro` instead of a file in `public/` — and hands the site's own stylesheet to the editor as its preview style: the same typeface, scale, spacing and layout, and the design system's default palette (following the operating system's mode), because a preview frame names no variant of its own.

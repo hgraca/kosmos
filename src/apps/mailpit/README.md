@@ -14,6 +14,20 @@ Every outgoing message the platform would send — Nextcloud share notices, Forg
 notifications, password resets — lands here instead of a real inbox. Nothing is
 delivered to the outside world.
 
+## Branding
+
+The dev inbox keeps its own look. The pinned image is one Go binary with the UI,
+its stylesheet and its icon embedded, and `--help` offers a single branding
+flag: `--label`, the instance name the UI displays (`MP_LABEL`, here **Kosmos dev
+mail**). There is no theme, stylesheet, logo or asset path to override, and the
+compiled stylesheet exposes no server-side variable layer.
+
+Two routes could get around that, and both are rejected: a custom image built
+from upstream source — a fork of a developer-only tool, rebuilt at every upgrade
+— and a rewriting proxy in front of the UI — an extra component in front of a
+local-only inbox, reading upstream's HTML structure, which upstream never
+promised to keep. The label is the ceiling, and it is in use.
+
 ## Endpoints
 
 | Port   | Purpose                                  |
