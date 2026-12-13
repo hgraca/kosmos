@@ -31,12 +31,8 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-admins"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-admins"],
+      "realmRoles": ["default-roles-kosmos"]
     },
     {
       "username": "__USER_USERNAME__",
@@ -52,12 +48,8 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-users"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-users"],
+      "realmRoles": ["default-roles-kosmos"]
     },
     {
       "username": "__USER2_USERNAME__",
@@ -73,25 +65,38 @@
           "temporary": false
         }
       ],
-      "groups": [
-        "/kosmos-users"
-      ],
-      "realmRoles": [
-        "default-roles-kosmos"
-      ]
+      "groups": ["/kosmos-users"],
+      "realmRoles": ["default-roles-kosmos"]
     },
     {
       "username": "service-account-sites-sessions",
       "enabled": true,
       "serviceAccountClientId": "sites-sessions",
       "clientRoles": {
-        "realm-management": [
-          "manage-users"
-        ]
+        "realm-management": ["manage-users"]
       }
     }
   ],
   "clients": [
+    {
+      "clientId": "nextcloud",
+      "name": "Nextcloud",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "__NEXTCLOUD_OIDC_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://cloud.kosmos.local/apps/user_oidc/code",
+        "https://cloud.kosmos.local/index.php/apps/user_oidc/code"
+      ],
+      "webOrigins": ["https://cloud.kosmos.local"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": ["profile", "email", "groups"]
+    },
     {
       "clientId": "forgejo",
       "name": "Forgejo",
@@ -101,20 +106,12 @@
       "secret": "__FORGEJO_OIDC_CLIENT_SECRET__",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": [
-        "https://git.kosmos.local/user/oauth2/*"
-      ],
-      "webOrigins": [
-        "https://git.kosmos.local"
-      ],
+      "redirectUris": ["https://git.kosmos.local/user/oauth2/*"],
+      "webOrigins": ["https://git.kosmos.local"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
-      "defaultClientScopes": [
-        "profile",
-        "email",
-        "groups"
-      ]
+      "defaultClientScopes": ["profile", "email", "groups"]
     },
     {
       "clientId": "oauth2-proxy",
@@ -133,12 +130,7 @@
         "https://garage.kosmos.local",
         "https://traefik.kosmos.local"
       ],
-      "defaultClientScopes": [
-        "profile",
-        "email",
-        "groups",
-        "roles"
-      ],
+      "defaultClientScopes": ["profile", "email", "groups", "roles"],
       "protocolMappers": [
         {
           "name": "audience",
@@ -170,20 +162,13 @@
         "https://kosmos.local/login/callback",
         "https://www.kosmos.local/login/callback"
       ],
-      "webOrigins": [
-        "https://kosmos.local",
-        "https://www.kosmos.local"
-      ],
+      "webOrigins": ["https://kosmos.local", "https://www.kosmos.local"],
       "attributes": {
         "post.logout.redirect.uris": "https://kosmos.local/##https://www.kosmos.local/",
         "backchannel.logout.url": "https://kosmos.local/admin/auth/backchannel",
         "backchannel.logout.session.required": "true"
       },
-      "defaultClientScopes": [
-        "profile",
-        "email",
-        "groups"
-      ]
+      "defaultClientScopes": ["profile", "email", "groups"]
     },
     {
       "clientId": "sites-sessions",
@@ -194,10 +179,7 @@
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "defaultClientScopes": [
-        "kc-admin-api",
-        "roles"
-      ]
+      "defaultClientScopes": ["kc-admin-api", "roles"]
     }
   ],
   "clientScopes": [

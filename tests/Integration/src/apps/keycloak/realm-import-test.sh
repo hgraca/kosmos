@@ -60,7 +60,7 @@ code="$(admin -o /dev/null -w '%{http_code}' -X POST "${ISSUER}/admin/realms" \
 [ "$code" = "201" ] || fail "importing the realm answered ${code}, not 201"
 
 echo "      - checking every client the platform signs in with arrived"
-for client in forgejo oauth2-proxy sites sites-sessions; do
+for client in forgejo oauth2-proxy sites sites-sessions nextcloud; do
   count="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=${client}" | jq 'length')"
   [ "$count" -eq 1 ] || fail "an imported realm must declare ${client}; found ${count}"
 done

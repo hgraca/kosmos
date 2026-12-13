@@ -20,7 +20,7 @@ for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL 
     KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_REALM_ADMIN_EMAIL KEYCLOAK_REALM_ADMIN_PASSWORD \
     KEYCLOAK_USER_USERNAME KEYCLOAK_USER_PASSWORD KEYCLOAK_USER_EMAIL \
     KEYCLOAK_USER2_USERNAME KEYCLOAK_USER2_PASSWORD KEYCLOAK_USER2_EMAIL \
-    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET; do
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
         exit 1
@@ -60,6 +60,7 @@ jq \
     --arg user2_email "$KEYCLOAK_USER2_EMAIL" \
     --arg forgejo_secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --arg oauth2_secret "$OAUTH2_PROXY_CLIENT_SECRET" \
+    --arg nextcloud_secret "$NEXTCLOUD_OIDC_CLIENT_SECRET" \
     --argjson brute "$REALM_BRUTE_FORCE" \
     --argjson reset "$REALM_RESET_PASSWORD" \
     --arg policy "$REALM_PASSWORD_POLICY" \
@@ -75,6 +76,7 @@ jq \
      | .users[2].email = $user2_email
      | (.clients[] | select(.clientId == "forgejo") | .secret) = $forgejo_secret
      | (.clients[] | select(.clientId == "oauth2-proxy") | .secret) = $oauth2_secret
+     | (.clients[] | select(.clientId == "nextcloud") | .secret) = $nextcloud_secret
      | .bruteForceProtected = $brute
      | .resetPasswordAllowed = $reset
      | (if $policy == "" then del(.passwordPolicy) else .passwordPolicy = $policy end)
