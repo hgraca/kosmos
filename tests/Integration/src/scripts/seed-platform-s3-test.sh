@@ -60,6 +60,19 @@ if ! grep -Fq 'https://s3.kosmos.local' src/scripts/show-credentials.sh; then
   fail "make creds must print the reachable S3 endpoint alongside each per-user key"
 fi
 
+echo "      - checking a bucket is never adopted for another account"
+# A bucket that already exists is granted on only when every key on it is this
+# user's; otherwise one account would be handed another member's bucket.
+if ! grep -Fq 'bucket_foreign_keys "${bucket}" "${key}"' "$SEED"; then
+  fail "Seed must verify a bucket's grants before granting on it"
+fi
+if ! grep -Fq 'refusing to give ${user} a bucket that is not theirs' "$SEED"; then
+  fail "Seed must fail loudly when a bucket carries another member's key"
+fi
+if ! grep -Fq 'garage json-api GetBucketInfo' "$SEED"; then
+  fail "Seed must read a bucket's grants from Garage's JSON API, not a human-formatted table"
+fi
+
 echo "      - checking every bucket earns the quota policy's default"
 QUOTAS="src/apps/garage/config/bucket-quotas.json"
 if [ ! -f "$QUOTAS" ]; then

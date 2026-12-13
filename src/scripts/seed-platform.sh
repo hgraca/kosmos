@@ -1097,4 +1097,48 @@ while IFS=$'\t' read -r user slug; do
         || fail "could not apply the quota policy to ${bucket}"
 done <<<"${slugs}"
 
+# --- 13. one scoped administration token for the storage service -------------
+#
+# The storage service creates buckets and keys on a member's behalf, so it needs
+# the administration API — but not the master token, which also administers the
+# cluster layout and every bucket. A scoped token names the endpoints it may call
+# and nothing more. Garage hashes it on creation and never shows it again, so the
+# Secret is the only copy: its presence is what makes this converge, and a token
+# that never reaches the Secret is deleted rather than left unusable.
+echo "==> Storage service administration token"
+
+storage_token_secret="garage-storage-token"
+storage_token_name="kosmos-storage"
+storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,RemoveBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey,DenyBucketKey"
+
+token_present="false"
+if garage admin-token list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${storage_token_name}"; then
+    token_present="true"
+fi
+
+if [ "${token_present}" = "true" ] && secret_exists_in_cluster "${storage_token_secret}"; then
+    echo "    current ${storage_token_name}"
+else
+    if [ "${token_present}" = "true" ]; then
+        garage admin-token delete --yes "${storage_token_name}" >/dev/null 2>&1 \
+            || fail "could not replace the orphaned ${storage_token_name} token"
+    fi
+    created="$(garage admin-token create --scope "${storage_token_scope}" "${storage_token_name}" 2>/dev/null)" \
+        || fail "could not create the scoped storage administration token"
+    # Garage prints the token as one indented line of <id>.<secret> before the
+    # token's own information block. The parts are bounded so a timestamp is not
+    # mistaken for one, and `-m1` stops at the first match: a `head` in the pipe
+    # would take SIGPIPE and the `pipefail` above would end the run.
+    storage_token="$(printf '%s\n' "${created}" \
+        | grep -m1 -oE '[0-9a-f]{16,}\.[A-Za-z0-9_-]{20,}' || true)"
+    if [ -z "${storage_token}" ]; then
+        fail "could not read the scoped storage administration token from Garage"
+    fi
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${storage_token_secret}" \
+        --from-literal=token="${storage_token}" \
+        --from-literal=scope="${storage_token_scope}" \
+        --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+    echo "    token   ${storage_token_name}"
+fi
+
 echo "==> Done"
