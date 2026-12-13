@@ -23,8 +23,12 @@ Two optional marker files decide where an app is applied:
 
 - `ENVIRONMENTS` — the environments it belongs to (`local staging`). `make apply`
   skips it anywhere else, which is how a development-only app never ships.
-- `DISABLED` — parks the app out of the default apply. `make apply APP=<app>`
-  still applies it.
+- `DISABLED` — parks the app out of every apply.
+
+Neither can be bypassed: `make apply APP=<app>` refuses an app the environment
+does not declare, so the files are the only way to change where it runs. The
+single-step targets (`make set-secrets APP=<app>`, `set-configs`, `seed`) are
+tools, not deployments, and still act on the app they are given.
 
 `tofu/` and `migration/` are empty placeholders from the compose era; no target
 reads them, so a new app does not need them.

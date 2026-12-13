@@ -2,10 +2,14 @@
 
 ## 2026-12-13
 
+### An explicit apply cannot bypass an app's declaration
+
+- `make apply APP=<app>` deployed an app even when its `DISABLED` marker or its `ENVIRONMENTS` file said this environment must not run it, so one command could hand a shared instance a development-only app. One guard target now reads the rule before anything is generated or applied — certificates and the shared cluster secret included — and names the file that decides it. The apply loop, the guard and the mail transports ask the same rule, `src/scripts/app-applies.sh`.
+
 ### Development mail is caught, never delivered
 
 - Forgejo now carries a `[mailer]` pointed at Mailpit under `local`, so its notification mail lands in the dev inbox instead of being silently dropped — and is never handed to a real address. It is rendered by `scripts/render-config.sh` from `config/mailer.ini` only where Mailpit runs; any other environment's `app.ini` carries no `[mailer]` at all.
-- One rule decides that for every app that can send: `src/scripts/mailpit-available.sh`, the rule the Keycloak realm already carried, now one file both source. Mailpit's policy admits Forgejo's egress beside Keycloak's, and its relay and forward options stay off.
+- One rule decides that for every app that can send: `src/scripts/app-applies.sh`, the rule the Keycloak realm already carried, now one file both source. Mailpit's policy admits Forgejo's egress beside Keycloak's, and its relay and forward options stay off.
 
 ### Mailpit keeps its own look
 

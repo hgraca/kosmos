@@ -17,8 +17,8 @@ KOSMOS_ENV="${KOSMOS_ENV:-local}"
 
 # The apply loop's own rule, so the realm cannot disagree with what is deployed;
 # the same helper decides Forgejo's mailer.
-# shellcheck source=src/scripts/mailpit-available.sh
-. src/scripts/mailpit-available.sh
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
 
 REALM_BRUTE_FORCE="true"
 

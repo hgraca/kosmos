@@ -37,8 +37,8 @@ if [ ! -f "$TEMPLATE" ]; then
     exit 1
 fi
 
-# shellcheck source=src/scripts/mailpit-available.sh
-. src/scripts/mailpit-available.sh
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
 
 # No transport where no mail server runs, so
 # a pod's message cannot reach a real inbox.

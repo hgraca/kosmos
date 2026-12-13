@@ -36,8 +36,11 @@ for env in staging prod dev; do
 done
 
 echo "      - checking the Makefile honours ENVIRONMENTS"
-if ! grep -Fq 'ENVIRONMENTS' Makefile; then
-  fail "the apply loop must skip an app whose ENVIRONMENTS does not name the environment"
+if ! grep -Fq 'app_applies' Makefile; then
+  fail "the apply loop must decide with the shared app_applies rule"
+fi
+if [ ! -f "src/scripts/app-applies.sh" ]; then
+  fail "the shared rule lives in src/scripts/app-applies.sh"
 fi
 if ! grep -Fq 'KOSMOS_ENV' Makefile; then
   fail "the Makefile must define KOSMOS_ENV"

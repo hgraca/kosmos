@@ -47,7 +47,7 @@ mkdir -p "$probe/src/apps/forgejo/config" "$probe/src/apps/forgejo/scripts" \
 cp src/apps/forgejo/config/app.ini.template src/apps/forgejo/config/mailer.ini \
   "$probe/src/apps/forgejo/config/"
 cp src/apps/forgejo/scripts/render-config.sh "$probe/src/apps/forgejo/scripts/"
-cp src/scripts/mailpit-available.sh "$probe/src/scripts/"
+cp src/scripts/app-applies.sh "$probe/src/scripts/"
 printf 'local\n' >"$probe/src/apps/mailpit/ENVIRONMENTS"
 
 local_ini="$(mktemp)"
