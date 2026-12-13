@@ -348,10 +348,10 @@ for app in "${apps[@]:-}"; do
     [ -n "$app" ] || continue
     [ "$app" = "_template" ] && continue
     [ -d "${WORKTREE}/src/apps/${app}/k8s" ] || continue
-    [ -f "${WORKTREE}/src/apps/${app}/DISABLED" ] && continue
-    if [ -f "${WORKTREE}/src/apps/${app}/ENVIRONMENTS" ] &&
-        ! grep -qw "${KOSMOS_ENV:-local}" "${WORKTREE}/src/apps/${app}/ENVIRONMENTS"; then
-        echo "==> ${app} does not run in ${KOSMOS_ENV:-local}: skipped"
+    # The branch's own rule, not a copy: a preview of a branch that changes what
+    # applies renders that branch's answer.
+    if ! (cd "$WORKTREE" && . src/scripts/app-applies.sh && app_applies "$app"); then
+        echo "==> ${app} is parked or not for ${KOSMOS_ENV:-local}: skipped"
         continue
     fi
     echo "==> applying ${app} to ${NAMESPACE}"
