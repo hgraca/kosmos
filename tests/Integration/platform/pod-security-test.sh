@@ -82,9 +82,17 @@ while IFS= read -r ref; do
   esac
 done <<<"$pulled"
 # A chart renders `<repository>:<tag>`, so the digest is folded into the tag and
-# asserted where it lives. Every chart that names an image is covered: the scan
-# above reads `image:` lines, and a HelmChart has none.
-for chart in src/apps/traefik/k8s/helmchart.yaml src/apps/valkey/k8s/helmchart.yaml; do
+# asserted where it lives. Every chart that names an image is covered except the
+# one parked app, whose exception is asserted beside its tag below.
+for chart in src/apps/*/k8s/helmchart*.yaml; do
+  [ -f "$chart" ] || continue
+  grep -Eq '^[[:space:]]+tag:' "$chart" || continue
+  # OpenBao is the documented exception; the note beside its tag is what keeps
+  # the skip from being silent, and the assertion below insists on the note.
+  case "$chart" in src/apps/openbao/*) continue ;; esac
+  # Our own images are built on the host and imported into the node; there is no
+  # registry digest for them, and the tag is the identity the build script owns.
+  if grep -Eq 'repository:[[:space:]]*(library/)?kosmos-' "$chart"; then continue; fi
   if ! grep -Eq 'tag:[[:space:]]*"?[^"]*@sha256:[0-9a-f]{64}"?' "$chart"; then
     fail "$(basename "$(dirname "$(dirname "$chart")")")'s chart must name a digest, or a repointed release slips in through it"
   fi

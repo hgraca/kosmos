@@ -3,6 +3,12 @@
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+# The per-app scripts read this to decide what an environment gets — Mailpit, a
+# template password, a break-glass fallback. A reset must never re-seed an app
+# as if it ran somewhere else, and a value given on the command line is not
+# exported by the shell.
+KOSMOS_ENV="${KOSMOS_ENV:-local}"
+export KOSMOS_ENV
 
 printf "\n==> Resetting all credentials\n"
 
@@ -38,8 +44,8 @@ done
 
 printf "\n--- Step 3: Restarting Valkey to pick up new ACL\n"
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart statefulset/valkey
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/valkey --timeout=120s
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart deployment/valkey
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status deployment/valkey --timeout=120s
 
 # ─── Step 4: Restart dependent app workloads to pick up new Valkey credentials ─
 

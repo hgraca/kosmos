@@ -147,10 +147,12 @@ up:
 	@printf "Cluster is up and all services are ready\n"
 
 # The apply loop is alphabetical, so keycloak would wait on a database that the
-# later postgresql pass creates: postgres goes first. The health gate at the top
-# of up ran before any app existed, so readiness is asserted again here.
+# later postgresql pass creates: postgres goes first, and valkey — the cache and
+# session store every other app reads — with it. The health gate at the top of up
+# ran before any app existed, so readiness is asserted again here.
 bootstrap:
 	$(MAKE) apply APP=postgresql
+	$(MAKE) apply APP=valkey
 	$(MAKE) apply
 	$(MAKE) seed
 	$(MAKE) wait-ready

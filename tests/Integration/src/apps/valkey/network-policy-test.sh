@@ -10,41 +10,40 @@ fail() {
 echo "    - validating valkey network policy"
 
 NETWORK_POLICY="src/apps/valkey/k8s/network-policy.yaml"
-
-# ─── Test 1: network-policy.yaml exists ─────────────────────────────────────
-
-echo "      - checking network-policy.yaml exists"
+WORKLOAD="src/apps/valkey/k8s/valkey.yaml"
 
 if [ ! -f "$NETWORK_POLICY" ]; then
   fail "Valkey network policy manifest not found: $NETWORK_POLICY"
 fi
 
-# ─── Test 2: file contains NetworkPolicy kind ────────────────────────────────
+echo "      - checking the default deny covers ingress and egress"
+grep -Eq 'kind:[[:space:]]*NetworkPolicy([[:space:]]|$)' "$NETWORK_POLICY" ||
+  fail "manifest must declare NetworkPolicy resources"
+grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*valkey([[:space:]]|$)' "$NETWORK_POLICY" ||
+  fail "policies must select the valkey pods"
+grep -Eq '^[[:space:]]*-[[:space:]]*Ingress([[:space:]]|$)' "$NETWORK_POLICY" ||
+  fail "the default deny must include Ingress"
+grep -Eq '^[[:space:]]*-[[:space:]]*Egress([[:space:]]|$)' "$NETWORK_POLICY" ||
+  fail "the default deny must include Egress"
 
-echo "      - checking file contains kind: NetworkPolicy"
+echo "      - checking exactly one consumer is admitted"
+if ! grep -Fq 'app.kubernetes.io/name: nextcloud' "$NETWORK_POLICY"; then
+  fail "Nextcloud is the consumer; its pods must be admitted"
+fi
+grep -Eq 'port: 6379' "$NETWORK_POLICY" || fail "the allow rule must open 6379, not every port"
 
-if ! grep -Eq 'kind:[[:space:]]*NetworkPolicy([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy manifest does not contain 'kind: NetworkPolicy'"
+# A policy without a podSelector in a `from` would admit every namespace, which
+# is the unused-door failure this project treats as a defect rather than a
+# shortcut.
+if grep -Eq 'namespaceSelector:' "$NETWORK_POLICY"; then
+  fail "consumers are admitted by pod, not by namespace"
 fi
 
-# ─── Test 3: default deny with both Ingress and Egress policyTypes ───────────
+echo "      - checking the workload declares the port the policy opens"
+grep -Fq 'port: 6379' "$WORKLOAD" || fail "the workload must expose 6379"
 
-echo "      - checking default deny policy exists for valkey pods"
-
-if ! grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*valkey([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "NetworkPolicy must target valkey pods via app.kubernetes.io/name: valkey"
-fi
-
-echo "      - checking default deny policy includes Ingress policyType"
-
-if ! grep -Eq '^[[:space:]]*-[[:space:]]*Ingress([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "Default deny NetworkPolicy is missing Ingress policyType — both Ingress and Egress must be denied by default"
-fi
-
-echo "      - checking default deny policy includes Egress policyType"
-
-if ! grep -Eq '^[[:space:]]*-[[:space:]]*Egress([[:space:]]|$)' "$NETWORK_POLICY"; then
-  fail "Default deny NetworkPolicy is missing Egress policyType — both Ingress and Egress must be denied by default"
-fi
+echo "      - checking the ACL admits the key prefix a session handler writes"
+grep -Fq '_VALKEY_KEY_PATTERNS' src/apps/valkey/scripts/set-secrets.sh ||
+  fail "the ACL generator must support extra key patterns a consumer cannot rename"
 
 echo "    - valkey network-policy.yaml configuration is valid"
