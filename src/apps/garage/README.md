@@ -6,11 +6,11 @@ Image: `dxflrs/garage:v2.5.0` (AGPL-3.0)
 
 ## Endpoints
 
-| What | Where |
-| --- | --- |
-| S3 API (users) | `https://s3.kosmos.local`, region `garage`, path-style |
-| Admin API (in-cluster) | `http://garage:3903` |
-| Console | `https://garage.kosmos.local` (SSO, `kosmos-admins` only) |
+| What                   | Where                                                     |
+| ---------------------- | --------------------------------------------------------- |
+| S3 API (users)         | `https://s3.kosmos.local`, region `garage`, path-style    |
+| Admin API (in-cluster) | `http://garage:3903`                                      |
+| Console                | `https://garage.kosmos.local` (SSO, `kosmos-admins` only) |
 
 ## Per-user access
 
@@ -27,3 +27,47 @@ aws --endpoint-url https://s3.kosmos.local --region garage s3 ls
 
 The console keeps using the admin token, so it sees every bucket — it is a
 platform-operator tool, not a per-user interface.
+
+## What a member owns
+
+A member manages their own storage from `/account` on the portal, which asks the
+storage service (`sites-storage`, see `src/apps/sites/README.md`); the key is
+minted there and never by the portal. Three rules hold that surface together:
+
+- **A bucket per scope.** Garage implements neither S3 ACLs nor bucket policies —
+  access is per-key-per-bucket — so isolation is a bucket of its own, never a
+  prefix inside a shared one. A credential is granted on exactly one bucket, with
+  read and write chosen separately, and may carry an expiry.
+- **Two names.** The global name is `user-<slug>--<label>`, which is what makes
+  ownership and uniqueness legible across a single flat namespace; the label is
+  also a **local alias** on the credential, so the member's client addresses
+  `s3.kosmos.local/<label>`. Garage resolves a local alias for the requesting key.
+- **The separator is the safety, not decoration.** A slug can never contain `--`
+  (the seeder collapses every run of separators to one dash) and a label may not,
+  so `user-<slug>--<label>` cannot equal any `user-<slug2>`. Without it, `ann`
+  naming a bucket `bob` would create `user-ann-bob` — the default bucket of an
+  account that may sign up tomorrow, which the seed would then grant that account.
+- **Never adopt.** A name that already exists is refused, the seed verifies that
+  every key already granted on a bucket is the user's own before granting on it,
+  and ownership is decided by the member's key holding a grant — not by the name.
+
+## Quotas
+
+`config/bucket-quotas.json` holds the default every bucket gets — 100 MiB, no
+object ceiling — published as the `garage-bucket-quotas` ConfigMap. The seed
+applies it to each user's bucket on every run; the storage service applies it when
+a member creates one. `byAccountType` is reserved for the per-account-type
+overrides that come with account types; nothing reads it yet.
+
+The quota is **per bucket**, so it does not bound a member: the storage service
+caps an account at 20 buckets and a bucket at 8 credentials, and that cap is what
+actually bounds usage today.
+
+## The storage service's own credential
+
+The service administers buckets and keys, so `make seed` issues it a Garage
+administration token scoped to the endpoints it calls and nothing else — never the
+master `admin_token`, which also administers the cluster layout and every bucket.
+The token is stored in the Secret `garage-storage-token`. Garage shows it once and
+keeps only a hash, so the Secret is the single copy: a token that never reached it
+is deleted and reissued on the next seed.
