@@ -2,6 +2,14 @@
 
 ## 2026-12-13
 
+### Nextcloud joins the platform
+
+- The drive, the calendar and the contacts answer on `cloud.kosmos.local`, signed in through Keycloak and drawn from the design system. The realm declares a confidential `nextcloud` client, `user_oidc` carries the sign-in, and the local password form is switched off — Keycloak is the only door, with `?direct=1` left as the way in when the provider is unreachable.
+- The realm import only fires for a realm that does not exist yet, so a client added to the template never reached a live one; deleting the realm or clicking the client together were the only routes. `src/apps/keycloak/scripts/provision-client.sh` now creates or updates a declared client from the rendered realm, and the nextcloud app calls it on every apply.
+- `kosmos_theme`, a small Nextcloud app, loads the generated token sheet and the shared `kosmos-theme` cookie reader and repoints Nextcloud's own `--color-…` variables at the semantic tokens, so the drive follows the variant a visitor chose on the site. Nextcloud builds its overlays from channel triplets, which an oklch token cannot express, so `app/tools/rgb-vars.mjs` computes them from the generated sheet.
+- Sessions and the file lock live in Valkey, which is what lets the drive run more than one pod. The session ini is the image's to write — its entrypoint generates it at every start from `REDIS_HOST*`, locking settings included — so the module writes only a `before-starting` hook that re-copies the theme app out of the image, which the entrypoint otherwise syncs on install or upgrade alone.
+- Valkey itself is now raw manifests — the Bitnami chart answers 403 for every user agent — and it admits one consumer, on 6379, with the ACL extended to the `PHPREDIS_SESSION:` prefix phpredis writes and cannot rename. It is no longer parked.
+
 ### An explicit apply cannot bypass an app's declaration
 
 - `make apply APP=<app>` deployed an app even when its `DISABLED` marker or its `ENVIRONMENTS` file said this environment must not run it, so one command could hand a shared instance a development-only app. One guard target now reads the rule before anything is generated or applied — certificates and the shared cluster secret included — and names the file that decides it. The apply loop, the guard and the mail transports ask the same rule, `src/scripts/app-applies.sh`.

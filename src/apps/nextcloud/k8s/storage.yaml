@@ -1,0 +1,34 @@
+# One volume for the whole instance: /var/www/html and the data directory are
+# subPaths of it, which is how the chart expects to be given storage.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nextcloud-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: nextcloud
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "${KOSMOS_PROJECT_ROOT}/storage/nextcloud"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nextcloud-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: nextcloud
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi

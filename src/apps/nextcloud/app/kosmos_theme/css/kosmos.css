@@ -1,0 +1,110 @@
+/*
+ * Draws Nextcloud's own chrome from the Kosmos tokens.
+ *
+ * Nextcloud 28+ paints from CSS custom properties — the theming app declares
+ * them, and every component reads them through `var(--color-…)`. So the whole
+ * instance is repainted by pointing those names at the semantic tokens: one
+ * mapping, not a stylesheet per screen. Every value below comes from the token
+ * sheet next to this file; no colour is written out here.
+ *
+ * The triplets (`--color-…-rgb`) are generated from the same tokens, because
+ * Nextcloud builds its translucent overlays with `rgba(var(--x-rgb), 0.8)`.
+ *
+ * The attribute the cookie reader sets is in the selector too, so these rules
+ * outrank the theming app's own `:root` block whatever order the stylesheets land
+ * in — and the plain `:root` carries the default variant for the first paint,
+ * before the deferred reader has run.
+ */
+
+:root,
+:root[data-kosmos] {
+  /* Surfaces */
+  --color-main-background: var(--background);
+  --color-main-background-rgb: var(--background-rgb);
+  --color-main-background-translucent: color-mix(in srgb, var(--background) 97%, transparent);
+  --color-main-background-blur: color-mix(in srgb, var(--background) 85%, transparent);
+  --color-background-hover: var(--surface);
+  --color-background-dark: var(--surface);
+  --color-background-darker: var(--surface-raised);
+  --color-background-plain: var(--background);
+  --color-background-plain-text: var(--foreground);
+
+  /* Text */
+  --color-main-text: var(--foreground);
+  --color-main-text-rgb: var(--foreground-rgb);
+  --color-text-maxcontrast: var(--foreground-muted);
+  --color-text-light: var(--foreground-muted);
+  --color-text-lighter: var(--foreground-muted);
+  --color-text-maxcontrast-rgb: var(--foreground-muted-rgb);
+
+  /* Lines and controls */
+  --color-border: var(--border);
+  --color-border-dark: var(--border-strong);
+  --color-border-maxcontrast: var(--foreground-muted);
+  --color-border-rgb: var(--border-rgb);
+  --color-element: var(--border-strong);
+  --color-element-background: var(--surface);
+  --color-element-light: var(--border);
+  --color-element-dark: var(--foreground-muted);
+  --color-input: var(--input);
+  --color-input-border: var(--border-strong);
+
+  /* The accent: buttons, checkboxes, folder icons */
+  --color-primary: var(--primary);
+  --color-primary-default: var(--primary);
+  --color-primary-element: var(--primary);
+  --color-primary-element-rgb: var(--primary-rgb);
+  --color-primary-element-text: var(--primary-foreground);
+  --color-primary-element-text-rgb: var(--primary-foreground-rgb);
+  --color-primary-element-light: var(--primary-muted);
+  --color-primary-element-light-rgb: var(--primary-muted-rgb);
+  --color-primary-element-hover: color-mix(in srgb, var(--primary) 80%, var(--background));
+  --color-primary-text: var(--primary-foreground);
+  --color-primary-hover: color-mix(in srgb, var(--primary) 80%, var(--background));
+  --color-primary-light: var(--primary-muted);
+  --color-primary-light-text: var(--primary);
+  --color-primary-light-hover: color-mix(in srgb, var(--primary-muted) 80%, var(--foreground));
+
+  /* Status */
+  --color-error: var(--danger);
+  --color-error-rgb: var(--danger-rgb);
+  --color-error-text: var(--danger);
+  --color-error-hover: color-mix(in srgb, var(--danger) 80%, var(--background));
+  --color-warning: var(--warning);
+  --color-warning-rgb: var(--warning-rgb);
+  --color-warning-text: var(--warning);
+  --color-warning-hover: color-mix(in srgb, var(--warning) 80%, var(--background));
+  --color-success: var(--success);
+  --color-success-rgb: var(--success-rgb);
+  --color-success-text: var(--success);
+  --color-success-hover: color-mix(in srgb, var(--success) 80%, var(--background));
+
+  /* Shape, shadow, focus */
+  --border-radius: var(--radius-md);
+  --border-radius-large: var(--radius-lg);
+  --border-radius-pill: var(--radius-full);
+  --border-radius-element: var(--radius-md);
+  --color-box-shadow: color-mix(in srgb, var(--foreground) 20%, transparent);
+  --color-box-shadow-rgb: var(--foreground-rgb);
+  --color-focus-ring: var(--ring);
+  --color-ring: var(--ring);
+
+  /* Scrollbars and loading spinners */
+  --color-scrollbar: var(--border);
+  --color-scrollbar-hover: var(--border-strong);
+  --color-loading-light: var(--border);
+  --color-loading-dark: var(--border-strong);
+}
+
+/*
+ * Nextcloud's typography is its own scale; the family is what a reader notices,
+ * so the platform's is applied and nothing else is touched.
+ */
+:root[data-kosmos],
+body,
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-sans);
+}

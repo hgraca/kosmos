@@ -1,0 +1,150 @@
+# Nextcloud
+
+The platform's drive, calendar and contacts: one sign-in through Keycloak, the
+platform's hostname, and the platform's design tokens.
+
+    https://cloud.kosmos.local
+
+## How it is deployed
+
+A `HelmChart` on the upstream `nextcloud` chart, configured to reuse what is
+already running rather than deploy its own stack:
+
+| Setting                      | Value                                     | Why                                                          |
+| ---------------------------- | ----------------------------------------- | ------------------------------------------------------------ |
+| `internalDatabase`           | disabled                                  | the shared PostgreSQL instance                                |
+| `externalDatabase`           | `postgresql`, `nextcloud-db-credentials`  | one database + role per consumer                              |
+| `mariadb`, `redis` subcharts | disabled                                  | nothing is deployed twice                                     |
+| `redis` (cache)              | the Valkey app                            | distributed cache, transactional locking and PHP sessions      |
+| `ingress`                    | disabled                                  | `k8s/ingress.yaml` carries Traefik and the security headers   |
+| `persistence`                | `existingClaim: nextcloud-data-pvc`       | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud`   |
+| `image`                      | `library/kosmos-nextcloud:35-apache`      | built by `scripts/build-image.sh`                             |
+| `cronjob`                    | sidecar                                   | background jobs, without a second PVC mount                   |
+
+`k8s/helmchart.yaml` is applied **as-is** — the Makefile does not run `envsubst`
+over chart files — so no value in it may carry a `${…}` placeholder.
+
+## The image
+
+`nextcloud:35-apache` plus the two things the release does not ship:
+
+- **`user_oidc`** v8.13.0, from its pinned release tarball. It is an app-store
+  app; installing it at run time would reach `apps.nextcloud.com` from a
+  sovereignty-first platform, which is the same objection that keeps Decap's
+  bundle off an unpkg CDN.
+- **`kosmos_theme`**, the app in `app/kosmos_theme`, with the token sheet
+  generated from `src/design-system` and the channel triplets Nextcloud's
+  overlays are built from.
+
+`scripts/build-image.sh` generates both CSS files, copies the platform's mkcert
+root CA into the image (the issuer is signed by it, not by a public CA), builds,
+imports into k3d, and rolls the deployment when one already exists — a rebuilt
+image under an unchanged tag is invisible to kubelet.
+
+## Sign-in
+
+Keycloak is the only door. The realm declares a confidential `nextcloud` client
+(PKCE S256, scopes `profile email groups`), and `scripts/seed.sh` registers the
+provider on every apply:
+
+- discovery at `${KOSMOS_ISSUER}/.well-known/openid-configuration`;
+- `--mapping-uid=preferred_username`, because the realm's username **is** the
+  address Kosmos issued, and it is the login everywhere else in the platform.
+  A claim carrying only the local part would be absent for exactly the people who
+  sign up, which is the flow that must not break;
+- `--group-provisioning=1`, so `kosmos-users` and `kosmos-admins` arrive;
+- `allow_multiple_user_backends=0`, so no password form is offered. The local
+  form stays reachable at `?direct=1` to break the glass if the provider is
+  unreachable, and `occ` never needs it.
+
+The realm import only fires for a realm that does not exist yet, so
+`scripts/bootstrap.sh` provisions the client into a live realm through
+`src/apps/keycloak/scripts/provision-client.sh`.
+
+**The local admin is break-glass, deliberately.** `admin` is a local account with
+a password — outside the realm's groups, its MFA and its brute-force protection —
+and `?direct=1` is the only way to reach it while the provider is the only door.
+It exists because a drive whose identity provider is unreachable otherwise has no
+way in at all, and `occ` does not need it. It is a platform administrator's
+account in the same sense `kosmos-admin` is, and `make creds` prints it. Anything
+that signs in as it can read every member's files: treat it as the operator
+account it is, and change its password outside `local`.
+
+## The look
+
+`kosmos_theme` is a small Nextcloud app — the only supported way to add assets
+to the instance's own chrome. Its boot class adds, in order:
+
+| File                | What it is                                                            |
+| ------------------- | --------------------------------------------------------------------- |
+| `kosmos-tokens.css` | generated from `src/design-system` — every variant, both modes        |
+| `kosmos-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`            |
+| `kosmos.css`        | Nextcloud's `--color-…` variables repointed at the tokens             |
+| `kosmos-theme.js`   | the shared `kosmos-theme` cookie → `data-kosmos` / `data-mode`        |
+
+Nextcloud's light/dark switch is deliberately not consulted: one product means
+one place where the look is chosen. The mapping keys on `:root[data-kosmos]` so
+it outranks the theming app's own `:root` block whatever order the stylesheets
+land in. The theming app still supplies the instance name, the logo, the favicon
+and the slogan, and `disable-user-theming` keeps a person from repainting what
+the platform decided.
+
+### Why the SSRF guard is off, and what bounds it
+
+`user_oidc` reaches the issuer over HTTP, and the issuer resolves to Traefik's
+cluster address — a private one, which Nextcloud's guard refuses. v8.13.0, the
+release this image carries, has no per-app `httpclient.allowlocal` (it is on
+`main`, unreleased), so the choice is the global `allow_local_remote_servers` or
+no SSO at all.
+
+What bounds it is the pod's egress policy, not the flag: PostgreSQL, Valkey,
+Mailpit, DNS and Traefik — nothing else. A user-supplied URL therefore cannot
+reach the cloud metadata address or another pod; kube-router drops it before
+Nextcloud's client sees an answer. What it *can* reach is the public hostnames
+Traefik fronts, which are reachable from anywhere the platform is. When
+`user_oidc` ships the per-app flag, the global switch goes and this paragraph
+with it.
+
+## Sessions and cache
+
+`memcache.distributed` and `memcache.locking` are Valkey's, and so are the PHP
+sessions — which is what lets the drive run more than one pod without sticky
+routing.
+
+The session ini is the **image's** to write: its entrypoint generates
+`conf.d/redis-session.ini` at every start from `REDIS_HOST`, `REDIS_HOST_PORT`,
+`REDIS_HOST_USER` and `REDIS_HOST_PASSWORD`, with the phpredis locking settings
+the handler needs. Do not write a second one: a later-scanned ini wins, and one
+built from the password alone authenticates as `default`, which the ACL refuses —
+the symptom is a login that returns *"The received state has expired"*, because
+the session it stored is not there when the provider calls back.
+
+The Valkey ACL admits `~nextcloud:*` **and** `~PHPREDIS_SESSION:*`: phpredis
+writes session keys under a fixed prefix no setting can rename, so the consumer
+names that pattern in `NEXTCLOUD_VALKEY_KEY_PATTERNS`.
+
+## What a new account gets
+
+Nothing is pre-created: `user_oidc` provisions the account from the token at
+first sign-in, which is what makes the flow work for a person who signs up and
+opens the drive immediately. `scripts/seed.sh` sets the instance side of it —
+`files.default_quota` 10 GiB, `en_GB` language and locale, the platform's logo
+and slogan — and the seeder CronJob converges the realm those come from.
+
+## Mail
+
+Share notices go to Mailpit where one runs: `scripts/set-secrets.sh` writes
+`smtp-host=mailpit` in an environment the mailpit app's `ENVIRONMENTS` names, and
+an empty host elsewhere, which is what makes the image's `smtp.config.php` write
+no transport at all. Development never delivers mail; a shared instance has no
+mail server yet (see the roadmap).
+
+## Credentials
+
+| Secret                        | Holds                                                    |
+| ----------------------------- | -------------------------------------------------------- |
+| `nextcloud-credentials`       | admin account, SMTP host                                 |
+| `nextcloud-db-credentials`    | the PostgreSQL host, database, role and password         |
+| `nextcloud-valkey-credentials`| the cache user and password (written by the valkey app)  |
+
+`make creds` prints the admin account and the URL.

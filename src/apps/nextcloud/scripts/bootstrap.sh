@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Brings a fresh instance up and puts the OIDC client it signs in with into the
+# live realm. Idempotent: an installed instance is left alone.
+#
+# The image installs itself only when it can tell the instance is new — it
+# compares the version file on the volume with the image's, and our volume
+# carries that file from the first boot on. So the installation is explicit here,
+# where the database and the admin account are known.
+set -euo pipefail
+
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KUBECTL=(kubectl --kubeconfig ".kube/config")
+CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
+PROVISION="src/apps/keycloak/scripts/provision-client.sh"
+
+fail() {
+    echo "Nextcloud bootstrap: $*" >&2
+    exit 1
+}
+
+# The admin account comes from the Secret, not from `.env`: that file carries the
+# template placeholder, and one rule — in set-secrets — decides what the password
+# actually is. Reading the Secret means the instance, `make creds` and the
+# break-glass login cannot disagree.
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials >/dev/null 2>&1 ||
+    fail "nextcloud-credentials is missing; set-secrets must run first"
+admin_username="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials \
+    -o jsonpath='{.data.nextcloud-username}' | base64 -d)"
+admin_password="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials \
+    -o jsonpath='{.data.nextcloud-password}' | base64 -d)"
+[ -n "$admin_username" ] && [ -n "$admin_password" ] || fail "the admin credentials in the Secret are empty"
+
+for var in NEXTCLOUD_POSTGRESQL_DATABASE NEXTCLOUD_POSTGRESQL_USERNAME NEXTCLOUD_POSTGRESQL_PASSWORD; do
+    [ -n "${!var:-}" ] || fail "${var} must be set in .env"
+done
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+    fail "nextcloud did not become ready"
+
+occ() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -- \
+        runuser -u www-data -- php /var/www/html/occ "$@"
+}
+
+# A status query that fails is not "not installed": guessing that way would run
+# `maintenance:install` against a live instance on a transient CLI error.
+status="$(occ status --output=json 2>/dev/null)" || fail "could not read the instance status"
+installed="$(jq -r '.installed' <<<"${status}" 2>/dev/null)" || fail "the instance status is not JSON"
+case "$installed" in
+    true) echo "Nextcloud is installed" ;;
+    false)
+        echo "Installing Nextcloud"
+        occ maintenance:install -n \
+            --admin-user "$admin_username" \
+            --admin-pass "$admin_password" \
+            --data-dir /var/www/html/data \
+            --database pgsql \
+            --database-name "$NEXTCLOUD_POSTGRESQL_DATABASE" \
+            --database-user "$NEXTCLOUD_POSTGRESQL_USERNAME" \
+            --database-pass "$NEXTCLOUD_POSTGRESQL_PASSWORD" \
+            --database-host postgresql:5432 >/dev/null ||
+            fail "the instance could not be installed"
+        echo "Installed Nextcloud"
+        ;;
+    *) fail "unexpected instance status: ${installed}" ;;
+esac
+
+# The realm import runs once, for a realm that does not exist yet, so the client
+# this app signs in with has to be created against a realm that is already there.
+[ -x "$PROVISION" ] || fail "${PROVISION} is missing"
+"$PROVISION" "$CLIENT_ID"

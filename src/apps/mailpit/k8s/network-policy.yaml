@@ -95,6 +95,31 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: mailpit-allow-nextcloud-smtp-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: mailpit
+spec:
+  # The drive's share notices and password mails take the same edge. The
+  # allowance lives here for the same reason the others do: Mailpit is the app
+  # that is not deployed everywhere, so no mail server, no edge to it.
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mailpit
+      ports:
+        - port: 1025
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: mailpit-allow-dns-egress
   namespace: kosmos
   labels:

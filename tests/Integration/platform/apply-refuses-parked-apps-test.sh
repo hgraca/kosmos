@@ -25,7 +25,7 @@ fi
 if ! applies mailpit local; then
   fail "mailpit must apply in local"
 fi
-if applies valkey local; then
+if applies openbao local; then
   fail "a DISABLED app must not apply anywhere"
 fi
 
@@ -59,6 +59,6 @@ refused() { # <app> <env> <file>
   esac
 }
 refused mailpit staging ENVIRONMENTS
-refused valkey local DISABLED
+refused openbao local DISABLED
 
 echo "    - an explicit apply cannot bypass an app's markers"
