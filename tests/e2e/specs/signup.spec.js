@@ -79,4 +79,20 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
     // The build starts only once the seeder has written the repository and the
     // sync loop has noticed it, so this leg waits behind the one above.
   }).toPass({ timeout: 300_000, intervals: [5_000] });
+
+  // ── the drive is already theirs, with the platform's note in it ───────────
+  // First sight of the drive initialises the files from the skeleton the image
+  // carries, so a person who has never opened it finds a page that names where
+  // they are rather than an empty folder. Nextcloud lands them on the dashboard,
+  // so the files view is asked for by name.
+  await page.goto('https://cloud.kosmos.local/');
+  // Asserted by where it lands, not by the origin: the files view below fails if
+  // the provider still holds the request, and a pattern that matches the bare
+  // origin asserts nothing.
+  await expect(page.locator('#header, .app-navigation')).toBeVisible({ timeout: 60_000 });
+  await page.goto('https://cloud.kosmos.local/apps/files/');
+  await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.locator('[data-cy-files-list]').getByText('Welcome.md', { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
 });
