@@ -12,3 +12,27 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-allow-nextcloud
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  policyTypes:
+    - Ingress
+  ingress:
+    # Nextcloud's distributed cache, transactional file locking and PHP
+    # sessions all land here, which is what lets it run more than one pod.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 6379
+          protocol: TCP

@@ -1,0 +1,124 @@
+# Valkey, from the official image with the arguments the parked chart carried.
+#
+# The Bitnami chart this replaced answers 403 for every user agent, so the
+# workload is written out here instead: a single standalone server, ACL-based
+# per-app users, append-only persistence on the existing PVC. The Service keeps
+# the name `valkey`, which is how every consumer addresses it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  selector:
+    app.kubernetes.io/name: valkey
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: valkey
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: valkey
+          image: valkey/valkey:8.0.1@sha256:c5d4f082b76d433a38274ebb38a43cff19829a062928bdcc45611135ef54e608
+          imagePullPolicy: IfNotPresent
+          # The official entrypoint wraps the server in a shell of its own; the
+          # server is exec'd directly instead so the ACL file and the data
+          # directory are the only things it reads.
+          command:
+            - /bin/sh
+            - -ec
+            - exec valkey-server --port 6379 --bind 0.0.0.0 --protected-mode yes --appendonly yes --dir /data --aclfile /etc/valkey/acl/users.acl
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          env:
+            - name: VALKEY_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-admin-credentials
+                  key: username
+            - name: VALKEY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-admin-credentials
+                  key: password
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - valkey-cli --user "$VALKEY_ADMIN_USERNAME" --pass "$VALKEY_ADMIN_PASSWORD" ping | grep -q PONG
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            # The PVC was populated by the chart's root pod; a different owner
+            # would make the existing append-only files unreadable.
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: acl
+              mountPath: /etc/valkey/acl
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: valkey-data-pvc
+        - name: acl
+          secret:
+            secretName: valkey-acl

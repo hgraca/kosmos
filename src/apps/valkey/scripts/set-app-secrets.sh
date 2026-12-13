@@ -26,3 +26,12 @@ fi
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic "${APP}-valkey-credentials" --from-literal=host="valkey" --from-literal=port="6379" --from-literal=username="$username" --from-literal=password="$password" --from-literal=database="$database" --from-literal=prefix="$prefix" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 echo "Added ${APP} Valkey credentials as a secret"
+
+# The credentials are only half of it: `users.acl` is what admits this consumer's
+# username and key patterns, and only `set-secrets.sh` regenerates it. Without
+# this an `apply APP=<consumer>` — the documented single-app path — hands the app
+# a password the server answers NOPERM to.
+acl_script="src/apps/valkey/scripts/set-secrets.sh"
+if [ -x "$acl_script" ] && [ -n "${VALKEY_ADMIN_PASSWORD:-}" ]; then
+    KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" "$acl_script" >/dev/null
+fi

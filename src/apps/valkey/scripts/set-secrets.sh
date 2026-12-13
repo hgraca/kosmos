@@ -31,9 +31,42 @@ for app_k8s_dir in src/apps/*/k8s; do
     if [ -z "$password" ]; then
         continue
     fi
-    acl_content+="user $username on >$password ~$prefix* &* +@all"$'\n'
+    # A consumer that also keeps something here under a key prefix it cannot
+    # choose — phpredis writes sessions as PHPREDIS_SESSION:<id> — names the
+    # extra patterns in <APP>_VALKEY_KEY_PATTERNS, space separated.
+    patterns="~${prefix}*"
+    patterns_var="${app_upper}_VALKEY_KEY_PATTERNS"
+    for pattern in ${!patterns_var:-}; do
+        patterns+=" ~${pattern}"
+    done
+    # Not `+@all`: the key prefix bounds what a client can *find*, not what it
+    # can *do* — FLUSHALL and CONFIG touch no key at all. An app gets every
+    # command except the administrative and dangerous families, plus the three
+    # keyless ones that would take the whole cache down, spelled out so the
+    # intent survives a category reshuffle.
+    acl_content+="user $username on >$password $patterns &* +@all -@admin -@dangerous -flushall -flushdb -swapdb"$'\n'
 done
+
+# The server reads the ACL file at startup, so a changed one only takes effect
+# on a restart. Comparing first keeps an apply that changed nothing from
+# restarting the cache under every consumer.
+previous_acl="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret valkey-acl \
+    -o jsonpath='{.data.users\.acl}' 2>/dev/null | base64 -d 2>/dev/null || true)"
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+if [ "$previous_acl" != "$acl_content" ]; then
+    # A changed ACL only takes effect on a restart, and a restart that does not
+    # land leaves every consumer on the old rules — a failure the apply has to
+    # see, or a rotated credential silently stops working.
+    if kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get deployment/valkey >/dev/null 2>&1; then
+        kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart deployment/valkey >/dev/null ||
+            { echo "ERROR: could not restart valkey to load the new ACL" >&2; exit 1; }
+        kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status deployment/valkey --timeout=180s >/dev/null ||
+            { echo "ERROR: valkey did not come back with the new ACL" >&2; exit 1; }
+    else
+        echo "WARN: the ACL changed; valkey is not deployed yet, so nothing reloads it" >&2
+    fi
+fi
+
 echo "Added Valkey ACL and admin credentials as secrets"
