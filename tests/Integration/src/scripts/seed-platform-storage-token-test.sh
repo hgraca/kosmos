@@ -57,7 +57,10 @@ if [ -n "$extra" ]; then
 fi
 
 echo "      - checking the master token stays out of the storage service"
-if grep -Fq 'garage-credentials' "$SEED"; then
+# The property is about the hand-over, so it is read where the token is given out,
+# not by forbidding the Secret's name anywhere in the seed.
+handover="$(sed -n '/--- 13\. one scoped administration token/,$p' "$SEED")"
+if grep -Fq 'garage-credentials' <<<"$handover"; then
   fail "Seed must not hand the master token to the storage service"
 fi
 
@@ -65,11 +68,31 @@ echo "      - checking a token without its Secret is replaced"
 if ! grep -Fq 'admin-token list' "$SEED"; then
   fail "Seed must probe the administration token before creating it, so a re-run converges"
 fi
-if ! grep -Fq 'secret_exists_in_cluster "${storage_token_secret}"' "$SEED"; then
-  fail "Seed must treat a missing Secret as a missing token"
+echo "      - checking an unreadable Secret is not mistaken for an absent one"
+# Revoking a live token because kubectl was flaky leaves the pod answering 401.
+if ! grep -Fq "grep -q 'NotFound' <<<\"\${secret_probe}\"" "$SEED"; then
+  fail "Seed must reissue only on a positive NotFound, and fail on an unreadable Secret"
 fi
 if ! grep -Fq 'admin-token delete' "$SEED"; then
   fail "Seed must delete an orphaned token before recreating it — Garage rejects a duplicate name"
+fi
+
+echo "      - checking the scope is read from Garage, not from the Secret"
+# The Secret records what the seed wrote; only Garage knows what the token holds
+# now, and an operator can narrow or widen it there.
+if ! grep -Fq 'garage json-api ListAdminTokens' "$SEED"; then
+  fail "Seed must ask Garage for the token's actual scope"
+fi
+if ! grep -Fq '&& [ "${actual_scope}" = "${wanted_scope}" ]' "$SEED"; then
+  fail "Seed must compare Garage's scope with the one it grants"
+fi
+if grep -Fq 'stored_scope' "$SEED"; then
+  fail "A scope copied into the Secret cannot stand in for Garage's answer"
+fi
+
+echo "      - checking a reissued token reaches the running pod"
+if ! grep -Fq 'storage_hash="$(printf '\''%s'\'' "${storage_bearer}${storage_admin}"' "$SEED"; then
+  fail "The rollout annotation must cover the administration token too, or a rotation leaves 401s behind"
 fi
 
 echo "      - checking the portal and the sidecar share one bearer token"

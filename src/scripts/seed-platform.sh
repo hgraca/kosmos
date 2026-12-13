@@ -433,6 +433,18 @@ slugs="$(jq -r '.[].username' <<<"${users_json}" | while IFS= read -r login; do
     forge_user="${login%@*}"
     printf '%s\t%s\n' "${forge_user}" "$(slugify_name "${forge_user}")"
 done)"
+# The slug is the account's namespace: its hostname, its bucket and its keys. Two
+# logins reduce to one label (`a.b` and `a_b` both give `a-b`), and they would then
+# share one storage, so that is refused rather than merged.
+shared_slugs="$(cut -f2 <<<"${slugs}" | sort | uniq -d | paste -sd, -)"
+if [ -n "${shared_slugs}" ]; then
+    fail "two accounts reduce to the same namespace: ${shared_slugs} — rename one of them"
+fi
+# `user-<slug>` is a bucket name, and Garage caps those at 63.
+long_slugs="$(cut -f2 <<<"${slugs}" | awk 'length($0) > 58' | paste -sd, -)"
+if [ -n "${long_slugs}" ]; then
+    fail "these accounts' names leave no room for a bucket name: ${long_slugs}"
+fi
 redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
 # --- 4b. one organisation per user, administered by that user ---------------
@@ -1058,23 +1070,89 @@ garage() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
 }
 
+# The scope Garage actually holds for an administration token, sorted so it can be
+# compared as a set. `admin-token list` truncates it (`ListBuckets, ... (11)`) and
+# the text of `admin-token info` is a layout, not a contract, so the question is
+# asked of the JSON API.
+garage_admin_token_scope() {
+    garage json-api ListAdminTokens 2>/dev/null \
+        | jq -r --arg name "$1" '[.[] | select(.name == $name) | .scope[]] | sort | join(",")' 2>/dev/null
+}
+
+# Every access-key id Garage knows. Names are not unique there, so an id is the
+# only thing a Secret can be checked against.
+garage_key_ids() {
+    garage key list 2>/dev/null | awk 'NR>1 {print $1}'
+}
+
+# A key's secret, from the administration API: the CLI redacts it, and the admin
+# API does not. Used to repair a Secret whose value was lost, without deleting the
+# key — which would drop every grant it holds.
+garage_key_secret() {
+    garage json-api GetKeyInfo "$(jq -nc --arg id "$1" '{id: $id, showSecretKey: true}')" 2>/dev/null \
+        | jq -r '.secretAccessKey // empty'
+}
+
+# The keys granted on a bucket, one per line. The shape comes from Garage's own
+# JSON API, so nothing here parses a human-formatted table.
+bucket_keys() {
+    local bucket="$1" info
+    info="$(garage json-api GetBucketInfo "$(jq -nc --arg bucket "${bucket}" '{globalAlias: $bucket}')" 2>/dev/null)" \
+        || return 1
+    # The id, not the name: Garage key names are not unique, so a grant is only
+    # this account's when its access-key id says so.
+    jq -r '.keys[] | "\(.accessKeyId) \(.name)"' <<<"${info}" 2>/dev/null || return 1
+}
+
 while IFS=$'\t' read -r user slug; do
     [ -n "${slug}" ] || continue
     bucket="user-${slug}"
     key="user-${slug}"
     secret_name="garage-s3-${slug}"
 
-    if ! garage bucket info "${bucket}" >/dev/null 2>&1; then
-        garage bucket create "${bucket}" >/dev/null 2>&1
-        echo "    bucket  ${bucket}"
+    # The account's key is the one its Secret names, and only while Garage still
+    # knows an id by that name: a Secret pointing anywhere else is not evidence of
+    # ownership, and neither is a name on a grant. Anything unproven is refused
+    # rather than adopted — a wrong id here would hand out someone else's key.
+    key_ids="$(garage_key_ids)"
+    access_key_id=""
+    stored_id="$(secret_value "${secret_name}" access-key-id)"
+    if [ -n "${stored_id}" ] && grep -qx "${stored_id}" <<<"${key_ids}" \
+        && [ "$(garage key list 2>/dev/null | awk -v id="${stored_id}" '$1 == id {print $3}')" = "${key}" ]; then
+        access_key_id="${stored_id}"
     fi
 
-    if garage key list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${key}" \
-        && secret_exists_in_cluster "${secret_name}"; then
-        echo "    current ${key}"
+    if [ -z "${access_key_id}" ] && garage bucket info "${bucket}" >/dev/null 2>&1; then
+        # The bucket exists but no key of this account's can be proven. Re-keying
+        # now would orphan the bucket, and guessing would be worse than stopping.
+        fail "${bucket} exists but ${secret_name} names no key of this account; delete the bucket, or create ${key} and grant it, then seed again"
+    fi
+
+    if [ -n "${access_key_id}" ]; then
+        # The id is verified; only a half-written Secret needs repair, and the key
+        # itself is the record its secret is read back from.
+        if [ -z "$(secret_value "${secret_name}" secret-access-key)" ]; then
+            secret_access_key="$(garage_key_secret "${access_key_id}")"
+            if [ -z "${secret_access_key}" ]; then
+                fail "could not read the secret of ${access_key_id} to repair ${secret_name}"
+            fi
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${secret_name}" \
+                --from-literal=access-key-id="${access_key_id}" \
+                --from-literal=secret-access-key="${secret_access_key}" \
+                --from-literal=bucket="${bucket}" \
+                --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+            echo "    repair  ${secret_name}"
+        else
+            echo "    current ${key}"
+        fi
     else
-        garage key list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${key}" \
-            && garage key delete --yes "${key}" >/dev/null 2>&1
+        # No verifiable key and no bucket: make one — unless Garage already holds a
+        # key under this name, which is not ours to revoke. Names are not unique,
+        # so deleting by name could take someone else's access with it.
+        clashing="$(garage key list 2>/dev/null | awk -v n="${key}" 'NR>1 && $3 == n {print $1}' | paste -sd, -)"
+        if [ -n "${clashing}" ]; then
+            fail "${key} already exists (${clashing}) but ${secret_name} does not name it; resolve that key by hand, then seed again"
+        fi
         created="$(garage key create "${key}" 2>/dev/null)"
         access_key_id="$(awk -F': *' '/^Key ID:/ {print $2}' <<<"${created}")"
         secret_access_key="$(awk -F': *' '/^Secret key:/ {print $2}' <<<"${created}")"
@@ -1089,8 +1167,32 @@ while IFS=$'\t' read -r user slug; do
         echo "    key     ${key}"
     fi
 
-    garage bucket allow --read --write "${bucket}" --key "${key}" >/dev/null 2>&1 \
-        || fail "could not grant ${key} access to ${bucket}"
+    if ! garage bucket info "${bucket}" >/dev/null 2>&1; then
+        garage bucket create "${bucket}" >/dev/null 2>&1
+        echo "    bucket  ${bucket}"
+    else
+        # A bucket that already exists is granted on only when it is provably this
+        # account's: this account's own access-key id is already on it, and no
+        # other key is. A stale or hand-made name is then refused instead of being
+        # adopted — the one way an account could be handed someone else's data.
+        # The repair for a lost key is deliberate: delete the bucket, or grant the
+        # new key by hand, and run the seed again.
+        granted="$(bucket_keys "${bucket}")" || fail "could not read the grants on ${bucket}"
+        # `grep -v` exits 1 when every grant is the user's own, and `pipefail`
+        # would read that as a failure of the pipeline that proves it is theirs.
+        foreign="$(grep -v "^${access_key_id} " <<<"${granted}" | grep -v '^$' | paste -sd, - || true)"
+        if [ -n "${foreign}" ]; then
+            fail "${bucket} is granted to ${foreign}; refusing to give ${user} a bucket that is not theirs"
+        fi
+        if ! grep -q "^${access_key_id} " <<<"${granted}"; then
+            fail "${bucket} exists but is not granted to ${access_key_id}; refusing to adopt it"
+        fi
+    fi
+
+    # By id: the CLI resolves a name by search, and a duplicate name would grant
+    # the wrong key. The id is the one this account was verified against above.
+    garage bucket allow --read --write "${bucket}" --key "${access_key_id}" >/dev/null 2>&1 \
+        || fail "could not grant ${access_key_id} access to ${bucket}"
 
     garage bucket set-quotas "${bucket}" \
         --max-size "${quota_max_size}" --max-objects "${quota_max_objects}" >/dev/null 2>&1 \
@@ -1111,12 +1213,27 @@ storage_token_secret="garage-storage-token"
 storage_token_name="kosmos-storage"
 storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey"
 
-token_present="false"
-if garage admin-token list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${storage_token_name}"; then
-    token_present="true"
-fi
+# The list is read once into a variable: `grep -q` exits at its first match, and a
+# producer upstream of it then dies of SIGPIPE — which `pipefail` reports as a
+# failed pipeline that found what it looked for.
+token_names="$(garage admin-token list 2>/dev/null | awk 'NR>1 {print $3}')"
+if grep -qx "${storage_token_name}" <<<"${token_names}"; then token_present="true"; else token_present="false"; fi
 
-if [ "${token_present}" = "true" ] && secret_exists_in_cluster "${storage_token_secret}"; then
+# Absence and unreadability are different answers: a flaky kubectl must not be
+# mistaken for "no Secret", or the live token is revoked out from under the pod.
+secret_probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "${storage_token_secret}" -o name 2>&1)" \
+    && token_secret_present="true" || token_secret_present="false"
+if [ "${token_secret_present}" = "false" ] && ! grep -q 'NotFound' <<<"${secret_probe}"; then
+    fail "could not read ${storage_token_secret}: ${secret_probe}"
+fi
+# The scope is part of the configuration, so a re-run compares it — against what
+# Garage holds, not against the copy this seed wrote into the Secret.
+
+stored_token="$(secret_value "${storage_token_secret}" token)"
+actual_scope="$(garage_admin_token_scope "${storage_token_name}")"
+wanted_scope="$(tr ',' '\n' <<<"${storage_token_scope}" | sort -u | paste -sd, -)"
+if [ "${token_present}" = "true" ] && [ "${token_secret_present}" = "true" ] \
+    && [ -n "${stored_token}" ] && [ "${actual_scope}" = "${wanted_scope}" ]; then
     echo "    current ${storage_token_name}"
 else
     if [ "${token_present}" = "true" ]; then
@@ -1156,9 +1273,13 @@ else
     echo "    current ${storage_secret}"
 fi
 
-# The pods read it at boot rather than on every request, so a changed token rolls
-# them — the same annotation the session service uses, for the same reason.
-storage_hash="$(printf '%s' "${storage_bearer}" | sha256sum | cut -c1-16)"
+# The pods read both at boot rather than on every request, so a change to either
+# rolls them: the annotation covers the bearer *and* the administration token, so
+# a reissued token cannot leave a pod answering 401 with the old one.
+# Read back rather than reused: after a reissue the Secret holds the new token,
+# and hashing the old one would roll the pods again on the very next run.
+storage_admin="$(secret_value "${storage_token_secret}" token)"
+storage_hash="$(printf '%s' "${storage_bearer}${storage_admin}" | sha256sum | cut -c1-16)"
 for workload in sites sites-storage; do
     if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment "${workload}" --type merge -p \

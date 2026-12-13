@@ -47,11 +47,19 @@ minted there and never by the portal. Three rules hold that surface together:
   so `user-<slug>--<label>` cannot equal any `user-<slug2>`. Without it, `ann`
   naming a bucket `bob` would create `user-ann-bob` — the default bucket of an
   account that may sign up tomorrow, which the seed would then grant that account.
-- **Never adopt.** A name that already exists is refused, the seed verifies that
-  every key already granted on a bucket is the user's own before granting on it,
-  and ownership is decided by the member's key holding a grant — not by the name.
+- **Never adopt.** A name that already exists is refused. Before granting on a
+  bucket that exists, the seed requires the user's own key to be on it already and
+  no other key besides; a bucket that fails either test stops the seed with a
+  message rather than handing an account someone else's data. Ownership is the
+  grant, never the name. The repair for a lost key is deliberate — delete the
+  bucket, or grant the key by hand, and run the seed again.
 
 ## Quotas
+
+A composed name is at most 63 characters, the limit every S3 client enforces, so
+a label's room is whatever the slug leaves after `user-` and the separator; the
+service refuses a label that would not fit rather than sending a name a client
+cannot carry.
 
 `config/bucket-quotas.json` holds the default every bucket gets — 100 MiB, no
 object ceiling — published as the `garage-bucket-quotas` ConfigMap. The seed
