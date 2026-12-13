@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Render app.ini from the committed template; the
+# output holds the secrets and the mail transport.
+#
+# Usage: render-config.sh <output.ini>
+set -euo pipefail
+
+TEMPLATE="src/apps/forgejo/config/app.ini.template"
+MAILER="src/apps/forgejo/config/mailer.ini"
+OUT="${1:-}"
+
+if [ -z "$OUT" ]; then
+    echo "render-config.sh needs the output path" >&2
+    exit 1
+fi
+
+for var in FORGEJO_POSTGRESQL_DATABASE FORGEJO_POSTGRESQL_USERNAME FORGEJO_POSTGRESQL_PASSWORD \
+    FORGEJO_SECRET_KEY FORGEJO_INTERNAL_TOKEN FORGEJO_JWT_SECRET FORGEJO_LFS_JWT_SECRET; do
+    if [ -z "${!var:-}" ]; then
+        echo "${var} must be set in .env" >&2
+        exit 1
+    fi
+done
+
+# Forgejo decodes this as URL-safe base64; '+', '/' and '=' fail at runtime.
+for var in FORGEJO_JWT_SECRET FORGEJO_LFS_JWT_SECRET; do
+    case "${!var}" in
+        *[!A-Za-z0-9_-]*)
+            echo "${var} must be URL-safe base64 (no '+', '/' or '=')" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [ ! -f "$TEMPLATE" ]; then
+    echo "Missing config template: $TEMPLATE" >&2
+    exit 1
+fi
+
+# shellcheck source=src/scripts/mailpit-available.sh
+. src/scripts/mailpit-available.sh
+
+# No transport where no mail server runs, so
+# a pod's message cannot reach a real inbox.
+if mailpit_available; then
+    if [ ! -f "$MAILER" ]; then
+        echo "Missing mail transport: $MAILER" >&2
+        exit 1
+    fi
+    notify_mail="ENABLE_NOTIFY_MAIL = true"
+    mail_transport=1
+else
+    notify_mail=""
+    mail_transport=0
+fi
+
+escape_sed() {
+    printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
+}
+
+sed \
+    -e "s|__DB_NAME__|$(escape_sed "$FORGEJO_POSTGRESQL_DATABASE")|g" \
+    -e "s|__DB_USER__|$(escape_sed "$FORGEJO_POSTGRESQL_USERNAME")|g" \
+    -e "s|__DB_PASSWORD__|$(escape_sed "$FORGEJO_POSTGRESQL_PASSWORD")|g" \
+    -e "s|__SECRET_KEY__|$(escape_sed "$FORGEJO_SECRET_KEY")|g" \
+    -e "s|__INTERNAL_TOKEN__|$(escape_sed "$FORGEJO_INTERNAL_TOKEN")|g" \
+    -e "s|__JWT_SECRET__|$(escape_sed "$FORGEJO_JWT_SECRET")|g" \
+    -e "s|__LFS_JWT_SECRET__|$(escape_sed "$FORGEJO_LFS_JWT_SECRET")|g" \
+    -e "s|__NOTIFY_MAIL_SETTING__|${notify_mail}|g" \
+    "$TEMPLATE" > "$OUT"
+
+if [ "$mail_transport" -eq 1 ]; then
+    printf '\n' >> "$OUT"
+    cat "$MAILER" >> "$OUT"
+fi

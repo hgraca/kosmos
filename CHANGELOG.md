@@ -2,6 +2,11 @@
 
 ## 2026-12-13
 
+### Development mail is caught, never delivered
+
+- Forgejo now carries a `[mailer]` pointed at Mailpit under `local`, so its notification mail lands in the dev inbox instead of being silently dropped — and is never handed to a real address. It is rendered by `scripts/render-config.sh` from `config/mailer.ini` only where Mailpit runs; any other environment's `app.ini` carries no `[mailer]` at all.
+- One rule decides that for every app that can send: `src/scripts/mailpit-available.sh`, the rule the Keycloak realm already carried, now one file both source. Mailpit's policy admits Forgejo's egress beside Keycloak's, and its relay and forward options stay off.
+
 ### Mailpit keeps its own look
 
 - The pinned `axllent/mailpit:v1.33.1` embeds its UI in the binary and offers no theme, stylesheet or logo override — `--label` is the only branding flag. A custom image and a rewriting proxy were considered and rejected for a developer-only surface; the decision and its reasoning are in `src/apps/mailpit/README.md`, and the manifest test keeps the label asserted.

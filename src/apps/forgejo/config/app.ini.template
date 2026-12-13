@@ -38,6 +38,7 @@ ALLOW_ONLY_EXTERNAL_REGISTRATION = true
 # The sign-in page offers the identity provider only: no platform user has a
 # forge password, and the operator account is used through the CLI.
 ENABLE_INTERNAL_SIGNIN = false
+__NOTIFY_MAIL_SETTING__
 
 [oauth2]
 JWT_SECRET = __JWT_SECRET__
