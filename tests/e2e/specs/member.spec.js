@@ -123,3 +123,142 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
   expect(other.status()).toBe(403);
 });
+
+// The storage the account page hands out: a bucket the member names, a credential
+// scoped to it, and an S3 client that reaches it by the short name. The key is
+// minted by the storage service, never by the portal, and its secret is the one
+// thing the page shows that no other surface can produce.
+test('a member creates a bucket and a credential, and the key works', async ({ page }) => {
+  const member = credentials('user');
+  const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
+  const label = 'photos';
+
+  await signInAtPortal(page, member);
+  await page.goto('https://kosmos.local/account');
+  const card = page.locator('[data-storage-card]');
+  await expect(card).toBeVisible();
+
+  // This fixture assumes the member owns nothing but their default bucket, so a
+  // bucket called `photos` here is a dead run's, not a person's. A name is never
+  // adopted, so converging means removing it first. The delete carries an Origin
+  // because anything but a read must prove it came from the platform's own page.
+  const fromPage = { origin: 'https://kosmos.local' };
+  const dropBucket = () =>
+    page.request.delete(`https://kosmos.local/account/storage/buckets/${label}`, {
+      headers: fromPage,
+      failOnStatusCode: false,
+    });
+  await dropBucket();
+  // A key outlives the bucket it was granted on, and a run that failed between
+  // minting and removing would leave one behind: the list is swept, not assumed.
+  const before = await page.request.get('https://kosmos.local/account/storage/buckets', {
+    headers: fromPage,
+  });
+  const listed = before.ok() ? await before.json() : { buckets: [] };
+  for (const bucket of listed.buckets || []) {
+    for (const stale of bucket.credentials || []) {
+      if (bucket.label !== label && stale.label !== 'default') continue;
+      await page.request.delete(`https://kosmos.local/account/storage/credentials/${stale.accessKeyId}`, {
+        headers: fromPage,
+        failOnStatusCode: false,
+      });
+    }
+  }
+  await dropBucket();
+
+  await page.locator('#bucket-label').fill(label);
+  await page.locator('[data-bucket-form] button[type=submit]').click();
+  await expect(card.locator('[data-bucket-name]', { hasText: label })).toBeVisible({ timeout: 20_000 });
+
+  // ── one credential on that one bucket ──────────────────────────────────────
+  const row = card.locator('li', { has: page.locator('[data-bucket-name]', { hasText: label }) });
+  await row.getByRole('button', { name: 'Add a credential' }).click();
+  await page.locator('#credential-name').fill('laptop');
+  await page.locator('[data-credential-form] button[type=submit]').click();
+
+  const snippet = page.locator('[data-secret-snippet]');
+  await expect(snippet).toBeVisible({ timeout: 20_000 });
+  const shown = await snippet.textContent();
+  const accessKey = /access\s+(\S+)/.exec(shown || '')?.[1] || '';
+  const secretKey = /secret\s+(\S+)/.exec(shown || '')?.[1] || '';
+  expect(accessKey).not.toBe('');
+  expect(secretKey).not.toBe('');
+  // The bucket the client addresses is the short label, not the global name.
+  expect(shown).toContain(`bucket    ${label}`);
+
+  // ── the key reaches that bucket by its short name, and nothing else ────────
+  const creds = { accessKey, secretKey };
+  const own = await listBucket(page.request, label, creds);
+  expect(own.status()).toBe(200);
+
+  const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
+  expect(other.status()).toBe(403);
+
+  // The key the seed made for this account reaches its default bucket and no
+  // other: a member-created bucket is opened only by the credential made for it.
+  const seededKey = s3Credentials(slug);
+  const seededOwn = await listBucket(page.request, `user-${slug}`, seededKey);
+  expect(seededOwn.status()).toBe(200);
+  const seededOther = await listBucket(page.request, `user-${slug}--${label}`, seededKey);
+  expect(seededOther.status()).toBe(403);
+
+  // ── the default bucket is addressable too, by the account's own label ───────
+  // Its bucket has no label to name it with, so the alias is the slug — and the
+  // page must say so, or the member cannot build a working client.
+  const defaultRow = card.locator('li', {
+    has: page.locator('[data-bucket-name]', { hasText: 'Your default bucket' }),
+  });
+  await defaultRow.getByRole('button', { name: 'Add a credential' }).click();
+  await page.locator('#credential-name').fill('default');
+  await page.locator('[data-credential-form] button[type=submit]').click();
+  await expect(snippet).toContainText(`bucket    ${slug}`, { timeout: 20_000 });
+  const defaultShown = await snippet.textContent();
+  expect(defaultShown).toContain(`bucket    ${slug}`);
+  const defaultKey = {
+    accessKey: /access\s+(\S+)/.exec(defaultShown || '')?.[1] || '',
+    secretKey: /secret\s+(\S+)/.exec(defaultShown || '')?.[1] || '',
+  };
+  expect(defaultKey.accessKey).not.toBe('');
+  const defaultOwn = await listBucket(page.request, slug, defaultKey);
+  expect(defaultOwn.status()).toBe(200);
+  page.once('dialog', (dialog) => dialog.accept());
+  await defaultRow
+    .locator('li', { hasText: 'default' })
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await expect(defaultRow.locator('li', { hasText: 'default' })).toHaveCount(0, { timeout: 20_000 });
+
+  // ── removing the credential ends the key ───────────────────────────────────
+  // Cleanup runs in a `finally` so a failure below cannot leave a key behind: the
+  // next run's sweep would find it, but the cluster would carry it until then.
+  try {
+    const credential = row.locator('li', { hasText: 'laptop' });
+    await expect(credential).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await credential.getByRole('button', { name: 'Remove' }).click();
+    await expect(row.locator('li', { hasText: 'laptop' })).toHaveCount(0, { timeout: 20_000 });
+
+    const revoked = await listBucket(page.request, label, creds);
+    expect(revoked.status()).toBe(403);
+
+    // ── and the bucket itself can be dropped, because it is empty ──────────────
+    page.once('dialog', (dialog) => dialog.accept());
+    await row.getByRole('button', { name: 'Delete bucket' }).click();
+    await expect(card.locator('[data-bucket-name]', { hasText: label })).toHaveCount(0, { timeout: 20_000 });
+
+    // The default bucket the seed made stays: it is the one that exists before any
+    // is created, and the account page cannot delete it.
+    await expect(card.locator('[data-bucket-name]', { hasText: 'Your default bucket' })).toBeVisible();
+    expect(slug).not.toBe('');
+
+    // ── signing out removes the rows, it does not hide them ────────────────────
+    // The next person to use this browser must not find the previous member's
+    // buckets — or a revealed secret — in the document.
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(card).toBeHidden({ timeout: 20_000 });
+    expect(await page.locator('[data-buckets] li').count()).toBe(0);
+    await expect(page.locator('[data-secret-panel]')).toBeHidden();
+  } finally {
+    await dropBucket().catch(() => {});
+  }
+});

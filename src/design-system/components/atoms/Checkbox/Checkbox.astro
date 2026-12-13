@@ -1,0 +1,30 @@
+---
+// One true/false fact, labelled by the sentence beside it. It carries the
+// platform's accent and spacing like every other control, so a form of them reads
+// as one form.
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  checked?: boolean;
+  hint?: string;
+  [key: string]: unknown;
+}
+
+const { id, name, label, checked = false, hint, ...rest } = Astro.props;
+---
+
+<div>
+  <label class="flex items-center gap-2 text-sm text-foreground" for={id}>
+    <input
+      class="size-4 accent-primary"
+      type="checkbox"
+      id={id}
+      name={name}
+      checked={checked}
+      {...rest}
+    />
+    <span>{label}</span>
+  </label>
+  {hint && <p class="mt-1 text-xs text-foreground-muted">{hint}</p>}
+</div>

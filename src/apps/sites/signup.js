@@ -127,7 +127,10 @@ function recoveryProblem(recovery, domain) {
  * @param {{name?: string, email?: string, recovery?: string, password?: string}} input
  * @param {string} domain
  */
-function validateSignup(input, domain) {
+// `taken` is the set of namespaces that already exist: the slug becomes the
+// account's hostname and the lead of every bucket it owns, and two logins that
+// reduce to one label would share one storage.
+function validateSignup(input, domain, taken = new Set()) {
   const name = String(input.name || '').trim();
   const email = String(input.email || '').trim().toLowerCase();
   const recovery = String(input.recovery || '').trim().toLowerCase();
@@ -147,6 +150,9 @@ function validateSignup(input, domain) {
   if (!HOSTNAME_OK(host) || RESERVED_HOSTS.has(host) || host.endsWith('-org')) {
     return { error: 'email' };
   }
+  if (taken.has(host)) return { error: 'taken' };
+  // The label leads `user-<slug>`, which a bucket name caps at 63 characters.
+  if (host.length > 58) return { error: 'email' };
   if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
     return { error: 'password' };
   }
@@ -191,7 +197,8 @@ function held(dir) {
   const held = directory(dir);
   let names = [];
   try {
-    names = fs.readdirSync(path.join(dir, 'requests'));
+    // Dotfiles are the namespace reservations, not addresses.
+    names = fs.readdirSync(path.join(dir, 'requests')).filter((name) => !name.startsWith('.'));
   } catch {
     names = [];
   }
@@ -224,6 +231,38 @@ function seal(key, plaintext) {
  */
 function queueSignup(dir, key, values) {
   fs.mkdirSync(path.join(dir, 'requests'), { recursive: true });
+  // The address is reserved by its exact name, but the namespace is what the
+  // account owns: `a.b` and `a_b` are two addresses and one namespace. So the
+  // namespace is reserved by its own file, with the same `O_EXCL` — two requests
+  // racing for it cannot both win, however they differ as addresses.
+  const namespace = slug(String(values.email).split('@')[0]);
+  if (!namespace) return { error: 'email' };
+  const namespacePath = path.join(dir, 'requests', `.slug-${namespace}`);
+  let namespaceHandle;
+  try {
+    namespaceHandle = fs.openSync(namespacePath, 'wx', 0o600);
+  } catch (error) {
+    if (error.code !== 'EEXIST') {
+      console.error('[signup] could not reserve the namespace:', error.message);
+      return { error: 'unavailable' };
+    }
+    // A reservation whose request failed is a name that is free again.
+    const holder = fs.readFileSync(namespacePath, 'utf8').trim();
+    const held = holder ? statusOf(dir, holder) : null;
+    if (!held || held.status !== 'failed') return { error: 'taken' };
+    try {
+      fs.unlinkSync(namespacePath);
+      namespaceHandle = fs.openSync(namespacePath, 'wx', 0o600);
+    } catch {
+      return { error: 'taken' };
+    }
+  }
+  try {
+    fs.writeSync(namespaceHandle, values.email);
+  } finally {
+    fs.closeSync(namespaceHandle);
+  }
+
   const file = requestPath(dir, values.email);
   let handle;
   try {

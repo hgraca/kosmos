@@ -38,4 +38,16 @@ function cookieName(ref) {
   return `kosmos_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
 }
 
-module.exports = { platformHosts, platformRef, platformScope, cookieName };
+// The DNS label an account answers on, and the lead of every bucket name it owns.
+// The seeder builds the same label — one account, one namespace, whatever asks —
+// so this rule is the seed's `slugify_name` and the pages' `hostnameOf`, and the
+// three are held together by a test.
+function slugFor(login) {
+  return String(login || '')
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+module.exports = { platformHosts, platformRef, platformScope, cookieName, slugFor };
