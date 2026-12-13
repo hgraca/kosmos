@@ -26,6 +26,10 @@ RUN set -eux; \
 # src/design-system before this build starts; it is not committed.
 COPY app/kosmos_theme /usr/src/nextcloud/custom_apps/kosmos_theme
 
+# What a new account finds in its drive. `skeletondirectory` points here; it is
+# read once, when the instance initialises a person's files.
+COPY app/skeleton /usr/share/kosmos/skeleton
+
 # The platform's own CA, copied in by scripts/build-image.sh from the mkcert
 # root. `user_oidc` reaches the issuer over TLS through Traefik, and that
 # certificate is signed by this CA, not by a public one.

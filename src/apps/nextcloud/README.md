@@ -131,6 +131,13 @@ opens the drive immediately. `scripts/seed.sh` sets the instance side of it —
 `files.default_quota` 10 GiB, `en_GB` language and locale, the platform's logo
 and slogan — and the seeder CronJob converges the realm those come from.
 
+## What a new account finds
+
+`skeletondirectory` points at `app/skeleton`, baked into the image: one
+`Welcome.md` that names the platform, the address that is the login, and the
+calendar beside the files. It is read once, when the instance initialises a
+person's files — an existing account keeps whatever it has.
+
 ## Mail
 
 Share notices go to Mailpit where one runs: `scripts/set-secrets.sh` writes
