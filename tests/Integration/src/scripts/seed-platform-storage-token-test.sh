@@ -29,7 +29,14 @@ if ! grep -Fq -- '--from-literal=token=' "$SEED"; then
 fi
 
 echo "      - checking the token is scoped, not the cluster master token"
-expected_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,RemoveBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey,DenyBucketKey"
+# The endpoints the service actually calls are the contract: a missing one is a
+# 403 at run time, an extra one is authority nothing needed.
+STORAGE="src/apps/sites/storage.js"
+if [ ! -f "$STORAGE" ]; then
+  fail "Missing the storage service: $STORAGE"
+fi
+expected_scope="$(grep -oE "(admin|listAll)\('[A-Za-z]+'" "$STORAGE" | sed -E "s/^(admin|listAll)\('//; s/'$//" | sort -u | paste -sd, -)"
+[ -n "$expected_scope" ] || fail "The storage service calls no administration endpoint"
 actual_scope="$(grep -o 'storage_token_scope="[^"]*"' "$SEED" | head -1 | sed 's/^[^"]*"//; s/"$//')"
 if [ -z "$actual_scope" ]; then
   fail "Seed must declare the administration scope it grants: storage_token_scope=\"...\""
@@ -40,8 +47,8 @@ fi
 
 # Compared as sets: an endpoint missing from the scope is a 403 at run time, and
 # one present that nothing calls is authority the service never needed.
-missing="$(tr ',' '\n' <<<"$expected_scope" | sort | comm -23 - <(tr ',' '\n' <<<"$actual_scope" | sort))"
-extra="$(tr ',' '\n' <<<"$actual_scope" | sort | comm -13 - <(tr ',' '\n' <<<"$expected_scope" | sort))"
+missing="$(comm -23 <(tr ',' '\n' <<<"$expected_scope" | sort -u) <(tr ',' '\n' <<<"$actual_scope" | sort -u))"
+extra="$(comm -13 <(tr ',' '\n' <<<"$expected_scope" | sort -u) <(tr ',' '\n' <<<"$actual_scope" | sort -u))"
 if [ -n "$missing" ]; then
   fail "The storage token is missing endpoints the service calls: $(tr '\n' ' ' <<<"$missing")"
 fi
@@ -63,6 +70,29 @@ if ! grep -Fq 'secret_exists_in_cluster "${storage_token_secret}"' "$SEED"; then
 fi
 if ! grep -Fq 'admin-token delete' "$SEED"; then
   fail "Seed must delete an orphaned token before recreating it — Garage rejects a duplicate name"
+fi
+
+echo "      - checking the portal and the sidecar share one bearer token"
+if ! grep -Fq 'storage_secret="sites-storage"' "$SEED"; then
+  fail "Seed must keep the portal's bearer token in a 'sites-storage' Secret"
+fi
+if ! grep -Fq -- '--from-literal=token="${storage_bearer}"' "$SEED"; then
+  fail "Seed must write the bearer token the portal and the sidecar both read"
+fi
+
+echo "      - checking the sidecar never holds the master token"
+MANIFEST="src/apps/sites/k8s/storage-service.yaml"
+if [ ! -f "$MANIFEST" ]; then
+  fail "Missing the storage service's manifest: $MANIFEST"
+fi
+if grep -Fq 'garage-credentials' "$MANIFEST"; then
+  fail "The storage service must read garage-storage-token, never garage-credentials"
+fi
+if ! grep -Fq 'name: garage-storage-token' "$MANIFEST"; then
+  fail "The storage service must read the scoped token this seed creates"
+fi
+if ! grep -Fq 'name: garage-bucket-quotas' "$MANIFEST"; then
+  fail "The storage service must mount the quota policy ConfigMap"
 fi
 
 echo "    seed-platform storage token contract is valid"

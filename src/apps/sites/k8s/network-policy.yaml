@@ -57,6 +57,14 @@ spec:
       ports:
         - port: 8090
           protocol: TCP
+    # The storage service: the buckets and credentials the account page manages.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-storage
+      ports:
+        - port: 8091
+          protocol: TCP
     # Forgejo: cloning each user's repository.
     - to:
         - namespaceSelector:
@@ -241,6 +249,59 @@ spec:
         - port: 443
           protocol: TCP
         - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+# The storage service is reachable by the portal alone, and reaches the object
+# store's administration API and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-storage
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-storage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-storage
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites
+      ports:
+        - port: 8091
+          protocol: TCP
+  egress:
+    # The administration API only: this pod creates buckets and keys, and reads
+    # nothing from the object data path.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - port: 3903
           protocol: TCP
     - to:
         - namespaceSelector:

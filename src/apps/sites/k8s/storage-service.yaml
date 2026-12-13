@@ -1,0 +1,117 @@
+# The one service that can create a member's bucket and mint their S3 key.
+#
+# It holds no session and serves nothing public: the portal asks it, and it is
+# the only thing in the cluster allowed to reach Garage's administration API. Its
+# token is scoped to the endpoints it calls — never the master token, which also
+# administers the cluster layout and every other bucket.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-storage
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-storage
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sites-storage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sites-storage
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storage
+          image: kosmos-sites:local
+          imagePullPolicy: Never
+          command: ["node", "storage.js"]
+          ports:
+            - name: http
+              containerPort: 8091
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8091"
+            - name: GARAGE_ADMIN_URL
+              value: http://garage:3903
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: garage-storage-token
+                  key: token
+            - name: STORAGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-storage
+                  key: token
+            - name: QUOTAS_FILE
+              value: /etc/kosmos/bucket-quotas.json
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # The policy the seed applies too, so the two cannot disagree. A
+            # plain mount, not a subPath: a changed default arrives without a pod
+            # restart, and the service re-reads the file on every creation.
+            - name: quotas
+              mountPath: /etc/kosmos
+              readOnly: true
+      volumes:
+        - name: quotas
+          configMap:
+            # Optional so this workload starts even when it is applied without the
+            # garage app (which publishes the ConfigMap): a missing mount would
+            # keep the pod out of the cluster entirely. The service refuses to
+            # create a bucket without the policy and says so.
+            name: garage-bucket-quotas
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites-storage
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-storage
+spec:
+  selector:
+    app.kubernetes.io/name: sites-storage
+  ports:
+    - name: http
+      port: 8091
+      targetPort: http
+      protocol: TCP

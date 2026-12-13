@@ -27,11 +27,15 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # The console talks to both APIs; Traefik fronts the S3 API for users.
+    # The console talks to both APIs; Traefik fronts the S3 API for users. The
+    # storage service is the only pod allowed to administer buckets and keys.
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: garage-webui
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-storage
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system

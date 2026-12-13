@@ -1109,7 +1109,7 @@ echo "==> Storage service administration token"
 
 storage_token_secret="garage-storage-token"
 storage_token_name="kosmos-storage"
-storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,RemoveBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey,DenyBucketKey"
+storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey"
 
 token_present="false"
 if garage admin-token list 2>/dev/null | awk 'NR>1 {print $3}' | grep -qx "${storage_token_name}"; then
@@ -1140,5 +1140,30 @@ else
         --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
     echo "    token   ${storage_token_name}"
 fi
+
+# The portal is the only caller, so the token between them is one value both
+# read once: a Secret is how they carry the same one, and it survives an apply.
+storage_secret="sites-storage"
+storage_bearer="$(secret_value "${storage_secret}" token)"
+previous_bearer="${storage_bearer}"
+storage_bearer="${storage_bearer:-$(openssl rand -hex 32)}"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${storage_secret}" \
+    --from-literal=token="${storage_bearer}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+if [ -z "${previous_bearer}" ]; then
+    echo "    secret  ${storage_secret}"
+else
+    echo "    current ${storage_secret}"
+fi
+
+# The pods read it at boot rather than on every request, so a changed token rolls
+# them — the same annotation the session service uses, for the same reason.
+storage_hash="$(printf '%s' "${storage_bearer}" | sha256sum | cut -c1-16)"
+for workload in sites sites-storage; do
+    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment "${workload}" --type merge -p \
+            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-storage-hash\":\"${storage_hash}\"}}}}}" >/dev/null
+    fi
+done
 
 echo "==> Done"

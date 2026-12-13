@@ -286,6 +286,10 @@ render_and_apply() {
             # service: the portal's sign-out falls back to the provider, which is
             # the one path that needs none.
             sessions.yaml) continue ;;
+            # Its credentials are the shared instance's — the scoped Garage
+            # administration token and the bearer the portal shares with it — so
+            # a preview runs without it and its account page reports no storage.
+            storage-service.yaml) continue ;;
         esac
         out="${RENDERED}/${app}/${manifest##*/}"
         # Only the raw issuer travels: the derived host, prefix and realm are
