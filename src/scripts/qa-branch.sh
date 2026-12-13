@@ -248,6 +248,13 @@ esac
 
 if [ "${#shared[@]}" -gt 0 ]; then
     echo "==> shared, so not duplicated: ${shared[*]}"
+    # A shared app is one this platform cannot run twice — a fixed hostname, a
+    # cluster-scoped volume, a client registered against one callback. Saying so
+    # is the difference between "QA'd" and "QA'd against yesterday's version".
+    for app in "${shared[@]}"; do
+        echo "    note: ${app} changed on this branch, and this branch's version is NOT deployed"
+        echo "          (it cannot be duplicated); your instance answers with the shared one"
+    done
 fi
 
 # ── 5. the branch's image, built from the worktree ────────────────────────────
