@@ -192,6 +192,10 @@ for app in keycloak forgejo garage postgresql; do
     grep -Fq " ${app} " "$SCRIPT" || fail "${app} is the platform's, not the branch's"
 done
 grep -Fq 'qa-realm.sh' "$SCRIPT" || fail "the branch host has to be allowed to sign in"
+# A shared app the branch changed is QA'd against yesterday's version unless the
+# instance says so.
+grep -Fq 'this branch'"'"'s version is NOT deployed' "$SCRIPT" ||
+    fail "a shared app the branch changed must say its version is not what runs"
 
 echo "      - checking the steps run in the order that makes them correct"
 line_of() { grep -nF -- "$1" "$SCRIPT" | head -1 | cut -d: -f1 || true; }
