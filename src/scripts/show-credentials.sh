@@ -103,12 +103,16 @@ printf 'Service URLs:\n'
 printf '  Garage Web UI:     https://garage.kosmos.local (SSO — kosmos-admins only)\n'
 printf '  Keycloak:          %s\n' "$auth_origin"
 printf '  Forgejo:           https://git.kosmos.local\n'
+printf '  Nextcloud:         https://cloud.kosmos.local (SSO — the Keycloak account)\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
 
 print_row "Valkey" "admin" "$valkey_admin_username" "$valkey_admin_password"
+nextcloud_admin_username="$(value_or_fallback "$(get_secret_value "nextcloud-credentials" "nextcloud-username")" "${NEXTCLOUD_ADMIN_USERNAME:-admin}")"
+nextcloud_admin_password="$(value_or_fallback "$(get_secret_value "nextcloud-credentials" "nextcloud-password")" "${NEXTCLOUD_ADMIN_PASSWORD:-}")"
+print_row "Nextcloud" "Admin" "$nextcloud_admin_username" "$nextcloud_admin_password"
 print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 # Two identities: the master-realm admin opens the Keycloak console, the realm
 # admin is the platform user every application signs in as.

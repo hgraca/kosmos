@@ -35,6 +35,7 @@ spec:
                 values:
                   - keycloak
                   - forgejo
+                  - nextcloud
       ports:
         - port: 5432
           protocol: TCP
