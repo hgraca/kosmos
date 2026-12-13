@@ -61,6 +61,39 @@ whose `owner` is another site, so a portal sign-in (owner `null`) opens no CMS.
 The record expires with the realm's 30-minute idle timeout, and a write that the
 domain-wide cookie authorises must name this site's origin.
 
+## The storage service
+
+`sites-storage` (`storage.js`, same image, its own Deployment) is the only thing
+in the cluster allowed to administer Garage: it creates a member's buckets, mints
+their S3 keys and deletes both. It holds no session — the portal asks it with a
+bearer token from the Secret `sites-storage`, carrying the namespace derived from
+the session's own login, and the portal never holds a key it issued.
+
+The portal serves `/account/storage/…` and forwards the rest of the path to the
+service under the session's own namespace, so `/account/storage/buckets` reaches
+`GET /accounts/<slug>/buckets` here.
+
+| Portal route                | Service route                              | Does                                                        |
+| --------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
+| `GET …/buckets`             | `GET /accounts/<slug>/buckets`             | the member's buckets, with usage, quota and credentials     |
+| `POST …/buckets`            | `POST /accounts/<slug>/buckets`            | creates `user-<slug>--<label>` and applies the quota policy |
+| `DELETE …/buckets/<label>`  | `DELETE /accounts/<slug>/buckets/<label>`  | removes an empty bucket and every grant on it               |
+| `POST …/credentials`        | `POST /accounts/<slug>/credentials`        | mints a key on one bucket, with read/write and expiry       |
+| `GET …/credentials/<id>`    | `GET /accounts/<slug>/credentials/<id>`    | the key's secret, for the page's "show secret"              |
+| `DELETE …/credentials/<id>` | `DELETE /accounts/<slug>/credentials/<id>` | deletes the key, which ends its access everywhere           |
+
+A credential's read and write are chosen when it is minted and cannot change
+afterwards: Garage's grant flags are per key per bucket, so tightening one means a
+different key, and the page's answer is to remove the credential and mint another.
+An account holds at most 20 buckets and a bucket at most 8 credentials (`LIMITS`
+in `storage.js`): the quota is per bucket, and that cap is what bounds a member's
+usage.
+
+Anything but a read must come from the platform's own page (`trustedWriteOrigin`),
+the same rule `/logout` and `/account/email` follow. The naming and ownership
+rules — and why a bucket name is not proof of ownership — live in
+`src/apps/garage/README.md`.
+
 ## The CMS sign-in
 
 The CMS is a client of the **realm**, not of the forge, which is what makes

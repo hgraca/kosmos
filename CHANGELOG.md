@@ -19,6 +19,21 @@
 
 ## 2026-12-13
 
+### Storage becomes something a member can actually use
+
+- The seed had been creating a `user-<slug>` bucket and a bucket-scoped key per user since 2026-11-29, but nothing consumed the bucket and nothing delivered the key: `make creds` printed every secret to the operator's terminal, and the only S3 console is the operator one behind `kosmos-admins`. The bucket was an entitlement with no holder.
+- The account page now gives it a holder: a **Your storage** card lists the member's buckets with usage and quota, creates new ones, and mints credentials with read and write chosen separately and an optional expiry. The member connects with any S3 client to `https://s3.kosmos.local`.
+- New `sites-storage` service (`src/apps/sites/storage.js`) is the only thing allowed to administer Garage. It runs on a Garage administration token scoped to the eleven endpoints it calls, never the master token, and the portal carries the session's namespace to it behind a bearer token.
+- Isolation is **a bucket per scope**: Garage implements neither S3 ACLs nor bucket policies, so a credential is granted per bucket, never per prefix. The global name is `user-<slug>--<label>`; the label is also a local alias on the credential, so the member's client says `s3.kosmos.local/<label>`.
+- The double dash is load-bearing, not decoration: a slug can never contain it and a label may not, so no member bucket can be spelled as any account's default bucket — a member cannot pre-claim the storage of an account that signs up tomorrow.
+- A bucket is never adopted: `ann` naming one `bob` would land on `user-ann--bob`, which is nobody else's, and the seed verifies that every key already granted on a bucket is the user's own before it grants on it.
+- Every bucket carries a default quota of 100 MiB, declared once in `src/apps/garage/config/bucket-quotas.json`, published as the `garage-bucket-quotas` ConfigMap, and applied by both the seed and the service. A quota is per bucket, so the service caps an account at 20 buckets and a bucket at 8 credentials. `byAccountType` is reserved for the per-account-type overrides that follow.
+- The design system gains a `Checkbox` atom, which the read/write pair needed.
+- A credential's read and write are fixed when it is minted: Garage's flags are per key per bucket, so tightening one means a new key — remove the credential and mint another. That deviation from the plan is recorded where the decision lives.
+- `tests/e2e/specs/member.spec.js` covers the flow end to end: create a bucket, mint a credential, reach it over S3 by its short name, be refused another member's bucket, remove the credential and watch the key stop working.
+
+**Handing out a key ends the "logout ends storage" idea:** an S3 key is static, so no sign-out revokes it. The optional per-credential expiry is the only time bound Garage offers; removing the credential is the revocation.
+
 ### A backup and a restore take a lock
 
 - `make backup` and `make restore` — and the seeder's minute pass, which writes to the same database — now take one Kubernetes Lease (`platform-lock`) before they read anything, so two runs can no longer trample each other's fence or a dump: the defect that survived sixteen review rounds because ownership of the fence lived in a process. A second run names the holder and waits; a run that cannot wait leaves. The holder renews while it works, so a long restore is not taken over mid-write, and a run that loses the lease stops rather than writing beside the new holder — and leaves the fence alone, since it may be that holder's now.
