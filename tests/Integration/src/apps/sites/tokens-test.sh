@@ -32,6 +32,30 @@ grep -q '"colorSpace": "oklch"' "$CONTRACT" || fail "the contract must declare o
 echo "      - checking every variant is complete and accessible"
 node "$BUILD" --check || fail "a variant fails validation or WCAG AA"
 
+echo "      - checking a document that names no variant still has colours"
+# Decap's preview frame has no root of ours to put data-kosmos on, and an email
+# or an embed is the same case: the contract's default variant must cover it.
+tmpcss="$(mktemp)"
+trap 'rm -f "$tmpcss"' EXIT
+node "$BUILD" --out "$tmpcss" >/dev/null || fail "the tokens must generate"
+node -e '
+const css = require("fs").readFileSync(process.argv[1], "utf8");
+const root = [...css.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
+if (!root.some((block) => block.includes("--background:"))) {
+  console.error("a document that names no variant would have no palette");
+  process.exit(1);
+}
+' "$tmpcss" || fail "a document that names no variant must wear the default variant"
+
+echo "      - checking the default variant also answers to the operating system"
+node -e '
+const css = require("fs").readFileSync(process.argv[1], "utf8");
+if (!/@media \(prefers-color-scheme: dark\) \{[^@]*:root:not\(\[data-mode="light"\]\)/.test(css)) {
+  console.error("a document that names no variant would not follow the OS into dark");
+  process.exit(1);
+}
+' "$tmpcss" || fail "the default variant must follow prefers-color-scheme"
+
 echo "      - checking the variants stay recognisably different"
 mapfile -t names < <(ls "$VARIANTS"/*.json | xargs -n1 basename | sed 's/\.json$//')
 [ "${#names[@]}" -ge 3 ] || fail "expected at least three variants, found ${#names[@]}"

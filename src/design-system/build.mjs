@@ -136,6 +136,24 @@ ${indent(`color-scheme: dark;\n${decls}`)}
 `;
 }
 
+// A document that names no variant still needs colours: a CMS preview frame, an
+// email, an embed. It wears the contract's default variant, and the OS picks the
+// mode — the same answer a page gives before anyone chooses.
+function defaultVariantCss(name, variant) {
+  const light = TOKENS.map((t) => `--${t}: ${variant.light[t]};`).join('\n');
+  const dark = TOKENS.map((t) => `--${t}: ${variant.dark[t]};`).join('\n');
+  return `/* The default variant, for a document that names none. */
+:root {
+${indent(`color-scheme: light;\n${light}`)}
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) {
+${indent(`color-scheme: dark;\n${dark}`)}
+  }
+}
+`;
+}
+
 function sharedCss(tokens) {
   const fonts = Object.entries(tokens.typography.fontFamily)
     .map(([k, v]) => `--font-${k}: ${v};`)
@@ -236,6 +254,11 @@ for (const file of files) {
   variants.push({ name, variant });
 }
 
+// The default variant is what an unstyled document wears, so it must exist.
+const defaultName = tokens.meta.defaultVariant;
+const defaultEntry = variants.find((v) => v.name === defaultName);
+if (!defaultEntry) fail(`defaultVariant "${defaultName}" names no variant file`);
+
 if (process.exitCode) {
   console.error('ERROR: token validation failed; nothing written.');
   process.exit(1);
@@ -259,6 +282,7 @@ const outAt = process.argv.indexOf('--out');
 const outFile = outAt > -1 ? process.argv[outAt + 1] : null;
 
 const combined = [HEADER, sharedCss(tokens)];
+combined.push(defaultVariantCss(defaultName, defaultEntry.variant));
 for (const { name, variant } of variants) {
   combined.push(variantCss(name, 'light', variant.light));
   combined.push(variantCss(name, 'dark', variant.dark));

@@ -45,7 +45,7 @@ files.
 
 | Path                        | Owns                                                                                                                                                                                                              |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tokens/kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, colour space                                                                                                                                   |
+| `tokens/kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, colour space — and which variant a document wears when it names none                                                                           |
 | `tokens/variants/*.json`    | the 26 semantic tokens, per variant, in `light` and `dark`                                                                                                                                                        |
 | `build.mjs`                 | validation and CSS generation; refuses to emit a palette that fails its gate                                                                                                                                      |
 | `css/theme.css`             | the mapping from tokens to semantic utilities (`bg-surface`, `text-foreground-muted`, `border-border`), the variables daisyUI components read, and the browser surfaces (selection, caret, scrollbar, focus ring) |
@@ -111,7 +111,7 @@ export default defineConfig({
 ```css
 /* src/styles/app.css */
 @import "tailwindcss";
-@import "@design-system/dist/tokens.css"; /* generated: one block per variant */
+@import "@design-system/dist/tokens.css"; /* generated: the default, then one block per variant */
 @import "@design-system/css/theme.css"; /* shared mapping + base layer */
 ```
 
@@ -135,6 +135,14 @@ The generated CSS keys off two attributes on `<html>`:
 | `data-mode`   | `light` (default), `dark`                                       |
 
 With `data-mode` absent, `prefers-color-scheme: dark` selects the dark set.
+
+A document that names no variant still gets colours: the contract's
+`meta.defaultVariant` (Slate) is also emitted on a plain `:root`, with
+`prefers-color-scheme` choosing the mode. That is what carries the design into a
+surface that has no root of ours to attribute — a CMS preview frame, an email, an
+embed — and `data-kosmos` still overrides it wherever a choice exists. The
+Keycloak and Forgejo themes are handed the same artefact and ignore the block for
+that reason: both set `data-kosmos` before paint.
 
 ### Sharing the choice across hosts
 
