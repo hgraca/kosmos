@@ -124,6 +124,9 @@ spec:
             // Only a number typed without a prefix is parsed as this region;
             // E.164 is what the platform asks for.
             'default_phone_region' => 'PT',
+            // Read once, when a new account's files are initialised: a note that
+            // names the platform instead of Nextcloud's own welcome files.
+            'skeletondirectory' => '/usr/share/kosmos/skeleton',
             'filelocking.enabled' => true,
             // The cache and the lock keys carry this prefix, and the Valkey ACL
             // grants the app its own prefix and nothing else.
