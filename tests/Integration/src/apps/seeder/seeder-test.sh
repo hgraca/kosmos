@@ -36,7 +36,9 @@ if ! grep -Fq 'serviceAccountName: seeder' "$CRONJOB"; then
 fi
 
 echo "      - checking it carries the seed and the template it writes"
-for path in 'src/scripts/seed-platform.sh' 'src/apps/sites/template' 'src/apps/sites/platform' 'src/design-system'; do
+# The lock the seed takes is a sourced sibling: an image without it starts
+# and dies on the first line, so it is part of what the image carries.
+for path in 'src/scripts/seed-platform.sh' 'src/scripts/lease-lock.sh' 'src/apps/sites/template' 'src/apps/sites/platform' 'src/design-system'; do
   if ! grep -Fq "COPY $path" "$DOCKERFILE"; then
     fail "the image must carry $path"
   fi
@@ -45,6 +47,11 @@ done
 # skips a missing shared directory silently, and then never repairs the repo.
 if ! grep -Fq 'COPY src/design-system' "$DOCKERFILE"; then
   fail "the image must carry the design system the platform site is seeded with"
+fi
+# The shared lock stops a run's children on lease loss; the image must carry the
+# process-control utility its own base image does not guarantee.
+if ! grep -Fq 'procps' "$DOCKERFILE"; then
+  fail "the image must carry the process-control utility the lock needs"
 fi
 if ! grep -Fq '**/node_modules' "$IGNORE"; then
   fail "a root-context build must not carry every node_modules tree"
