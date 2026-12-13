@@ -3,12 +3,15 @@
 #
 #   restore.sh --verify <dir>   restore the dump into a scratch database and check
 #                               it, touching nothing that is running
-#   restore.sh --all <dir>      the real thing: stop the writers, restore the
+#   restore.sh --all <dir>      the real thing: fence the writers, restore the
 #                               data, bring the platform back on it
 #
 # `--verify` exists because a restore that has never been exercised is a hope.
 # Running it after every backup is the cheap habit; `--all` is the one you use
 # when the cluster is already lost.
+#
+# One run at a time: a restore takes the same Lease a backup takes, before its
+# first cluster read, so the two never fence each other's work.
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
@@ -28,6 +31,21 @@ esac
 [ -d "$SOURCE" ] || fail "no such backup directory: $SOURCE"
 [ -s "$SOURCE/postgres.dump" ] || fail "the backup has no postgres.dump"
 SOURCE="$(cd "$SOURCE" && pwd)"
+
+# shellcheck source=src/scripts/lease-lock.sh
+. src/scripts/lease-lock.sh
+# shellcheck source=src/scripts/drive-fence.sh
+. src/scripts/drive-fence.sh
+
+LEASE_NAME=platform-lock
+LEASE_LABEL=restore
+LEASE_SECONDS="${BACKUP_LOCK_SECONDS:-900}"
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    LEASE_WAIT_SECONDS="${BACKUP_LOCK_WAIT_SECONDS:-0}"
+else
+    LEASE_WAIT_SECONDS="${BACKUP_LOCK_WAIT_SECONDS:-900}"
+fi
+lease_lock_init
 
 psql_sql() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
@@ -67,13 +85,22 @@ stage_dump() {
 }
 
 if [ "$MODE" = "--verify" ]; then
+    SCRATCH_DIR=""
+    cleanup_verify() {
+        if [ -n "${SCRATCH_DIR}" ]; then rm -rf "${SCRATCH_DIR}"; fi
+        lease_lock_cleanup
+    }
+    trap cleanup_verify EXIT
+    # A verification creates and drops databases on the server a restore is
+    # about to replace: it takes the same lock, before its first read.
+    lease_lock_acquire ||
+        fail "another backup or restore holds the backup lock; nothing was verified"
     # Each database in a `pg_dumpall` is its own `\connect` section, and the
     # sections collide if loaded into one database: two of them define a
     # `federated_user`. Every database therefore gets its own scratch copy, which
     # is what a real restore does too.
     printf '==> Restoring each database into a scratch copy\n'
     SCRATCH_DIR="$(mktemp -d)"
-    trap 'rm -rf "$SCRATCH_DIR"' EXIT
 
     databases="$(grep -E '^\\connect ' "$SOURCE/postgres.dump" | awk '{print $2}' |
         tr -d '"' | sort -u | grep -vx template1 || true)"
@@ -119,115 +146,39 @@ if [ "$MODE" = "--verify" ]; then
     [ "$tables_total" -gt 0 ] || fail "the dump restored no tables at all"
     printf 'Verified: %s database(s), %s tables, each into a scratch copy and dropped.\n' \
         "$restored" "$tables_total"
+    lease_lock_cleanup
+    trap - EXIT
     exit 0
 fi
 
 # ── the real restore ─────────────────────────────────────────────────────────
+printf '==> Taking the backup lock\n'
+lease_lock_acquire ||
+    fail "another backup or restore holds the backup lock; nothing was restored"
+
 printf '==> Stopping the writers\n'
-# One trap for the whole stopped phase: a helper that survives a failure keeps
-# its ReadWriteOnce claim, and a writer that survives it would write into a
-# half-restored volume. It is installed here, not inside the drive's block, so a
-# backup taken before the drive existed is covered too.
-cleanup_restore_helpers() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod forgejo-restore --ignore-not-found >/dev/null 2>&1 || true
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod nextcloud-restore --ignore-not-found >/dev/null 2>&1 || true
-    # Before anything has been written, a failure leaves the cluster exactly as
-    # it was, so the writers go back up. After it, they stay down on purpose: a
-    # drive started on restored files beside the old database (or the reverse)
-    # mutates a state nobody meant to create — the operator decides from there.
-    if [ "${restore_written:-0}" -eq 0 ]; then
-        for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
-            deployment/sites deployment/sites-sync deployment/sites-sessions; do
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true
-        done
-        resume_seeder
-        # Only a fence this run put up is this run's to take down: a drive that
-        # was already quiesced was quiesced for a reason.
-        if [ "${we_fenced:-no}" = yes ]; then
-            nextcloud_occ maintenance:mode --off >/dev/null 2>&1 || true
-        fi
-        resume_nextcloud_cron best-effort
-    else
-        printf 'The restore failed after data was written: the writers stay stopped.\n' >&2
-        printf 'Nothing has been served from a half-restored state; fix and re-run restore.sh.\n' >&2
-        # The drive's pod may have been recreated on the half-restored files; it
-        # writes, so it goes. Its next start also writes the crontab back from
-        # the image, which is what makes the retry possible after a failure here.
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=0 >/dev/null 2>&1 || true
-        resume_nextcloud_cron best-effort
-    fi
+wait_drive_pods_ready() { # <why>
+    local waited=0
+    until "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready pod \
+        -l app.kubernetes.io/name=nextcloud --timeout=10s >/dev/null 2>&1; do
+        [ "${waited}" -lt 300 ] || fail "$1 never became ready"
+        sleep 3
+        waited=$((waited + 3))
+    done
 }
-# The drive is quiesced, never stopped: maintenance mode refuses writes while the
-# pod keeps its claim, its image and its place in the deployment. It is stopped
-# for nothing — its database connections are ended instead, which is all a
-# `DROP DATABASE` needs.
-nextcloud_occ() { # <args…> — stderr is kept: a silent failure here is a live writer
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
-        runuser -u www-data -- php /var/www/html/occ "$@"
-}
-# shellcheck source=src/scripts/nextcloud-fence.sh
-. src/scripts/nextcloud-fence.sh
-nextcloud_maintenance() { # <on|off> — idempotent, applied and read back
-    local want="$1" current
-    # A drive with no ready pod is not writing anything, and it is exactly the
-    # state a previous failed restore leaves: asking it for a maintenance flag
-    # would stop the recovery.
-    if [ "$want" = on ] && [ "${ready_replicas:-0}" -eq 0 ]; then
-        # No ready replica is not the same as no writer: a pod that is starting
-        # or restarting still holds the volume and the database. Ask it to fence
-        # itself if it can, and do not fail the restore when it cannot.
-        if [ -z "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
-            -l app.kubernetes.io/name=nextcloud -o name 2>/dev/null)" ]; then
-            echo "    the drive has no pod: nothing to quiesce"
-            return 0
-        fi
-        # A fence that is already up is not this run's to lift: the state is
-        # recorded as found before anything is decided about it.
-        case "$(nextcloud_occ maintenance:mode 2>/dev/null || true)" in
-            *"currently enabled"*)
-                was_quiesced=yes
-                return 0
-                ;;
-            *"currently disabled"*) was_quiesced=no ;;
-        esac
-        if ! nextcloud_occ maintenance:mode --on >/dev/null 2>&1; then
-            echo "    the drive's pod cannot be fenced; it is stopped for the extraction"
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=0 >/dev/null ||
-                fail "the drive can neither be fenced nor stopped"
-            return 0
-        fi
-        we_fenced=yes
-        return 0
-    fi
-    current="$(nextcloud_occ maintenance:mode 2>/dev/null || true)"
-    # `if`, not `[ … ] && return`: a failing test as the last command of the arm
-    # would return non-zero and `set -e` would end the script.
-    case "$current" in
-        *"currently enabled"*) if [ "$want" = on ]; then return 0; fi ;;
-        *"currently disabled"*) if [ "$want" = off ]; then return 0; fi ;;
-        *)
-            if [ "$want" = off ]; then
-                # Nobody can say whether the fence is up, so it is not this
-                # run's to lift; leaving it beats clearing somebody's fence.
-                echo "    the drive's maintenance state is unreadable; leaving it"
-                return 0
-            fi
-            # Fencing blind would leave the run unable to tell its own fence from
-            # an operator's, and the cleanup would clear the wrong one.
-            fail "the drive's maintenance state is unreadable; refusing to fence blind"
-            ;;
-    esac
-    nextcloud_occ maintenance:mode "--$want" >/dev/null ||
-        fail "could not turn maintenance mode ${want}: the drive would keep writing"
-    if [ "$want" = on ]; then we_fenced=yes; fi
-    nextcloud_occ maintenance:mode 2>/dev/null |
-        grep -qi "currently $([ "$want" = on ] && echo enabled || echo disabled)" ||
-        fail "the drive reports the wrong maintenance state after '${want}'"
-}
+
 # A CronJob has no replicas to scale: `scale` against it answers "not scalable"
 # and the seeder keeps reconciling the realm into the database every minute.
 suspend_seeder() {
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get cronjob seeder >/dev/null 2>&1; then
+    local err was_suspended
+    if err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get cronjob seeder 2>&1 >/dev/null)"; then
+        # What it was before decides what "putting it back" means: a seeder
+        # somebody had already suspended stays suspended.
+        was_suspended="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get cronjob seeder \
+            -o jsonpath='{.spec.suspend}' 2>/dev/null)" ||
+            fail "could not read the seeder's state; refusing to restore under it"
+        SEEDER_SUSPENDED=yes
+        if [ "${was_suspended}" = true ]; then SEEDER_WAS_SUSPENDED=yes; fi
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch cronjob/seeder --type merge \
             -p '{"spec":{"suspend":true}}' >/dev/null ||
             fail "could not suspend the seeder; it would keep writing to the database"
@@ -236,87 +187,178 @@ suspend_seeder() {
             fail "could not stop the running seeder; it would keep writing to the database"
         # Suspending stops the next run; a pod already running still writes, and
         # its delete is asynchronous.
-        if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
-            -l app.kubernetes.io/name=seeder -o name 2>/dev/null)" ]; then
+        if ! seeder_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+            -l app.kubernetes.io/name=seeder -o name 2>/dev/null)"; then
+            fail "could not ask whether a seeder is running; refusing to restore under it"
+        fi
+        if [ -n "${seeder_pods}" ]; then
             "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
                 -l app.kubernetes.io/name=seeder --timeout=120s >/dev/null ||
                 fail "the running seeder did not stop; it would keep writing to the database"
         fi
+        return 0
     fi
+    case "${err}" in
+    *"not found"* | *NotFound*) ;;
+    *) fail "could not ask for the seeder CronJob; refusing to restore under it" ;;
+    esac
 }
 resume_seeder() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch cronjob/seeder --type merge \
-        -p '{"spec":{"suspend":false}}' >/dev/null 2>&1 || true
+        -p '{"spec":{"suspend":false}}' >/dev/null 2>&1
+}
+
+# One trap for the whole stopped phase: a helper that survives a failure keeps
+# its ReadWriteOnce claim, and a writer that survives it would write into a
+# half-restored volume. It is installed here, not inside the drive's block, so a
+# backup taken before the drive existed is covered too.
+cleanup_restore_helpers() {
+    if [ "${LEASE_LOST}" = yes ]; then
+        # Another run holds the platform now: what this one stopped and fenced is
+        # that run's to keep or clear. Its own helper pods still go, by name.
+        if [ "${restore_written:-0}" -eq 0 ]; then
+            printf 'The restore lease was lost to another run before any data was written.\n' >&2
+            printf 'The writers this run stopped stay stopped.\n' >&2
+        else
+            printf 'The restore lease was lost to another run after the data was written.\n' >&2
+            printf 'Writers this run had already restarted serve the restored data.\n' >&2
+        fi
+        printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
+        held="$(drive_fence_held)"
+        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}"; do
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
+            if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
+                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
+                    --timeout=120s >/dev/null 2>&1 || true
+            fi
+        done
+        if [ -n "${held}" ]; then
+            lease_lock_cleanup hold "lease lost: ${held}"
+        else
+            lease_lock_cleanup
+        fi
+        return 0
+    fi
+    # The helpers hold ReadWriteOnce claims, and each run owns its own names: they
+    # go whether or not this run still holds the lock.
+    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}"; do
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
+        helper_pods=""
+        if ! helper_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
+            LEASE_HOLD=yes
+            HOLD_REASON="${HOLD_REASON:-helper pods}"
+            continue
+        fi
+        if [ -n "${helper_pods}" ]; then
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
+                --timeout=120s >/dev/null 2>&1 || {
+                LEASE_HOLD=yes
+                HOLD_REASON="${HOLD_REASON:-helper pods}"
+            }
+        fi
+    done
+    # Before anything has been written, a failure leaves the cluster exactly as
+    # it was, so the writers go back up. After it, they stay down on purpose: a
+    # drive started on restored files beside the old database (or the reverse)
+    # mutates a state nobody meant to create — the operator decides from there.
+    if [ "${restore_written:-0}" -eq 0 ]; then
+        # The fences come down first: a writer started beside a database that is
+        # still closed serves errors, and the reopen is the one that can fail.
+        drive_fence_down best-effort
+        held="$(drive_fence_held)"
+        reason="${held}"
+        if [ -z "${reason}" ]; then reason="${HOLD_REASON}"; fi
+        if [ -n "${reason}" ]; then
+            printf 'The fences could not all be released (%s): the writers stay stopped.\n' "${reason}" >&2
+            # The next run would start beside a fence this one still holds: the
+            # lock is left to expire, and the fence is recorded on it.
+            LEASE_HOLD=yes
+            HOLD_REASON="${reason}"
+        elif [ "${WRITERS_STOPPED}" = yes ]; then
+            for entry in ${WRITER_REPLICAS}; do
+                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "${entry%%=*}" \
+                    --replicas="${entry##*=}" >/dev/null 2>&1 || true
+            done
+            # The drive itself is the fence's to start, and the seeder goes back
+            # only if this run suspended a running one.
+            if [ "${SEEDER_SUSPENDED}" = yes ] && [ "${SEEDER_WAS_SUSPENDED}" = no ]; then
+                if ! resume_seeder; then
+                    printf 'WARN: the seeder is still suspended\n' >&2
+                    LEASE_HOLD=yes
+                    HOLD_REASON="${HOLD_REASON:-seeder suspended}"
+                fi
+            fi
+        fi
+    else
+        printf 'The restore failed after data was written: the writers stay stopped.\n' >&2
+        printf 'Nothing has been served from a half-restored state; fix and re-run restore.sh.\n' >&2
+        # Every writer goes, including one this run had already restarted: the
+        # state it advertises is "nothing serves", and no writer may survive it.
+        for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
+            deployment/sites deployment/sites-sync deployment/sites-sessions; do
+            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
+        done
+        # Scaling is asynchronous: a terminating pod keeps writing until it goes,
+        # and the lock must not pass to the next run before then.
+        # Scaling is asynchronous: every writer that was up keeps writing until
+        # its pod goes, and the lock must not pass on before that.
+        for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions; do
+            pods=""
+            if ! pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+                -l "app.kubernetes.io/name=${writer}" -o name 2>/dev/null)"; then
+                # A failed read is not "no pod": the lock is left to expire rather
+                # than pass to a run while a writer may still be running.
+                printf 'WARN: could not ask whether %s stopped; the lock is left to expire\n' "${writer}" >&2
+                LEASE_HOLD=yes
+                HOLD_REASON="${HOLD_REASON:-writers may still be running}"
+                continue
+            fi
+            if [ -n "${pods}" ]; then
+                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+                    -l "app.kubernetes.io/name=${writer}" --timeout=180s >/dev/null 2>&1 || {
+                    LEASE_HOLD=yes
+                    HOLD_REASON="${HOLD_REASON:-writers may still be running}"
+                }
+            fi
+        done
+        # The crontab goes with the pod and the next start writes a fresh one;
+        # the web and database fences stay where the failure left them.
+        drive_fence_forget_worker
+        drive_fence_report best-effort
+        # The fences here are left on purpose, but they are still this run's: the
+        # next one must not start beside them.
+        held="$(drive_fence_held)"
+        if [ -n "${held}" ]; then
+            LEASE_HOLD=yes
+            HOLD_REASON="${held}"
+        fi
+    fi
+    if [ "${LEASE_HOLD}" = no ]; then
+        lease_lock_cleanup
+    else
+        lease_lock_cleanup hold "${HOLD_REASON}"
+    fi
 }
 restore_written=0
-we_fenced=no
+LEASE_HOLD=no
+HOLD_REASON=""
+held=""
+# Only what this run changed is put back: a failure while reading must leave a
+# workload somebody else scaled down alone.
+WRITERS_STOPPED=no
+WRITER_REPLICAS=""
+SEEDER_SUSPENDED=no
+SEEDER_WAS_SUSPENDED=no
+# Helper pods carry a name no other run can own, so a lease loss can still clean
+# up after this one.
+HELPER_SUFFIX="$(date +%s)-$$"
 trap cleanup_restore_helpers EXIT
+
 ready_replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud \
     --ignore-not-found -o jsonpath='{.status.readyReplicas}')" ||
     fail "could not read the drive's state; refusing to restore blind"
-# Read before anything fences it, so the cleanup can tell whose fence it is.
-# Three outcomes, not two: a state nobody could read is not "off", and clearing
-# it would undo a fence somebody put up on purpose.
-was_quiesced=unknown
-if [ "${ready_replicas:-0}" -gt 0 ]; then
-    case "$(nextcloud_occ maintenance:mode 2>/dev/null || true)" in
-        *"currently enabled"*) was_quiesced=yes ;;
-        *"currently disabled"*) was_quiesced=no ;;
-    esac
-fi
-suspend_seeder
-for workload in deployment/keycloak deployment/forgejo deployment/sites \
-    deployment/sites-sync deployment/sites-sessions; do
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
-done
-# The drive is the one writer that stays up: maintenance mode fences the web
-# side, the crontab fences the worker, and `nextcloud_maintenance` refuses to
-# continue unless the web fence is really on.
-nextcloud_maintenance on
-if ! pods_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
-    -l app.kubernetes.io/name=nextcloud -o name 2>&1 >/dev/null)" || [ -n "$pods_err" ]; then
-    case "$pods_err" in
-        "") ;;
-        *"not found"* | *NotFound*) ;;
-        *) fail "could not ask for the drive's pods: ${pods_err}" ;;
-    esac
-fi
-if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
-    -l app.kubernetes.io/name=nextcloud -o name 2>/dev/null)" ]; then
-    pause_nextcloud_cron
-fi
-# Every writer that was stopped is waited for: a Keycloak or sites pod still
-# committing while the dump is applied puts its rows back afterwards.
-for writer in forgejo keycloak sites sites-sync sites-sessions; do
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
-        -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
-        fail "${writer} did not stop; refusing to restore under a writer"
-done
-
-printf '==> Forgejo data\n'
-# From here on a failure leaves the platform stopped rather than half-restored.
-# (nothing has been written yet)
-# The override replaces the container, so it must carry the same pinned
-# reference: an override that names `busybox` undoes the digest above.
-forgejo_busybox="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/forgejo/k8s/forgejo.yaml | head -1)"
-[ -n "$forgejo_busybox" ] || fail "the forgejo manifests name no pinned busybox to run the restore with"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run forgejo-restore --restart=Never \
-    --image="$forgejo_busybox" \
-    --overrides="{\"spec\":{\"containers\":[{\"name\":\"forgejo-restore\",\"image\":\"$forgejo_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"forgejo-data-pvc\"}}]}}" \
-    >/dev/null || fail "could not start the restore pod"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready pod/forgejo-restore --timeout=120s >/dev/null ||
-    fail "the restore pod never became ready"
-restore_written=1
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i forgejo-restore -- \
-    sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar xzf - -C /data' <"$SOURCE/forgejo-data.tar" ||
-    fail "extracting the forge data failed"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod forgejo-restore --ignore-not-found >/dev/null
-
-# Only when the backup carries it: one taken before the drive existed has no
-# archive, and restoring an absent one is not an error.
-# A backup taken before the drive existed has no archive. A platform that *runs*
-# the drive and is handed one without it would get the old files beside a
-# restored database, so that is a damaged backup, not an old one.
+# Before anything is stopped: a backup this platform cannot take, or a database
+# somebody else closed, refuses the run — and a refusal must change nothing.
 drive_deployed=0
 if ! drive_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud 2>&1 >/dev/null)"; then
     case "$drive_err" in
@@ -332,6 +374,56 @@ fi
 if [ -e "$SOURCE/nextcloud-data.tar" ] && [ ! -s "$SOURCE/nextcloud-data.tar" ]; then
     fail "nextcloud-data.tar is empty: the backup is damaged, not old"
 fi
+drive_fence_check_database
+suspend_seeder
+WRITERS_STOPPED=yes
+for workload in deployment/keycloak deployment/forgejo deployment/sites \
+    deployment/sites-sync deployment/sites-sessions; do
+    # Its own scale is recorded first: a workload somebody had scaled down is put
+    # back down, not started by this run's cleanup.
+    if ! replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$workload" \
+        -o jsonpath='{.spec.replicas}' 2>/dev/null)"; then
+        fail "could not read ${workload}'s scale; refusing to stop it blind"
+    fi
+    [ -n "${replicas}" ] || replicas=1
+    WRITER_REPLICAS="${WRITER_REPLICAS} ${workload}=${replicas}"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
+done
+# The drive is the one writer that stays up: the fence is the whole of its
+# safety — maintenance mode for the web side, the crontab for its worker, and a
+# closed database for the `DROP DATABASE` the dump carries. `--allow-stop` is
+# the lost-cluster path: a drive that cannot answer is stopped instead of
+# refusing a recovery it is the reason for.
+drive_fence_up --database --allow-stop
+# Every writer that was stopped is waited for: a Keycloak or sites pod still
+# committing while the dump is applied puts its rows back afterwards.
+for writer in forgejo keycloak sites sites-sync sites-sessions; do
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+        -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
+        fail "${writer} did not stop; refusing to restore under a writer"
+done
+
+printf '==> Forgejo data\n'
+# From here on a failure leaves the platform stopped rather than half-restored.
+# (nothing has been written yet)
+# The override replaces the container, so it must carry the same pinned
+# reference: an override that names `busybox` undoes the digest above.
+forgejo_busybox="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/forgejo/k8s/forgejo.yaml | head -1)"
+[ -n "$forgejo_busybox" ] || fail "the forgejo manifests name no pinned busybox to run the restore with"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "forgejo-restore-${HELPER_SUFFIX}" --restart=Never \
+    --image="$forgejo_busybox" \
+    --overrides="{\"spec\":{\"containers\":[{\"name\":\"forgejo-restore\",\"image\":\"$forgejo_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"forgejo-data-pvc\"}}]}}" \
+    >/dev/null || fail "could not start the restore pod"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/forgejo-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
+    fail "the restore pod never became ready"
+restore_written=1
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "forgejo-restore-${HELPER_SUFFIX}" -- \
+    sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar xzf - -C /data' <"$SOURCE/forgejo-data.tar" ||
+    fail "extracting the forge data failed"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "forgejo-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+
+# Only when the backup carries it: one taken before the drive existed has no
+# archive, and restoring an absent one is not an error.
 if [ -s "$SOURCE/nextcloud-data.tar" ]; then
     printf '==> Nextcloud data\n'
     # The archive is copied into the pod first, then read twice: `config` cannot
@@ -356,20 +448,20 @@ if [ -s "$SOURCE/nextcloud-data.tar" ]; then
                 -l app.kubernetes.io/name=nextcloud --timeout=180s >/dev/null ||
                 fail "the drive's pod did not stop before the extraction"
         fi
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run nextcloud-restore --restart=Never \
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "nextcloud-restore-${HELPER_SUFFIX}" --restart=Never \
             --image="$nextcloud_busybox" \
             --overrides="{\"spec\":{\"containers\":[{\"name\":\"nextcloud-restore\",\"image\":\"$nextcloud_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 1800\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/www\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"nextcloud-data-pvc\"}}]}}" \
             >/dev/null || fail "could not start the extraction pod"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready pod/nextcloud-restore --timeout=180s >/dev/null ||
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/nextcloud-restore-${HELPER_SUFFIX}" --timeout=180s >/dev/null ||
             fail "the extraction pod never became ready"
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$SOURCE/nextcloud-data.tar" \
-            nextcloud-restore:/tmp/nextcloud-data.tar >/dev/null ||
+            "nextcloud-restore-${HELPER_SUFFIX}:/tmp/nextcloud-data.tar" >/dev/null ||
             fail "could not copy the archive into the extraction pod"
         restore_written=1
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i nextcloud-restore -- \
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "nextcloud-restore-${HELPER_SUFFIX}" -- \
             sh -ec 'cd /www && find data custom_apps themes -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar xzf /tmp/nextcloud-data.tar -C /www --exclude="config/*" && tar xzf /tmp/nextcloud-data.tar -C /www config/config.php && chown -R 33:33 /www && rm -f /tmp/nextcloud-data.tar' ||
             fail "extracting the drive failed"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod nextcloud-restore --ignore-not-found >/dev/null
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "nextcloud-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
     else
         drive_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
             -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].metadata.name}')"
@@ -390,43 +482,31 @@ if [ -s "$SOURCE/nextcloud-data.tar" ]; then
     fi
 fi
 
+# The extraction replaced the drive's config.php, and with it the maintenance
+# fence: taken again before the database is reopened, or the pod serves beside a
+# database about to be replaced.
+# Re-read readiness after the fence: the pod it found is the pod the extraction
+# can use, and one that went away must not be copied through.
+if [ "${drive_deployed:-0}" -eq 1 ]; then
+    drive_fence_reapply_web
+    ready_replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud \
+        --ignore-not-found -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" ||
+        fail "could not read the drive's state before its extraction"
+fi
+
 printf '==> Postgres\n'
-# The dump drops and recreates every database, and a surviving connection blocks
-# the drop. The drive keeps its pod — an outage is what this design avoids — and
-# maintenance mode does not stop its `cron.sh` sidecar, which reconnects every
-# five minutes on its own. So the database is closed to new connections for the
-# duration: ending the current ones is not enough when something retries.
-pg_sql() { # <sql> — the fence must hold, so an error here stops the restore
-    # ON_ERROR_STOP, because `psql -c` exits 0 after an SQL error otherwise: the
-    # fence would look applied while it was not.
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
-        psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "$1" >/dev/null
-}
-# A backup taken before the drive existed has no `nextcloud` database to fence,
-# and the dump will create it.
-drive_db="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
-    psql -U postgres -d postgres -tAc \
-    "select 1 from pg_database where datname = 'nextcloud'" | tr -d '[:space:]')" ||
-    fail "could not ask whether the drive has a database; refusing to restore blind"
-if [ "$drive_db" = "1" ]; then
-    pg_sql "ALTER DATABASE nextcloud WITH ALLOW_CONNECTIONS false" ||
-        fail "could not close the drive's database to new connections"
-fi
-if [ "$drive_db" = "1" ]; then
-    pg_sql "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'nextcloud'" ||
-        fail "could not end the drive's database sessions; DROP DATABASE would block"
-fi
+# The database fence was taken with the drive's fence; the dump is what needs it:
+# it drops and recreates every database, and a surviving connection blocks the
+# drop.
 stage_dump
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
     psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.dump ||
     fail "restoring the dump failed"
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- rm -f /tmp/restore.dump >/dev/null 2>&1 || true
 # The dump drops and recreates the database, which comes back open; this is for
-# the path where it did not need recreating.
-if [ "$drive_db" = "1" ]; then
-    pg_sql "ALTER DATABASE nextcloud WITH ALLOW_CONNECTIONS true" ||
-        fail "the drive's database is still closed to connections"
-fi
+# the path where it did not need recreating. The drive must not restart on a
+# database that refuses connections, so the fence goes back before it does.
+drive_fence_down fatal --partial database
 
 printf '==> Restarting\n'
 for workload in deployment/sites-sync deployment/sites-sessions \
@@ -445,30 +525,49 @@ if [ "${drive_deployed:-0}" -eq 1 ]; then
     # back here — before the wait, or the wait has nothing to wait for.
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=1 >/dev/null ||
         fail "could not start the drive on the restored files"
+    # The first pod exists only to be replaced, and the database is already open:
+    # its worker is fenced before its schedule can fire, not after it is deleted.
+    wait_drive_pods_ready "the drive on the restored files"
+    drive_fence_forget_worker
+    drive_fence_up worker
+    old_drive_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+        -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)" ||
+        fail "could not read the drive's pod before restarting it"
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod -l app.kubernetes.io/name=nextcloud \
         --ignore-not-found >/dev/null ||
         fail "could not restart the drive on the restored files"
+    # The replacement writes its crontab from the image as it starts, and the
+    # database fence is already released: its worker is fenced as soon as that
+    # pod answers, not after a rollout that can take minutes.
+    if [ -n "${old_drive_pod}" ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${old_drive_pod}" \
+            --timeout=180s >/dev/null ||
+            fail "the drive's old pod did not go"
+    fi
+    # Every container, the cron sidecar included: fenced while that one still
+    # starts, the worker reads as absent and its schedule runs unfenced.
+    wait_drive_pods_ready "the drive's replacement pod"
+    drive_fence_forget_worker
+    drive_fence_up worker
+    drive_fence_reconcile_web
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
         fail "the drive did not come back on the restored files"
-    # The fresh container writes its crontab from the image, so the fence has to
-    # be taken again: until this run's very last step, the new pod must not run
-    # background jobs against a database that is still being replaced.
-    pause_nextcloud_cron
 fi
 
-# Only now: the seeder writes to the database, and it has no business doing that
-# until every writer has proven it can start on the restored state. A backup that
-# predates the drive has no deployment to talk to.
-#
-# The fence goes last, and only when nobody read it as already up before this
-# run: the restored `config.php` carries whatever the backup was taken under, and
-# a fence the operator meant to keep is indistinguishable from one the archive
-# happened to hold. A restore exists to give a serving drive back.
-resume_nextcloud_cron fatal
-if [ "${drive_deployed:-0}" -eq 1 ] && [ "${was_quiesced:-unknown}" != yes ]; then
-    nextcloud_maintenance off
+# The seeder writes to the database, so it resumes only now that every writer
+# has proven it starts on the restored state. The fence goes last, and only the
+# part this run took: a fence the operator put up stays up.
+drive_fence_down fatal
+# A seeder this run suspended is the one thing it would leave off for good: a
+# failure here is the run's, not a warning.
+if [ "${SEEDER_SUSPENDED}" = yes ] && [ "${SEEDER_WAS_SUSPENDED}" = no ]; then
+    if ! resume_seeder; then
+        LEASE_HOLD=yes
+        HOLD_REASON="${HOLD_REASON:-seeder suspended}"
+        fail "the seeder is still suspended; resume it with 'make seed'"
+    fi
 fi
-resume_seeder
+lease_lock_cleanup
 trap - EXIT
 printf '\nRestored from %s\n' "$SOURCE"
 printf 'Run "make creds" to confirm the accounts came back with their databases.\n'

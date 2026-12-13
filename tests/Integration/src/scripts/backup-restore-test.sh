@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The cluster is disposable and its data is not. A backup nobody has restored is a
-# hope, so this exercises the round trip rather than asserting that a script exists.
+# hope, so this exercises the round trip rather than asserting that a script
+# exists — and it starts two copies at once, because the defect sixteen review
+# rounds kept finding was two runs trampling each other's fence.
 
 set -euo pipefail
 
@@ -13,12 +15,16 @@ echo "    - validating the backup and restore path"
 
 BACKUP="src/scripts/backup.sh"
 RESTORE="src/scripts/restore.sh"
+FENCE="src/scripts/drive-fence.sh"
+LOCK="src/scripts/lease-lock.sh"
 
-for f in "$BACKUP" "$RESTORE" Makefile; do
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" Makefile; do
   [ -f "$f" ] || fail "missing $f"
 done
 for f in "$BACKUP" "$RESTORE"; do
   [ -x "$f" ] || fail "$f must be executable"
+done
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK"; do
   bash -n "$f" || fail "$f does not parse"
 done
 
@@ -40,86 +46,241 @@ case "$out" in
   *) fail "make restore must say why it refused, observed: ${out:0:80}" ;;
 esac
 
-echo "      - checking the drive copy cannot outlive a failure"
-# The helper holds a ReadWriteOnce claim: a trap that only scaled the app back up
-# The drive is quiesced, never stopped: a stopped pod costs an outage and, on a
-# cluster running a locally-built image, risks that image being evicted before
-# the pod comes back.
-grep -Fq 'maintenance:mode --on' "$BACKUP" || fail "the backup must quiesce the drive"
-if grep -qE 'scale deployment/nextcloud --replicas=0' "$BACKUP"; then
+echo "      - checking one run at a time, taken before anything is read"
+for script in "$BACKUP" "$RESTORE"; do
+  grep -Fq 'lease-lock.sh' "$script" ||
+    fail "$(basename "$script") must take its lease from the shared lock"
+  # A backup and a restore fence the same drive: they cannot hold different locks.
+  grep -Fq 'LEASE_NAME=platform-lock' "$script" ||
+    fail "$(basename "$script") must contend for the one backup lock"
+  grep -Fq 'lease_lock_acquire' "$script" ||
+    fail "$(basename "$script") must acquire the lock"
+done
+# One lock for every writer: a seed pass must not write while a backup dumps or
+# a restore replaces the data.
+for f in src/scripts/seed-platform.sh "$BACKUP" "$RESTORE"; do
+  grep -Fq 'platform-lock' "$f" ||
+    fail "$(basename "$f") must contend for the one platform lock"
+done
+# A lock is not handed on while a fence it took is still up: the next run would
+# start beside it.
+grep -Fq 'drive_fence_held' "$BACKUP" ||
+  fail "a backup must keep the lock while a fence it took remains"
+# An in-flight background job is a fence of its own: there is no crontab to put
+# back, only a writer to wait out, and it must keep the lock too.
+grep -Fq 'DRIVE_FENCE_JOB_RUNNING' "$FENCE" ||
+  fail "a job still running must be a held fence"
+[ "$(grep -c 'LEASE_HOLD=yes' "$RESTORE")" -ge 3 ] ||
+  fail "every path that leaves a fence must keep the lock"
+# A run that lost the lease to another one must leave the fences alone: they may
+# be the new holder's.
+for script in "$BACKUP" "$RESTORE"; do
+  grep -Fq 'LEASE_LOST' "$script" ||
+    fail "$(basename "$script") must not clear a fence after losing the lease"
+done
+# A database somebody else closed refuses the restore before anything is
+# stopped: a refusal must leave the platform as it was found.
+check_line="$(grep -n 'drive_fence_check_database' "$RESTORE" | head -1 | cut -d: -f1)"
+suspend_line="$(grep -n '^suspend_seeder$' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$check_line" ] && [ -n "$suspend_line" ] && [ "$check_line" -lt "$suspend_line" ] ||
+  fail "the database must be checked before the writers are stopped"
+backup_lock_line="$(grep -nF 'lease_lock_acquire' "$BACKUP" | head -1 | cut -d: -f1)"
+backup_first_line="$(grep -nF 'rollout status statefulset/postgresql' "$BACKUP" | head -1 | cut -d: -f1)"
+[ -n "$backup_lock_line" ] && [ -n "$backup_first_line" ] &&
+  [ "$backup_lock_line" -lt "$backup_first_line" ] ||
+  fail "the backup must take the lock before it reads the cluster"
+restore_lock_line="$(grep -nF 'lease_lock_acquire' "$RESTORE" | head -1 | cut -d: -f1)"
+restore_first_line="$(grep -n '^suspend_seeder$' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$restore_lock_line" ] && [ -n "$restore_first_line" ] &&
+  [ "$restore_lock_line" -lt "$restore_first_line" ] ||
+  fail "the restore must take the lock before it stops anything"
+
+echo "      - checking the fence is one operation with one inverse"
+grep -Fq 'drive_fence_up()' "$FENCE" || fail "the fence must be one named operation"
+grep -Fq 'drive_fence_down()' "$FENCE" || fail "the fence must have one inverse"
+for script in "$BACKUP" "$RESTORE"; do
+  grep -Fq 'drive_fence_up' "$script" ||
+    fail "$(basename "$script") must fence through the shared operation"
+  grep -Fq 'drive_fence_down' "$script" ||
+    fail "$(basename "$script") must release through the shared inverse"
+  # A caller with its own copy of the mechanics is the second copy of the defect.
+  if grep -qE 'maintenance:mode|ALLOW_CONNECTIONS|pg_terminate_backend|pause_nextcloud_cron' "$script"; then
+    fail "$(basename "$script") must not keep its own copy of the fence"
+  fi
+done
+# The record is what makes the inverse safe: a fence found up is not this run's to
+# lift, and an absent crontab is not a crontab to put back.
+for marker in DRIVE_FENCE_RECORDED DRIVE_FENCE_WEB_FOUND DRIVE_FENCE_WORKER_TAKEN DRIVE_FENCE_DB_CLOSED; do
+  grep -Fq "$marker" "$FENCE" || fail "the fence must record what it found: $marker"
+done
+grep -Fq 'DRIVE_FENCE_WORKER_TAKEN=yes' "$FENCE" ||
+  fail "the fence is recorded before the wait, or a timeout strands the crontab"
+grep -Fq 'could not read the drive' "$FENCE" ||
+  fail "an unreadable fence state must fail, not read as no fence"
+grep -Fq 'DRIVE_FENCE_WEB_FOUND}" = enabled' "$FENCE" ||
+  fail "a fence found up is reported, not cleared"
+grep -Fq 'the drive was already in maintenance mode before this run' "$FENCE" ||
+  fail "a drive fenced before the run must be reported to the operator"
+# A run that leaves a fence up is a failed run, not a quiet one.
+grep -Fq 'this run left a fence up' "$FENCE" ||
+  fail "a run that cannot put its fence back must fail"
+grep -Fq 'still in maintenance mode from this run' "$FENCE" ||
+  fail "a drive left in maintenance mode must be reported"
+grep -Fq 'still closed to connections by this run' "$FENCE" ||
+  fail "a database left closed to connections must be reported"
+grep -Fq 'still fenced by this run' "$FENCE" ||
+  fail "a worker left fenced must be reported"
+
+echo "      - checking the drive is fenced in place, not stopped for the copy"
+# The first design stopped the drive: an outage per backup, and on a cluster that
+# runs a locally-built image a chance the node evicts it while nothing runs it.
+if grep -qE 'scale .*nextcloud --replicas=0' "$BACKUP"; then
   fail "a backup may not stop the drive"
 fi
-# The one place a restore stops it is the lost-cluster path, where the drive has
-# no pod to extract through at all — and only after that has been established.
-# The lost-cluster stop comes after the state it depends on has been read.
+grep -Fq 'maintenance:mode --on' "$FENCE" || fail "the web fence is maintenance mode"
+# Maintenance mode does not reach the worker: its crontab is taken and put back.
+grep -Fq 'DRIVE_CRON_FILE' "$FENCE" || fail "the fence must name the crontab it removes"
+grep -Fq 'pkill -f cron.php' "$FENCE" || fail "the fence must stop a job that is already running"
+grep -Fq "could not put the drive's crontab back" "$FENCE" ||
+  fail "a crontab that cannot be restored must be reported"
+# A copy is a snapshot: it needs no database fence. A restore replaces the
+# database, and a `DROP DATABASE` needs every session gone.
+if grep -Fq 'ALLOW_CONNECTIONS false' "$BACKUP"; then
+  fail "a backup must not close the drive's database: the dump is a snapshot"
+fi
+grep -Fq -- '--database' "$RESTORE" || fail "the restore must fence the database with the drive"
+# What that flag selects is proved in drive-fence-test.sh, against a stub: a grep
+# cannot tell "all three tiers" from "the database alone".
+[ -f tests/Integration/src/scripts/drive-fence-test.sh ] ||
+  fail "the fence's behaviour must be tested against a stub cluster"
+grep -Fq 'ALLOW_CONNECTIONS false' "$FENCE" || fail "the database fence is in the one operation"
+grep -Fq 'pg_terminate_backend' "$FENCE" || fail "ending the sessions is part of the fence"
+# Ending them is not enough: the drive's cron sidecar retries every five minutes.
+grep -Fq 'could not close the drive' "$FENCE" || fail "the database fence must fail the run when it cannot be set"
+# The drive must not restart on a database that refuses connections.
+grep -Fq 'drive_fence_down fatal --partial database' "$RESTORE" ||
+  fail "the database fence must come back before the drive restarts"
+# The archive carries the fence the backup wrote, so the last step releases what
+# this run took: a restore that does not is a drive answering 503.
+grep -qE '^drive_fence_down fatal$' "$RESTORE" ||
+  fail "the restore must end by putting its fence back"
+# The fences come down before the writers start: a pod started beside a closed
+# database serves errors, and the reopen is the step that can fail.
+fence_line="$(grep -n 'drive_fence_down best-effort' "$RESTORE" | head -1 | cut -d: -f1)"
+writers_line="$(grep -n 'deployment/keycloak deployment/forgejo deployment/nextcloud' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$fence_line" ] && [ -n "$writers_line" ] && [ "$fence_line" -lt "$writers_line" ] ||
+  fail "a pre-write failure must release its fences before starting the writers"
+# The old pod's crontab record goes before the fresh pod is fenced: the crontab
+# went with the pod, and a record for it would fail the last step.
+forget_line="$(grep -n 'drive_fence_forget_worker' "$RESTORE" | tail -1 | cut -d: -f1)"
+refence_line="$(grep -n 'drive_fence_up worker' "$RESTORE" | tail -1 | cut -d: -f1)"
+[ -n "$forget_line" ] && [ -n "$refence_line" ] && [ "$forget_line" -lt "$refence_line" ] ||
+  fail "the worker record must be forgotten before the fresh pod is fenced"
+
+echo "      - checking every branch knows whose fence it is holding"
+# No writing: the cluster goes back to exactly what it was.
+grep -Fq 'drive_fence_down best-effort' "$RESTORE" ||
+  fail "a restore that wrote nothing must put its fence back"
+# Written: it stays down on purpose, and the run says so.
+grep -Fq 'The restore failed after data was written' "$RESTORE" ||
+  fail "a post-write failure must say what it left behind"
+grep -Fq 'the writers stay stopped' "$RESTORE" ||
+  fail "a failure after data was written must not start the platform again"
+# And no writer may survive that: one this run had already restarted is stopped
+# too, or the state the run advertises is a lie.
+grep -Fq 'for workload in deployment/keycloak deployment/forgejo deployment/nextcloud' "$RESTORE" ||
+  fail "a post-write failure must stop every writer, not only the drive"
+# The crontab goes with the pod it was taken from; the next start writes a fresh
+# one, and the fences that stay up are reported.
+grep -Fq 'drive_fence_forget_worker' "$RESTORE" ||
+  fail "a post-write failure must not put a crontab back into a pod it stopped"
+grep -Fq 'drive_fence_report best-effort' "$RESTORE" ||
+  fail "a post-write failure must report the fences it leaves up"
+for workload in keycloak forgejo sites sites-sync sites-sessions; do
+  grep -Fq "deployment/${workload}" "$RESTORE" ||
+    fail "a failed restore must put deployment/${workload} back, not leave it stopped"
+done
+grep -Fq 'delete pod -l app.kubernetes.io/name=nextcloud' "$RESTORE" ||
+  fail "the drive comes back last, through a fresh pod"
+grep -Fq 'the drive did not come back on the restored files' "$RESTORE" ||
+  fail "the drive must prove it starts on the restored files"
+grep -Fq 'rollout status' "$RESTORE" || fail "the restart phase must wait for the writers"
+grep -Fq 'refusing to restore under a writer' "$RESTORE" ||
+  fail "the restore must fail when a writer does not stop"
+grep -Fq 'for writer in forgejo keycloak sites sites-sync sites-sessions' "$RESTORE" ||
+  fail "every stopped writer must be waited for, not just the one with a volume"
+# The one place a restore stops the drive is the lost-cluster path, where the
+# drive has no pod to extract through at all — and only after that state is read.
 fallback_line="$(grep -n 'ready_replicas:-0' "$RESTORE" | head -1 | cut -d: -f1)"
 if [ -n "$fallback_line" ]; then
   tail -n +"$fallback_line" "$RESTORE" | grep -Fq 'scale deployment/nextcloud --replicas=0' ||
     fail "the lost-cluster path must be able to stop the drive"
 fi
-# The failure path stops the drive too: a pod recreated on half-restored files
-# writes, and its next start is what brings the crontab back.
-grep -Fq 'The restore failed after data was written' "$RESTORE" ||
-  fail "a post-write failure must say what it left behind"
-for script in "$BACKUP" "$RESTORE"; do
-  grep -Fq 'exec -i deployment/nextcloud' "$script" ||
-    fail "$(basename "$script") must copy the drive through the running pod"
-done
-# The drive writes its own database, so it is quiesced before the dump.
-quiesce_line="$(grep -n 'Quiescing the drive' "$BACKUP" | cut -d: -f1)"
-dump_line="$(grep -n 'pg_dumpall -U postgres' "$BACKUP" | cut -d: -f1)"
-[ -n "$quiesce_line" ] && [ -n "$dump_line" ] && [ "$quiesce_line" -lt "$dump_line" ] ||
-  fail "the drive must be quiesced before the database is dumped"
-# A DROP DATABASE needs the drive's connections gone, and it keeps its pod.
-grep -Fq 'pg_terminate_backend' "$RESTORE" ||
-  fail "the restore must end the drive's connections, not stop the drive"
-# Ending them is not enough: the drive's cron sidecar retries every five minutes.
-grep -Fq 'ALLOW_CONNECTIONS false' "$RESTORE" ||
-  fail "the database must refuse new connections while it is replaced"
-# The web fence does not cover the worker: its crontab is taken and put back.
-for script in "$BACKUP" "$RESTORE"; do
-  grep -Fq 'pause_nextcloud_cron' "$script" ||
-    fail "$(basename "$script") must fence the drive's cron worker"
-  grep -Fq 'resume_nextcloud_cron' "$script" ||
-    fail "$(basename "$script") must put the crontab back"
-done
-[ -f src/scripts/nextcloud-fence.sh ] ||
-  fail "the fence mechanics live in one shared file"
-grep -Fq 'NEXTCLOUD_CRON_FILE' src/scripts/nextcloud-fence.sh ||
-  fail "the fence must name the crontab it removes"
-grep -Fq 'could not close the drive' "$RESTORE" ||
-  fail "the database fence must fail the restore when it cannot be set"
-# A job already running is not stopped by taking the crontab away.
-grep -Fq 'pkill -f cron.php' src/scripts/nextcloud-fence.sh ||
-  fail "the fence must stop a job that is already running"
-grep -Fq "could not read the drive's crontab" src/scripts/nextcloud-fence.sh ||
-  fail "an unreadable crontab must fail, not read as no worker"
-grep -Fq "could not put the drive's crontab back" src/scripts/nextcloud-fence.sh ||
-  fail "a crontab that cannot be restored must be reported"
-grep -Fq 'predates the drive' "$RESTORE" ||
-  fail "a backup older than the drive has no database to fence"
-# Only a fence this run put up is this run's to clear.
-grep -Fq 'was_quiesced' "$RESTORE" || fail "the restore must know whose fence it is clearing"
-# No pod, no crontab to take.
-grep -Fq 'get pod' "$RESTORE" || fail "the cross checks the pod it fences"
-grep -Fq '_nextcloud_cron_fenced=yes' src/scripts/nextcloud-fence.sh ||
-  fail "the fence is recorded before the wait, or a timeout strands the crontab"
-grep -Fq 'for workload in deployment/keycloak deployment/forgejo deployment/sites' "$RESTORE" ||
-  fail "a failed restore must put the writers back, not leave them stopped"
-grep -Fq 'deployment/sites deployment/forgejo deployment/keycloak; do' "$RESTORE" ||
-  fail "the restart phase must start the writers it stopped"
-grep -Fq 'delete pod -l app.kubernetes.io/name=nextcloud' "$RESTORE" ||
-  fail "the drive comes back last, through a fresh pod"
-# The archived config can carry a fence the operator never set.
-grep -Fq 'a fence the operator meant to keep' "$RESTORE" ||
-  fail "the restore must clear a fence the archive carried"
-grep -Fq 'statefulset/postgresql deployment/forgejo deployment/keycloak; do' "$RESTORE" ||
-  fail "the rollout phase must wait for them"
-grep -Fq 'nextcloud_maintenance off' "$RESTORE" ||
-  fail "the drive must leave maintenance mode when the restore succeeds"
-grep -Fq 'refusing to restore under a writer' "$RESTORE" ||
-  fail "the restore must fail when a writer does not stop"
+# A CronJob has no replicas: `scale` answers "not scalable" and the seeder keeps
+# writing to the database the dump is about to replace.
+if grep -qE 'scale cronjob/seeder' "$RESTORE"; then
+  fail "the seeder must be suspended, not scaled"
+fi
+grep -Fq "patch cronjob/seeder" "$RESTORE" || fail "the restore must suspend the seeder"
+# A seeder lookup that errors is not "no seeder": the restore would replace the
+# database under it.
+grep -Fq 'refusing to restore under it' "$RESTORE" ||
+  fail "an unreadable seeder must stop the restore"
+# A destination that already holds a backup is refused, not overwritten.
+grep -Fq 'the destination already holds files' "$BACKUP" ||
+  fail "a backup must not overwrite an existing destination"
+# What a workload was is what it goes back to, and a seeder already suspended
+# stays suspended.
+grep -Fq 'WRITER_REPLICAS' "$RESTORE" ||
+  fail "the cleanup must put back the scale it found"
+grep -Fq 'SEEDER_WAS_SUSPENDED' "$RESTORE" ||
+  fail "the cleanup must not resume a seeder it did not suspend"
+# The writers come back only when every fence this run took is gone.
+grep -Fq 'drive_fence_held' "$RESTORE" ||
+  fail "a failure path must keep its writers stopped while a fence remains"
+# A database somebody else closed is refused before the run touches anything.
+grep -Fq 'already closed to connections' "$FENCE" ||
+  fail "a database found closed must be refused, not taken over"
+# The helper pods are named for this run, so even a lost lease can clean up
+# after itself without touching another run's.
+grep -Fq 'HELPER_SUFFIX' "$RESTORE" ||
+  fail "the helper pods must carry a name only this run owns"
+grep -Fq 'forgejo-restore-${HELPER_SUFFIX}' "$RESTORE" ||
+  fail "the helper pods must be created under this run's own name"
+grep -Fq 'delete pod "${helper}"' "$RESTORE" ||
+  fail "the helper cleanup must delete by that name"
+# A pod scaled to zero keeps writing until it is gone, and the lock must not pass
+# to the next run before that.
+grep -Fq 'wait --for=delete pod' "$RESTORE" ||
+  fail "a stopped drive must be waited for before the lock is released"
+# The replacement pod is fenced before its rollout, not after: the database is
+# already open and its cron must not write to it.
+refence_line="$(grep -n 'drive_fence_up worker' "$RESTORE" | tail -1 | cut -d: -f1)"
+drive_rollout_line="$(grep -n 'rollout status deployment/nextcloud' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$refence_line" ] && [ -n "$drive_rollout_line" ] && [ "$refence_line" -lt "$drive_rollout_line" ] ||
+  fail "the replacement worker must be fenced before its rollout"
+resume_line="$(grep -n 'resume_seeder' "$RESTORE" | tail -1 | cut -d: -f1)"
+rollout_line="$(grep -n 'rollout status' "$RESTORE" | tail -1 | cut -d: -f1)"
+[ -n "$resume_line" ] && [ -n "$rollout_line" ] && [ "$resume_line" -gt "$rollout_line" ] ||
+  fail "the seeder must resume only after the rollout checks"
 
+echo "      - checking a damaged backup is refused, not restored"
+grep -Fq 'the backup is incomplete' "$RESTORE" ||
+  fail "a missing archive beside a deployed drive must fail"
+grep -Fq 'the backup is damaged, not old' "$RESTORE" ||
+  fail "an empty archive must fail as damaged"
+# `pg_dumpall --clean` emits `DROP ROLE postgres`, and a session cannot drop the
+# role it is connected as: ON_ERROR_STOP would abort the restore on it.
+grep -Fq "CREATE ROLE postgres;" "$RESTORE" ||
+  fail "the restore must drop that line, or it stops on the superuser"
+# Once data has been written, a failure must leave the platform stopped.
+[ "$(grep -c 'restore_written=1' "$RESTORE")" -ge 2 ] ||
+  fail "each extraction must mark that data is about to be written"
+grep -B1 -A1 'restore_written=1' "$RESTORE" | grep -Fq 'exec -i' ||
+  fail "the marker must sit beside the extraction it guards"
+grep -Fq 'trap - EXIT' "$RESTORE" || fail "a successful restore must disarm the failure trap"
+
+echo "      - checking the archive is extracted where the chart allows"
 # A cleanup that fails must stop the extraction, or the archive lands on stale
 # files and the step still reports success.
 if grep -Fq -- "-exec rm -rf -- {} + 2>/dev/null" "$RESTORE"; then
@@ -129,7 +290,6 @@ grep -Fq "sh -ec 'cd /var/www/html && find data custom_apps themes" "$RESTORE" |
   fail "the extraction clears the subtrees that are wholly the drive's, and nothing else"
 # `config` carries the chart's own file mounts, and removing inside it answers
 # EBUSY — after `data` and `custom_apps` have already been emptied.
-# `config` is read from the copied archive in its own pass, never emptied.
 while read -r cleared; do
   [ "$cleared" = "data custom_apps themes" ] ||
     fail "an extraction clears '${cleared}'; config is the chart's, and clearing it answers EBUSY"
@@ -138,54 +298,13 @@ grep -Fq -- "--exclude=\"config/*\"" "$RESTORE" ||
   fail "the extraction must exclude config from the wholesale pass"
 grep -Fq 'tar xzf /tmp/nextcloud-data.tar -C /var/www/html config/config.php' "$RESTORE" ||
   fail "the instance's own config.php must come back, and only it"
-for script in "$BACKUP" "$RESTORE"; do
-  grep -Fq -- '-c nextcloud' "$script" ||
-    fail "$(basename "$script") must name the container: the pod runs two"
-done
-grep -Fq 'currently $([ "$want" = on ]' "$RESTORE" ||
-  fail "maintenance mode must be read back, not assumed"
-grep -Fq 'delete pod -l app.kubernetes.io/name=nextcloud' "$RESTORE" ||
-  fail "the drive must restart on the restored files, or its opcache is the old one"
-grep -Fq 'the drive did not leave maintenance mode' "$BACKUP" ||
-  fail "a backup that leaves the drive on 503 is a failed backup"
-grep -Fq 'was_in_maintenance' "$BACKUP" ||
-  fail "the backup must leave maintenance mode as it found it"
-# A restored config.php carries the state the backup was taken under.
-grep -Fq 'a fence the operator meant to keep' "$RESTORE" ||
-  fail "a restore must clear the fence the archive may carry"
-grep -Fq 'was_quiesced=unknown' "$RESTORE" ||
-  fail "an unreadable fence state is neither on nor off"
-# `pg_dumpall --clean` emits `DROP ROLE postgres`, and a session cannot drop the
-# role it is connected as: ON_ERROR_STOP would abort the restore on it.
-grep -Fq "CREATE ROLE postgres;" "$RESTORE" ||
-  fail "the restore must drop that line, or it stops on the superuser"
-# Once data has been written, a failure must leave the platform stopped.
-# Set immediately before an extraction, not when the section starts: a helper
-# that never starts has written nothing.
-[ "$(grep -c 'restore_written=1' "$RESTORE")" -ge 2 ] ||
-  fail "each extraction must mark that data is about to be written"
-grep -B1 -A1 'restore_written=1' "$RESTORE" | grep -Fq 'exec -i' ||
-  fail "the marker must sit beside the extraction it guards"
-grep -Fq 'trap - EXIT' "$RESTORE" || fail "a successful restore must disarm the failure trap"
-# A CronJob has no replicas: `scale` answers "not scalable" and the seeder keeps
-# writing to the database the dump is about to replace.
-if grep -qE 'scale cronjob/seeder' "$RESTORE"; then
-  fail "the seeder must be suspended, not scaled"
-fi
-grep -Fq "patch cronjob/seeder" "$RESTORE" || fail "the restore must suspend the seeder"
-# It writes; it comes back after the writers have proven they start.
-resume_line="$(grep -n '^resume_seeder$' "$RESTORE" | tail -1 | cut -d: -f1)"
-rollout_line="$(grep -n 'rollout status' "$RESTORE" | tail -1 | cut -d: -f1)"
-[ -n "$resume_line" ] && [ -n "$rollout_line" ] && [ "$resume_line" -gt "$rollout_line" ] ||
-  fail "the seeder must resume only after the rollout checks"
-# A deployed drive with no archive is a damaged backup, not an old one.
-grep -Fq 'the backup is incomplete' "$RESTORE" ||
-  fail "a missing archive beside a deployed drive must fail"
-grep -Fq 'for writer in forgejo keycloak sites sites-sync sites-sessions' "$RESTORE" ||
-  fail "every stopped writer must be waited for, not just the one with a volume"
-grep -Fq 'the writers stay stopped' "$RESTORE" ||
-  fail "a failure after data was written must not start the platform again"
-
+# The pod runs two containers; an exec that does not name one picks the first.
+grep -Fq -- '-c nextcloud' "$BACKUP" ||
+  fail "the backup must name the container it copies"
+grep -Fq 'DRIVE_APP_CONTAINER=nextcloud' "$FENCE" ||
+  fail "the fence must name the container it fences"
+grep -Fq 'DRIVE_CRON_CONTAINER=nextcloud-cron' "$FENCE" ||
+  fail "the worker fence must name the cron container"
 # One pinned reference, used by the pod as well as by --image.
 if grep -Fq '"image":"busybox"' "$BACKUP" "$RESTORE"; then
   fail "the helper containers must carry the pinned reference, not a mutable tag"
@@ -196,18 +315,129 @@ echo "      - checking a real backup round trips"
 # volumes can be taken and read back.
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-make backup DEST="$scratch/backup" >/dev/null 2>&1 || fail "make backup failed"
-for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar MANIFEST; do
-  [ -s "$scratch/backup/$artifact" ] || fail "the backup is missing a non-empty $artifact"
+
+KUBECTL=(kubectl --kubeconfig ".kube/config")
+NS="${KOSMOS_NAMESPACE:-kosmos}"
+pod="$("${KUBECTL[@]}" -n "$NS" get pod -l app.kubernetes.io/name=nextcloud \
+  -o jsonpath='{.items[0].metadata.name}')"
+[ -n "$pod" ] || fail "the drive is not running: the fence properties need a live drive"
+drive_occ() { "${KUBECTL[@]}" -n "$NS" exec "$pod" -c nextcloud -- \
+  runuser -u www-data -- php /var/www/html/occ maintenance:mode; }
+# A drive with no schedule is a valid state: the property is that whatever is
+# there comes back unchanged, not that a schedule exists.
+drive_crontab() { "${KUBECTL[@]}" -n "$NS" exec "$pod" -c nextcloud-cron -- \
+  cat /var/spool/cron/crontabs/www-data 2>/dev/null || true; }
+maintenance_before="$(drive_occ)"
+crontab_before="$(drive_crontab | sha256sum)"
+
+echo "      - checking a run that will not wait is refused, and names the holder"
+# The lock is held here rather than by a racing backup: the refusal is then
+# deterministic, and it is the same property (a second run never proceeds).
+holder="test-$$-$(date +%s)"
+lease_now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
+if ! cat <<EOF | "${KUBECTL[@]}" create -f - >/dev/null 2>&1
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: platform-lock
+  namespace: ${NS}
+spec:
+  holderIdentity: "${holder}"
+  leaseDurationSeconds: 300
+  acquireTime: "${lease_now}"
+  renewTime: "${lease_now}"
+EOF
+then
+  # A tombstone from an earlier run: the test owns it for the duration.
+  "${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
+    -p "{\"spec\":{\"holderIdentity\":\"${holder}\",\"leaseDurationSeconds\":300,\"renewTime\":\"${lease_now}\"}}" \
+    >/dev/null || fail "could not take the backup lock for the test"
+fi
+if BACKUP_LOCK_WAIT_SECONDS=0 make backup DEST="$scratch/refused" >"$scratch/refused.log" 2>&1; then
+  fail "a backup must not run while another run holds the lock"
+fi
+grep -Fq "held by ${holder}" "$scratch/refused.log" ||
+  fail "a run that cannot take the lock must name who holds it"
+[ ! -e "$scratch/refused/MANIFEST" ] ||
+  fail "a refused backup must not write an archive"
+mkdir -p "$scratch/fake"
+printf 'x\n' >"$scratch/fake/postgres.dump"
+if BACKUP_LOCK_WAIT_SECONDS=0 make restore BACKUP="$scratch/fake" VERIFY=1 >"$scratch/refused-restore.log" 2>&1; then
+  fail "a restore must not run while another run holds the lock"
+fi
+grep -Fq "held by ${holder}" "$scratch/refused-restore.log" ||
+  fail "a refused restore must name who holds the lock"
+
+# A fence recorded on the lease refuses the next run, whatever its wait: the
+# lease expiring is not a promise that the fence is gone.
+"${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
+  -p '{"metadata":{"annotations":{"kosmos.local/uncleared-fence":"web worker"}}}' >/dev/null ||
+  fail "could not record a fence on the lease"
+if out="$(make backup DEST="$scratch/fenced" 2>&1)"; then
+  fail "a lease carrying a fence must refuse the run"
+fi
+grep -Fq 'a previous run left a fence up' <<<"$out" ||
+  fail "a refused run must name the fence it found"
+"${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
+  -p '{"metadata":{"annotations":{"kosmos.local/uncleared-fence":null}}}' >/dev/null ||
+  fail "could not clear the test's fence"
+# The refused run released its own attempt; the test takes the lock back, live,
+# for the two-copies phase below.
+lease_now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
+"${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
+  -p "{\"spec\":{\"holderIdentity\":\"${holder}\",\"leaseDurationSeconds\":300,\"renewTime\":\"${lease_now}\"}}" >/dev/null ||
+  fail "could not take the backup lock back for the test"
+
+echo "      - checking two copies at once: one waits, the fence comes back"
+# Both start under the held lock; releasing it makes them compete for the lease,
+# so exactly one runs at a time and the other waits for it.
+make backup DEST="$scratch/a" >"$scratch/a.log" 2>&1 &
+first=$!
+make backup DEST="$scratch/b" >"$scratch/b.log" 2>&1 &
+second=$!
+both_waited=no
+for _ in $(seq 1 60); do
+  if grep -Fq "held by ${holder}" "$scratch/a.log" &&
+    grep -Fq "held by ${holder}" "$scratch/b.log"; then
+    both_waited=yes
+    break
+  fi
+  sleep 1
 done
-if ! grep -Fq 'nextcloud: the nextcloud-data-pvc volume' "$scratch/backup/MANIFEST"; then
+[ "$both_waited" = yes ] ||
+  fail "both copies must announce the lock holder they are waiting for"
+"${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
+  -p "{\"spec\":{\"holderIdentity\":\"released:${holder}\",\"renewTime\":\"1970-01-01T00:00:00.000000Z\"}}" \
+  >/dev/null || fail "could not release the test lock"
+wait "$first" || fail "the first backup failed after the lock was released"
+wait "$second" || fail "the second backup failed after the lock was released"
+for run in a b; do
+  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar MANIFEST; do
+    [ -s "$scratch/$run/$artifact" ] || fail "the $run backup is missing a non-empty $artifact"
+  done
+done
+# Serialisation, not just success: one of the two must have waited for the
+# other's lease, which cannot happen if they ran at the same time.
+others="$(grep -h 'is held by' "$scratch/a.log" "$scratch/b.log" |
+  grep -v -e "held by ${holder};" -e "held by released:${holder};" || true)"
+[ -n "$others" ] ||
+  fail "the two copies must have serialised: neither waited for the other"
+# Both taken, one after the other, and the drive left exactly as it was found.
+maintenance_after="$(drive_occ)"
+[ "$maintenance_after" = "$maintenance_before" ] ||
+  fail "the maintenance fence did not come back as found: '${maintenance_before}' then '${maintenance_after}'"
+crontab_after="$(drive_crontab | sha256sum)"
+[ "$crontab_after" = "$crontab_before" ] ||
+  fail "the cron crontab did not come back as found"
+
+if ! grep -Fq 'nextcloud: the nextcloud-data-pvc volume' "$scratch/a/MANIFEST"; then
   fail "the drive's volume is data a rebuild cannot recreate; the MANIFEST must name it"
 fi
-if ! grep -Fq 'postgres: pg_dumpall' "$scratch/backup/MANIFEST"; then
+if ! grep -Fq 'postgres: pg_dumpall' "$scratch/a/MANIFEST"; then
   fail "the MANIFEST must say what was taken, or a restore is a guess about its content"
 fi
 
-out="$(make restore BACKUP="$scratch/backup" VERIFY=1 2>&1)" || fail "the backup does not verify"
+out="$(make restore BACKUP="$scratch/a" VERIFY=1 2>&1)" || fail "the backup does not verify"
 case "$out" in
   *Verified:*) ;;
   *) fail "the verification must report what it restored, observed: ${out: -120}" ;;

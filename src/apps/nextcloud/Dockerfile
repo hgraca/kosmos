@@ -11,7 +11,7 @@ FROM nextcloud:35-apache
 # backend, and the calendar and contacts the drive is meant to come with.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends curl ca-certificates; \
+    apt-get install -y --no-install-recommends curl ca-certificates procps; \
     for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1; do \
     name="${app%-v*}"; \
     curl -fsSL -o "/tmp/${app}.tar.gz" \
