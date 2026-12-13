@@ -1,0 +1,674 @@
+// Creates the buckets and credentials one member owns, and nothing else.
+//
+// The portal asks on the session's behalf and holds the bearer token between
+// them. This service holds the one credential that can administer Garage — a
+// token scoped to the endpoints it calls, never the master one — and it is the
+// only place a member's S3 key is minted. It serves nothing public and knows no
+// session of its own.
+const http = require('node:http');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+
+const PORT = Number(process.env.PORT || 8091);
+const ADMIN_URL = process.env.GARAGE_ADMIN_URL || '';
+const ADMIN_TOKEN = process.env.GARAGE_ADMIN_TOKEN || '';
+const TOKEN = process.env.STORAGE_TOKEN || '';
+const QUOTAS_FILE = process.env.QUOTAS_FILE || '/etc/kosmos/bucket-quotas.json';
+
+if (!ADMIN_TOKEN) throw new Error('GARAGE_ADMIN_TOKEN must be set');
+if (!TOKEN) throw new Error('STORAGE_TOKEN must be set');
+
+let adminURL;
+try {
+  adminURL = new URL(ADMIN_URL);
+} catch {
+  throw new Error(`GARAGE_ADMIN_URL is not a URL: ${ADMIN_URL}`);
+}
+if (!/^https?:$/.test(adminURL.protocol)) {
+  throw new Error(`GARAGE_ADMIN_URL must be an http(s) URL: ${ADMIN_URL}`);
+}
+
+// A name a member types: one DNS dot-free label, so it survives every S3 client
+// and every URL a person may build from it. A double dash is reserved: it is what
+// separates the account's slug from the label, so no label may contain it.
+const LABEL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// The account label: no `--` (reserved for the separator) and short enough that
+// `user-<slug>` still fits the 63 a bucket name may carry.
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_SLUG = 58;
+
+function validSlug(value) {
+  const slug = String(value || '');
+  return slug.length <= MAX_SLUG && SLUG.test(slug);
+}
+const MAX_LABEL = 40;
+// S3's limit, and Garage's: the composed name is what a client must be able to
+// carry, so the label's budget is whatever the slug leaves of it.
+const MAX_NAME = 63;
+const BODY_LIMIT = 8 * 1024;
+const PAGE = 500;
+const MAX_EXPIRY_DAYS = 3650;
+// A quota is per bucket, so without these a member's usage is unbounded however
+// small the default is: the ceiling belongs to the account, not to one bucket.
+const LIMITS = { buckets: 20, credentials: 8 };
+
+function validLabel(value) {
+  const label = String(value || '');
+  return label.length <= MAX_LABEL && LABEL.test(label);
+}
+
+// The room a slug leaves for a label, once `user-` and the separator are paid for.
+function labelBudget(slug) {
+  return MAX_NAME - `user-${slug}--`.length;
+}
+
+function withinLimit(count, limit) {
+  return count < limit;
+}
+
+// `decodeURIComponent` throws on a malformed escape, and a request path is not a
+// trusted string: a throw here would leave the handler before it can answer.
+function decode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+// One in-flight mint per (namespace, bucket, label): Garage accepts two keys with
+// one name, and two tabs would then hold two credentials the page cannot tell
+// apart. This process is the only replica, so the lock's scope is the whole story.
+// Everything that creates or destroys a record for an account holds this lock:
+// two creates arriving together would each make the account's marker key, and a
+// mint landing during a bucket deletion would leave a credential still holding a
+// valid secret on a bucket that no longer exists.
+const busy = new Set();
+
+function send(res, status, body) {
+  res.writeHead(status, body ? { 'content-type': 'application/json' } : {});
+  res.end(body ? JSON.stringify(body) : undefined);
+}
+
+// Every name one member owns is led by their slug. A member's default bucket is
+// exactly `user-<slug>`; the buckets they create are `user-<slug>--<label>`.
+//
+// The double dash is the whole safety of the scheme: a slug can never contain it
+// (the seeder collapses every run of separators to one dash) and a label may not
+// (above), so `user-<slug>--<label>` cannot equal any `user-<slug2>` — a member
+// cannot pre-claim the default bucket of an account that signs up later.
+//
+// The separator makes a name unambiguous, but a name is still not proof: an
+// operator or an older flow can leave a bucket inside this namespace. So every
+// bucket this service creates carries a grant for one **marker key** per account,
+// which the member never sees and cannot use as an S3 credential. The default
+// bucket the seed makes is the one exception, and it is recognised by its name
+// alone because the seed is what creates it.
+function bucketName(slug, label) {
+  return `user-${slug}--${label}`;
+}
+
+function inNamespace(name, slug) {
+  const own = `user-${slug}`;
+  return name === own || name.startsWith(`${own}--`);
+}
+
+function labelOf(name, slug) {
+  const own = `user-${slug}`;
+  return name === own ? '' : name.slice(own.length + 2);
+}
+
+function ownerKeyName(slug) {
+  return `user-${slug}`;
+}
+
+// The account's ownership record. It is a Garage key only because Garage records
+// ownership nowhere else; no secret of it is ever read, stored or handed out.
+function markerKeyName(slug) {
+  return `owner-user-${slug}`;
+}
+
+// A credential is named after the bucket it opens, so one key list carries the
+// whole namespace and a key granted by an operator is never mistaken for one.
+function credentialPrefix(name) {
+  return `${name}.`;
+}
+
+function quotaFor(config) {
+  const chosen = config && config.default;
+  const maxSize = Number(chosen && chosen.maxSize);
+  if (!Number.isInteger(maxSize) || maxSize <= 0) {
+    throw new Error(`${QUOTAS_FILE}: default.maxSize must be a positive number of bytes`);
+  }
+  const objects = chosen.maxObjects;
+  const maxObjects = objects === null || objects === undefined ? null : Number(objects);
+  if (maxObjects !== null && (!Number.isInteger(maxObjects) || maxObjects <= 0)) {
+    throw new Error(`${QUOTAS_FILE}: default.maxObjects must be a positive number or null`);
+  }
+  // Garage takes both or neither; one null with one number is a full statement.
+  return { maxSize, maxObjects };
+}
+
+function readQuotas() {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(QUOTAS_FILE, 'utf8'));
+  } catch (error) {
+    throw new Error(`cannot read the quota policy: ${error.message}`);
+  }
+  return quotaFor(parsed);
+}
+
+async function admin(endpoint, { method = 'GET', query, body } = {}) {
+  const url = new URL(`/v2/${endpoint}`, adminURL);
+  for (const [key, value] of Object.entries(query || {})) {
+    if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+  }
+  // Garage takes its query parameters on POST as well: a mutation is a POST with
+  // no body, and sending it as a GET answers "unknown endpoint".
+  const response = await fetch(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${ADMIN_TOKEN}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    const error = new Error(`${endpoint} answered ${response.status}`);
+    error.upstream = response.status;
+    error.detail = detail.slice(0, 200);
+    throw error;
+  }
+  return response.status === 204 ? null : response.json().catch(() => null);
+}
+
+// Neither list endpoint filters, and a cluster's whole set can outgrow one page,
+// so the cursor is followed until the list ends.
+async function listAll(endpoint) {
+  const items = [];
+  let offset = null;
+  for (;;) {
+    const page = await admin(endpoint, { query: { limit: PAGE, offset: offset || undefined } });
+    const rows = Array.isArray(page) ? page : [];
+    items.push(...rows);
+    if (rows.length < PAGE) return items;
+    offset = endpoint === 'ListBuckets' ? rows[rows.length - 1].id : rows[rows.length - 1].accessKeyId;
+    if (!offset) return items;
+  }
+}
+
+// The buckets a member owns, each with its credentials and its usage.
+//
+// Two records decide ownership, and both are grants rather than names: the key
+// the seed made holds `user-<slug>`, and the account's marker key holds every
+// bucket this service created for it. A name that merely looks like theirs
+// carries neither grant and is not theirs to touch.
+async function memberBuckets(slug) {
+  const [buckets, keys] = await Promise.all([listAll('ListBuckets'), listAll('ListKeysInfo')]);
+  // Names are not unique in Garage, so the seeded key is identified by the one
+  // thing that cannot be copied: its grant on the account's default bucket.
+  const named = keys.filter((key) => key.name === ownerKeyName(slug));
+  if (named.length === 0) return { owner: null, marker: null, buckets: [] };
+  // A name is only how the record is found; the grant below is what it proves. A
+  // second key with the same name is a name that no longer identifies one record,
+  // so the account fails closed rather than picking one of them.
+  const markers = keys.filter((key) => key.name === markerKeyName(slug));
+  if (markers.length > 1) {
+    console.error(`[storage] ${slug} has ${markers.length} ownership records; refusing to guess`);
+    return { owner: null, marker: null, buckets: [] };
+  }
+
+  const ours = buckets.filter((bucket) =>
+    bucket.globalAliases.some((alias) => inNamespace(alias, slug)),
+  );
+  const infos = await Promise.all(
+    ours.map((bucket) => admin('GetBucketInfo', { query: { id: bucket.id } })),
+  );
+
+  const defaultInfo = infos.find((info) => info.globalAliases.includes(`user-${slug}`)) || null;
+  const grantedOnDefault = (key) =>
+    Boolean(defaultInfo) && defaultInfo.keys.some((each) => each.accessKeyId === key.accessKeyId);
+  // The seeded key is the one granted on the default bucket. A name that matches
+  // but carries no grant is a copy, so there is no fallback to it: an account
+  // without that grant has no storage this service may act on.
+  const owner = named.find(grantedOnDefault) || null;
+  if (!owner) return { owner: null, marker: markers[0] || null, buckets: [] };
+
+  const expiry = new Map(keys.map((key) => [key.accessKeyId, key.expiration || null]));
+  const owned = infos
+    .filter((info) => {
+      // The seeded default bucket is recognised by its name *and* the seeded key's
+      // grant: a bucket left behind by an interrupted seed carries the name alone,
+      // and would otherwise be listed as this account's without ever being granted
+      // to it. Anything else needs this account's marker grant.
+      if (info.globalAliases.includes(`user-${slug}`)) {
+        return info.keys.some((key) => key.accessKeyId === owner.accessKeyId);
+      }
+      const marked = markers.map((key) => key.accessKeyId);
+      return info.keys.some((key) => marked.includes(key.accessKeyId));
+    })
+    .map((info) => {
+      const name = info.globalAliases.find((alias) => inNamespace(alias, slug)) || '';
+      const prefix = credentialPrefix(name);
+      // A credential is a key this service minted, and minting one always sets a
+      // bucket-local alias on it. The alias is the second half of that record, so
+      // an operator's key that merely copies the name is not listed, revealed or
+      // revoked by mistake.
+      const alias = labelOf(name, slug) || slug;
+      return {
+        label: labelOf(name, slug),
+        name,
+        bytes: info.bytes,
+        objects: info.objects,
+        quota: info.quotas || null,
+        credentials: info.keys
+          .filter((key) => key.name.startsWith(prefix))
+          // Garage v2.5.0 names this `bucketLocalAliases` on a bucket's key list;
+          // `localAliases` is the name a later version may use. Accepting both
+          // means an upgrade cannot silently hide every credential.
+          .filter((key) => (key.bucketLocalAliases || key.localAliases || []).includes(alias))
+          .map((key) => ({
+            accessKeyId: key.accessKeyId,
+            label: key.name.slice(prefix.length),
+            read: Boolean(key.permissions && key.permissions.read),
+            write: Boolean(key.permissions && key.permissions.write),
+            expiration: expiry.get(key.accessKeyId) || null,
+          })),
+      };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name));
+
+  // The default bucket leads: it is the one that exists before anything is created.
+  owned.sort((left, right) => (left.label === '' ? -1 : right.label === '' ? 1 : 0));
+  return { owner, marker: markers[0] || null, buckets: owned };
+}
+
+async function bucketFor(slug, label) {
+  const { owner, marker, buckets } = await memberBuckets(slug);
+  if (!owner) {
+    const error = new Error('this account has no storage yet');
+    error.status = 404;
+    throw error;
+  }
+  const wanted = label ? bucketName(slug, label) : `user-${slug}`;
+  const bucket = buckets.find((each) => each.name === wanted);
+  if (!bucket) {
+    const error = new Error('no such bucket');
+    error.status = 404;
+    throw error;
+  }
+  return { owner, marker, bucket };
+}
+
+function expiryFrom(days) {
+  if (days === undefined || days === null || days === '') return null;
+  const count = Number(days);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_EXPIRY_DAYS) {
+    const error = new Error(`an expiry is 1 to ${MAX_EXPIRY_DAYS} whole days, or none`);
+    error.status = 400;
+    throw error;
+  }
+  const when = new Date(Date.now() + count * 24 * 60 * 60 * 1000);
+  return when.toISOString();
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > BODY_LIMIT) {
+      const error = new Error('the body is too large');
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    const error = new Error('the body is not json');
+    error.status = 400;
+    throw error;
+  }
+}
+
+function fail(res, error) {
+  if (error.status) {
+    send(res, error.status, { error: error.message });
+    return;
+  }
+  console.error(`[storage] ${error.message}${error.detail ? `: ${error.detail}` : ''}`);
+  // Garage's own refusal of a member's request is not an outage, and its detail —
+  // bucket ids, key names — is for the log, not for the browser.
+  if (error.upstream === 400 && /not empty|already exists/i.test(error.detail || '')) {
+    send(res, 409, { error: 'the object store refused that change' });
+    return;
+  }
+  // A rejected credential looks exactly like an outage from here, and it is the
+  // failure this system can actually suffer: say so, because the log carries the
+  // status that decides it.
+  if (error.upstream === 401 || error.upstream === 403) {
+    send(res, 503, { error: 'storage is not configured to reach the object store' });
+    return;
+  }
+  send(res, 502, { error: 'the object store refused' });
+}
+
+async function listBuckets(res, slug) {
+  const { owner, buckets } = await memberBuckets(slug);
+  if (!owner) {
+    send(res, 200, { ready: false, buckets: [] });
+    return;
+  }
+  send(res, 200, { ready: true, buckets });
+}
+
+async function createBucket(res, slug, req) {
+  const body = await readBody(req);
+  const label = String(body.label || '').trim().toLowerCase();
+  if (!validLabel(label)) {
+    send(res, 400, { error: 'a bucket name is letters, digits and single dashes, up to 40' });
+    return;
+  }
+  // The label is bounded by the slug: a name S3 rejects is worse than a refusal.
+  if (label.length > labelBudget(slug)) {
+    send(res, 400, { error: `a bucket name is at most ${labelBudget(slug)} characters here` });
+    return;
+  }
+  // The state is read *inside* the lock: two creates that both saw no ownership
+  // record before either had written one would each make a record, and a second
+  // record makes the account fail closed for good.
+  if (busy.has(slug)) {
+    send(res, 409, { error: 'another change to this storage is in progress' });
+    return;
+  }
+  busy.add(slug);
+  try {
+    // The policy is mounted by the garage app; without it no bucket may be made.
+    try {
+      readQuotas();
+    } catch {
+      send(res, 503, { error: 'the storage policy is not published yet' });
+      return;
+    }
+    const { owner, marker, buckets } = await memberBuckets(slug);
+    if (!owner) {
+      send(res, 404, { error: 'this account has no storage yet' });
+      return;
+    }
+    if (!withinLimit(buckets.length, LIMITS.buckets)) {
+      send(res, 409, { error: `an account holds at most ${LIMITS.buckets} buckets` });
+      return;
+    }
+    await provisionBucket(res, slug, label, marker, buckets);
+  } finally {
+    busy.delete(slug);
+  }
+}
+
+async function provisionBucket(res, slug, label, marker, buckets) {
+  const name = bucketName(slug, label);
+  // One global namespace: `ann` naming a bucket `bob` would land on `user-ann-bob`,
+  // which is ann-bob's own default bucket. An existing name is never adopted.
+  if (buckets.some((bucket) => bucket.name === name)) {
+    send(res, 409, { error: 'a bucket with that name already exists' });
+    return;
+  }
+  const all = await listAll('ListBuckets');
+  if (all.some((bucket) => bucket.globalAliases.includes(name))) {
+    send(res, 409, { error: 'a bucket with that name already exists' });
+    return;
+  }
+
+  // The account's ownership record is made on its first bucket and kept after:
+  // every bucket this service creates carries its grant, which is what a later
+  // request checks before it lists, opens or deletes the bucket again.
+  let record = marker;
+  if (!record) {
+    const made = await admin('CreateKey', {
+      method: 'POST',
+      body: { name: markerKeyName(slug), neverExpires: true },
+    });
+    record = { accessKeyId: made.accessKeyId };
+  }
+
+  const created = await admin('CreateBucket', { method: 'POST', body: { globalAlias: name } });
+  try {
+    await admin('UpdateBucket', { method: 'POST', query: { id: created.id }, body: { quotas: readQuotas() } });
+    await admin('AllowBucketKey', {
+      method: 'POST',
+      body: { bucketId: created.id, accessKeyId: record.accessKeyId, permissions: { read: true } },
+    });
+  } catch (error) {
+    await admin('DeleteBucket', { method: 'POST', query: { id: created.id } }).catch(() => {});
+    throw error;
+  }
+  console.log(`[storage] created ${name}`);
+  send(res, 201, { label, name });
+}
+
+async function deleteBucket(res, slug, label) {
+  if (busy.has(slug)) {
+    send(res, 409, { error: 'another change to this storage is in progress' });
+    return;
+  }
+  busy.add(slug);
+  try {
+    await removeBucket(res, slug, label);
+  } finally {
+    busy.delete(slug);
+  }
+}
+
+async function removeBucket(res, slug, label) {
+  const { bucket } = await bucketFor(slug, label);
+  const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
+  // The bucket goes first: Garage refuses a bucket that is not empty, and revoking
+  // the credentials before that refusal would leave a bucket the member can no
+  // longer open. Only once it is gone do the keys that opened it go with it.
+  await admin('DeleteBucket', { method: 'POST', query: { id: info.id } });
+  // `bucket.credentials` is the list the page showed: keys carrying both this
+  // bucket's name and its local alias, which is what the service sets and an
+  // operator's similarly named key does not. The account's lock is held, so no
+  // credential can have been minted between the snapshot and the delete.
+  for (const credential of bucket.credentials) {
+    await admin('DeleteKey', { method: 'POST', query: { id: credential.accessKeyId } }).catch((error) => {
+      console.error(`[storage] could not remove ${credential.accessKeyId}: ${error.message}`);
+    });
+  }
+  console.log(`[storage] deleted ${bucket.name}`);
+  send(res, 204);
+}
+
+async function createCredential(res, slug, req) {
+  const body = await readBody(req);
+  const label = String(body.bucket || '').trim().toLowerCase();
+  const name = String(body.name || '').trim().toLowerCase();
+  if (!validLabel(name)) {
+    send(res, 400, { error: 'a credential name is letters, digits and single dashes, up to 40' });
+    return;
+  }
+  const read = body.read === true;
+  const write = body.write === true;
+  if (!read && !write) {
+    send(res, 400, { error: 'a credential needs read, write or both' });
+    return;
+  }
+  const expiration = expiryFrom(body.expiresInDays);
+
+  const { bucket } = await bucketFor(slug, label);
+  const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
+  const keyName = `${bucket.name}.${name}`;
+  // Garage accepts two keys with one name, and the account page would then show
+  // two rows the member cannot tell apart: a name is unique within its bucket.
+  if (bucket.credentials.some((each) => each.label === name)) {
+    send(res, 409, { error: 'a credential with that name already exists on this bucket' });
+    return;
+  }
+  if (!withinLimit(bucket.credentials.length, LIMITS.credentials)) {
+    send(res, 409, { error: `a bucket holds at most ${LIMITS.credentials} credentials` });
+    return;
+  }
+  if (busy.has(slug)) {
+    send(res, 409, { error: 'another change to this storage is in progress' });
+    return;
+  }
+  busy.add(slug);
+
+  // A key is created with its permissions and its name in one call; Garage mints
+  // the secret here and hands it back once, so it is returned to the portal now.
+  let created;
+  try {
+    created = await admin('CreateKey', {
+      method: 'POST',
+      body: expiration ? { name: keyName, expiration } : { name: keyName, neverExpires: true },
+    });
+  } catch (error) {
+    busy.delete(slug);
+    throw error;
+  }
+  try {
+    await admin('AllowBucketKey', {
+      method: 'POST',
+      body: {
+        bucketId: info.id,
+        accessKeyId: created.accessKeyId,
+        permissions: { read, write },
+      },
+    });
+    // The short name the member's client uses: Garage resolves a local alias for
+    // the requesting key, so `s3.kosmos.local/photos` reaches their own bucket.
+    await admin('AddBucketAlias', {
+      method: 'POST',
+      body: { bucketId: info.id, localAlias: bucket.label || slug, accessKeyId: created.accessKeyId },
+    });
+  } catch (error) {
+    await admin('DeleteKey', { method: 'POST', query: { id: created.accessKeyId } }).catch(() => {});
+    throw error;
+  } finally {
+    busy.delete(slug);
+  }
+  console.log(`[storage] minted a credential on ${bucket.name}`);
+  send(res, 201, {
+    accessKeyId: created.accessKeyId,
+    secretAccessKey: created.secretAccessKey,
+    name,
+    // What the client must put in the path: the label, or the account's slug when
+    // this is the default bucket — which is the local alias set above.
+    bucket: bucket.label || slug,
+    read,
+    write,
+    expiration,
+  });
+}
+
+async function revealCredential(res, slug, accessKeyId) {
+  const { buckets } = await memberBuckets(slug);
+  const credential = buckets
+    .flatMap((bucket) => bucket.credentials.map((each) => ({ ...each, bucket })))
+    .find((each) => each.accessKeyId === accessKeyId);
+  if (!credential) {
+    send(res, 404, { error: 'no such credential' });
+    return;
+  }
+  const key = await admin('GetKeyInfo', { query: { id: accessKeyId, showSecretKey: true } });
+  send(res, 200, {
+    accessKeyId,
+    secretAccessKey: key && key.secretAccessKey ? key.secretAccessKey : null,
+    bucket: credential.bucket.label || slug,
+  });
+}
+
+async function deleteCredential(res, slug, accessKeyId) {
+  const { buckets } = await memberBuckets(slug);
+  const owned = buckets.some((bucket) =>
+    bucket.credentials.some((each) => each.accessKeyId === accessKeyId),
+  );
+  // Deleting a key removes it from every bucket at once, so an id this member
+  // does not own must never reach Garage.
+  if (!owned) {
+    send(res, 404, { error: 'no such credential' });
+    return;
+  }
+  await admin('DeleteKey', { method: 'POST', query: { id: accessKeyId } });
+  console.log('[storage] removed a credential');
+  send(res, 204);
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+
+  if (url.pathname === '/healthz') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('ok');
+    return;
+  }
+
+  const buckets = /^\/accounts\/([^/]+)\/buckets$/.exec(url.pathname);
+  const oneBucket = /^\/accounts\/([^/]+)\/buckets\/([^/]+)$/.exec(url.pathname);
+  const credentials = /^\/accounts\/([^/]+)\/credentials$/.exec(url.pathname);
+  const oneCredential = /^\/accounts\/([^/]+)\/credentials\/([^/]+)$/.exec(url.pathname);
+  if (!buckets && !oneBucket && !credentials && !oneCredential) {
+    send(res, 404, { error: 'not found' });
+    return;
+  }
+
+  const offered = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!TOKEN || offered.length !== TOKEN.length ||
+      !crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(TOKEN))) {
+    send(res, 401, { error: 'not allowed' });
+    return;
+  }
+
+  const namespace = decode((buckets || oneBucket || credentials || oneCredential)[1]);
+  if (namespace === null || !validSlug(namespace)) {
+    send(res, 400, { error: 'that is not a namespace' });
+    return;
+  }
+  const slug = namespace;
+
+  try {
+    if (buckets) {
+      if (req.method === 'GET') return await listBuckets(res, slug);
+      if (req.method === 'POST') return await createBucket(res, slug, req);
+      send(res, 405, { error: 'use GET or POST' });
+      return;
+    }
+    if (oneBucket) {
+      if (req.method === 'DELETE') {
+        const label = decode(oneBucket[2]);
+        if (label === null) {
+          send(res, 400, { error: 'that is not a bucket name' });
+          return;
+        }
+        return await deleteBucket(res, slug, label);
+      }
+      send(res, 405, { error: 'use DELETE' });
+      return;
+    }
+    if (credentials) {
+      if (req.method === 'POST') return await createCredential(res, slug, req);
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    const id = decode(oneCredential[2]);
+    if (id === null) {
+      send(res, 400, { error: 'that is not a credential' });
+      return;
+    }
+    if (req.method === 'GET') return await revealCredential(res, slug, id);
+    if (req.method === 'DELETE') return await deleteCredential(res, slug, id);
+    send(res, 405, { error: 'use GET or DELETE' });
+  } catch (error) {
+    fail(res, error);
+  }
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`[storage] listening on ${PORT}`));
+}
+
+module.exports = { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG };

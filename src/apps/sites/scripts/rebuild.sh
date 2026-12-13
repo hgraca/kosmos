@@ -18,10 +18,10 @@ KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
 docker build -t "${IMAGE}" "${ROOT}/src/apps/sites"
 k3d image import "${IMAGE}" -c "${K3D_CLUSTER}"
 
-for deployment in sites sites-sessions sites-sync; do
+for deployment in sites sites-sessions sites-storage sites-sync; do
     "${KUBECTL[@]}" -n "${NAMESPACE}" rollout restart "deployment/${deployment}"
 done
-for deployment in sites sites-sessions sites-sync; do
+for deployment in sites sites-sessions sites-storage sites-sync; do
     "${KUBECTL[@]}" -n "${NAMESPACE}" rollout status "deployment/${deployment}" --timeout=180s
 done
 

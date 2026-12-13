@@ -70,6 +70,16 @@ spec:
                   name: sites-sessions
                   key: token
                   optional: true
+            # Storage is asked for on the session's behalf, the same way: the
+            # portal holds this token and the key itself never leaves the sidecar.
+            - name: STORAGE_URL
+              value: http://sites-storage:8091
+            - name: STORAGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-storage
+                  key: token
+                  optional: true
             # Required: the server refuses to boot without it.
             - name: KC_ISSUER
               value: ${KOSMOS_ISSUER}

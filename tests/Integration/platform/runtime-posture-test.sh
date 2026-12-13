@@ -37,4 +37,11 @@ echo "      - checking the session service is reachable only from the portal"
 probe_from_pod "$NS" sites-sessions 8090 refuse "sites-sessions from a probe pod" ||
   fail "the session service answers a pod other than the portal"
 
+echo "      - checking the storage service is reachable only from the portal"
+# It holds the one credential that can administer the object store, so a wrong
+# label here moves the boundary from "the caller's own namespace" to "anything
+# that can reach the port".
+probe_from_pod "$NS" sites-storage 8091 refuse "sites-storage from a probe pod" ||
+  fail "the storage service answers a pod other than the portal"
+
 echo "    - the cluster's posture holds at runtime"
