@@ -8,7 +8,8 @@ PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down 
 
 .PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
-	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script
+	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script \
+	.require-app-applies
 
 .SILENT:
 MAKEFLAGS += --no-print-directory
@@ -240,6 +241,9 @@ purge:
 
 apply:
 	@printf "\n==> Applying manifests to the cluster\n"
+ifneq ($(strip $(APP)),)
+	$(MAKE) .require-app-applies APP="$(APP)"
+endif
 	if [[ ! -f .certs/kosmos.local-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
@@ -248,8 +252,8 @@ ifeq ($(strip $(APP)),)
 		app="$${app_k8s_dir#src/apps/}"; \
 		app="$${app%/k8s}"; \
 		if [ "$$app" = "_template" ]; then continue; fi; \
-		if [ -f "src/apps/$$app/DISABLED" ]; then continue; fi; \
-		if [ -f "src/apps/$$app/ENVIRONMENTS" ] && ! grep -qw "$(KOSMOS_ENV)" "src/apps/$$app/ENVIRONMENTS"; then continue; fi; \
+		. src/scripts/app-applies.sh; \
+		if ! app_applies "$$app"; then continue; fi; \
 		$(MAKE) .apply APP="$$app"; \
 	done
 else
@@ -320,10 +324,13 @@ reset-credentials:
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/reset-credentials.sh
 
-.apply:
+.require-app-applies:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	@printf "Applying manifests for $(APP)... "
+	if ! ( . src/scripts/app-applies.sh && app_applies "$(APP)" ); then printf "refused: %s is not applied in %s (see src/apps/%s/DISABLED and ENVIRONMENTS)\n" "$(APP)" "$(KOSMOS_ENV)" "$(APP)"; exit 1; fi
+
+.apply: .require-app-applies
 	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
+	@printf "Applying manifests for $(APP)... "
 	$(MAKE) .ensure-kosmos-namespace
 	mkdir -p storage/logs
 	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"

@@ -99,7 +99,7 @@ repo_root="$PWD"
 mkdir -p "$probe/src/apps/mailpit"
 printf 'local\n' >"$probe/src/apps/mailpit/ENVIRONMENTS"
 probe_available() {
-  (cd "$probe" && KOSMOS_ENV=local bash -c '. "$1"; mailpit_available' _ "$repo_root/src/scripts/mailpit-available.sh")
+  (cd "$probe" && KOSMOS_ENV=local bash -c '. "$1"; mailpit_available' _ "$repo_root/src/scripts/app-applies.sh")
 }
 if ! probe_available; then
   fail "an inbox the environment declares must report a transport"

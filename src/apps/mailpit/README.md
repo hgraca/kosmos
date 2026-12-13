@@ -21,12 +21,11 @@ delivered to the outside world.
 | Keycloak | realm `smtpServer` → `mailpit:1025`, no TLS | `scripts/realm-attributes.sh` |
 | Forgejo  | `[mailer]` → `mailpit:1025`, no TLS or auth | `config/mailer.ini`           |
 
-Both render the transport only where the loop deploys this app — its
-`ENVIRONMENTS`/`DISABLED` rule, not the explicit `APP=` override, so an inbox
-forced onto a shared instance runs but receives nothing. Outside `local` there
-is no transport at all, so nothing can leave the machine. The relay and
-forward options stay off for the same reason — they would turn the dev inbox
-into a path that really delivers. `tests/Integration/platform/mail-routing-test.sh`
+Both render the transport only where the apply loop deploys this app — its
+`ENVIRONMENTS`/`DISABLED` rule, which `make apply APP=<app>` enforces too.
+Outside `local` there is no transport at all, so nothing can leave the machine.
+The relay and forward options stay off for the same reason — they would turn the
+dev inbox into a path that really delivers. `tests/Integration/platform/mail-routing-test.sh`
 holds the contract: every configured mail host is `mailpit`, and every app that
 configures a transport is admitted by this app's policy.
 

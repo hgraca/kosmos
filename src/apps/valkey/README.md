@@ -73,6 +73,7 @@ If the Helm-deployed workload fails after deployment:
 
 1. Delete the HelmChart CRD: `kubectl delete helmchart valkey -n kube-system`
 2. Restore the old raw manifest from git: `git checkout -- src/apps/valkey/k8s/valkey.yaml`
-3. Re-run `make apply APP=valkey` to redeploy from the raw manifest
+3. Delete `src/apps/valkey/DISABLED` if the app is still parked, then re-run
+   `make apply APP=valkey` to redeploy from the raw manifest
 
 The PVC and its data are unaffected by either path.
