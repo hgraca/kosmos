@@ -11,12 +11,16 @@
 # Default destination: storage/backups/<UTC timestamp>/. Writes:
 #   postgres.dump      — `pg_dumpall`, so roles and databases come back together
 #   forgejo-data.tar   — the forge's working tree, repositories and LFS
+#   nextcloud-data.tar — the drive's files, versions, apps, config and themes
 #   MANIFEST           — what was taken, from where, and when
+#
+# One run at a time: a Lease is taken before the first cluster read, so a second
+# backup (or a restore) waits for this one instead of trampling its fence.
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-DEST="${1:-storage/backups/$(date -u '+%Y%m%dT%H%M%SZ')}"
+DEST_ARG="${1:-}"
 
 fail() {
     printf 'FATAL: %s\n' "$1" >&2
@@ -25,50 +29,80 @@ fail() {
 
 [ -f .kube/config ] || fail "no .kube/config — run this from a checkout, not a worktree without one"
 
+# shellcheck source=src/scripts/lease-lock.sh
+. src/scripts/lease-lock.sh
+# shellcheck source=src/scripts/drive-fence.sh
+. src/scripts/drive-fence.sh
+
+printf '==> Taking the backup lock\n'
+LEASE_NAME=platform-lock
+LEASE_LABEL=backup
+LEASE_SECONDS="${BACKUP_LOCK_SECONDS:-900}"
+# A CronJob-shaped caller cannot wait for the holder; a person at `make backup`
+# can, and the lease a dead run leaves behind expires within its duration.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    LEASE_WAIT_SECONDS="${BACKUP_LOCK_WAIT_SECONDS:-0}"
+else
+    LEASE_WAIT_SECONDS="${BACKUP_LOCK_WAIT_SECONDS:-900}"
+fi
+lease_lock_init
+
+# Whatever ends this run, the lease is released and the drive goes back to the
+# state it was found in. A drive a failed restore deliberately left fenced stays
+# fenced: this only undoes a fence this run took.
+cleanup_backup() {
+    local held
+    if [ "${LEASE_LOST}" = yes ]; then
+        # Another run holds the platform now, and may own the fence: this one
+        # reports what it left rather than clearing somebody else's.
+        printf 'The backup lease was lost to another run: the fence is left for its holder.\n' >&2
+        drive_fence_report best-effort
+        held="$(drive_fence_held)"
+        if [ -n "${held}" ]; then
+            lease_lock_cleanup hold "lease lost: ${held}"
+        else
+            lease_lock_cleanup
+        fi
+        return 0
+    fi
+    drive_fence_down best-effort
+    held="$(drive_fence_held)"
+    if [ -n "${held}" ]; then
+        # A fence that could not be cleared is not a lock to hand on: the next
+        # run would start beside it. The lease is left to expire instead.
+        printf 'A fence could not be cleared (%s): the lock is left to expire.\n' "${held}" >&2
+        lease_lock_cleanup hold "${held}"
+        return 0
+    fi
+    lease_lock_cleanup
+}
+trap cleanup_backup EXIT
+
+# Before the first cluster read: a second run must not read the drive's state
+# while this one is between reading it and fencing it.
+lease_lock_acquire ||
+    fail "another backup or restore holds the backup lock; nothing was copied"
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud >/dev/null 2>&1 ||
+    fail "the drive is not deployed; there is no drive archive to take"
+
+# Named under the lock: a default stamp taken before it would give two runs that
+# started in the same second the same directory, and the second would overwrite
+# the first.
+DEST="${DEST_ARG:-storage/backups/$(date -u '+%Y%m%dT%H%M%SZ')}"
+# A destination that already holds a backup is refused: the stamp is a second,
+# and two runs serialised within it would otherwise overwrite each other.
+if [ -n "$(ls -A "${DEST}" 2>/dev/null)" ]; then
+    fail "the destination already holds files: ${DEST}"
+fi
 mkdir -p "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
 printf '==> Quiescing the drive\n'
 # The drive writes its own database and its own volume, so the dump and the copy
-# have to be taken while it accepts no writes. Maintenance mode does that without
-# stopping the pod: a stopped pod costs an outage, and on a cluster that runs a
-# locally-built image it risks having that image evicted before the drive comes
-# back. The copy is taken from inside the running pod, which is the same volume.
-occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
-        runuser -u www-data -- php /var/www/html/occ "$@"
-}
-# Whatever ends this run, the drive goes back to the state it was found in — and
-# a run that fails while it was quiescing must not leave it on 503 for a reason
-# nobody recorded. A drive a failed restore deliberately left in maintenance
-# stays there: this only undoes the fence this run took.
-# The state is read, not assumed: an unreadable answer is a precondition to stop
-# on, because the cleanup below would otherwise turn off a fence this run never
-# put up — including one a failed restore left on purpose.
-drive_state="$(occ maintenance:mode 2>/dev/null)" ||
-    fail "could not read the drive's maintenance state"
-case "$drive_state" in
-    *"currently enabled"*) was_in_maintenance=yes ;;
-    *"currently disabled"*) was_in_maintenance=no ;;
-    *) fail "the drive's maintenance state is not something this script knows" ;;
-esac
-# shellcheck source=src/scripts/nextcloud-fence.sh
-. src/scripts/nextcloud-fence.sh
-leave_maintenance() {
-    if [ "$was_in_maintenance" = no ]; then
-        occ maintenance:mode --off >/dev/null 2>&1 || true
-    fi
-    resume_nextcloud_cron best-effort
-}
-# Asking for the state it is already in is a failure to `occ`, and a drive a
-# failed restore left quiesced must not fail the next backup for that reason.
-if [ "$was_in_maintenance" = no ]; then
-    occ maintenance:mode --on >/dev/null || fail "could not put the drive into maintenance mode"
-fi
-# Armed before the cron fence is taken: that fence is this run's to undo whatever
-# ends it, and it is taken even when the web fence was already up.
-trap leave_maintenance EXIT
-pause_nextcloud_cron
+# have to be taken while it accepts no writes. The fence is one operation: it
+# records what it found and the trap above puts back exactly that.
+drive_fence_up --require-pod
 
 printf '==> Postgres\n'
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
@@ -91,9 +125,9 @@ printf '==> Forgejo data\n'
 
 printf '==> Nextcloud data\n'
 # Taken from inside the running pod, which is the volume as the instance sees
-# it: the four directories that are the drive — files, versions, apps, config and
-# themes. The code is left out, because the image brings it back. The archive
-# keeps the `/var/www/html` layout, so a restore extracts the same paths.
+# it: the four directories that are the drive — files, config, apps and themes.
+# The code is left out, because the image brings it back. The archive keeps the
+# `/var/www/html` layout, so a restore extracts the same paths.
 # Tarred as www-data, the user that owns the volume: an archive written as root
 # restores root-owned files, and the instance cannot write its own drive.
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
@@ -101,14 +135,9 @@ printf '==> Nextcloud data\n'
     fail "tar of the drive failed"
 [ -s "$DEST/nextcloud-data.tar" ] || fail "the drive archive is empty"
 
-# Maintenance mode goes off only after the copy, and it is checked: a drive left
-# answering 503 is a failed backup, not a successful one.
-resume_nextcloud_cron fatal
-if [ "$was_in_maintenance" = no ]; then
-    occ maintenance:mode --off >/dev/null ||
-        fail "the copy is taken but the drive did not leave maintenance mode"
-fi
-trap - EXIT
+# The fence goes back before the backup is called successful, and it is checked:
+# a drive left answering 503, or a worker left fenced, is a failed backup.
+drive_fence_down fatal
 
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
@@ -120,5 +149,9 @@ sizes:
 $(cd "$DEST" && du -h postgres.dump forgejo-data.tar nextcloud-data.tar | sed 's/^/  /')
 EOF
 
+# The lock is held until the last file is written: a run that took it from here
+# would be reading a directory this one is still filling.
+lease_lock_cleanup
+trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
 cat "$DEST/MANIFEST"
