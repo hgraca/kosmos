@@ -30,24 +30,45 @@ DEST="$(cd "$DEST" && pwd)"
 
 printf '==> Quiescing the drive\n'
 # The drive writes its own database and its own volume, so the dump and the copy
-# have to be taken with it stopped: a request that commits database metadata
-# before the dump and writes the file after it restores into a mismatch that no
-# later step can repair.
-busybox_image="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/nextcloud/k8s/helmchart.yaml | head -1)"
-[ -n "$busybox_image" ] || fail "the nextcloud manifests name no pinned busybox to run the copy with"
-# The claim is ReadWriteOnce: a helper left behind holds it, so the Deployment
-# cannot come back. Whatever ends this run, the pod goes and the drive returns.
-restart_nextcloud() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod nextcloud-backup --ignore-not-found >/dev/null 2>&1 || true
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=1 >/dev/null 2>&1 || true
+# have to be taken while it accepts no writes. Maintenance mode does that without
+# stopping the pod: a stopped pod costs an outage, and on a cluster that runs a
+# locally-built image it risks having that image evicted before the drive comes
+# back. The copy is taken from inside the running pod, which is the same volume.
+occ() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
+        runuser -u www-data -- php /var/www/html/occ "$@"
 }
-trap restart_nextcloud EXIT
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=0 >/dev/null ||
-    fail "could not stop nextcloud for the backup"
-# Not a best-effort wait: a writer that is still terminating keeps committing to
-# the database and the volume, and both copies would then be inconsistent.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod -l app.kubernetes.io/name=nextcloud \
-    --timeout=180s >/dev/null || fail "the drive did not stop; refusing to copy a live volume"
+# Whatever ends this run, the drive goes back to the state it was found in — and
+# a run that fails while it was quiescing must not leave it on 503 for a reason
+# nobody recorded. A drive a failed restore deliberately left in maintenance
+# stays there: this only undoes the fence this run took.
+# The state is read, not assumed: an unreadable answer is a precondition to stop
+# on, because the cleanup below would otherwise turn off a fence this run never
+# put up — including one a failed restore left on purpose.
+drive_state="$(occ maintenance:mode 2>/dev/null)" ||
+    fail "could not read the drive's maintenance state"
+case "$drive_state" in
+    *"currently enabled"*) was_in_maintenance=yes ;;
+    *"currently disabled"*) was_in_maintenance=no ;;
+    *) fail "the drive's maintenance state is not something this script knows" ;;
+esac
+# shellcheck source=src/scripts/nextcloud-fence.sh
+. src/scripts/nextcloud-fence.sh
+leave_maintenance() {
+    if [ "$was_in_maintenance" = no ]; then
+        occ maintenance:mode --off >/dev/null 2>&1 || true
+    fi
+    resume_nextcloud_cron best-effort
+}
+# Asking for the state it is already in is a failure to `occ`, and a drive a
+# failed restore left quiesced must not fail the next backup for that reason.
+if [ "$was_in_maintenance" = no ]; then
+    occ maintenance:mode --on >/dev/null || fail "could not put the drive into maintenance mode"
+fi
+# Armed before the cron fence is taken: that fence is this run's to undo whatever
+# ends it, and it is taken even when the web fence was already up.
+trap leave_maintenance EXIT
+pause_nextcloud_cron
 
 printf '==> Postgres\n'
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
@@ -69,29 +90,25 @@ printf '==> Forgejo data\n'
 [ -s "$DEST/forgejo-data.tar" ] || fail "the forgejo archive is empty"
 
 printf '==> Nextcloud data\n'
-# The volume is taken, not the mounted view: the Deployment subPaths it, so a
-# tar of /var/www/html would restore into the wrong layout. The code is left out —
-# the image brings it back — so what is taken is the drive: files, versions,
-# apps, config and themes. It is still stopped from the quiesce above.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run nextcloud-backup --restart=Never \
-    --image="$busybox_image" \
-    --overrides="{\"spec\":{\"containers\":[{\"name\":\"nextcloud-backup\",\"image\":\"$busybox_image\",\"command\":[\"sh\",\"-c\",\"sleep 600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/www\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"nextcloud-data-pvc\"}}]}}" \
-    >/dev/null || fail "could not start the copy pod"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready pod/nextcloud-backup --timeout=120s >/dev/null ||
-    fail "the copy pod never became ready"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i nextcloud-backup -- \
-    tar czf - -C /www config data custom_apps themes >"$DEST/nextcloud-data.tar" ||
+# Taken from inside the running pod, which is the volume as the instance sees
+# it: the four directories that are the drive — files, versions, apps, config and
+# themes. The code is left out, because the image brings it back. The archive
+# keeps the `/var/www/html` layout, so a restore extracts the same paths.
+# Tarred as www-data, the user that owns the volume: an archive written as root
+# restores root-owned files, and the instance cannot write its own drive.
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
+    runuser -u www-data -- tar czf - -C /var/www/html config data custom_apps themes >"$DEST/nextcloud-data.tar" ||
     fail "tar of the drive failed"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod nextcloud-backup --ignore-not-found >/dev/null
-# The trap restarts the drive on any failure above; here the restart is part of
-# the result, so a drive that does not come back fails the backup instead of
-# leaving the archive looking like success.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=1 >/dev/null ||
-    fail "could not start nextcloud again"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=300s >/dev/null ||
-    fail "nextcloud did not come back after the copy"
-trap - EXIT
 [ -s "$DEST/nextcloud-data.tar" ] || fail "the drive archive is empty"
+
+# Maintenance mode goes off only after the copy, and it is checked: a drive left
+# answering 503 is a failed backup, not a successful one.
+resume_nextcloud_cron fatal
+if [ "$was_in_maintenance" = no ]; then
+    occ maintenance:mode --off >/dev/null ||
+        fail "the copy is taken but the drive did not leave maintenance mode"
+fi
+trap - EXIT
 
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')

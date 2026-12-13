@@ -111,7 +111,7 @@ make test      # integration suite + browser end-to-end flows
 make qa <br>   # boot the branch's own instance, at <branch>.kosmos.local
 make qa-list   # what branch instances are up
 make qa-down <br>  # take that instance away again
-make backup    # the two things a manifest cannot bring back
+make backup    # the data a manifest cannot bring back
 make restore   # BACKUP=<dir> [VERIFY=1] — see below
 ```
 
@@ -127,7 +127,8 @@ installs it and `make host-dns-check` verifies it.
 ## Backup and restore
 
 The cluster is disposable: every resource is a manifest in this repository and comes
-back with `make apply`. Two things are not — the databases and the forge's data.
+back with `make apply`. Three things are not — the databases, the forge's data, and
+the drive.
 
 ```sh
 make backup                              # storage/backups/<UTC stamp>/
@@ -136,7 +137,17 @@ make restore BACKUP=<dir>                # the real thing: stop, restore, restar
 ```
 
 A backup is `pg_dumpall --clean --if-exists` (so roles and databases come back
-together) plus a tar of Forgejo's `/data`, and a `MANIFEST` naming what was taken.
+together), a tar of Forgejo's `/data`, a tar of the drive's `config`, `data`,
+`custom_apps` and `themes`, and a `MANIFEST` naming what was taken.
+
+The drive is **quiesced, not stopped**: `backup.sh` puts Nextcloud in maintenance
+mode and copies from inside the running pod, so a backup is not an outage, and a
+locally-built image cannot be evicted from the node while nothing runs it. A
+restore does the same in reverse — it extracts through the pod, ends the drive's
+database connections for the dump (a `DROP DATABASE` needs them gone), recreates
+the pod so its opcache and mounts are the restored ones, and leaves maintenance
+mode last. `config/` is overwritten rather than emptied: the chart mounts files
+inside it, and removing one answers `EBUSY`.
 
 `VERIFY=1` is the habit worth keeping: it restores **each database into its own
 scratch copy**, counts the tables, and drops them again. A restore nobody has
