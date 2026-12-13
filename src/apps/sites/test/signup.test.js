@@ -212,3 +212,56 @@ test('what the seeder last saw is what the portal offers against', () => {
 test('an unknown request is not an outcome', () => {
   assert.equal(statusOf(scratch(), 'nobody@kosmos.local'), null);
 });
+
+// The slug is the account's namespace: its hostname and the lead of every bucket
+// it owns. Two logins that reduce to one label would share one storage, so a
+// name already served is refused rather than silently merged.
+test('a name whose namespace is taken is refused', () => {
+  const { validateSignup } = require('../signup');
+  const form = (local) => ({
+    name: 'Someone',
+    email: `${local}@kosmos.local`,
+    recovery: 'someone@example.com',
+    password: 'a-long-enough-password',
+  });
+
+  // `a.b` and `a_b` both reduce to `a-b`, which is what makes this matter.
+  assert.equal(validateSignup(form('a_b'), 'kosmos.local').values.email, 'a_b@kosmos.local');
+  assert.deepEqual(
+    validateSignup(form('a_b'), 'kosmos.local', new Set(['a-b'])),
+    { error: 'taken' },
+  );
+  assert.deepEqual(
+    validateSignup(form('a.b'), 'kosmos.local', new Set(['a-b'])),
+    { error: 'taken' },
+  );
+  // A name whose namespace is free still passes.
+  assert.equal(validateSignup(form('a_b'), 'kosmos.local', new Set(['bob'])).values.email, 'a_b@kosmos.local');
+});
+
+// The namespace is reserved by its own file so two requests cannot both take
+// `a-b`, and a request that failed hands it back: a person who mistyped their
+// address must be able to try again.
+test('a queued sign-up holds its namespace, and a failed one gives it back', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { queueSignup } = require('../signup');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-signup-'));
+  const values = (email) => ({ name: 'Someone', email, recovery: 'x@example.com', password: 'a-long-enough-password' });
+
+  assert.equal(queueSignup(dir, 'k', values('a.b@kosmos.local')).ok, true);
+  // A different address, one namespace: refused while the first is pending.
+  assert.deepEqual(queueSignup(dir, 'k', values('a_b@kosmos.local')), { error: 'taken' });
+  // The same address twice is refused too.
+  assert.deepEqual(queueSignup(dir, 'k', values('a.b@kosmos.local')), { error: 'taken' });
+
+  // The seeder marks a request failed; its namespace is free again, whichever
+  // spelling the person tries next.
+  const held = path.join(dir, 'requests', 'a.b@kosmos.local.json');
+  fs.writeFileSync(held, JSON.stringify({ status: 'failed' }));
+  assert.equal(queueSignup(dir, 'k', values('a_b@kosmos.local')).ok, true);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});

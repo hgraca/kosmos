@@ -9,6 +9,8 @@ const http = require('node:http');
 const path = require('node:path');
 
 const { clientAddress, SIGNUP_LIMIT, START_LIMIT } = require('./ratelimit');
+const { held: heldSignups, slug: slugifyAddress } = require('./signup');
+const { slugFor } = require('./hosts');
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -19,6 +21,11 @@ const TOKEN = process.env.FORGE_TOKEN || '';
 // The service that can end a provider session without a browser.
 const SESSIONS_URL = process.env.SESSIONS_URL || '';
 const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN || '';
+// The service that creates a member's bucket and mints their key. It holds the
+// credential that administers the object store; this process never does.
+const STORAGE_URL = process.env.STORAGE_URL || '';
+const STORAGE_TOKEN = process.env.STORAGE_TOKEN || '';
+const STORAGE_MAX_BODY = 8 * 1024;
 // "<user>=<slug>" pairs: the slug is the hostname, the user is the directory.
 const SITES = new Map(
   (process.env.USERS || '')
@@ -861,6 +868,19 @@ const server = http.createServer(async (req, res) => {
             password: fields.password,
           },
           SIGNUP_DOMAIN,
+          // Every name the platform already serves, plus every request already
+          // queued: two logins reduce to one label (`a.b` and `a_b` both give
+          // `a-b`), and the second would share the first's storage. A queued
+          // address is reserved before the seeder has created its account.
+          // Organizations hold hostnames as well as people, so their labels are
+          // names this form may not take either.
+          new Set([
+            ...SITES.keys(),
+            ...ORGS.keys(),
+            ...[...heldSignups(SIGNUP_DIR).emails].map((address) =>
+              slugifyAddress(String(address).split('@')[0]),
+            ),
+          ]),
         )
       : { error: 'form' };
     if (checked.error) {
@@ -1168,6 +1188,58 @@ const server = http.createServer(async (req, res) => {
     // the realm: otherwise the next refresh paints the address just replaced.
     session.email = email;
     sendJSON(res, 200, { email });
+    return;
+  }
+
+  // ── a member's own storage ─────────────────────────────────────────────────
+  // The account page lists buckets and mints credentials; the storage service
+  // holds the one credential that administers the object store, so this process
+  // only carries the session's name to it and never sees a key it issued.
+  if (frontDoor && url.pathname.startsWith('/account/storage')) {
+    if (req.method !== 'GET' && !trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    // The namespace is the account's own label, read from the session rather than
+    // the request: a browser may name a bucket, never another member's space.
+    const slug = slugFor(session.login);
+    if (!slug) {
+      sendJSON(res, 400, { error: 'this account has no namespace' });
+      return;
+    }
+    if (!STORAGE_URL || !STORAGE_TOKEN) {
+      sendJSON(res, 503, { error: 'storage is not configured' });
+      return;
+    }
+    const rest = url.pathname.slice('/account/storage'.length);
+    let payload;
+    if (req.method !== 'GET' && req.method !== 'DELETE') {
+      const read = await readBody(req, STORAGE_MAX_BODY);
+      if (!read.ok) {
+        sendJSON(res, read.status, { error: 'the request was not read' });
+        return;
+      }
+      payload = read.body.toString('utf8');
+    }
+    const answer = await fetch(`${STORAGE_URL}/accounts/${encodeURIComponent(slug)}${rest}`, {
+      method: req.method,
+      headers: {
+        authorization: `Bearer ${STORAGE_TOKEN}`,
+        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: payload,
+    }).catch(() => null);
+    if (!answer) {
+      sendJSON(res, 502, { error: 'storage is unreachable' });
+      return;
+    }
+    const body = answer.status === 204 ? null : await answer.json().catch(() => null);
+    sendJSON(res, answer.status, body, { 'cache-control': 'no-store' });
     return;
   }
 

@@ -53,3 +53,48 @@ test('a branch instance builds the ref it was given', () => {
   assert.equal(platformRef('qa-feat-x'), 'qa-feat-x');
   assert.equal(platformRef(' qa-feat-x '), 'qa-feat-x');
 });
+
+// The namespace a member's buckets live in: the same label the seeder builds and
+// the pages offer as a host, so one account names one namespace however it is
+// reached. A drift here would point the account page at buckets that are not the
+// member's.
+test('the namespace is the account label, and the platform agrees with the seeder', async () => {
+  const { slugFor } = require('../hosts');
+  const { hostnameOf } = await import('../platform/src/lib/hostname.mjs');
+
+  for (const login of ['user1@kosmos.local', 'aaaa.dddd@kosmos.local', 'AAAA.DDDD@kosmos.local', 'kosmos-admin@kosmos.local']) {
+    assert.equal(slugFor(login), hostnameOf(login.split('@')[0]), login);
+  }
+  assert.equal(slugFor('aaaa.dddd@kosmos.local'), 'aaaa-dddd');
+  assert.equal(slugFor('a_b@kosmos.local'), 'a-b');
+  assert.equal(slugFor(''), '');
+  assert.equal(slugFor(undefined), '');
+});
+
+// The seeder decides which bucket a person's storage lives under, so its copy of
+// the rule is the one that must agree with the portal's. It is read out of the
+// script and run, rather than restated: a test that retyped the sed expression
+// would compare the test with itself.
+test('the seeder reduces a login to the same label the portal does', async () => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { slugFor } = require('../hosts');
+
+  const script = fs.readFileSync(path.join(__dirname, '../../../../src/scripts/seed-platform.sh'), 'utf8');
+  const start = script.indexOf('slugify_name() {');
+  const end = script.indexOf('\n}', start);
+  assert.ok(start > -1 && end > start, 'the seeder must still define slugify_name');
+  const definition = script.slice(start, end + 2);
+
+  for (const login of ['user1@kosmos.local', 'aaaa.dddd@kosmos.local', 'AAAA.DDDD@kosmos.local', 'a_b@kosmos.local', 'kosmos-admin@kosmos.local']) {
+    const local = login.split('@')[0];
+    const seeded = execFileSync('bash', ['-c', `${definition}\nslugify_name "${local}"`], { encoding: 'utf8' }).trim();
+    assert.equal(seeded, slugFor(login), login);
+  }
+
+  // The separator the bucket scheme reserves can never appear in a slug, because
+  // the seeder collapses every run of them to one dash.
+  const doubled = execFileSync('bash', ['-c', `${definition}\nslugify_name "a..b"`], { encoding: 'utf8' }).trim();
+  assert.equal(doubled.includes('--'), false, doubled);
+});
