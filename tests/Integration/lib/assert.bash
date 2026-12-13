@@ -97,26 +97,67 @@ run_restricted_probe() {
 #
 # As run_restricted_probe, but keeps what the command printed: an HTTP status line
 # and a refused connection are both non-zero exits for wget.
+#
+# "The probe never started" is not evidence about a port, and it is what a node
+# that cannot pull the probe image produces: an empty log, an unfinished phase.
+# So an unfinished or unpullable pod is retried once and then reported as
+# `probe-not-started:` — never as a refusal the caller could mistake for a fence.
 run_probe_capture() {
     local ns="$1"
     shift 1
-    local pod="probe-$$-$RANDOM" out phase waited=0
-    kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-        --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
-        --restart=Never -- "$@" >/dev/null 2>&1 || true
-    # Poll for a terminal phase: `wait` wants Succeeded, and a refused connection
-    # ends the pod as Failed, which would cost the whole timeout here.
-    while [ "$waited" -lt 40 ]; do
-        phase="$(kubectl --kubeconfig ".kube/config" -n "$ns" get pod "$pod" \
-            -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-        case "$phase" in Succeeded | Failed) break ;; esac
-        sleep 1
-        waited=$((waited + 1))
+    local attempt out pod phase waited reason run_err
+    for attempt in 1 2; do
+        pod="probe-$$-$RANDOM"
+        if ! run_err="$(kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
+            --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
+            --restart=Never -- "$@" 2>&1 >/dev/null)"; then
+            : # the reason is what the caller needs; the pod may simply not exist
+        fi
+        # Poll for a terminal phase: `wait` wants Succeeded, and a refused
+        # connection ends the pod as Failed, which would cost the whole timeout.
+        waited=0
+        phase=""
+        while [ "$waited" -lt 40 ]; do
+            phase="$(kubectl --kubeconfig ".kube/config" -n "$ns" get pod "$pod" \
+                -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+            case "$phase" in Succeeded | Failed) break ;; esac
+            sleep 1
+            waited=$((waited + 1))
+        done
+        reason="$(kubectl --kubeconfig ".kube/config" -n "$ns" get pod "$pod" \
+            -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}' 2>/dev/null || true)"
+        if ! out="$(kubectl --kubeconfig ".kube/config" -n "$ns" logs "$pod" 2>&1)"; then
+            # A pod that never started has no log: `kubectl` answers with its own
+            # complaint, and reading that as output turns a dead pod into a pass.
+            out=""
+        fi
+        kubectl --kubeconfig ".kube/config" -n "$ns" delete pod "$pod" --ignore-not-found >/dev/null 2>&1 || true
+        case "$phase" in
+            Succeeded | Failed)
+                if [ -z "$out" ]; then
+                    printf 'probe-not-started: phase=%s reason=%s empty-log' "$phase" "${reason:-none}"
+                    return 1
+                fi
+                printf '%s' "$out"
+                [ "$phase" = Succeeded ]
+                return $?
+                ;;
+        esac
+        # Only a pull failure is worth a second round: the retry costs another 40 s
+        # wait, and a probe that simply could not be created will not be created
+        # by asking again.
+        case "$reason" in
+            ImagePullBackOff | ErrImagePull | ImageInspectError) sleep 2 ;;
+            *)
+                if [ -n "$run_err" ]; then
+                    printf 'probe-not-started: phase=%s reason=create-failed %s' "$phase" "$run_err"
+                    return 1
+                fi
+                ;;
+        esac
     done
-    out="$(kubectl --kubeconfig ".kube/config" -n "$ns" logs "$pod" 2>&1 || true)"
-    kubectl --kubeconfig ".kube/config" -n "$ns" delete pod "$pod" --ignore-not-found >/dev/null 2>&1 || true
-    printf '%s' "$out"
-    [ "$phase" = Succeeded ]
+    printf 'probe-not-started: phase=%s reason=%s' "$phase" "${reason:-none}"
+    return 1
 }
 
 # probe_from_pod <namespace> <host> <port> <reach|refuse> [<label>]
@@ -137,6 +178,14 @@ probe_from_pod() {
     # securityContext. A probe that cannot start proves nothing about a port.
     out="$(run_probe_capture "$ns" \
         wget -T 2 -O /dev/null "http://${host}:${port}/" 2>&1)" || rc=$?
+    # A probe that never started says nothing about the port, and the two look
+    # alike from here: a refusal has a log, an evicted image does not.
+    case "$out" in
+        probe-not-started:*)
+            assertion_failed "$label" "a probe pod" "${out#probe-not-started: }"
+            return 1
+            ;;
+    esac
     local answered=no
     case "$out" in
         # An HTTP status line means the connection was established and served,
