@@ -17,7 +17,7 @@ if [ ! -f "$BOOTSTRAP" ]; then
 fi
 
 echo "      - checking the database consumers are provisioned"
-for consumer in KEYCLOAK FORGEJO; do
+for consumer in KEYCLOAK FORGEJO NEXTCLOUD; do
   for suffix in DATABASE USERNAME PASSWORD; do
     variable="${consumer}_POSTGRESQL_${suffix}"
     if ! grep -Fq "$variable" "$BOOTSTRAP"; then
