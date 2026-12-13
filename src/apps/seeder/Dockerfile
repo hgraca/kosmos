@@ -2,7 +2,7 @@
 # becomes a forge account, a site and a bucket without a workstation.
 FROM alpine:3.20
 
-RUN apk add --no-cache bash ca-certificates curl git jq openssl \
+RUN apk add --no-cache bash ca-certificates curl git jq openssl procps \
  && curl -fsSLo /usr/local/bin/kubectl \
       https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl \
  && chmod +x /usr/local/bin/kubectl
@@ -11,6 +11,9 @@ WORKDIR /app
 # The seed resolves the template and the platform site by repository-relative
 # path, so the layout under /app mirrors the checkout.
 COPY src/scripts/seed-platform.sh /app/seed-platform.sh
+# The seed takes its Lease through the shared lock, which backup and restore use
+# too: one implementation of an expiring lock, not one per job.
+COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 COPY src/scripts/qa-hosts.sh /app/qa-hosts.sh
 COPY src/apps/sites/template /app/src/apps/sites/template
 COPY src/apps/sites/platform /app/src/apps/sites/platform
