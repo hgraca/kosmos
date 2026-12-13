@@ -133,21 +133,47 @@ the drive.
 ```sh
 make backup                              # storage/backups/<UTC stamp>/
 make restore BACKUP=<dir> VERIFY=1       # prove it restores, touching nothing
-make restore BACKUP=<dir>                # the real thing: stop, restore, restart
+make restore BACKUP=<dir>                # the real thing: fence, restore, restart
 ```
 
 A backup is `pg_dumpall --clean --if-exists` (so roles and databases come back
 together), a tar of Forgejo's `/data`, a tar of the drive's `config`, `data`,
 `custom_apps` and `themes`, and a `MANIFEST` naming what was taken.
 
-The drive is **quiesced, not stopped**: `backup.sh` puts Nextcloud in maintenance
+**One run at a time.** `backup.sh`, `restore.sh` and the seeder take one Kubernetes
+Lease (`platform-lock`) before they read anything, so a second run cannot trample
+the first one's fence or write to a database that is being dumped: it names
+whoever holds the lock and waits, or leaves with `BACKUP_LOCK_WAIT_SECONDS=0` when
+it is a CronJob-shaped caller. The lease expires on its own, so a run that dies
+does not wedge the next one, and the holder renews while it works, so a long
+restore is never taken over mid-write.
+
+**The drive is fenced, not stopped.** `backup.sh` puts Nextcloud in maintenance
 mode and copies from inside the running pod, so a backup is not an outage, and a
 locally-built image cannot be evicted from the node while nothing runs it. A
-restore does the same in reverse — it extracts through the pod, ends the drive's
-database connections for the dump (a `DROP DATABASE` needs them gone), recreates
-the pod so its opcache and mounts are the restored ones, and leaves maintenance
-mode last. `config/` is overwritten rather than emptied: the chart mounts files
-inside it, and removing one answers `EBUSY`.
+restore does the same in reverse — it extracts through the pod, recreates it so
+its opcache and mounts are the restored ones, and leaves maintenance mode last.
+`config/` is overwritten rather than emptied: the chart mounts files inside it,
+and removing one answers `EBUSY`.
+
+The fence is one operation with one inverse, `src/scripts/drive-fence.sh`:
+maintenance mode for the web side, the cron sidecar's crontab — and the job
+already running — for the worker, and `ALLOW_CONNECTIONS false` for the database,
+the last one only when the database is replaced, because a dump is a snapshot.
+It records what it found the first time it runs, and the inverse puts back exactly
+that: a fence that was already up stays up, an absent crontab stays absent, a
+database found closed is refused rather than taken over, and a fence this run
+cannot clear fails the run instead of leaving a drive answering 503 for a reason
+nobody recorded. A read that fails is never read as "nothing
+there": an unreadable deployment, pod or maintenance state fails the run rather
+than fencing nothing.
+
+**Why in place and not stopped** — the first design stopped the drive for its own
+copy, which was provably consistent and cost an outage per backup plus a chance
+that the node's garbage collector evicts the image of a pod that is not running.
+With the lock making concurrent runs impossible, the outage buys nothing: a
+stopped pod is the one state this design still uses, and only for a drive that
+cannot answer at all — the lost-cluster restore with no pod to extract through.
 
 `VERIFY=1` is the habit worth keeping: it restores **each database into its own
 scratch copy**, counts the tables, and drops them again. A restore nobody has
