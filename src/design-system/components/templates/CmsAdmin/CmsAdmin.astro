@@ -1,10 +1,21 @@
+---
+// The document a Kosmos site serves at /admin/: the session shim that signs the
+// editor in before Decap starts, and the pinned bundle. A site supplies its own
+// preview below — the stylesheet and the template are per-site.
+interface Props {
+  title?: string;
+}
+
+const { title = 'Content — Kosmos' } = Astro.props;
+---
+
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Content — Kosmos</title>
+    <title>{title}</title>
   </head>
   <body>
     <!--
@@ -15,10 +26,19 @@
       forge's confidential client, so the consent page appears once and the
       browser never holds the client secret.
 
-      This has to run before decap-cms.js: Decap initialises on DOMContentLoaded.
+      The fetch cannot finish before the bundle parses, so Decap's own init is
+      held off (CMS_MANUAL_INIT) until `kosmosSession` settles; the script below
+      the slot calls init.
     -->
-    <script>
-      (async () => {
+    <script is:inline>
+      window.CMS_MANUAL_INIT = true;
+      // Resolves false when the shim has started a navigation: init would only
+      // race the redirect with requests the session no longer covers.
+      window.kosmosSession = (async () => {
+        const leave = (path) => {
+          window.location.replace(path);
+          return false;
+        };
         try {
           const response = await fetch('/admin/auth/session', { credentials: 'same-origin' });
 
@@ -32,16 +52,14 @@
             // A navigation, not a fetch: the server answers with a redirect to
             // the provider's logout and back here, and the browser has to follow
             // it rather than swallow it.
-            window.location.replace('/admin/auth/logout');
-            return;
+            return leave('/admin/auth/logout');
           }
 
           if (response.status === 401) {
             // No session yet: ask the forge, which returns here with a token.
-            window.location.replace('/admin/auth/start');
-            return;
+            return leave('/admin/auth/start');
           }
-          if (!response.ok) return;
+          if (!response.ok) return true;
           const { token } = await response.json();
           if (token) {
             localStorage.setItem(
@@ -50,11 +68,20 @@
             );
             localStorage.setItem('kosmos-cms-session', '1');
           }
+          return true;
         } catch (error) {
           console.error('[cms] could not restore the session', error);
+          return true;
         }
       })();
     </script>
-    <script src="https://unpkg.com/decap-cms@3.17.3/dist/decap-cms.js"></script>
+    <script src="https://unpkg.com/decap-cms@3.17.3/dist/decap-cms.js" is:inline></script>
+    <slot />
+    <script>
+      // A site registers its preview in the slot above, so it lands before this:
+      // CMS_MANUAL_INIT holds Decap off until the session is seeded, and a shim
+      // that started a redirect starts nothing at all.
+      Promise.resolve(window.kosmosSession).then((ready) => ready !== false && CMS.init());
+    </script>
   </body>
 </html>

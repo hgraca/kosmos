@@ -24,17 +24,20 @@ The components follow atomic design, and are placed at the **lowest tier that
 fits**. Composition runs downward only: a molecule may import an atom, never the
 reverse. Each component owns a directory with its markup and a barrel:
 
-| Tier     | Component      | Why that tier                                               |
-| -------- | -------------- | ----------------------------------------------------------- |
-| atom     | `MockIcon`     | one drawn icon, no composition                              |
-| atom     | `AudienceMock` | a single self-contained figure                              |
-| molecule | `AppWindow`    | composes `MockIcon` with window chrome and a product layout |
-| molecule | `ThemePicker`  | a rail of buttons that switches variant and mode            |
+| Tier     | Component              | Why that tier                                                 |
+| -------- | ---------------------- | ------------------------------------------------------------- |
+| atom     | `MockIcon`             | one drawn icon, no composition                                |
+| atom     | `AudienceMock`         | a single self-contained figure                                |
+| molecule | `AppWindow`            | composes `MockIcon` with window chrome and a product layout   |
+| molecule | `ThemePicker`          | a rail of buttons that switches variant and mode              |
+| template | `BaseLayoutWithHeader` | the portal's document shell with its one header               |
+| template | `CmsAdmin`             | the document every site's `/admin/` serves, minus its preview |
 
 Page-level composition stays in the application — `src/pages/index.astro` is the
-page tier, and the document shell (`Layout.astro`) is a template that belongs to
-the app rather than the system. The system holds what another Kosmos application
-would want unchanged; anything that encodes this site's content does not belong.
+page tier — and a document shell belongs to the system whenever every application
+should wear it unchanged: the portal's layout, and the editor every site opens at
+`/admin/`. What encodes one site's content or its preview does not belong. The
+system holds what another Kosmos application would want unchanged.
 
 Component tests and stories are not colocated yet: there is no component test
 harness here, and the system's own guarantees are enforced by `build.mjs` and the
