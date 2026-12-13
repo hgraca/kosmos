@@ -60,4 +60,30 @@ if ! grep -Fq 'https://s3.kosmos.local' src/scripts/show-credentials.sh; then
   fail "make creds must print the reachable S3 endpoint alongside each per-user key"
 fi
 
+echo "      - checking every bucket earns the quota policy's default"
+QUOTAS="src/apps/garage/config/bucket-quotas.json"
+if [ ! -f "$QUOTAS" ]; then
+  fail "Missing the bucket quota policy: $QUOTAS"
+fi
+if [ "$(jq -r '.default.maxSize' "$QUOTAS")" != "104857600" ]; then
+  fail "The default bucket quota must be 100 MiB (104857600 bytes), one figure for the seed and the storage service"
+fi
+if [ "$(jq -r '.byAccountType | type' "$QUOTAS")" != "object" ]; then
+  fail "The quota policy must keep a byAccountType object for the per-account-type overrides that follow"
+fi
+if ! grep -Fq 'quotas_file="src/apps/garage/config/bucket-quotas.json"' "$SEED"; then
+  fail "The seed must read the one quota policy file the storage service also reads"
+fi
+if ! grep -Eq 'garage bucket set-quotas "\$\{bucket\}"' "$SEED"; then
+  fail "The seed must apply the quota policy to each user's bucket"
+fi
+
+echo "      - checking the quota policy reaches the storage service"
+if [ ! -x src/apps/garage/scripts/set-config.sh ]; then
+  fail "The policy must be published as a ConfigMap: src/apps/garage/scripts/set-config.sh"
+fi
+if ! grep -Fq 'garage-bucket-quotas' src/apps/garage/scripts/set-config.sh; then
+  fail "The ConfigMap the storage service mounts must be named garage-bucket-quotas"
+fi
+
 echo "    seed-platform S3 contract is valid"

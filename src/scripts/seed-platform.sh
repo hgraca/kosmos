@@ -1039,7 +1039,21 @@ fi
 # storage through an S3 key scoped to a bucket of their own, so the seed creates
 # both and keeps the key in a Secret: Garage prints a new key's secret once, so
 # it cannot be recovered later and a lost one is replaced.
+#
+# Every bucket carries the quota policy's default. The storage service applies
+# the same file when a member creates a bucket, so the two cannot disagree; this
+# one is set on every run, which is also how a drift earns the current default.
 echo "==> S3 buckets and keys"
+
+quotas_file="src/apps/garage/config/bucket-quotas.json"
+if [ ! -f "${quotas_file}" ]; then
+    fail "missing the bucket quota policy: ${quotas_file}"
+fi
+quota_max_size="$(jq -r '.default.maxSize' "${quotas_file}")B"
+quota_max_objects="$(jq -r '.default.maxObjects // "none"' "${quotas_file}")"
+if [ -z "${quota_max_size}" ] || [ "${quota_max_size}" = "nullB" ]; then
+    fail "the bucket quota policy has no default.maxSize"
+fi
 garage() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
 }
@@ -1077,6 +1091,10 @@ while IFS=$'\t' read -r user slug; do
 
     garage bucket allow --read --write "${bucket}" --key "${key}" >/dev/null 2>&1 \
         || fail "could not grant ${key} access to ${bucket}"
+
+    garage bucket set-quotas "${bucket}" \
+        --max-size "${quota_max_size}" --max-objects "${quota_max_objects}" >/dev/null 2>&1 \
+        || fail "could not apply the quota policy to ${bucket}"
 done <<<"${slugs}"
 
 echo "==> Done"

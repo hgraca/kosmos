@@ -1,0 +1,7 @@
+{
+  "default": {
+    "maxSize": 104857600,
+    "maxObjects": null
+  },
+  "byAccountType": {}
+}
