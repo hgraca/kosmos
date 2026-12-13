@@ -46,22 +46,43 @@ if [ "$(jq -r '.users[1].groups | index("/kosmos-users") // empty' "$REALM")" = 
 fi
 
 echo "      - checking the forgejo client contract"
-if [ "$(jq -r '.clients[0].clientId' "$REALM")" != "forgejo" ]; then
+if [ "$(jq -r '[.clients[] | select(.clientId == "forgejo")] | length' "$REALM")" -ne 1 ]; then
   fail "the realm must declare the forgejo client"
 fi
-if [ "$(jq -r '.clients[0].publicClient' "$REALM")" != "false" ]; then
+if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .publicClient' "$REALM")" != "false" ]; then
   fail "the forgejo client must be confidential"
 fi
 # The callback path carries the OIDC source's name, which is the organisation's,
 # so the client allows the whole path rather than one provider name.
-if [ "$(jq -r '.clients[0].redirectUris | map(select(startswith("https://git.kosmos.local/user/oauth2/"))) | length' "$REALM")" -eq 0 ]; then
+if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .redirectUris | map(select(startswith("https://git.kosmos.local/user/oauth2/"))) | length' "$REALM")" -eq 0 ]; then
   fail "the forgejo redirect URI is missing"
 fi
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups") | .protocolMappers[]? | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then
   fail "the groups client scope must map group membership into its tokens"
 fi
-if [ "$(jq -r '.clients[0].attributes["pkce.code.challenge.method"]' "$REALM")" != "S256" ]; then
+if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .attributes["pkce.code.challenge.method"]' "$REALM")" != "S256" ]; then
   fail "the forgejo client must require PKCE (S256)"
+fi
+
+echo "      - checking the nextcloud client contract"
+if [ "$(jq -r '[.clients[] | select(.clientId == "nextcloud")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must declare the nextcloud client"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "nextcloud") | .publicClient' "$REALM")" != "false" ]; then
+  fail "the nextcloud client must be confidential"
+fi
+# `user_oidc` returns to its own path, which answers with and without index.php
+# because the image's rewrite rules accept both.
+for path in /apps/user_oidc/code /index.php/apps/user_oidc/code; do
+  if [ "$(jq -r --arg u "https://cloud.kosmos.local${path}" '.clients[] | select(.clientId == "nextcloud") | .redirectUris | index($u) // empty' "$REALM")" = "" ]; then
+    fail "the nextcloud client must accept the user_oidc callback at ${path}"
+  fi
+done
+if [ "$(jq -r '.clients[] | select(.clientId == "nextcloud") | .attributes["pkce.code.challenge.method"]' "$REALM")" != "S256" ]; then
+  fail "the nextcloud client must require PKCE (S256)"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "nextcloud") | .secret' "$REALM")" != "__NEXTCLOUD_OIDC_CLIENT_SECRET__" ]; then
+  fail "the nextcloud client secret must stay a placeholder in the committed template"
 fi
 
 echo "      - checking the CMS and the session service are declared here"
@@ -114,8 +135,11 @@ for required in profile email groups; do
   if [ "$(jq -r --arg n "$required" '[.clientScopes[]? | select(.name == $n)] | length' "$REALM")" -ne 1 ]; then
     fail "the realm must declare the $required client scope"
   fi
-  if [ "$(jq -r --arg n "$required" '.clients[0].defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
+  if [ "$(jq -r --arg n "$required" '.clients[] | select(.clientId == "forgejo") | .defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
     fail "the forgejo client must include the $required scope by default"
+  fi
+  if [ "$(jq -r --arg n "$required" '.clients[] | select(.clientId == "nextcloud") | .defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
+    fail "the nextcloud client must include the $required scope by default"
   fi
 done
 
@@ -128,12 +152,13 @@ if ! grep -Fq '__ADMIN_PASSWORD__' "$REALM"; then
 fi
 
 echo "      - checking the render injects every placeholder"
-for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OIDC_CLIENT_SECRET__; do
+for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OIDC_CLIENT_SECRET__ __NEXTCLOUD_OIDC_CLIENT_SECRET__
+do
   if ! grep -Fq "$token" "$REALM"; then
     fail "the template is missing the $token placeholder"
   fi
 done
-for arg in admin_username admin_password admin_email forgejo_secret; do
+for arg in admin_username admin_password admin_email forgejo_secret nextcloud_secret; do
   if ! grep -Fq -- "--arg $arg" "$RENDER"; then
     fail "render-realm.sh must pass --arg $arg to jq"
   fi
@@ -175,6 +200,7 @@ render_for() { # <env> <out>
     KEYCLOAK_USER2_EMAIL=user2@kosmos.local \
     FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
     OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
+    NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
     "$RENDER" "$2"
 }
 
