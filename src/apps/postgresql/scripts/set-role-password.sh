@@ -37,6 +37,14 @@ sql_literal() {
 
 database="$(sql_identifier "$database")"
 user="$(sql_identifier "$user")"
+
+# The guard lives here too, not only in the consumer that calls this: the helper
+# is an executable entry point of its own, and a placeholder must not reach a
+# role through it either.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_value "the password for role ${user}" "$password" || exit 1
+
 password="$(sql_literal "$password")"
 
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \

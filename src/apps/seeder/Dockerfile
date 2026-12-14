@@ -14,6 +14,7 @@ COPY src/scripts/seed-platform.sh /app/seed-platform.sh
 # The seed takes its Lease through the shared lock, which backup and restore use
 # too: one implementation of an expiring lock, not one per job.
 COPY src/scripts/lease-lock.sh /app/lease-lock.sh
+COPY src/scripts/template-secrets.sh /app/template-secrets.sh
 COPY src/scripts/qa-hosts.sh /app/qa-hosts.sh
 COPY src/apps/sites/template /app/src/apps/sites/template
 COPY src/apps/sites/platform /app/src/apps/sites/platform

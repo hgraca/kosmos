@@ -38,6 +38,14 @@ case "${NEXTCLOUD_ADMIN_PASSWORD}" in
         ;;
 esac
 
+# The two consumer credentials this app depends on: it writes the database
+# password, and requires the cache password its valkey hook writes the Secret
+# from. Neither may still be the template's placeholder outside local.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret NEXTCLOUD_POSTGRESQL_PASSWORD || exit 1
+refuse_template_secret NEXTCLOUD_VALKEY_PASSWORD || exit 1
+
 # Mailpit is a development inbox, and one rule decides whether it runs here —
 # the same rule the apply loop and the other mail transports ask. An empty host
 # is what makes the image's smtp.config.php write no transport at all, rather

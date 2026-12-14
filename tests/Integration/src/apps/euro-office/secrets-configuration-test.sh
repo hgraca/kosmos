@@ -13,10 +13,11 @@ SECRETS="src/apps/euro-office/scripts/set-secrets.sh"
 [ -x "$SECRETS" ] || fail "missing or not executable: $SECRETS"
 
 echo "      - checking the database consumer is declared where every consumer is"
+consumers_list="$(sed -n 's/^consumers=(\(.*\))$/\1/p' src/apps/postgresql/scripts/bootstrap.sh)"
+grep -qw EURO_OFFICE <<<"$consumers_list" ||
+  fail "the database is provisioned by the postgresql app; EURO_OFFICE must be in its consumer list"
 for var in EURO_OFFICE_POSTGRESQL_DATABASE EURO_OFFICE_POSTGRESQL_USERNAME EURO_OFFICE_POSTGRESQL_PASSWORD; do
   grep -Fq "$var" "$SECRETS" || fail "set-secrets must require $var"
-  grep -Fq "$var" src/apps/postgresql/scripts/bootstrap.sh ||
-    fail "the database is provisioned by the postgresql app; $var must be in its list"
   grep -Fq "$var" .env.dist || fail "$var must be in the template"
 done
 

@@ -8,6 +8,10 @@ if [ -z "${VALKEY_ADMIN_PASSWORD:-}" ]; then
     exit 1
 fi
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret VALKEY_ADMIN_PASSWORD || exit 1
+
 acl_content=$'user default off
 '
 acl_content+="user admin on >${VALKEY_ADMIN_PASSWORD} ~* &* +@all"$'
@@ -31,6 +35,7 @@ for app_k8s_dir in src/apps/*/k8s; do
     if [ -z "$password" ]; then
         continue
     fi
+    refuse_template_secret "$password_var" || exit 1
     # A consumer that also keeps something here under a key prefix it cannot
     # choose — phpredis writes sessions as PHPREDIS_SESSION:<id> — names the
     # extra patterns in <APP>_VALKEY_KEY_PATTERNS, space separated.

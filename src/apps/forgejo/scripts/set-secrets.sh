@@ -17,6 +17,10 @@ case "${FORGEJO_SECRET_KEY}" in
         ;;
 esac
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret FORGEJO_POSTGRESQL_PASSWORD || exit 1
+
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic forgejo-db-credentials --from-literal=username="${FORGEJO_POSTGRESQL_USERNAME}" --from-literal=password="${FORGEJO_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Forgejo secrets"

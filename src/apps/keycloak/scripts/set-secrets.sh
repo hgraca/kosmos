@@ -18,6 +18,10 @@ case "${KEYCLOAK_ADMIN_PASSWORD}" in
         ;;
 esac
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret KEYCLOAK_POSTGRESQL_PASSWORD || exit 1
+
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic keycloak-db-credentials --from-literal=username="${KEYCLOAK_POSTGRESQL_USERNAME}" --from-literal=password="${KEYCLOAK_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic keycloak-bootstrap-credentials --from-literal=username="${KEYCLOAK_ADMIN_USERNAME}" --from-literal=password="${KEYCLOAK_ADMIN_PASSWORD}" --from-literal=email="${KEYCLOAK_ADMIN_EMAIL}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -

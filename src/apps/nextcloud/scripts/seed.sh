@@ -22,6 +22,10 @@ fail() {
     exit 1
 }
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret NEXTCLOUD_OIDC_CLIENT_SECRET || exit 1
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
     fail "nextcloud did not become ready"
 

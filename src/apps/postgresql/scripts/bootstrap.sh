@@ -6,14 +6,26 @@ set -euo pipefail
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
-for var in KEYCLOAK_POSTGRESQL_DATABASE KEYCLOAK_POSTGRESQL_USERNAME KEYCLOAK_POSTGRESQL_PASSWORD \
-    FORGEJO_POSTGRESQL_DATABASE FORGEJO_POSTGRESQL_USERNAME FORGEJO_POSTGRESQL_PASSWORD \
-    NEXTCLOUD_POSTGRESQL_DATABASE NEXTCLOUD_POSTGRESQL_USERNAME NEXTCLOUD_POSTGRESQL_PASSWORD \
-    EURO_OFFICE_POSTGRESQL_DATABASE EURO_OFFICE_POSTGRESQL_USERNAME EURO_OFFICE_POSTGRESQL_PASSWORD; do
-    if [ -z "${!var:-}" ]; then
-        echo "${var} must be set in .env" >&2
-        exit 1
-    fi
+# One list: the variables a consumer needs, the template refusal and the
+# provisioning all read it, so a new consumer is declared in one place.
+consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE)
+
+for consumer in "${consumers[@]}"; do
+    for suffix in DATABASE USERNAME PASSWORD; do
+        var="${consumer}_POSTGRESQL_${suffix}"
+        if [ -z "${!var:-}" ]; then
+            echo "${var} must be set in .env" >&2
+            exit 1
+        fi
+    done
+done
+
+# The bootstrap is where a template placeholder would become a real role's
+# password, so it asks the same rule the consumers' own hooks ask.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+for consumer in "${consumers[@]}"; do
+    refuse_template_secret "${consumer}_POSTGRESQL_PASSWORD" || exit 1
 done
 
 # The StatefulSet is applied in the same pass, so it may not exist yet.
@@ -62,7 +74,9 @@ SQL
     echo "Provisioned database ${database} for role ${user}"
 }
 
-provision "${KEYCLOAK_POSTGRESQL_DATABASE}" "${KEYCLOAK_POSTGRESQL_USERNAME}" "${KEYCLOAK_POSTGRESQL_PASSWORD}"
-provision "${FORGEJO_POSTGRESQL_DATABASE}" "${FORGEJO_POSTGRESQL_USERNAME}" "${FORGEJO_POSTGRESQL_PASSWORD}"
-provision "${NEXTCLOUD_POSTGRESQL_DATABASE}" "${NEXTCLOUD_POSTGRESQL_USERNAME}" "${NEXTCLOUD_POSTGRESQL_PASSWORD}"
-provision "${EURO_OFFICE_POSTGRESQL_DATABASE}" "${EURO_OFFICE_POSTGRESQL_USERNAME}" "${EURO_OFFICE_POSTGRESQL_PASSWORD}"
+for consumer in "${consumers[@]}"; do
+    database_var="${consumer}_POSTGRESQL_DATABASE"
+    user_var="${consumer}_POSTGRESQL_USERNAME"
+    password_var="${consumer}_POSTGRESQL_PASSWORD"
+    provision "${!database_var}" "${!user_var}" "${!password_var}"
+done

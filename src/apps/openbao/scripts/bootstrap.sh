@@ -3,6 +3,12 @@ set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 
+# This script copies `.env` into the pod and into the store, so it reads the
+# file rather than the environment: the rule has to look at the file.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_file .env || exit 1
+
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" delete pod openbao-0 --ignore-not-found=true >/dev/null
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/openbao --timeout=300s >/dev/null
 

@@ -19,18 +19,25 @@ fi
 echo "      - checking the database consumers are provisioned"
 # Derived from the template, so a consumer added there is checked here without
 # anyone remembering to extend a list.
-consumers="$(grep -oE '^[A-Z0-9_]+_POSTGRESQL_DATABASE=' "$ENV_TEMPLATE" | sed 's/_POSTGRESQL_DATABASE=//' | sort -u)"
-[ -n "$consumers" ] || fail "no database consumer is declared in $ENV_TEMPLATE"
-for consumer in $consumers; do
+env_consumers="$(grep -oE '^[A-Z0-9_]+_POSTGRESQL_DATABASE=' "$ENV_TEMPLATE" | sed 's/_POSTGRESQL_DATABASE=//' | sort -u)"
+[ -n "$env_consumers" ] || fail "no database consumer is declared in $ENV_TEMPLATE"
+consumers_list="$(sed -n 's/^consumers=(\(.*\))$/\1/p' "$BOOTSTRAP")"
+[ -n "$consumers_list" ] || fail "bootstrap.sh must declare its consumers in one list"
+for consumer in $env_consumers; do
+  grep -qw -- "$consumer" <<<"$consumers_list" ||
+    fail "bootstrap.sh does not list $consumer as a consumer"
   for suffix in DATABASE USERNAME PASSWORD; do
     variable="${consumer}_POSTGRESQL_${suffix}"
-    if ! grep -Fq "$variable" "$BOOTSTRAP"; then
-      fail "bootstrap.sh does not provision from $variable"
-    fi
     if ! grep -Fq "$variable=" "$ENV_TEMPLATE"; then
       fail "$ENV_TEMPLATE is missing $variable"
     fi
   done
+done
+# One loop builds each consumer's three variable names from the list, so a new
+# consumer needs nothing but its own entry.
+for suffix in DATABASE USERNAME PASSWORD; do
+  grep -Fq "POSTGRESQL_${suffix}" "$BOOTSTRAP" ||
+    fail "bootstrap.sh must read the ${suffix} variable of every consumer"
 done
 
 echo "      - checking the superuser password is required from the environment"

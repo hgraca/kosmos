@@ -28,14 +28,9 @@ done
 
 # The postgresql app provisions the role from the same .env value, so the
 # password is never rewritten here: two spellings would not authenticate.
-case "${EURO_OFFICE_POSTGRESQL_PASSWORD}" in
-    CHANGE_ME_*)
-        if [ "$KOSMOS_ENV" != "local" ]; then
-            echo "ERROR: EURO_OFFICE_POSTGRESQL_PASSWORD still holds the template value" >&2
-            exit 1
-        fi
-        ;;
-esac
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret EURO_OFFICE_POSTGRESQL_PASSWORD || exit 1
 
 # Returns 0 with the stored value of one key, or 1 when it is not there. An API
 # error is neither: generating a new secret over one would diverge the two sides.

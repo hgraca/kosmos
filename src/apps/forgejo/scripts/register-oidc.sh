@@ -39,6 +39,10 @@ for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
     fi
 done
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret FORGEJO_OIDC_CLIENT_SECRET || exit 1
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=180s
 
 # On a fresh cluster Keycloak's apply may still be importing the realm when this
