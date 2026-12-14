@@ -1,5 +1,5 @@
-# The instance the chart runs: the upstream release image plus the two things
-# the release does not ship.
+# The instance the chart runs: the upstream release image plus the apps and the
+# theme the release does not ship.
 #
 # `user_oidc` is an app-store app, and the theme app is ours. Installing either
 # at run time would reach apps.nextcloud.com from a sovereignty-first platform —
@@ -7,12 +7,13 @@
 # inside the image.
 FROM nextcloud:35-apache
 
-# The three apps the release does not ship and the platform needs: the OIDC
-# backend, and the calendar and contacts the drive is meant to come with.
+# The four apps the release does not ship and the platform needs: the OIDC
+# backend, the calendar and contacts the drive is meant to come with, and the
+# connector for the office suite beside it.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends curl ca-certificates procps; \
-    for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1; do \
+    for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7; do \
     name="${app%-v*}"; \
     curl -fsSL -o "/tmp/${app}.tar.gz" \
     "https://github.com/nextcloud-releases/${name}/releases/download/v${app##*-v}/${app}.tar.gz"; \

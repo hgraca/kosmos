@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-14
+
+### The drive opens documents
+
+- Nextcloud Office is Euro-Office: the document server runs beside the drive at `office.kosmos.local` and the `eurooffice` connector, baked into the drive's image from a pinned release, hands it every `.docx`, `.xlsx` and `.pptx` a member opens. The epic line that said "Collabora Online" named the other product with the other connector (`richdocuments`); the task name and this deployment follow Euro-Office.
+- The connector holds three addresses and none of them is the others: the browser loads the editors from the public host, the drive checks the server through its Service, and the server fetches and saves files through the drive's Service — so no traffic that can stay inside the cluster goes back out through Traefik. `occ eurooffice:documentserver --check` proves the whole chain on every apply, which is what turns "configured" into "works".
+- One JWT secret is generated once into `euro-office-credentials` and read by both sides — the document server as `JWT_SECRET`, the drive as `eurooffice`'s `jwt_secret`, marked sensitive. HS256 refuses a key under 32 characters, and the script refuses one before it reaches the cluster, because the symptom of a short key is a connection error rather than a secret error.
+- The database is the shared PostgreSQL, one consumer more. The image's own PostgreSQL cannot be used on Kubernetes: its datadir is baked into the image and a fresh volume hides it, so the container exits.
+- The editors are the only member-data application reachable without SSO, and that is the design: the editor page is fetched by a browser holding a Nextcloud session, and the authorization is the JWT. `EXAMPLE_ENABLED` and `ADMINPANEL_ENABLED` are off, and the NetworkPolicy leaves the pod with the database, the drive and DNS.
+- It runs under the namespace ceiling and made that ceiling visible: the editors want two cores, the quota had been sized exactly to what the platform already ran, and the next pod — the platform's own cron jobs included — was refused for `limits.cpu`. `src/platform/k8s/namespace.yaml` now leaves the margin the office needs. Memory stays at 2Gi per container against the vendor's 4 GB, which is recorded in the module README as a shared-instance decision rather than hidden behind a default.
+
 ## 2026-12-13
 
 ### A backup and a restore take a lock

@@ -52,7 +52,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware and the theme"
-for app in user_oidc calendar contacts "$THEME_APP"; do
+for app in user_oidc calendar contacts "$THEME_APP" eurooffice; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -106,5 +106,40 @@ echo "==> Setting what a new account starts from"
 # 10 GiB: the member-storage work caps a *bucket*, which is another surface.
 occ config:app:set files default_quota --value="10 GB" >/dev/null ||
     fail "could not set the default quota"
+
+echo "==> Pointing the office connector at the document server"
+# Three addresses, and none of them is the others: the browser loads the editor
+# from the public host, Nextcloud checks the server through the cluster Service,
+# and the server fetches and saves files through the drive's Service. Setting
+# only the first is what makes an editor that never loads.
+OFFICE_PUBLIC="https://office.kosmos.local/"
+OFFICE_INTERNAL="http://euro-office/"
+STORAGE_INTERNAL="http://nextcloud:8080/"
+office_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret euro-office-credentials \
+    --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
+    fail "could not read euro-office-credentials"
+[ -n "$office_jwt_raw" ] ||
+    fail "euro-office-credentials is missing; apply the euro-office app first"
+office_jwt="$(printf '%s' "$office_jwt_raw" | base64 -d)"
+
+occ config:app:set eurooffice DocumentServerUrl --value="$OFFICE_PUBLIC" >/dev/null ||
+    fail "could not set the office address"
+occ config:app:set eurooffice DocumentServerInternalUrl --value="$OFFICE_INTERNAL" >/dev/null ||
+    fail "could not set the office's in-cluster address"
+occ config:app:set eurooffice StorageUrl --value="$STORAGE_INTERNAL" >/dev/null ||
+    fail "could not tell the office where the drive is"
+# The same secret the document server reads, marked sensitive so `config:list`
+# and the support report do not hand it out.
+occ config:app:set eurooffice jwt_secret --value="$office_jwt" --sensitive >/dev/null ||
+    fail "could not share the office's JWT secret"
+# The header is pinned on both sides instead of relying on two defaults that
+# happen to agree; a mismatch rejects every document request.
+occ config:app:set eurooffice jwt_header --value=Authorization >/dev/null ||
+    fail "could not set the header the JWT travels in"
+
+# A configured address is not a working editor. The check fetches an empty
+# document through StorageUrl and converts it, which is the whole chain.
+check_output="$(occ eurooffice:documentserver --check 2>&1)" ||
+    fail "the office document server is not reachable from the drive: ${check_output}"
 
 echo "Nextcloud is wired to ${ISSUER}"

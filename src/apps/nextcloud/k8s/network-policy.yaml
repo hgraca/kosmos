@@ -47,6 +47,32 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: nextcloud-allow-office-from-euro-office
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: nextcloud
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  policyTypes:
+    - Ingress
+  ingress:
+    # The document server fetches every file and posts every save back here, and
+    # it addresses the Service on 8080 while kube-router matches the pod's 80.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: euro-office
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: nextcloud-allow-runtime-dependencies-egress
   namespace: kosmos
   labels:
@@ -73,6 +99,18 @@ spec:
               app.kubernetes.io/name: valkey
       ports:
         - port: 6379
+          protocol: TCP
+    # The office suite beside the drive: the connector's own connection check
+    # and its font lookups go to the Service directly, never back out through
+    # the public hostname.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: euro-office
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
           protocol: TCP
     # user_oidc's discovery, JWKS and token calls go out through Traefik, so the
     # issuer URL in the token is the one the browser saw. Only the ingress that
