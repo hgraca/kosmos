@@ -1,0 +1,32 @@
+# The editors are loaded by the browser, so they answer on their own hostname —
+# inside the drive's page, but from a different origin, which is what the
+# document server expects.
+#
+# No SSO in front of it: the editor page is fetched before the drive has an
+# authenticated session to forward, and the authorization is the JWT the
+# connector signs into every request. A route guarded by the provider would
+# break the one thing the hostname is for.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: euro-office
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: office.kosmos.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: euro-office
+                port:
+                  number: 80

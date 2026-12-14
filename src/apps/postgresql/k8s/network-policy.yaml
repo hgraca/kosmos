@@ -36,6 +36,7 @@ spec:
                   - keycloak
                   - forgejo
                   - nextcloud
+                  - euro-office
       ports:
         - port: 5432
           protocol: TCP

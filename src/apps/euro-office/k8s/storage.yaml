@@ -1,0 +1,41 @@
+# One volume for the cache of documents that are open and the state the server
+# generates at first start.
+#
+# The bundled PostgreSQL is not used (the database is the shared instance), so
+# its datadir — which the image ships pre-initialised and a fresh volume would
+# hide — is never mounted.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: euro-office-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "${KOSMOS_PROJECT_ROOT}/storage/euro-office"
+    # The apply loop is the only thing that runs on a fresh checkout, and a
+    # hostPath that does not exist cannot be mounted; kubelet creates it.
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: euro-office-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

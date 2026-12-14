@@ -27,9 +27,12 @@ metadata:
   namespace: kosmos
 spec:
   hard:
-    requests.cpu: "4"
+    requests.cpu: "5"
     requests.memory: 8Gi
-    limits.cpu: "8"
+    # The office suite is the app that made the ceiling visible: its editors want
+    # two cores, and a namespace sized exactly to what it already ran refused the
+    # platform's own cron jobs the moment they arrived.
+    limits.cpu: "10"
     limits.memory: 16Gi
     pods: "40"
     count/jobs.batch: "10"

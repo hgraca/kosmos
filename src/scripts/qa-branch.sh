@@ -81,7 +81,7 @@ PUBLISH_WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish-${SLUG}}"
 # identity provider, the forge, the object store and the database are shared by
 # every instance, and reaching a second copy of one from a branch would be a
 # different platform wearing its name.
-SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui oauth2-proxy mailpit seeder valkey openbao nextcloud "
+SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui oauth2-proxy mailpit seeder valkey openbao nextcloud euro-office "
 
 # ── 1. the branch exists, and locally it is what origin has ───────────────────
 # The baseline is this branch against main, so main is refreshed with it: a stale

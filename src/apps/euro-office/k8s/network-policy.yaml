@@ -1,0 +1,123 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: euro-office-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: euro-office
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: euro-office-allow-http-from-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: euro-office
+  policyTypes:
+    - Ingress
+  ingress:
+    # The browser fetches the editors and then edits through a websocket on the
+    # same port; both arrive through the ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: euro-office-allow-drive-from-nextcloud
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: euro-office
+  policyTypes:
+    - Ingress
+  ingress:
+    # The drive's connector checks the server and looks up fonts server to
+    # server, through the Service; the browser never comes from this peer.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: euro-office-allow-runtime-dependencies-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: euro-office
+  policyTypes:
+    - Egress
+  egress:
+    # The shared database: the edits not yet saved back to the drive.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
+        - port: 5432
+          protocol: TCP
+    # Every document is fetched from the drive, and every save is posted back to
+    # it. The Service's 8080 is what the connector addresses; kube-router matches
+    # on the pod side, which is the container's 80.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
