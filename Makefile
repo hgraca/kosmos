@@ -1,7 +1,7 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 # The list is a variable so `qa` can tell a branch name from a target it would
 # otherwise shadow.
-PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down purge apply seed info creds \
+PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e ci-unit ci-integration down purge apply seed info creds \
 	host-dns host-dns-check sites-publish sites-rebuild qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
 	reset-credentials certificates set-certificates-secret set-secrets set-configs
@@ -194,7 +194,7 @@ test: unit integration e2e
 unit:
 	@printf "\n==> Running unit tests\n"
 	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
-	@node --test src/apps/sites/test/ src/design-system/test/ tests/e2e/helpers/totp.test.js
+	@node --test src/apps/sites/test/*.test.js src/design-system/test/*.test.js tests/e2e/helpers/totp.test.js
 
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"
@@ -208,6 +208,15 @@ else
 	@printf -- "- %s\n" "$(FILE)"
 	@bash "$(FILE)"
 endif
+
+# What CI can run: GitHub-hosted runners have no cluster, so the integration
+# tests that declare `# requires-cluster` stay behind. Everything else, and the
+# unit suite, needs no cluster at all. `make test` still runs the whole suite.
+ci-unit: unit
+
+ci-integration:
+	@printf "\n==> Running integration tests that need no cluster\n"
+	@shopt -s nullglob globstar; test_scripts=(tests/Integration/**/*.sh); if [ "$${#test_scripts[@]}" -eq 0 ]; then printf "No integration tests found under tests/Integration\n"; exit 1; fi; failed=(); for test_script in "$${test_scripts[@]}"; do if grep -qE '^# requires-cluster' "$$test_script"; then printf -- "- %s (skipped: requires a cluster)\n" "$$test_script"; continue; fi; printf -- "- %s\n" "$$test_script"; started=$$(date +%s); bash "$$test_script"; rc=$$?; printf "  done in %ss\n" "$$(( $$(date +%s) - started ))"; if [ "$$rc" -ne 0 ]; then failed+=("$$test_script"); fi; done; if [ "$${#failed[@]}" -gt 0 ]; then printf "\n%d integration test(s) failed:\n" "$${#failed[@]}"; printf "  - %s\n" "$${failed[@]}"; exit 1; fi
 
 e2e:
 	@printf "\n==> Running e2e tests\n"

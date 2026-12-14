@@ -1,0 +1,68 @@
+name: "Test suite"
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# GitHub-hosted runners have no cluster, so CI runs the unit suite and the
+# integration tests that need no live cluster — the ones a `# requires-cluster`
+# header would exclude. Those, the e2e suite and the rest of the cluster tests
+# still run through `make test` on a machine with the platform up.
+jobs:
+  unit:
+    name: "Unit"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Run unit tests
+        run: make ci-unit
+
+  integration:
+    name: "Integration"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Run clusterless integration tests
+        run: make ci-integration
+
+  # The one required check: it passes only when every slice above passed. A
+  # skipped or cancelled slice fails it too, so the gate never goes green
+  # because a job did not run.
+  test:
+    name: "test"
+    needs: [unit, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Unit tests passed
+        run: |
+          echo "unit: ${{ needs.unit.result }}"
+          [ "${{ needs.unit.result }}" = "success" ]
+
+      - name: Integration tests passed
+        run: |
+          echo "integration: ${{ needs.integration.result }}"
+          [ "${{ needs.integration.result }}" = "success" ]

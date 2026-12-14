@@ -111,6 +111,8 @@ make apply     # apply every app
 make seed      # realm users, Forgejo accounts, sites, S3 buckets and keys
 make creds     # the credentials above, read from the cluster
 make test      # integration suite + browser end-to-end flows
+make ci-unit   # unit suite, as the pull request gate runs it
+make ci-integration  # integration tests that need no live cluster
 make qa <br>   # boot the branch's own instance, at <branch>.kosmos.local
 make qa-list   # what branch instances are up
 make qa-down <br>  # take that instance away again

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: probes the live cluster's network policies from a pod
 # What a manifest cannot show: whether the port is actually closed. A policy that
 # selects nothing, a `policyTypes` typo or a wrong label all read as correct in the
 # file and refuse nothing in the cluster.

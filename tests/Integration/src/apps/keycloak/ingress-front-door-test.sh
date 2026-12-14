@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: follows the identity provider's live front door
 # The identity provider is not a destination: `auth.kosmos.local` leads to the
 # portal, its account console is closed, and only the master-realm admin console
 # under `/admin/` stays reachable — which admits `admin` alone.

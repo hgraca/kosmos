@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: backs up and restores the live Nextcloud volume
 # The cluster is disposable and its data is not. A backup nobody has restored is a
 # hope, so this exercises the round trip rather than asserting that a script
 # exists — and it starts two copies at once, because the defect sixteen review

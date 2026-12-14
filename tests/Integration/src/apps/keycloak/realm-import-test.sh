@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: imports a scratch realm into the live provider
 # The realm file is the source of truth for the clients, and the only way to know
 # that is to import it into a realm that does not exist yet. Destroying the
 # cluster to find out is not a test, so this imports a disposable copy beside

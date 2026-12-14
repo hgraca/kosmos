@@ -2,6 +2,11 @@
 
 ## 2026-12-14
 
+### The pull request gate runs what needs no cluster
+
+- `.github/workflows/tests.yml` runs on every pull request in two parallel slices — the unit suite (`make ci-unit`) and the integration tests that need no live cluster (`make ci-integration`) — under a parent `test` job, which is the single required check and passes only when both slices succeeded. GitHub-hosted runners have no cluster, so the seven integration tests that need one (the live health check, runtime posture, request hardening, backup/restore round trip, identity front door, realm import and security headers) and the e2e suite still run through `make test` on a machine with the platform up.
+- A cluster test declares itself with a `# requires-cluster` header line, and `ci-integration` skips marked files — a live test added later is excluded from CI by its own declaration instead of a list in the workflow. `make integration` still runs every test, marked or not.
+
 ### A template placeholder never becomes a real credential
 
 - Every app that publishes a credential now refuses a value still starting with `CHANGE_ME_` outside `local` — `keycloak`, `forgejo` (its secrets hook and the config render that writes `app.ini`), `nextcloud` (its secrets hook and the install hook), `postgresql`'s bootstrap and role rotation helper, `valkey`'s admin and per-consumer hooks, `seeder`, `oauth2-proxy`, `garage` and OpenBao's parked env hooks (which read `.env` from disk, so the rule reads the file) — through one shared rule, `src/scripts/template-secrets.sh`. The admin, superuser and secret-key passwords were already refused (in `local` too) by their own hooks; the consumer and service credentials were not, so a shared instance could apply with the public template placeholder as a role password and a Secret. `euro-office`'s inline check moves to the same helper.

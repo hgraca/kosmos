@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: the platform's pods must be running and healthy
 
 set -euo pipefail
 
