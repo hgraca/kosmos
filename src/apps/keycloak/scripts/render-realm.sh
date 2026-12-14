@@ -27,6 +27,16 @@ for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL 
     fi
 done
 
+# The realm this renders carries the clients' secrets and the portal accounts,
+# so a placeholder must not reach the ConfigMap outside local.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+for secret in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD \
+    KEYCLOAK_USER_PASSWORD KEYCLOAK_USER2_PASSWORD \
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET; do
+    refuse_template_secret "$secret" || exit 1
+done
+
 if [ ! -f "$TEMPLATE" ]; then
     echo "Missing realm template: $TEMPLATE" >&2
     exit 1

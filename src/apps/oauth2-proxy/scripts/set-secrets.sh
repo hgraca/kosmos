@@ -10,6 +10,11 @@ for var in OAUTH2_PROXY_CLIENT_SECRET OAUTH2_PROXY_COOKIE_SECRET; do
     fi
 done
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
+refuse_template_secret OAUTH2_PROXY_COOKIE_SECRET || exit 1
+
 case "${OAUTH2_PROXY_COOKIE_SECRET}" in
     *[!A-Za-z0-9_-]*)
         echo "OAUTH2_PROXY_COOKIE_SECRET must be base64url of 16, 24 or 32 bytes (no '+', '/' or '=')" >&2

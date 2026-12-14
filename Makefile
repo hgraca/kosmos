@@ -9,7 +9,7 @@ PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e down 
 .PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script \
-	.require-app-applies
+	.require-app-applies .require-real-secrets
 
 .SILENT:
 MAKEFLAGS += --no-print-directory
@@ -240,7 +240,20 @@ purge:
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
 
-apply:
+# Watched before any hook runs: a credential still holding its .env.dist
+# placeholder is refused, whatever script would have written it. EURO_OFFICE_JWT_SECRET
+# is excepted — its placeholder is the documented "generate and keep" signal.
+.require-real-secrets:
+	@env_name="$(KOSMOS_ENV)"; env_name="$${env_name:-local}"; \
+	if [ "$$env_name" != "local" ]; then \
+		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vx 'EURO_OFFICE_JWT_SECRET' | sort)"; \
+		if [ -n "$$offenders" ]; then \
+			printf 'refused: template credentials still set in %s:\n%s\n' "$$env_name" "$$offenders" >&2; \
+			exit 1; \
+		fi; \
+	fi
+
+apply: .require-real-secrets
 	@printf "\n==> Applying manifests to the cluster\n"
 ifneq ($(strip $(APP)),)
 	$(MAKE) .require-app-applies APP="$(APP)"
@@ -269,7 +282,7 @@ endif
 	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
 	# URL is the public Keycloak host, which only resolves after that refresh.
-	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	@printf "Kosmos configs applied\n"
 	$(MAKE) creds
 
@@ -326,9 +339,9 @@ creds:
 	@if [ ! -x "src/scripts/show-credentials.sh" ]; then printf "Missing consolidated credentials script\n"; exit 1; fi; \
 	src/scripts/show-credentials.sh
 
-reset-credentials:
+reset-credentials: .require-real-secrets
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/reset-credentials.sh
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/scripts/reset-credentials.sh
 
 .require-app-applies:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
@@ -374,19 +387,19 @@ set-certificates-secret:
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
-	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/apps/valkey/scripts/set-app-secrets.sh; fi
+	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
-set-secrets:
+set-secrets: .require-real-secrets
 	$(MAKE) .apply-app-secrets APP="$(APP)"
 
 .apply-app-configs:
 	@if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi; \
 	for script_name in set-config.sh set-configs.sh set-php-config.sh; do \
 		script_path="src/apps/$(APP)/scripts/$$script_name"; \
-		if [ -x "$$script_path" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" "$$script_path"; break; fi; \
+		if [ -x "$$script_path" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" "$$script_path"; break; fi; \
 	done
 
-set-configs:
+set-configs: .require-real-secrets
 	$(MAKE) .apply-app-configs APP="$(APP)"
 
 .apply-app-bootstrap:
@@ -489,10 +502,10 @@ endif
 endif
 endif
 
-seed:
+seed: .require-real-secrets
 ifeq ($(strip $(APP)),)
 	@if [ ! -x "src/scripts/seed-platform.sh" ]; then printf "Missing platform seed script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/seed-platform.sh
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/scripts/seed-platform.sh
 else
 	$(MAKE) .apply-app-seed APP="$(APP)"
 endif

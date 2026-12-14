@@ -22,6 +22,23 @@ for var in FORGEJO_POSTGRESQL_DATABASE FORGEJO_POSTGRESQL_USERNAME FORGEJO_POSTG
     fi
 done
 
+# This hook is run on its own by set-config.sh and by hand, so every secret it
+# substitutes into app.ini asks the same rule set-secrets does.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+for secret in FORGEJO_POSTGRESQL_PASSWORD FORGEJO_INTERNAL_TOKEN \
+    FORGEJO_JWT_SECRET FORGEJO_LFS_JWT_SECRET; do
+    refuse_template_secret "$secret" || exit 1
+done
+# The instance key is refused in local too, as set-secrets refuses it: a
+# placeholder there is never an intended state.
+case "${FORGEJO_SECRET_KEY}" in
+    CHANGE_ME*)
+        echo "ERROR: FORGEJO_SECRET_KEY still holds its template value; generate one in .env" >&2
+        exit 1
+        ;;
+esac
+
 # Forgejo decodes this as URL-safe base64; '+', '/' and '=' fail at runtime.
 for var in FORGEJO_JWT_SECRET FORGEJO_LFS_JWT_SECRET; do
     case "${!var}" in

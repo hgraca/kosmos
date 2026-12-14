@@ -18,6 +18,12 @@ fail() {
     exit 1
 }
 
+# The instance installs its database connection from this value, so a template
+# placeholder is refused here too, before the first call to the cluster.
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret NEXTCLOUD_POSTGRESQL_PASSWORD || exit 1
+
 # The admin account comes from the Secret, not from `.env`: that file carries the
 # template placeholder, and one rule — in set-secrets — decides what the password
 # actually is. Reading the Secret means the instance, `make creds` and the

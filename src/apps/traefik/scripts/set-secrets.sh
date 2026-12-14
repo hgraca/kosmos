@@ -15,6 +15,9 @@ else
         echo "TRAEFIK_DASHBOARD_PASSWORD must be set in .env outside development" >&2
         exit 1
     fi
+    # shellcheck source=src/scripts/template-secrets.sh
+    . src/scripts/template-secrets.sh
+    refuse_template_secret TRAEFIK_DASHBOARD_PASSWORD || exit 1
 fi
 
 bcrypt_hash() {

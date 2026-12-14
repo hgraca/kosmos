@@ -2,6 +2,12 @@
 
 ## 2026-12-14
 
+### A template placeholder never becomes a real credential
+
+- Every app that publishes a credential now refuses a value still starting with `CHANGE_ME_` outside `local` — `keycloak`, `forgejo` (its secrets hook and the config render that writes `app.ini`), `nextcloud` (its secrets hook and the install hook), `postgresql`'s bootstrap and role rotation helper, `valkey`'s admin and per-consumer hooks, `seeder`, `oauth2-proxy`, `garage` and OpenBao's parked env hooks (which read `.env` from disk, so the rule reads the file) — through one shared rule, `src/scripts/template-secrets.sh`. The admin, superuser and secret-key passwords were already refused (in `local` too) by their own hooks; the consumer and service credentials were not, so a shared instance could apply with the public template placeholder as a role password and a Secret. `euro-office`'s inline check moves to the same helper.
+- `local` keeps accepting the placeholder for those consumer credentials — one developer's cluster — so the rule only refuses where a credential is a real secret. The postgresql bootstrap declares its consumers in one list that the required-variable check, the template refusal and the provisioning all read, so a consumer cannot be guarded in one place and forgotten in another; the role rotation helper asks the same rule, since it is an entry point of its own; and the Makefile hands `KOSMOS_ENV` to every hook it runs — `set-config.sh` and `reset-credentials.sh` included — instead of leaving it to make's export rules.
+- Because a writer added later would otherwise be guarded nowhere, `make apply` (and `seed`, `set-secrets`, `set-configs`, `reset-credentials`) refuses before any hook runs when the environment still exports a `CHANGE_ME`-valued password, secret, token or key outside `local`, naming every offender. `EURO_OFFICE_JWT_SECRET` is excepted: its placeholder is the documented "generate one and keep it" signal.
+
 ### The drive opens documents
 
 - Nextcloud Office is Euro-Office: the document server runs beside the drive at `office.kosmos.local` and the `eurooffice` connector, baked into the drive's image from a pinned release, hands it every `.docx`, `.xlsx` and `.pptx` a member opens. The epic line that said "Collabora Online" named the other product with the other connector (`richdocuments`); the task name and this deployment follow Euro-Office.

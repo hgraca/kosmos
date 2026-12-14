@@ -38,7 +38,7 @@ fi
 echo "      - checking it carries the seed and the template it writes"
 # The lock the seed takes is a sourced sibling: an image without it starts
 # and dies on the first line, so it is part of what the image carries.
-for path in 'src/scripts/seed-platform.sh' 'src/scripts/lease-lock.sh' 'src/apps/sites/template' 'src/apps/sites/platform' 'src/design-system'; do
+for path in 'src/scripts/seed-platform.sh' 'src/scripts/lease-lock.sh' 'src/scripts/template-secrets.sh' 'src/apps/sites/template' 'src/apps/sites/platform' 'src/design-system'; do
   if ! grep -Fq "COPY $path" "$DOCKERFILE"; then
     fail "the image must carry $path"
   fi

@@ -13,6 +13,13 @@ fail() {
     exit 1
 }
 
+# The pass writes the OAuth2 client's secret and signs in as the master-realm
+# admin, and the CronJob runs it with the values the seeder Secret carries.
+# shellcheck source=src/scripts/template-secrets.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/template-secrets.sh"
+refuse_template_secret KEYCLOAK_ADMIN_PASSWORD || exit 1
+refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
+
 # Validated before any side effect: a wrong issuer must stop
 # the seed, not leave half a reconcile behind.
 ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"

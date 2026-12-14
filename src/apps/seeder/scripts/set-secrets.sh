@@ -16,6 +16,11 @@ for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
     fi
 done
 
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret KEYCLOAK_ADMIN_PASSWORD || exit 1
+refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
+
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic seeder-env \
     --from-literal=KOSMOS_ENV="${KOSMOS_ENV}" \
     --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}" \
