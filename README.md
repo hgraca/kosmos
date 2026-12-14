@@ -132,8 +132,9 @@ installs it and `make host-dns-check` verifies it.
 ## Backup and restore
 
 The cluster is disposable: every resource is a manifest in this repository and comes
-back with `make apply`. Three things are not — the databases, the forge's data, and
-the drive.
+back with `make apply`. Four things are not — the databases, the forge's data, the
+drive's local state, and Garage's object store, which holds the drive's files and
+member buckets.
 
 ```sh
 make backup                              # storage/backups/<UTC stamp>/
@@ -143,7 +144,18 @@ make restore BACKUP=<dir>                # the real thing: fence, restore, resta
 
 A backup is `pg_dumpall --clean --if-exists` (so roles and databases come back
 together), a tar of Forgejo's `/data`, a tar of the drive's `config`, `data`,
-`custom_apps` and `themes`, and a `MANIFEST` naming what was taken.
+`custom_apps` and `themes`, a tar of Garage's `garage-meta-pvc` and
+`garage-data-pvc` volumes (the drive's files live there), a `garage-secrets.json`
+holding the `garage-*` Secrets its metadata knows (admin credentials, storage
+token, per-user S3 keys), and a `MANIFEST` naming what was taken. Member S3
+clients are not fenced by Nextcloud's maintenance mode, so Garage is stopped
+before the database and drive snapshots are taken, both volumes are copied
+through a helper pod, and the store starts again before the fence lifts. The stop
+is recorded on the Garage StatefulSet (`kosmos.local/garage-stopped-scale`), so a
+run interrupted before the restart leaves the pre-stop scale for the next backup
+or restore to put back; if it must be recovered by hand, `make apply APP=garage`
+(or `kubectl --kubeconfig .kube/config -n kosmos scale statefulset/garage --replicas=1`)
+starts it again.
 
 **One run at a time.** `backup.sh`, `restore.sh` and the seeder take one Kubernetes
 Lease (`platform-lock`) before they read anything, so a second run cannot trample

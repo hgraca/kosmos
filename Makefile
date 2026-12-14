@@ -333,8 +333,8 @@ info:
 	echo
 	echo "======"
 
-# The cluster is disposable; its data is not. These are the two things a manifest
-# cannot bring back.
+# The cluster is disposable; its data is not. These are the four stores a manifest
+# cannot bring back: the databases, the forge, the drive and Garage's object store.
 backup:
 	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/backup.sh $(if $(DEST),$(DEST),)
 
