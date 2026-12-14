@@ -10,16 +10,16 @@ platform's hostname, and the platform's design tokens.
 A `HelmChart` on the upstream `nextcloud` chart, configured to reuse what is
 already running rather than deploy its own stack:
 
-| Setting                      | Value                                     | Why                                                          |
-| ---------------------------- | ----------------------------------------- | ------------------------------------------------------------ |
-| `internalDatabase`           | disabled                                  | the shared PostgreSQL instance                                |
-| `externalDatabase`           | `postgresql`, `nextcloud-db-credentials`  | one database + role per consumer                              |
-| `mariadb`, `redis` subcharts | disabled                                  | nothing is deployed twice                                     |
-| `redis` (cache)              | the Valkey app                            | distributed cache, transactional locking and PHP sessions      |
-| `ingress`                    | disabled                                  | `k8s/ingress.yaml` carries Traefik and the security headers   |
-| `persistence`                | `existingClaim: nextcloud-data-pvc`       | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud`   |
-| `image`                      | `library/kosmos-nextcloud:35-apache`      | built by `scripts/build-image.sh`                             |
-| `cronjob`                    | sidecar                                   | background jobs, without a second PVC mount                   |
+| Setting                      | Value                                    | Why                                                         |
+| ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
+| `internalDatabase`           | disabled                                 | the shared PostgreSQL instance                              |
+| `externalDatabase`           | `postgresql`, `nextcloud-db-credentials` | one database + role per consumer                            |
+| `mariadb`, `redis` subcharts | disabled                                 | nothing is deployed twice                                   |
+| `redis` (cache)              | the Valkey app                           | distributed cache, transactional locking and PHP sessions   |
+| `ingress`                    | disabled                                 | `k8s/ingress.yaml` carries Traefik and the security headers |
+| `persistence`                | `existingClaim: nextcloud-data-pvc`      | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud` |
+| `image`                      | `library/kosmos-nextcloud:35-apache`     | built by `scripts/build-image.sh`                           |
+| `cronjob`                    | sidecar                                  | background jobs, without a second PVC mount                 |
 
 `k8s/helmchart.yaml` is applied **as-is** — the Makefile does not run `envsubst`
 over chart files — so no value in it may carry a `${…}` placeholder.
@@ -75,12 +75,12 @@ account it is, and change its password outside `local`.
 `kosmos_theme` is a small Nextcloud app — the only supported way to add assets
 to the instance's own chrome. Its boot class adds, in order:
 
-| File                | What it is                                                            |
-| ------------------- | --------------------------------------------------------------------- |
-| `kosmos-tokens.css` | generated from `src/design-system` — every variant, both modes        |
-| `kosmos-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`            |
-| `kosmos.css`        | Nextcloud's `--color-…` variables repointed at the tokens             |
-| `kosmos-theme.js`   | the shared `kosmos-theme` cookie → `data-kosmos` / `data-mode`        |
+| File                | What it is                                                     |
+| ------------------- | -------------------------------------------------------------- |
+| `kosmos-tokens.css` | generated from `src/design-system` — every variant, both modes |
+| `kosmos-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`     |
+| `kosmos.css`        | Nextcloud's `--color-…` variables repointed at the tokens      |
+| `kosmos-theme.js`   | the shared `kosmos-theme` cookie → `data-kosmos` / `data-mode` |
 
 Nextcloud's light/dark switch is deliberately not consulted: one product means
 one place where the look is chosen. The mapping keys on `:root[data-kosmos]` so
@@ -98,12 +98,39 @@ release this image carries, has no per-app `httpclient.allowlocal` (it is on
 no SSO at all.
 
 What bounds it is the pod's egress policy, not the flag: PostgreSQL, Valkey,
-Mailpit, DNS and Traefik — nothing else. A user-supplied URL therefore cannot
+Mailpit, the office document server, DNS and Traefik — nothing else. A
+user-supplied URL therefore cannot
 reach the cloud metadata address or another pod; kube-router drops it before
-Nextcloud's client sees an answer. What it *can* reach is the public hostnames
+Nextcloud's client sees an answer. What it _can_ reach is the public hostnames
 Traefik fronts, which are reachable from anywhere the platform is. When
 `user_oidc` ships the per-app flag, the global switch goes and this paragraph
 with it.
+
+## Office
+
+The drive has no editors of its own. `eurooffice` — the Nextcloud Office
+connector, baked into the image from a pinned release like `user_oidc` — hands
+every `.docx`, `.xlsx` and `.pptx` to the Euro-Office Document Server, which is
+the `euro-office` app beside this one (`src/apps/euro-office/`).
+
+Three addresses, and none of them is the others:
+
+| Key                         | Value                          | Who uses it                                                      |
+| --------------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| `DocumentServerUrl`         | `https://office.kosmos.local/` | the browser, to load the editor                                  |
+| `DocumentServerInternalUrl` | `http://euro-office/`          | this app, for its connection check and fonts                     |
+| `StorageUrl`                | `http://nextcloud:8080/`       | the document server, to fetch and save files through the Service |
+
+`trusted_domains` therefore carries `nextcloud` beside `cloud.kosmos.local`:
+the document server fetches documents with the Service name as its Host header,
+and an untrusted host answers 400 — which surfaces in the editor as a failed
+download, not as a domain problem.
+
+The JWT is the shared secret from `euro-office-credentials`, written into the
+connector's `jwt_secret` marked sensitive. `scripts/seed.sh` sets all four on
+every apply and then runs `occ eurooffice:documentserver --check`, which fetches
+an empty document through `StorageUrl` and converts it — a configured address is
+not a working editor, so an apply that leaves the office unreachable fails here.
 
 ## Sessions and cache
 
@@ -116,7 +143,7 @@ The session ini is the **image's** to write: its entrypoint generates
 `REDIS_HOST_USER` and `REDIS_HOST_PASSWORD`, with the phpredis locking settings
 the handler needs. Do not write a second one: a later-scanned ini wins, and one
 built from the password alone authenticates as `default`, which the ACL refuses —
-the symptom is a login that returns *"The received state has expired"*, because
+the symptom is a login that returns _"The received state has expired"_, because
 the session it stored is not there when the provider calls back.
 
 The Valkey ACL admits `~nextcloud:*` **and** `~PHPREDIS_SESSION:*`: phpredis
@@ -148,10 +175,10 @@ mail server yet (see the roadmap).
 
 ## Credentials
 
-| Secret                        | Holds                                                    |
-| ----------------------------- | -------------------------------------------------------- |
-| `nextcloud-credentials`       | admin account, SMTP host                                 |
-| `nextcloud-db-credentials`    | the PostgreSQL host, database, role and password         |
-| `nextcloud-valkey-credentials`| the cache user and password (written by the valkey app)  |
+| Secret                         | Holds                                                   |
+| ------------------------------ | ------------------------------------------------------- |
+| `nextcloud-credentials`        | admin account, SMTP host                                |
+| `nextcloud-db-credentials`     | the PostgreSQL host, database, role and password        |
+| `nextcloud-valkey-credentials` | the cache user and password (written by the valkey app) |
 
 `make creds` prints the admin account and the URL.

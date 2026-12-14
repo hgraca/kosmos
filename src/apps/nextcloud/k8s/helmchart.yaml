@@ -32,6 +32,10 @@ spec:
       host: cloud.kosmos.local
       trustedDomains:
         - cloud.kosmos.local
+        # The office server fetches every document from the Service, so the
+        # Host header it sends is the Service name. Without this the drive
+        # answers 400 and the editor reports a failed download.
+        - nextcloud
       username: admin
       existingSecret:
         enabled: true
@@ -65,7 +69,7 @@ spec:
           set -eu
           # The entrypoint syncs the image into the instance on install or
           # upgrade only, so an app added to the image later would never arrive.
-          for app in user_oidc calendar contacts; do
+          for app in user_oidc calendar contacts eurooffice; do
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done
@@ -115,7 +119,7 @@ spec:
         kosmos.config.php: |-
           <?php
           $CONFIG = array (
-            'trusted_domains' => array (0 => 'cloud.kosmos.local'),
+            'trusted_domains' => array (0 => 'cloud.kosmos.local', 1 => 'nextcloud'),
             'overwrite.cli.url' => 'https://cloud.kosmos.local',
             'overwriteprotocol' => 'https',
             // Nextcloud ships `en` (US) and `en_GB`; there is no English-EU one.
