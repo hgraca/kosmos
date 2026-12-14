@@ -36,6 +36,8 @@ SOURCE="$(cd "$SOURCE" && pwd)"
 . src/scripts/lease-lock.sh
 # shellcheck source=src/scripts/drive-fence.sh
 . src/scripts/drive-fence.sh
+# shellcheck source=src/scripts/garage-store.sh
+. src/scripts/garage-store.sh
 
 LEASE_NAME=platform-lock
 LEASE_LABEL=restore
@@ -225,7 +227,7 @@ cleanup_restore_helpers() {
         fi
         printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
         held="$(drive_fence_held)"
-        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}"; do
+        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}"; do
             "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
             if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
                 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
@@ -241,7 +243,7 @@ cleanup_restore_helpers() {
     fi
     # The helpers hold ReadWriteOnce claims, and each run owns its own names: they
     # go whether or not this run still holds the lock.
-    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}"; do
+    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}"; do
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
         helper_pods=""
         if ! helper_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
@@ -294,15 +296,34 @@ cleanup_restore_helpers() {
         printf 'Nothing has been served from a half-restored state; fix and re-run restore.sh.\n' >&2
         # Every writer goes, including one this run had already restarted: the
         # state it advertises is "nothing serves", and no writer may survive it.
+        # Garage may already have had its stop record cleared when it came back,
+        # so record the scale it is being stopped from before it goes: a failed
+        # restore must leave the next run able to start it again. Without that
+        # durable record Garage is left alone rather than parked unrecoverable.
+        garage_stop_safe=yes
+        if [ "$garage_deployed" -eq 1 ] && [ "${GARAGE_FOUND_REPLICAS:-0}" -gt 0 ]; then
+            if ! garage_stop_record_set "${GARAGE_FOUND_REPLICAS}"; then
+                garage_stop_safe=no
+                printf 'WARN: could not record Garage scale; leaving it running so the next run can recover it\n' >&2
+                LEASE_HOLD=yes
+                HOLD_REASON="${HOLD_REASON:-Garage stop unrecorded}"
+            fi
+        fi
         for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
-            deployment/sites deployment/sites-sync deployment/sites-sessions; do
+            deployment/sites deployment/sites-sync deployment/sites-sessions \
+            deployment/sites-storage deployment/garage-webui statefulset/garage; do
+            if [ "${workload}" = "statefulset/garage" ] && [ "${garage_stop_safe}" = no ]; then
+                continue
+            fi
             "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
         done
         # Scaling is asynchronous: a terminating pod keeps writing until it goes,
         # and the lock must not pass to the next run before then.
-        # Scaling is asynchronous: every writer that was up keeps writing until
-        # its pod goes, and the lock must not pass on before that.
-        for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions; do
+        for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions \
+            sites-storage garage-webui garage; do
+            if [ "${writer}" = "garage" ] && [ "${garage_stop_safe:-yes}" = no ]; then
+                continue
+            fi
             pods=""
             if ! pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
                 -l "app.kubernetes.io/name=${writer}" -o name 2>/dev/null)"; then
@@ -374,11 +395,64 @@ fi
 if [ -e "$SOURCE/nextcloud-data.tar" ] && [ ! -s "$SOURCE/nextcloud-data.tar" ]; then
     fail "nextcloud-data.tar is empty: the backup is damaged, not old"
 fi
+garage_deployed=0
+if ! garage_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get statefulset/garage 2>&1 >/dev/null)"; then
+    case "$garage_err" in
+        *"not found"* | *NotFound*) ;;
+        *) fail "could not ask whether Garage is deployed: ${garage_err}" ;;
+    esac
+else
+    garage_deployed=1
+fi
+if [ ! -e "$SOURCE/garage-data.tar" ] && [ "$garage_deployed" -eq 1 ]; then
+    fail "garage-data.tar is missing but Garage is deployed: the backup is incomplete"
+fi
+if [ -e "$SOURCE/garage-data.tar" ] && [ ! -s "$SOURCE/garage-data.tar" ]; then
+    fail "garage-data.tar is empty: the backup is damaged, not old"
+fi
+if [ ! -e "$SOURCE/garage-secrets.json" ] && [ "$garage_deployed" -eq 1 ]; then
+    fail "garage-secrets.json is missing but Garage is deployed: the backup is incomplete"
+fi
+if [ -e "$SOURCE/garage-secrets.json" ]; then
+    if [ ! -s "$SOURCE/garage-secrets.json" ]; then
+        fail "garage-secrets.json is empty: the backup is damaged, not old"
+    fi
+    # Every item must be a Garage-owned Secret in this namespace: the file is
+    # applied with the operator's credentials, so nothing else may ride along.
+    jq -e --arg ns "$KOSMOS_NAMESPACE" '
+        .kind == "List" and (.items | type == "array") and (.items | length > 0)
+        and ([ .items[]
+            | select(
+                (.apiVersion == "v1")
+                and (.kind == "Secret")
+                and ((.metadata.name // "") | startswith("garage-"))
+                and (.metadata.namespace == $ns)
+              ) ] | length) == (.items | length)
+        and ([ .items[].metadata.name ] | unique | length) == (.items | length)
+    ' "$SOURCE/garage-secrets.json" >/dev/null 2>&1 ||
+        fail "garage-secrets.json is not a valid list of Garage Secrets for ${KOSMOS_NAMESPACE}"
+fi
 drive_fence_check_database
 suspend_seeder
 WRITERS_STOPPED=yes
-for workload in deployment/keycloak deployment/forgejo deployment/sites \
-    deployment/sites-sync deployment/sites-sessions; do
+stopped_workloads=(deployment/keycloak deployment/forgejo deployment/sites \
+    deployment/sites-sync deployment/sites-sessions)
+if [ "$garage_deployed" -eq 1 ]; then
+    # Garage's clients stop before it and come back after it, so nothing talks
+    # to a store whose metadata and credentials are being replaced.
+    for workload in deployment/sites-storage deployment/garage-webui; do
+        if ! garage_client_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$workload" 2>&1 >/dev/null)"; then
+            case "${garage_client_err}" in
+            *"not found"* | *NotFound*) ;;
+            *) fail "could not ask whether ${workload} is deployed: ${garage_client_err}" ;;
+            esac
+        else
+            stopped_workloads+=("$workload")
+        fi
+    done
+    stopped_workloads+=(statefulset/garage)
+fi
+for workload in "${stopped_workloads[@]}"; do
     # Its own scale is recorded first: a workload somebody had scaled down is put
     # back down, not started by this run's cleanup.
     if ! replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$workload" \
@@ -387,6 +461,24 @@ for workload in deployment/keycloak deployment/forgejo deployment/sites \
     fi
     [ -n "${replicas}" ] || replicas=1
     WRITER_REPLICAS="${WRITER_REPLICAS} ${workload}=${replicas}"
+    if [ "${workload}" = "statefulset/garage" ]; then
+        if [ "${replicas}" = 0 ]; then
+            if ! recorded_garage="$(garage_stop_record_get)"; then
+                fail "could not read the Garage stop record; refusing to guess its scale"
+            fi
+            if [[ "${recorded_garage}" =~ ^[1-9][0-9]*$ ]]; then
+                GARAGE_FOUND_REPLICAS="${recorded_garage}"
+            else
+                GARAGE_FOUND_REPLICAS=0
+            fi
+        else
+            GARAGE_FOUND_REPLICAS="${replicas}"
+            # A backup may be the next thing to run if this restore dies before
+            # its restart; leave the pre-stop scale where it will look for it.
+            garage_stop_record_set "${replicas}" ||
+                fail "could not record the Garage stop on its StatefulSet"
+        fi
+    fi
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
 done
 # The drive is the one writer that stays up: the fence is the whole of its
@@ -397,7 +489,8 @@ done
 drive_fence_up --database --allow-stop
 # Every writer that was stopped is waited for: a Keycloak or sites pod still
 # committing while the dump is applied puts its rows back afterwards.
-for writer in forgejo keycloak sites sites-sync sites-sessions; do
+for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage garage-webui garage; do
+    if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
         -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
         fail "${writer} did not stop; refusing to restore under a writer"
@@ -482,6 +575,24 @@ if [ -s "$SOURCE/nextcloud-data.tar" ]; then
     fi
 fi
 
+printf '==> Garage data\n'
+# The drive's files live in Garage: its two volumes go back through a helper that
+# mounts the same claims. The store is stopped with the other writers, so the
+# claims are free and nothing can write while they are replaced.
+if [ "$garage_deployed" -eq 1 ] && [ -s "$SOURCE/garage-data.tar" ]; then
+    garage_restore_helper="garage-restore-${HELPER_SUFFIX}"
+    garage_volume_pod_start "${garage_restore_helper}"
+    restore_written=1
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "${garage_restore_helper}" -- \
+        sh -ec 'find /var/lib/garage/meta /var/lib/garage/data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar xzf - -C /var/lib/garage && chown -R 1000:1000 /var/lib/garage' \
+        <"$SOURCE/garage-data.tar" ||
+        fail "extracting Garage's volumes failed"
+    garage_volume_pod_delete "${garage_restore_helper}" ||
+        fail "the Garage restore helper pod did not go"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" apply -f "$SOURCE/garage-secrets.json" >/dev/null ||
+        fail "restoring Garage's secrets failed"
+fi
+
 # The extraction replaced the drive's config.php, and with it the maintenance
 # fence: taken again before the database is reopened, or the pod serves beside a
 # database about to be replaced.
@@ -509,6 +620,26 @@ stage_dump
 drive_fence_down fatal --partial database
 
 printf '==> Restarting\n'
+if [ "$garage_deployed" -eq 1 ]; then
+    if [ "${GARAGE_FOUND_REPLICAS:-0}" -gt 0 ]; then
+        garage_start || fail "Garage did not come back on the restored volumes"
+    fi
+    # Garage's clients were stopped for the restore: they come back on the
+    # restored metadata and credentials before the rest of the platform serves,
+    # at the scale they had before. One that was already at 0 stays down.
+    for workload in deployment/sites-storage deployment/garage-webui; do
+        saved=""
+        for entry in ${WRITER_REPLICAS}; do
+            if [ "${entry%%=*}" = "${workload}" ]; then saved="${entry##*=}"; fi
+        done
+        [ -n "${saved}" ] || continue
+        [ "${saved}" != 0 ] || continue
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas="${saved}" >/dev/null ||
+            fail "could not restart ${workload} on the restored Garage credentials"
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
+            fail "${workload} did not come back on the restored Garage credentials"
+    done
+fi
 for workload in deployment/sites-sync deployment/sites-sessions \
     deployment/sites deployment/forgejo deployment/keycloak; do
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true

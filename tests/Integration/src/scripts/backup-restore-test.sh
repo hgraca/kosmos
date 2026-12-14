@@ -18,14 +18,15 @@ BACKUP="src/scripts/backup.sh"
 RESTORE="src/scripts/restore.sh"
 FENCE="src/scripts/drive-fence.sh"
 LOCK="src/scripts/lease-lock.sh"
+GARAGE_STORE="src/scripts/garage-store.sh"
 
-for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" Makefile; do
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE" Makefile; do
   [ -f "$f" ] || fail "missing $f"
 done
 for f in "$BACKUP" "$RESTORE"; do
   [ -x "$f" ] || fail "$f must be executable"
 done
-for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK"; do
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE"; do
   bash -n "$f" || fail "$f does not parse"
 done
 
@@ -311,6 +312,140 @@ if grep -Fq '"image":"busybox"' "$BACKUP" "$RESTORE"; then
   fail "the helper containers must carry the pinned reference, not a mutable tag"
 fi
 
+echo "      - checking Garage's volumes travel with the drive"
+# The drive's files live in Garage now, so a backup that copies Nextcloud but not
+# Garage loses every uploaded file. Both volumes are archived while the store is
+# stopped, through a helper that mounts the same claims, and put back the same way.
+grep -Fq 'garage-store.sh' "$BACKUP" ||
+  fail "a backup must take Garage's volumes through the shared store operations"
+grep -Fq 'garage-store.sh' "$RESTORE" ||
+  fail "a restore must put Garage's volumes back through the shared store operations"
+grep -Fq 'garage_stop' "$BACKUP" || fail "the backup must stop Garage before copying its volumes"
+grep -Fq 'garage_volume_pod_start' "$BACKUP" || fail "the backup must copy through a helper pod"
+grep -Fq 'garage-data.tar' "$BACKUP" || fail "the backup must write garage-data.tar"
+grep -Fq 'garage_start' "$BACKUP" || fail "the backup must restart Garage after copying it"
+grep -Fq 'garage: the garage-meta-pvc and garage-data-pvc volumes' "$BACKUP" ||
+  fail "the MANIFEST must name Garage's volumes"
+grep -Fq 'garage_volume_pod_delete' "$BACKUP" ||
+  fail "the backup must remove its helper pod"
+grep -Fq 'GARAGE_HELPER_POD' "$BACKUP" ||
+  fail "a failed backup must clean up its Garage helper pod"
+# The store operations must be one implementation used by both scripts.
+for fn in 'garage_stop()' 'garage_start()' 'garage_volume_pod_start()' 'garage_volume_pod_delete()' 'garage_wait_ready()'; do
+  grep -Fq "$fn" "$GARAGE_STORE" || fail "garage-store.sh must define $fn"
+done
+grep -Fq 'statefulset/garage' "$GARAGE_STORE" ||
+  fail "Garage is a StatefulSet; its volumes are only free once it stops"
+grep -Fq 'claimName' "$GARAGE_STORE" || fail "the helper mounts the two Garage claims"
+for claim in garage-meta-pvc garage-data-pvc; do
+  grep -Fq "$claim" "$GARAGE_STORE" || fail "the helper must mount $claim"
+done
+grep -Fq 'wait --for=delete' "$GARAGE_STORE" ||
+  fail "a stopped Garage must be waited for before its claims are mounted"
+grep -Fq 'GARAGE_STATEFULSET="statefulset/garage"' "$GARAGE_STORE" ||
+  fail "the shared store operations must name the Garage StatefulSet"
+grep -Fq 'rollout status' "$GARAGE_STORE" ||
+  fail "Garage must be ready again before the platform serves"
+if ! grep -Eq 'busybox:1\.[0-9]+@sha256:[0-9a-f]{64}' src/apps/garage/k8s/garage.yaml; then
+  fail "the Garage manifest must pin a busybox digest"
+fi
+grep -Fq 'src/apps/garage/k8s/garage.yaml' "$GARAGE_STORE" ||
+  fail "the helper image must come from the Garage manifest"
+grep -Fq 'grep -oE' "$GARAGE_STORE" ||
+  fail "the helper image must be extracted from the manifest"
+if grep -Fq 'GARAGE_HELPER_IMAGE="${GARAGE_HELPER_IMAGE' "$GARAGE_STORE"; then
+  fail "the helper image must not be overridable from the environment"
+fi
+if grep -Fq '"image":"busybox"' "$GARAGE_STORE"; then
+  fail "the helper must carry the pinned reference, not a mutable tag"
+fi
+# The restore must check the archive exists, fence Garage with the other writers,
+# restore its volumes through a helper, and bring it back before the drive.
+grep -Fq 'garage-data.tar' "$RESTORE" || fail "the restore must read garage-data.tar"
+grep -Fq 'garage-data.tar is missing but Garage is deployed' "$RESTORE" ||
+  fail "a deployed Garage with no archive is an incomplete backup"
+grep -Fq 'garage-data.tar is empty: the backup is damaged, not old' "$RESTORE" ||
+  fail "an empty Garage archive must fail as damaged"
+grep -Fq 'statefulset/garage' "$RESTORE" ||
+  fail "the restore must stop and restart Garage with the other writers"
+grep -Fq 'garage-restore-${HELPER_SUFFIX}' "$RESTORE" ||
+  fail "the restore helper pod must carry this run's name"
+grep -Fq 'deployment/sites-storage deployment/garage-webui' "$RESTORE" ||
+  fail "Garage's clients must stop before restore and restart after it"
+grep -Fq 'could not ask whether ${workload} is deployed' "$RESTORE" ||
+  fail "a failed client lookup must fail closed, not skip stopping the client"
+garage_clients_line="$(grep -n 'deployment/sites-storage deployment/garage-webui' "$RESTORE" | head -1 | cut -d: -f1)"
+garage_stop_line="$(grep -n 'stopped_workloads+=(statefulset/garage)' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$garage_clients_line" ] && [ -n "$garage_stop_line" ] &&
+  [ "$garage_clients_line" -lt "$garage_stop_line" ] ||
+  fail "Garage's clients must stop before Garage itself"
+grep -Fq 'scale "$workload" --replicas="${saved}"' "$RESTORE" ||
+  fail "Garage's clients must come back at their saved scale"
+grep -Fq 'chown -R 1000:1000 /var/lib/garage' "$RESTORE" ||
+  fail "the restored Garage volumes must belong to the Garage user"
+grep -Fq 'garage_start' "$RESTORE" ||
+  fail "the restore must start Garage through the shared store helper"
+if grep -Fq 'scale statefulset/garage --replicas=1' "$RESTORE"; then
+  fail "the restore must preserve Garage's recorded scale"
+fi
+grep -Fq 'GARAGE_FOUND_REPLICAS' "$RESTORE" ||
+  fail "the restore must read and keep Garage's recorded scale"
+grep -Fq 'garage_stop_record_set "${GARAGE_FOUND_REPLICAS}"' "$RESTORE" ||
+  fail "a failed restore must record Garage's scale before scaling it down"
+grep -Fq 'leaving it running so the next run can recover it' "$RESTORE" ||
+  fail "Garage must stay running when its stop record cannot be written"
+grep -Fq 'could not read the Garage stop record; refusing to guess its scale' "$RESTORE" ||
+  fail "a failed stop-record read must abort, not count as an intentional stop"
+if grep -Fq 'rollout status statefulset/garage' "$RESTORE"; then
+  fail "the restore must not keep its own copy of the Garage readiness wait"
+fi
+grep -Fq 'GARAGE_STOP_ANNOTATION="kosmos.local/garage-stopped-scale"' "$GARAGE_STORE" ||
+  fail "a stop must record the pre-stop scale on the Garage StatefulSet"
+grep -Fq 'garage_stop_record_set' "$GARAGE_STORE" ||
+  fail "the stop must be recorded before Garage is scaled down"
+grep -Fq 'garage_stop_record_set' "$RESTORE" ||
+  fail "the restore must record Garage's scale before stopping it"
+if grep -Fq 'patch lease' "$GARAGE_STORE"; then
+  fail "the stop record must not patch the lock lease, whose resourceVersion guards release"
+fi
+grep -Fq 'Garage is scaled to 0; start it before copying it' "$GARAGE_STORE" ||
+  fail "a Garage already at 0 with no recorded stop must fail with recovery guidance"
+grep -Fq 'restoring scale' "$GARAGE_STORE" ||
+  fail "an interrupted stop must restore the recorded scale on the next run"
+grep -Fq 'garage_stop_record_clear' "$GARAGE_STORE" ||
+  fail "a successful start must clear the stop record"
+grep -Fq 'could not read Garage' "$GARAGE_STORE" ||
+  fail "an unreadable Garage scale must fail, not default to 1"
+grep -Fq 'could not ask whether the Garage helper pod' "$GARAGE_STORE" ||
+  fail "a failed helper lookup must not be read as the pod being gone"
+grep -Fq 'garage_manifest_line' "$BACKUP" ||
+  fail "the MANIFEST must claim Garage's volumes only when the archive exists"
+grep -Fq 'garage-volume-helper' "$GARAGE_STORE" ||
+  fail "helper pods must carry a label that recovery can find"
+grep -Fq 'garage_volume_helper_cleanup' "$GARAGE_STORE" ||
+  fail "a stale Garage helper must be removed before a new copy starts"
+echo "      - checking Garage is quiesced before snapshots"
+stop_line="$(grep -n '^garage_stop$' "$BACKUP" | head -1 | cut -d: -f1)"
+pg_line="$(grep -n 'pg_dumpall -U postgres' "$BACKUP" | head -1 | cut -d: -f1)"
+[ -n "$stop_line" ] && [ -n "$pg_line" ] && [ "$stop_line" -lt "$pg_line" ] ||
+  fail "Garage must be stopped before the database and drive snapshots are taken"
+
+echo "      - checking Garage's dynamic secrets travel with its metadata"
+grep -Fq 'garage-secrets.json' "$BACKUP" ||
+  fail "the backup must export Garage's Secret objects"
+grep -Fq 'startswith("garage-")' "$BACKUP" ||
+  fail "the export must select Garage's credentials and per-user keys"
+grep -Fq 'garage-secrets.json is missing but Garage is deployed' "$RESTORE" ||
+  fail "a deployed Garage with no secrets export is an incomplete backup"
+grep -Fq 'apply -f "$SOURCE/garage-secrets.json"' "$RESTORE" ||
+  fail "the restore must reapply Garage's restored secrets"
+grep -Fq 'is not a valid list of Garage Secrets' "$RESTORE" ||
+  fail "the restore must reject any archive item that is not a garage- Secret"
+grep -Fq '(.metadata.namespace == $ns)' "$RESTORE" ||
+  fail "an archived Secret must belong to the restore's namespace"
+grep -Fq 'deployment/sites-storage deployment/garage-webui' "$RESTORE" ||
+  fail "Garage's credential consumers must restart on the restored secrets"
+
 echo "      - checking a real backup round trips"
 # Slow and worth it: this is the only assertion in the suite that proves the two
 # volumes can be taken and read back.
@@ -415,10 +550,12 @@ done
 wait "$first" || fail "the first backup failed after the lock was released"
 wait "$second" || fail "the second backup failed after the lock was released"
 for run in a b; do
-  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar MANIFEST; do
+  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar garage-data.tar garage-secrets.json MANIFEST; do
     [ -s "$scratch/$run/$artifact" ] || fail "the $run backup is missing a non-empty $artifact"
   done
 done
+"${KUBECTL[@]}" -n "$NS" rollout status statefulset/garage --timeout=120s >/dev/null ||
+  fail "a backup must leave Garage running again"
 # Serialisation, not just success: one of the two must have waited for the
 # other's lease, which cannot happen if they ran at the same time.
 others="$(grep -h 'is held by' "$scratch/a.log" "$scratch/b.log" |
@@ -435,6 +572,12 @@ crontab_after="$(drive_crontab | sha256sum)"
 
 if ! grep -Fq 'nextcloud: the nextcloud-data-pvc volume' "$scratch/a/MANIFEST"; then
   fail "the drive's volume is data a rebuild cannot recreate; the MANIFEST must name it"
+fi
+if ! grep -Fq 'garage: the garage-meta-pvc and garage-data-pvc volumes' "$scratch/a/MANIFEST"; then
+  fail "Garage holds the drive's files now; the MANIFEST must name its volumes"
+fi
+if ! grep -Fq 'garage-secrets: garage-* Secrets' "$scratch/a/MANIFEST"; then
+  fail "the MANIFEST must name the Garage credentials it exported"
 fi
 if ! grep -Fq 'postgres: pg_dumpall' "$scratch/a/MANIFEST"; then
   fail "the MANIFEST must say what was taken, or a restore is a guess about its content"

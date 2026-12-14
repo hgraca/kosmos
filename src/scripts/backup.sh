@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Dumps the three volumes a rebuild cannot recreate: the databases, the forge and
-# the drive.
+# Dumps the four stores a rebuild cannot recreate: the databases, the forge, the
+# drive and Garage's object store.
 #
 # The cluster is disposable; the data is not. Every other resource is a manifest
 # in this repository and comes back with `make apply`, so a backup is exactly
-# these two things and nothing else.
+# these four things and nothing else.
 #
 #   backup.sh [<destination>]
 #
 # Default destination: storage/backups/<UTC timestamp>/. Writes:
 #   postgres.dump      — `pg_dumpall`, so roles and databases come back together
 #   forgejo-data.tar   — the forge's working tree, repositories and LFS
-#   nextcloud-data.tar — the drive's files, versions, apps, config and themes
+#   nextcloud-data.tar — the drive's config, data state, apps and themes
+#   garage-data.tar    — Garage's metadata and object data volumes
+#   garage-secrets.json — Garage's credentials and per-user S3 key Secrets
 #   MANIFEST           — what was taken, from where, and when
 #
 # One run at a time: a Lease is taken before the first cluster read, so a second
@@ -33,6 +35,11 @@ fail() {
 . src/scripts/lease-lock.sh
 # shellcheck source=src/scripts/drive-fence.sh
 . src/scripts/drive-fence.sh
+# shellcheck source=src/scripts/garage-store.sh
+. src/scripts/garage-store.sh
+
+HELPER_SUFFIX="$(date +%s)-$$"
+GARAGE_HELPER_POD=""
 
 printf '==> Taking the backup lock\n'
 LEASE_NAME=platform-lock
@@ -51,11 +58,26 @@ lease_lock_init
 # state it was found in. A drive a failed restore deliberately left fenced stays
 # fenced: this only undoes a fence this run took.
 cleanup_backup() {
-    local held
+    local held helper_ok=yes
+    # The helper holds both ReadWriteOnce claims: it goes even when the lease was
+    # lost, so the next holder is not blocked by this run's pod.
+    if [ -n "${GARAGE_HELPER_POD}" ]; then
+        if garage_volume_pod_delete "${GARAGE_HELPER_POD}"; then
+            GARAGE_HELPER_POD=""
+        else
+            helper_ok=no
+        fi
+    fi
     if [ "${LEASE_LOST}" = yes ]; then
         # Another run holds the platform now, and may own the fence: this one
         # reports what it left rather than clearing somebody else's.
         printf 'The backup lease was lost to another run: the fence is left for its holder.\n' >&2
+        if [ "${GARAGE_STOPPED}" = yes ]; then
+            printf 'WARN: Garage was stopped by this run; the next run restores the scale recorded on its StatefulSet\n' >&2
+        fi
+        if [ "${helper_ok}" = no ]; then
+            printf 'WARN: the Garage helper pod could not be removed; the next run cleans it up\n' >&2
+        fi
         drive_fence_report best-effort
         held="$(drive_fence_held)"
         if [ -n "${held}" ]; then
@@ -63,6 +85,22 @@ cleanup_backup() {
         else
             lease_lock_cleanup
         fi
+        return 0
+    fi
+    if [ "${helper_ok}" = no ]; then
+        # Garage cannot start beside a helper still holding its claims: it stays
+        # stopped and the drive stays fenced until the pod is confirmed gone.
+        printf 'WARN: the Garage helper pod could not be removed; Garage stays stopped and fenced\n' >&2
+        drive_fence_report best-effort
+        lease_lock_cleanup hold "Garage helper pod remains"
+        return 0
+    fi
+    if [ "${GARAGE_STOPPED}" = yes ] && ! garage_start; then
+        # The drive cannot serve without its file store: it stays fenced, and the
+        # lock is left to expire rather than starting the next run beside it.
+        printf 'WARN: Garage did not come back; the drive stays fenced\n' >&2
+        drive_fence_report best-effort
+        lease_lock_cleanup hold "Garage did not start"
         return 0
     fi
     drive_fence_down best-effort
@@ -104,6 +142,11 @@ printf '==> Quiescing the drive\n'
 # records what it found and the trap above puts back exactly that.
 drive_fence_up --require-pod
 
+printf '==> Quiescing Garage\n'
+# Member S3 clients are not fenced by Nextcloud's maintenance mode, so the store
+# is stopped before any snapshot is taken and stays stopped through the copy.
+garage_stop
+
 printf '==> Postgres\n'
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
     fail "postgresql is not ready; a dump of a starting server is a dump of nothing"
@@ -135,18 +178,61 @@ printf '==> Nextcloud data\n'
     fail "tar of the drive failed"
 [ -s "$DEST/nextcloud-data.tar" ] || fail "the drive archive is empty"
 
+printf '==> Garage data\n'
+# The drive's files live in Garage now, and its claims are ReadWriteOnce: both
+# volumes are copied through a helper that mounts the same claims, then the
+# store comes back before the fence is lifted. Garage's dynamic credentials come
+# with them: the access-key records live in its metadata, so a fresh cluster
+# cannot recreate the Secrets from scratch.
+garage_manifest_line=""
+garage_secrets_line=""
+if [ "${GARAGE_STOPPED}" = yes ]; then
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret -o json |
+        jq '{
+          apiVersion: "v1",
+          kind: "List",
+          items: [ .items[]
+            | select(.metadata.name | startswith("garage-"))
+            | {apiVersion: "v1", kind: "Secret",
+               metadata: {name: .metadata.name, namespace: .metadata.namespace,
+                          labels: (.metadata.labels // {})},
+               type: .type, data: .data} ]
+        }' >"$DEST/garage-secrets.json" ||
+        fail "could not export Garage's secrets"
+    jq -e '.items | length > 0' "$DEST/garage-secrets.json" >/dev/null ||
+        fail "the Garage secrets export is empty"
+    chmod 600 "$DEST/garage-secrets.json"
+    GARAGE_HELPER_POD="garage-backup-${HELPER_SUFFIX}"
+    garage_volume_pod_start "${GARAGE_HELPER_POD}"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "${GARAGE_HELPER_POD}" -- \
+        tar czf - -C /var/lib/garage meta data >"$DEST/garage-data.tar" ||
+        fail "tar of Garage's volumes failed"
+    [ -s "$DEST/garage-data.tar" ] || fail "the Garage archive is empty"
+    garage_volume_pod_delete "${GARAGE_HELPER_POD}" ||
+        fail "the Garage backup helper pod did not go"
+    GARAGE_HELPER_POD=""
+    garage_manifest_line="garage: the garage-meta-pvc and garage-data-pvc volumes"
+    garage_secrets_line="garage-secrets: garage-* Secrets (credentials, storage token, per-user S3 keys)"
+    garage_start || fail "Garage did not become ready after the backup"
+fi
+
 # The fence goes back before the backup is called successful, and it is checked:
 # a drive left answering 503, or a worker left fenced, is a failed backup.
 drive_fence_down fatal
 
+manifest_files=(postgres.dump forgejo-data.tar nextcloud-data.tar)
+if [ -s "$DEST/garage-data.tar" ]; then manifest_files+=(garage-data.tar); fi
+if [ -s "$DEST/garage-secrets.json" ]; then manifest_files+=(garage-secrets.json); fi
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
 namespace: ${KOSMOS_NAMESPACE}
 postgres: pg_dumpall --clean --if-exists, all databases and roles
 forgejo: /data from deploy/forgejo
 nextcloud: the nextcloud-data-pvc volume
+${garage_manifest_line}
+${garage_secrets_line}
 sizes:
-$(cd "$DEST" && du -h postgres.dump forgejo-data.tar nextcloud-data.tar | sed 's/^/  /')
+$(cd "$DEST" && du -h "${manifest_files[@]}" | sed 's/^/  /')
 EOF
 
 # The lock is held until the last file is written: a run that took it from here
