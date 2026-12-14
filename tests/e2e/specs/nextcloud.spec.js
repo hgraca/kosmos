@@ -49,3 +49,86 @@ test('the drive signs a member in through the platform identity', async ({ page,
 
   await context.clearCookies();
 });
+
+// The office suite is one product with the drive: a member who is already
+// signed in creates a document and edits it without a second identity. What is
+// asserted is the chain, not the editor's own UI — the editor frame has to come
+// from the platform's office host, which is only reachable if the shared JWT and
+// both addresses agree.
+test('a document opens in the platform office', async ({ page, context }) => {
+  // The waits below sum to under four minutes on a cold editor cache.
+  test.setTimeout(420_000);
+  const member = credentials('user');
+  let createdDocument = null;
+  let requestToken = null;
+
+  // ── the run leaves nothing behind, whatever happened above ────────────────
+  // The connector names a duplicate rather than overwriting, so a leftover would
+  // become `e2e-office (n).docx` on every later run.
+  const removeCreatedDocument = async () => {
+    if (!createdDocument || !requestToken) {
+      return;
+    }
+    // The open editor holds a lock on the document; leaving the page ends the
+    // session, and the lock is released a moment later.
+    await page.goto('https://cloud.kosmos.local/apps/files/').catch(() => {});
+    const url = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}/${encodeURIComponent(createdDocument)}`;
+    let removal = null;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      removal = await page.request.delete(url, { headers: { requesttoken: requestToken } });
+      if (removal.ok()) {
+        break;
+      }
+      await page.waitForTimeout(1000);
+    }
+    expect(
+      removal && removal.ok(),
+      `the test must remove the document it created (${createdDocument}, ${removal && removal.status()})`,
+    ).toBe(true);
+  };
+
+  try {
+    // ── the editors answer on their own host, with nothing sent ──────────────
+    const health = await page.request.get('https://office.kosmos.local/healthcheck');
+    expect(health.ok(), 'the document server must answer its health endpoint').toBe(true);
+    expect((await health.text()).trim(), 'healthcheck answers true when the editors are up').toBe('true');
+
+    // ── signed in, a new document is created and opened ─────────────────────
+    await page.goto('https://cloud.kosmos.local/');
+    await page.waitForLoadState('domcontentloaded');
+    await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
+    await page.fill('#username', member.username);
+    await page.fill('#password', member.password);
+    await page.click('#kc-login');
+    await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+
+    // The connector's own create-and-open route, which is what the file list's
+    // "New document" entry calls: it writes an empty document into the drive and
+    // redirects to the editor page for it.
+    await page.goto('https://cloud.kosmos.local/apps/eurooffice/new?name=e2e-office.docx&dir=/');
+    await page.waitForURL(/\/apps\/eurooffice\/\d+/, { timeout: 120_000 });
+    expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.kosmos.local');
+    // The document exists from here on, so its name and the token that deletes it
+    // are recorded before any assertion can fail.
+    createdDocument = (await page.title()).replace(/ - Kosmos$/, '');
+    requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
+
+    // ── the editor itself is the office host's, and it bootstrapped ─────────
+    const editor = page.locator('iframe[src*="office.kosmos.local"]');
+    await expect(editor).toBeVisible({ timeout: 90_000 });
+    const editorSrc = await editor.getAttribute('src');
+    expect(editorSrc, 'the editor is loaded from the platform office').toContain('office.kosmos.local');
+
+    // The iframe being on the page proves nothing on its own: the editor is a
+    // separate application, and it reports its own failure inside the frame.
+    // `#viewport` and the toolbar are what a bootstrapped document editor draws.
+    const editorFrame = page.frameLocator('iframe[src*="office.kosmos.local"]');
+    await expect(editorFrame.locator('#viewport')).toBeVisible({ timeout: 60_000 });
+    const loaded = page.frames().find((f) => f.url().includes('/web-apps/apps/documenteditor/'));
+    expect(loaded, 'the frame is the document editor for the file opened').toBeTruthy();
+    expect(await loaded.title(), 'the editor application reported itself').toBe('Euro Office Document Editor');
+  } finally {
+    await removeCreatedDocument();
+    await context.clearCookies();
+  }
+});

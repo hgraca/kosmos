@@ -33,10 +33,19 @@ for dependency in 'app.kubernetes.io/name: postgresql:5432' 'app.kubernetes.io/n
 done
 grep -Fq 'port: 53' "$POLICY" || fail "the pod must resolve the issuer, which needs DNS"
 
-echo "      - checking no egress rule is wider than a named peer"
+echo "      - checking no peer is a bare namespace"
 # The SSRF switch is on for the issuer; the policy is what bounds where a
 # user-supplied URL can go, so a namespace-wide peer would undo it.
-if awk '/policyTypes/ && /Egress/ { inside = 1 } inside && /namespaceSelector:/ { ns = 1 } inside && /podSelector:/ && ns { ns = 0 } inside && /^---/ { inside = 0 } END { exit ns ? 0 : 1 }' "$POLICY"; then
+if awk '
+  function close_item() { if (item && ns && !ps) bad = 1; item = 0; ns = 0; ps = 0 }
+  function close_peer() { close_item(); open = 0 }
+  /^---/ { close_peer(); next }
+  /^[[:space:]]+-[[:space:]]*(to|from):/ { close_peer(); open = 1; next }
+  open && /^[[:space:]]+-[[:space:]]*namespaceSelector:/ { close_item(); item = 1; ns = 1; next }
+  open && /^[[:space:]]+-[[:space:]]*(podSelector|ipBlock):/ { close_item(); item = 1; next }
+  open && item && /^[[:space:]]+podSelector:/ { ps = 1; next }
+  END { close_peer(); exit bad ? 0 : 1 }
+' "$POLICY"; then
   fail "every namespace peer must be narrowed by a podSelector"
 fi
 

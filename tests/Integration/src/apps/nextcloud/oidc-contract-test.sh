@@ -34,12 +34,23 @@ grep -Fq -- '--unique-uid=0' "$SEED" ||
 echo "      - checking Keycloak is the only door"
 grep -Fq 'allow_multiple_user_backends --type=string --value=0' "$SEED" ||
   fail "the local password form must be switched off"
-grep -Fq 'for app in user_oidc calendar contacts "$THEME_APP"' "$SEED" ||
-  fail "the OIDC backend, the groupware and the theme must all be enabled"
+apps_loop="$(grep -E '^for app in .*"?\$THEME_APP"?.*; do$' "$SEED")" ||
+  fail "the seed enables the apps it carries in one loop"
+for app in user_oidc calendar contacts; do
+  grep -qw -- "$app" <<<"$apps_loop" ||
+    fail "$app must be enabled beside the theme"
+done
 
 echo "      - checking the backend is in the image, not fetched at run time"
-grep -Fq 'for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1; do' src/apps/nextcloud/Dockerfile ||
-  fail "user_oidc, calendar and contacts must be baked in from pinned releases"
+docker_loop="$(grep -E '^[[:space:]]*for app in .*user_oidc-v[0-9]' src/apps/nextcloud/Dockerfile)" ||
+  fail "the apps the release does not ship are unpacked from pinned releases"
+for app in user_oidc calendar contacts eurooffice; do
+  grep -Eq -- "${app}-v[0-9]+\.[0-9]+\.[0-9]+( |;)" <<<"$docker_loop" ||
+    fail "$app must be baked in from an exact pinned release (${app}-vX.Y.Z)"
+done
+if grep -Fq 'apps.nextcloud.com' <<<"$docker_loop"; then
+  fail "the image never installs from the app store"
+fi
 if grep -rEq 'app:install' src/apps/nextcloud; then
   fail "no app may be installed at run time: the image carries them"
 fi

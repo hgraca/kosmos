@@ -17,7 +17,11 @@ if [ ! -f "$BOOTSTRAP" ]; then
 fi
 
 echo "      - checking the database consumers are provisioned"
-for consumer in KEYCLOAK FORGEJO NEXTCLOUD; do
+# Derived from the template, so a consumer added there is checked here without
+# anyone remembering to extend a list.
+consumers="$(grep -oE '^[A-Z0-9_]+_POSTGRESQL_DATABASE=' "$ENV_TEMPLATE" | sed 's/_POSTGRESQL_DATABASE=//' | sort -u)"
+[ -n "$consumers" ] || fail "no database consumer is declared in $ENV_TEMPLATE"
+for consumer in $consumers; do
   for suffix in DATABASE USERNAME PASSWORD; do
     variable="${consumer}_POSTGRESQL_${suffix}"
     if ! grep -Fq "$variable" "$BOOTSTRAP"; then
@@ -56,5 +60,18 @@ fi
 if ! grep -Fq 'WHERE NOT EXISTS (SELECT FROM pg_database' "$BOOTSTRAP"; then
   fail "database creation must be guarded by WHERE NOT EXISTS"
 fi
+
+echo "      - checking an existing role's password is never rotated behind its consumer"
+# The bootstrap creates roles; rotation belongs to the consumer that also rolls
+# its pod, through the helper beside this script.
+if grep -Fq 'ALTER ROLE' "$BOOTSTRAP"; then
+  fail "bootstrap must not change an existing role: its consumer would keep the old password"
+fi
+ROTATE="src/apps/postgresql/scripts/set-role-password.sh"
+[ -x "$ROTATE" ] || fail "missing or not executable: $ROTATE"
+grep -Fq 'ALTER ROLE ${user} WITH LOGIN PASSWORD' "$ROTATE" ||
+  fail "the rotation helper must alter the existing role"
+grep -Fq 'ON_ERROR_STOP=1' "$ROTATE" || fail "the rotation helper must fail on an SQL error"
+grep -Fq 'sql_identifier' "$ROTATE" || fail "the rotation helper must validate identifiers"
 
 echo "    - postgresql bootstrap contract is valid"
