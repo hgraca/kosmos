@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: exercises the running portal's request path
 # The request path an anonymous caller can reach, exercised for real.
 #
 # These are the only assertions in the suite that talk to the running instance

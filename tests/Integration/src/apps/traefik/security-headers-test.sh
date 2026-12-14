@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# requires-cluster: asserts the response headers on the wire
 # The platform's response headers, asserted on the wire — a middleware that sets
 # nothing looks exactly like a middleware that was never attached.
 
