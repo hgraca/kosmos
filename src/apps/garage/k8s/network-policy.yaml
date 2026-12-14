@@ -48,6 +48,30 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: garage-allow-s3-from-nextcloud
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  policyTypes:
+    - Ingress
+  ingress:
+    # The drive mounts the member's bucket through external storage; it reads and
+    # writes objects over the S3 API only, never the administration port.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 3900
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: garage-allow-egress
   namespace: kosmos
   labels:

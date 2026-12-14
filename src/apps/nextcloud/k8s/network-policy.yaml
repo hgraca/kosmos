@@ -100,6 +100,15 @@ spec:
       ports:
         - port: 6379
           protocol: TCP
+    # The drive's files: the member's Garage bucket, mounted by files_external.
+    # Only the S3 API, never Garage's administration endpoint.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - port: 3900
+          protocol: TCP
     # The office suite beside the drive: the connector's own connection check
     # and its font lookups go to the Service directly, never back out through
     # the public hostname.

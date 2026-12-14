@@ -5,7 +5,8 @@
 // platform's cookie carries — and a brand-new account lands on a usable drive
 // rather than an empty one.
 const { test, expect } = require('@playwright/test');
-const { credentials } = require('../helpers/auth');
+const { credentials, slugFor } = require('../helpers/auth');
+const { listBucket, s3Credentials, putObject, deleteObject } = require('../helpers/s3');
 
 const PROVIDER = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
 
@@ -129,6 +130,78 @@ test('a document opens in the platform office', async ({ page, context }) => {
     expect(await loaded.title(), 'the editor application reported itself').toBe('Euro Office Document Editor');
   } finally {
     await removeCreatedDocument();
+    await context.clearCookies();
+  }
+});
+
+// The drive is backed by the member's own Garage bucket through external
+// storage: a file written through the drive is an object there, and an object
+// written straight into the bucket appears in the drive.
+test("the drive stores a member's files in their own Garage bucket", async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const member = credentials('user');
+  const slug = slugFor(member.username);
+  const bucket = `user-${slug}`;
+  const creds = s3Credentials(slug);
+  // Unique per run: the bucket is the member's real drive, so the probe must
+  // never overwrite or delete a file the member already has.
+  const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const fromDrive = `e2e-drive-probe-${runId}.txt`;
+  const fromS3 = `e2e-s3-probe-${runId}.txt`;
+  const davBase = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}`;
+  let requestToken = null;
+
+  try {
+    await page.goto('https://cloud.kosmos.local/');
+    await page.waitForLoadState('domcontentloaded');
+    await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
+    await page.fill('#username', member.username);
+    await page.fill('#password', member.password);
+    await page.click('#kc-login');
+    await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+    await page.goto('https://cloud.kosmos.local/apps/files/');
+    await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
+    requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
+    expect(requestToken, 'the files page carries a request token').toBeTruthy();
+
+    // ── the drive writes into the member's bucket ─────────────────────────────
+    const uploaded = await page.request.put(`${davBase}/${fromDrive}`, {
+      headers: { requesttoken: requestToken },
+      data: 'written through the drive\n',
+      failOnStatusCode: false,
+    });
+    expect([201, 204]).toContain(uploaded.status());
+    await expect(async () => {
+      const listed = await listBucket(page.request, bucket, creds);
+      expect(listed.status()).toBe(200);
+      expect(await listed.text()).toContain(`<Key>${fromDrive}</Key>`);
+    }).toPass({ timeout: 30_000, intervals: [1_000] });
+
+    // ── and reads what an S3 client wrote into that bucket ────────────────────
+    const object = await putObject(page.request, bucket, fromS3, 'written over S3\n', creds);
+    expect([200, 204]).toContain(object.status());
+    await expect(async () => {
+      const listing = await page.request.fetch(`${davBase}/`, {
+        method: 'PROPFIND',
+        headers: { requesttoken: requestToken, Depth: '1' },
+        failOnStatusCode: false,
+      });
+      expect(listing.status()).toBe(207);
+      expect(await listing.text()).toContain(fromS3);
+    }).toPass({ timeout: 30_000, intervals: [1_000] });
+  } finally {
+    if (requestToken) {
+      for (const name of [fromDrive, fromS3]) {
+        await page.request
+          .delete(`${davBase}/${name}`, {
+            headers: { requesttoken: requestToken },
+            failOnStatusCode: false,
+          })
+          .catch(() => {});
+      }
+    }
+    await deleteObject(page.request, bucket, fromS3, creds).catch(() => {});
+    await deleteObject(page.request, bucket, fromDrive, creds).catch(() => {});
     await context.clearCookies();
   }
 });

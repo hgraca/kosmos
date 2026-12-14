@@ -373,7 +373,7 @@ users_json="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak --
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,enabled,serviceAccountClientId --format json 2>/dev/null
+    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,firstName,lastName,enabled,serviceAccountClientId --format json 2>/dev/null
 ' | tail -n +1)"
 
 if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
@@ -1061,10 +1061,11 @@ quotas_file="src/apps/garage/config/bucket-quotas.json"
 if [ ! -f "${quotas_file}" ]; then
     fail "missing the bucket quota policy: ${quotas_file}"
 fi
-quota_max_size="$(jq -r '.default.maxSize' "${quotas_file}")B"
+quota_bytes="$(jq -r '.default.maxSize' "${quotas_file}")"
+quota_max_size="${quota_bytes}B"
 quota_max_objects="$(jq -r '.default.maxObjects // "none"' "${quotas_file}")"
-if [ -z "${quota_max_size}" ] || [ "${quota_max_size}" = "nullB" ]; then
-    fail "the bucket quota policy has no default.maxSize"
+if ! [[ "${quota_bytes}" =~ ^[0-9]+$ ]] || [ "${quota_bytes}" -le 0 ]; then
+    fail "the bucket quota policy has no positive default.maxSize"
 fi
 garage() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
@@ -1286,5 +1287,337 @@ for workload in sites sites-storage; do
             "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-storage-hash\":\"${storage_hash}\"}}}}}" >/dev/null
     fi
 done
+
+# --- 14. Nextcloud accounts and their Garage-backed drive --------------------
+#
+# Task 1 let user_oidc provision an account from the token at first sign-in. A
+# mount, though, belongs to an existing account. The reconcile pass pre-creates
+# each realm account through user_oidc's OCS API only while the account is
+# missing, attaches an external-storage mount at the drive root using the seeded
+# key, and seeds the skeleton into the bucket once each mount exists — recorded
+# on the mount so a member's edit or deletion is never overwritten. Every step
+# is idempotent; a failure is logged and retried by the next run.
+echo "==> Nextcloud accounts and drive mounts"
+
+nextcloud_occ() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php /var/www/html/occ "$@"
+}
+
+# Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
+# user and password and the payload all travel on stdin (three sections: user
+# line, password line, JSON), so nothing is on a command line or left on disk;
+# the Host header is the trusted Service name.
+nextcloud_provision_user() { # <payload>
+    local php
+    php='$raw = (string)stream_get_contents(STDIN);
+$lines = explode("\n", $raw, 3);
+if (count($lines) < 3) { fwrite(STDERR, "no auth\n"); exit(1); }
+$in = json_decode($lines[2], true);
+if (!is_array($in)) { fwrite(STDERR, "no payload\n"); exit(1); }
+$params = http_build_query(array(
+    "providerId" => (int)$in["providerId"],
+    "userId" => $in["uid"],
+    "displayName" => $in["displayName"],
+    "email" => $in["email"],
+    "quota" => $in["quota"],
+));
+$headers = "Authorization: Basic " . base64_encode($lines[0] . ":" . $lines[1]) . "\r\n"
+    . "Host: nextcloud\r\n"
+    . "OCS-APIRequest: true\r\n"
+    . "Content-Type: application/x-www-form-urlencoded\r\n"
+    . "Accept: application/json\r\n";
+$ctx = stream_context_create(array("http" => array(
+    "method" => "POST",
+    "header" => $headers,
+    "content" => $params,
+    "ignore_errors" => true,
+    "timeout" => 30,
+)));
+$body = @file_get_contents($in["url"], false, $ctx);
+$status = 0;
+if (isset($http_response_header[0]) && preg_match("~HTTP/[0-9.]+ ([0-9]+)~", $http_response_header[0], $m)) {
+    $status = (int)$m[1];
+}
+$data = json_decode((string)$body, true);
+if ($status !== 200 || !isset($data["ocs"]["meta"]["status"]) || $data["ocs"]["meta"]["status"] !== "ok") {
+    fwrite(STDERR, "provision failed (" . $status . "): " . substr((string)$body, 0, 300) . PHP_EOL);
+    exit(1);
+}
+echo $data["ocs"]["data"]["user_id"] ?? $in["uid"];'
+    printf '%s\n%s\n%s' "${nc_admin_user}" "${nc_admin_pass}" "$1" |
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r "$php"
+}
+
+# Copies any skeleton file missing from the mounted drive, refreshing the file
+# cache from the bucket first so a pre-existing object is never overwritten. It
+# runs inside the Nextcloud pod to read the baked skeleton and talk to the
+# instance directly; the mount's marker decides whether it runs at all.
+nextcloud_seed_skeleton() { # <uid>
+    local uid="$1"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- bash -s -- "${uid}" <<'EOS'
+set -euo pipefail
+uid="$1"
+occ=(php /var/www/html/occ)
+"${occ[@]}" files:scan --path="/${uid}/files" >/dev/null
+for source in /usr/share/kosmos/skeleton/*; do
+    [ -f "${source}" ] || continue
+    name="$(basename "${source}")"
+    # Garage has no conditional writes (If-None-Match is ignored), so the
+    # existence check right before the write is the closest guard available:
+    # a file present at this moment is never replaced.
+    existing="$("${occ[@]}" files:list --output=json "/${uid}/files")"
+    if grep -Fq "\"name\":\"${name}\"" <<<"${existing}"; then
+        continue
+    fi
+    "${occ[@]}" files:put "${source}" "/${uid}/files/${name}" >/dev/null
+done
+EOS
+}
+
+# Writes a mount config option from a value on stdin, so a member's key never
+# appears on occ's argv or in the process list. The pod-side shell owns the
+# temporary file and removes it on exit or signal, so the credential does not
+# outlive the call; a stale file from a killed run is cleared by the reconciler.
+nextcloud_set_mount_value() { # <mount-id> <config-key> <value>
+    local id="$1" config_key="$2" value="$3"
+    printf '%s' "${value}" | "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" \
+        exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- bash -c '
+set -euo pipefail
+id="$1"
+config_key="$2"
+umask 077
+tmp="$(mktemp "/tmp/kosmos-external-${id}-${config_key}.XXXXXX")"
+trap '\''rm -f "${tmp}"'\'' EXIT INT TERM
+cat > "${tmp}"
+php /var/www/html/occ files_external:config "${id}" "${config_key}" "${tmp}" --value-from-file >/dev/null
+' _ "${id}" "${config_key}"
+}
+
+# Clears mount-value temporary files a killed reconcile may have left in the
+# pod, so no member credential stays readable on disk.
+nextcloud_clear_mount_temps() {
+    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- sh -c 'rm -f /tmp/kosmos-external-*' >/dev/null 2>&1 || true
+}
+
+# Converges the member's external-storage mount at the drive root and proves it
+# answers when it was created or changed. A second mount, or one shared with
+# another user or a group, is refused rather than guessed at. NEXTCLOUD_MOUNTS is
+# the one list read before the user loop; NEXTCLOUD_MOUNT_ID, _MOUNT_CHANGED and
+# _SKELETON_PENDING tell the caller what it must still do for this member.
+nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
+    local uid="$1" bucket="$2" access_key="$3" secret_key="$4"
+    local selected count id config_drift config_key value verify_json verdict marker
+    NEXTCLOUD_MOUNT_CHANGED=no
+    NEXTCLOUD_MOUNT_ID=""
+    NEXTCLOUD_SKELETON_PENDING=no
+    # Only system (admin) mounts are the platform drive; a member's personal
+    # mount is never adopted or rewritten. A mount with no applicable users is
+    # global or group-scoped and also applies here; catching it prevents a second
+    # mount being created beside it.
+    selected="$(jq -c --arg uid "${uid}" '
+        [ .[] | select(.type == "admin")
+            | select(.mount_point == "/")
+            | select(((.applicable_users // []) | length == 0)
+                or ((.applicable_users // []) | index($uid))) ]
+    ' <<<"${NEXTCLOUD_MOUNTS}")" || return 1
+    count="$(jq 'length' <<<"${selected}")" || return 1
+    if [ "${count}" -gt 1 ]; then
+        echo "WARN: ${uid} has ${count} mounts at /; refusing to guess which is the drive" >&2
+        return 1
+    fi
+    if [ "${count}" -eq 0 ]; then
+        if ! id="$(nextcloud_occ files_external:create / amazons3 amazons3::accesskey \
+            --config bucket="${bucket}" \
+            --config hostname=garage \
+            --config port=3900 \
+            --config region=garage \
+            --config use_ssl=false \
+            --config use_path_style=true \
+            --config legacy_auth=false \
+            --applicable-user "${uid}" \
+            --output=json 2>/dev/null | tr -d '[:space:]')"; then
+            echo "WARN: could not create the Nextcloud drive mount for ${uid}" >&2
+            return 1
+        fi
+        if ! [[ "${id}" =~ ^[0-9]+$ ]]; then
+            echo "WARN: files_external:create answered '${id}' for ${uid}" >&2
+            return 1
+        fi
+        nextcloud_set_mount_value "${id}" key "${access_key}" || return 1
+        nextcloud_set_mount_value "${id}" secret "${secret_key}" || return 1
+        nextcloud_occ files_external:option "${id}" enable_sharing true >/dev/null || return 1
+        nextcloud_occ files_external:option "${id}" filesystem_check_changes 1 >/dev/null || return 1
+        NEXTCLOUD_MOUNT_CHANGED=yes
+        NEXTCLOUD_MOUNT_ID="${id}"
+        NEXTCLOUD_SKELETON_PENDING=yes
+    else
+        selected="$(jq -c '.[0]' <<<"${selected}")" || return 1
+        if [ "$(jq -r '.authentication_type // ""' <<<"${selected}")" != "amazons3::accesskey" ]; then
+            echo "WARN: the mount at / for ${uid} is not the drive's S3 storage" >&2
+            return 1
+        fi
+        if [ "$(jq -c '.applicable_users // []' <<<"${selected}")" != "$(jq -cn --arg uid "${uid}" '[$uid]')" ] ||
+            [ "$(jq -c '.applicable_groups // []' <<<"${selected}")" != "[]" ]; then
+            echo "WARN: the drive mount for ${uid} is shared with another user or group" >&2
+            return 1
+        fi
+        id="$(jq -r '.mount_id' <<<"${selected}")" || return 1
+        NEXTCLOUD_MOUNT_ID="${id}"
+        marker="$(jq -r '((.options.kosmos_skeleton_seeded // "") | tostring)' <<<"${selected}")"
+        if [ "${marker}" != "1" ]; then NEXTCLOUD_SKELETON_PENDING=yes; fi
+        config_drift="$(jq -r --arg bucket "${bucket}" '
+            [
+              (if (.configuration.bucket // "") != $bucket then "bucket" else empty end),
+              (if (.configuration.hostname // "") != "garage" then "hostname" else empty end),
+              (if ((.configuration.port // "") | tostring) != "3900" then "port" else empty end),
+              (if (.configuration.region // "") != "garage" then "region" else empty end),
+              (if ((.configuration.use_ssl // false) | tostring) != "false" then "use_ssl" else empty end),
+              (if ((.configuration.use_path_style // false) | tostring) != "true" then "use_path_style" else empty end),
+              (if ((.configuration.legacy_auth // false) | tostring) != "false" then "legacy_auth" else empty end)
+            ] | .[]
+        ' <<<"${selected}")" || return 1
+        # The credentials are compared in the shell so they never reach jq's
+        # command line.
+        if [ "$(jq -r '.configuration.key // ""' <<<"${selected}")" != "${access_key}" ]; then
+            config_drift="${config_drift:+${config_drift}$'\n'}key"
+        fi
+        if [ "$(jq -r '.configuration.secret // ""' <<<"${selected}")" != "${secret_key}" ]; then
+            config_drift="${config_drift:+${config_drift}$'\n'}secret"
+        fi
+        while IFS= read -r config_key; do
+            [ -n "${config_key}" ] || continue
+            case "${config_key}" in
+                bucket) value="${bucket}" ;;
+                hostname) value="garage" ;;
+                port) value="3900" ;;
+                region) value="garage" ;;
+                use_ssl) value="false" ;;
+                use_path_style) value="true" ;;
+                legacy_auth) value="false" ;;
+                key) value="${access_key}" ;;
+                secret) value="${secret_key}" ;;
+                *) echo "WARN: unexpected mount option ${config_key}" >&2; return 1 ;;
+            esac
+            if [ "${config_key}" = "key" ] || [ "${config_key}" = "secret" ]; then
+                nextcloud_set_mount_value "${id}" "${config_key}" "${value}" || return 1
+            else
+                nextcloud_occ files_external:config "${id}" "${config_key}" "${value}" >/dev/null || return 1
+            fi
+            NEXTCLOUD_MOUNT_CHANGED=yes
+        done <<<"${config_drift}"
+        if [ "$(jq -r '((.options.enable_sharing // false) | tostring)' <<<"${selected}")" != "true" ]; then
+            nextcloud_occ files_external:option "${id}" enable_sharing true >/dev/null || return 1
+            NEXTCLOUD_MOUNT_CHANGED=yes
+        fi
+        if [ "$(jq -r '((.options.filesystem_check_changes // 0) | tostring)' <<<"${selected}")" != "1" ]; then
+            nextcloud_occ files_external:option "${id}" filesystem_check_changes 1 >/dev/null || return 1
+            NEXTCLOUD_MOUNT_CHANGED=yes
+        fi
+    fi
+    if [ "${NEXTCLOUD_MOUNT_CHANGED}" = yes ]; then
+        verify_json="$(nextcloud_occ files_external:verify "${id}" --output=json 2>/dev/null)" || {
+            echo "WARN: could not verify the Nextcloud drive mount for ${uid}" >&2
+            return 1
+        }
+        verdict="$(jq -r 'if type == "array" then .[0] else . end | "\(.status // "") \(.code // -1)"' <<<"${verify_json}" 2>/dev/null || true)"
+        if [ "${verdict}" != "ok 0" ]; then
+            echo "WARN: the Nextcloud drive mount for ${uid} is not reachable: ${verify_json}" >&2
+            return 1
+        fi
+    fi
+}
+
+if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud >/dev/null 2>&1; then
+    echo "    nextcloud is not deployed; skipping accounts"
+else
+    nc_admin_user="$(secret_value nextcloud-credentials nextcloud-username)"
+    nc_admin_pass="$(secret_value nextcloud-credentials nextcloud-password)"
+    nc_provider_id=""
+    if [ -n "${nc_admin_user}" ] && [ -n "${nc_admin_pass}" ]; then
+        nc_provider_id="$(nextcloud_occ user_oidc:providers --output=json 2>/dev/null \
+            | jq -r '
+                if type == "array" then
+                    map(select(.identifier == "kosmos")) | .[0].id // empty
+                elif .identifier == "kosmos" then
+                    .id // empty
+                else empty
+                end
+            ' 2>/dev/null || true)"
+    fi
+    if [ -z "${nc_admin_user}" ] || [ -z "${nc_admin_pass}" ]; then
+        echo "WARN: Nextcloud credentials are missing; will retry next run" >&2
+    elif ! [[ "${nc_provider_id}" =~ ^[0-9]+$ ]]; then
+        echo "WARN: the Nextcloud user_oidc provider 'kosmos' is not configured; will retry next run" >&2
+    elif ! NEXTCLOUD_USERS="$(nextcloud_occ user:list --output=json --limit=0 2>/dev/null)" ||
+        ! jq -e 'type == "object"' <<<"${NEXTCLOUD_USERS}" >/dev/null 2>&1; then
+        echo "WARN: could not read Nextcloud's user list; will retry next run" >&2
+    elif ! NEXTCLOUD_MOUNTS="$(nextcloud_occ files_external:list --output=json --show-password --all 2>/dev/null)" ||
+        ! jq -e 'type == "array"' <<<"${NEXTCLOUD_MOUNTS}" >/dev/null 2>&1; then
+        echo "WARN: could not read Nextcloud's external mounts; will retry next run" >&2
+    else
+        nextcloud_clear_mount_temps
+        while IFS=$'\t' read -r nc_user nc_email nc_display; do
+            [ -n "${nc_user}" ] || continue
+            [ -n "${nc_display}" ] || nc_display="${nc_user}"
+            slug="$(slugify_name "${nc_user%@*}")"
+            bucket="user-${slug}"
+            access_key="$(secret_value "garage-s3-${slug}" access-key-id)"
+            secret_key="$(secret_value "garage-s3-${slug}" secret-access-key)"
+            stored_bucket="$(secret_value "garage-s3-${slug}" bucket)"
+            if [ -z "${access_key}" ] || [ -z "${secret_key}" ] || [ "${stored_bucket}" != "${bucket}" ]; then
+                echo "WARN: garage-s3-${slug} is missing or does not name ${bucket}; Nextcloud drive not reconciled for ${nc_user}" >&2
+                continue
+            fi
+            account_exists=yes
+            if ! jq -e --arg uid "${nc_user}" 'has($uid)' <<<"${NEXTCLOUD_USERS}" >/dev/null 2>&1; then
+                account_exists=no
+            fi
+            # Provisioning copies the skeleton over whatever exists, so it runs
+            # only while the account is missing; existing accounts are never
+            # re-provisioned and a member's edits are left alone. The account
+            # list is a snapshot, so recheck right before the call: a member who
+            # signed in since must not have their first session overwritten.
+            if [ "${account_exists}" = no ] &&
+                nextcloud_occ user:info "${nc_user}" >/dev/null 2>&1; then
+                account_exists=yes
+            fi
+            if [ "${account_exists}" = no ]; then
+                payload="$(jq -nc \
+                    --arg url "http://localhost/ocs/v2.php/apps/user_oidc/api/v1/user?format=json" \
+                    --argjson providerId "${nc_provider_id}" \
+                    --arg uid "${nc_user}" \
+                    --arg displayName "${nc_display}" \
+                    --arg email "${nc_email}" \
+                    --arg quota "${quota_bytes}" \
+                    '{url:$url, providerId:$providerId,
+                      uid:$uid, displayName:$displayName, email:$email, quota:$quota}')"
+                if ! nextcloud_provision_user "${payload}" >/dev/null; then
+                    echo "WARN: Nextcloud could not provision ${nc_user}; will retry next run" >&2
+                    continue
+                fi
+            fi
+            if ! nextcloud_ensure_mount "${nc_user}" "${bucket}" "${access_key}" "${secret_key}"; then
+                echo "WARN: Nextcloud could not mount the drive for ${nc_user}; will retry next run" >&2
+                continue
+            fi
+            if [ "${NEXTCLOUD_SKELETON_PENDING}" = yes ]; then
+                if ! nextcloud_seed_skeleton "${nc_user}"; then
+                    echo "WARN: Nextcloud could not seed the skeleton for ${nc_user}; will retry next run" >&2
+                    continue
+                fi
+                if ! nextcloud_occ files_external:option "${NEXTCLOUD_MOUNT_ID}" kosmos_skeleton_seeded 1 >/dev/null; then
+                    echo "WARN: Nextcloud could not mark the skeleton seeded for ${nc_user}; will retry next run" >&2
+                    continue
+                fi
+            fi
+            echo "    drive   ${nc_user} -> ${bucket}"
+        done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" "))] | @tsv' <<<"${users_json}")
+    fi
+fi
 
 echo "==> Done"

@@ -107,8 +107,8 @@ QUOTAS="src/apps/garage/config/bucket-quotas.json"
 if [ ! -f "$QUOTAS" ]; then
   fail "Missing the bucket quota policy: $QUOTAS"
 fi
-if [ "$(jq -r '.default.maxSize' "$QUOTAS")" != "104857600" ]; then
-  fail "The default bucket quota must be 100 MiB (104857600 bytes), one figure for the seed and the storage service"
+if [ "$(jq -r '.default.maxSize' "$QUOTAS")" != "10737418240" ]; then
+  fail "The default bucket quota must be 10 GiB (10737418240 bytes), one figure for the seed, the drive and the storage service"
 fi
 if [ "$(jq -r '.byAccountType | type' "$QUOTAS")" != "object" ]; then
   fail "The quota policy must keep a byAccountType object for the per-account-type overrides that follow"
