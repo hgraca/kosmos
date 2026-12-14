@@ -104,6 +104,7 @@ printf '  Garage Web UI:     https://garage.kosmos.local (SSO — kosmos-admins 
 printf '  Keycloak:          %s\n' "$auth_origin"
 printf '  Forgejo:           https://git.kosmos.local\n'
 printf '  Nextcloud:         https://cloud.kosmos.local (SSO — the Keycloak account)\n'
+printf '  Office:            https://office.kosmos.local (loaded by the drive, JWT-authorised)\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"

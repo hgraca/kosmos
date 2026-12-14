@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Sets one role's password to the value a consumer passes in, creating the role
+# and its database if they are not there yet.
+#
+# The bootstrap creates roles and deliberately leaves an existing one's password
+# alone. A consumer that has to rotate its own password calls this right after
+# writing its Secret and before rolling its pod, so the role and the credential
+# the pod reads move together instead of one running ahead of the other.
+set -euo pipefail
+
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KUBECTL=(kubectl --kubeconfig ".kube/config")
+
+if [ "$#" -ne 3 ]; then
+    echo "usage: $0 <database> <user> <password>" >&2
+    exit 1
+fi
+database="$1"
+user="$2"
+password="$3"
+
+# Identifiers are interpolated into SQL, so they are restricted to plain names.
+sql_identifier() {
+    case "$1" in
+        '' | *[!A-Za-z0-9_]*)
+            echo "invalid SQL identifier: '$1'" >&2
+            exit 1
+            ;;
+    esac
+    printf '%s' "$1"
+}
+
+# Doubling the quote is the whole escaping rule for a SQL string literal.
+sql_literal() {
+    printf "%s" "$1" | sed "s/'/''/g"
+}
+
+database="$(sql_identifier "$database")"
+user="$(sql_identifier "$user")"
+password="$(sql_literal "$password")"
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+DO \$\$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${user}') THEN
+    CREATE ROLE ${user} LOGIN PASSWORD '${password}';
+  ELSE
+    ALTER ROLE ${user} WITH LOGIN PASSWORD '${password}';
+  END IF;
+END
+\$\$;
+SELECT format('CREATE DATABASE %I OWNER %I', '${database}', '${user}')
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${database}')\gexec
+-- A database that already existed keeps its old owner, and the new role cannot
+-- create its schema in a database it does not own.
+ALTER DATABASE ${database} OWNER TO ${user};
+SQL
+
+echo "Set the password for role ${user}"

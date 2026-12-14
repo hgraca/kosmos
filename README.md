@@ -77,6 +77,8 @@ Four personas, from the outside in:
 | `s3.kosmos.local` — object storage               | ✗                 | own bucket, read/write        | own bucket                     | ✗                    |
 | `traefik.kosmos.local` — dashboard               | ✗                 | 403                           | routing, services, middlewares | ✗                    |
 | `traefik-fallback.kosmos.local` — break-glass    | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
+| `cloud.kosmos.local` — drive, calendar, contacts | ✗                 | own files, through Keycloak   | own files                      | ✗                    |
+| `office.kosmos.local` — the editors              | ✗                 | a document the drive hands it | same                           | ✗                    |
 | `mailpit.kosmos.local` — dev mail                | read              | read                          | read                           | read                 |
 
 ## Applications
@@ -90,8 +92,9 @@ Four personas, from the outside in:
 | `garage`       | S3 object storage; one bucket and key per user                                     | `s3.kosmos.local` (region `garage`)                                        |
 | `garage-webui` | storage console, `kosmos-admins` only                                              | `garage.kosmos.local`                                                      |
 | `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                   |
-| `postgresql`   | database for Keycloak, Forgejo and Nextcloud                                       | internal                                                                   |
+| `postgresql`   | database for Keycloak, Forgejo, Nextcloud and the office suite                     | internal                                                                   |
 | `nextcloud`    | drive, calendar and contacts, SSO only                                             | `cloud.kosmos.local`                                                       |
+| `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.kosmos.local`                                                      |
 | `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                   |
 | `mailpit`      | catch-all SMTP for development, never shipped                                      | `mailpit.kosmos.local`                                                     |
 | `coredns`      | in-cluster resolution of `*.kosmos.local`                                          | internal                                                                   |
@@ -198,7 +201,7 @@ What the instance owns: its `sites`, `sites-sync` and `sites-sessions` pods, bui
 from the branch's own image; its data volume, under `storage/qa/<slug>`; its own
 hosts; and a copy of every other app the branch changed, rendered into its
 namespace. What it shares, because these are the platform rather than the branch: Keycloak,
-Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, OpenBao, Traefik,
+Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, Euro-Office, OpenBao, Traefik,
 CoreDNS, oauth2-proxy, Mailpit and the seeder. They are singletons — a second Mailpit is
 not a branch's Mailpit — so a branch that changes one of them is QA'd against the
 shared instance of it, and `make qa` says so as it runs. Its site is served from the

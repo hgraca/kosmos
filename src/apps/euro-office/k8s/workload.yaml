@@ -1,0 +1,171 @@
+# Euro-Office Document Server: the editors behind Nextcloud Office.
+#
+# The editors are a second process, not a Nextcloud app: the drive has no
+# rendering of its own, so this pod is what turns a `.docx` in the files list
+# into an editor. It is the vendor's image, run as shipped — there is nothing
+# to build and no chart to render.
+apiVersion: v1
+kind: Service
+metadata:
+  name: euro-office
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  selector:
+    app.kubernetes.io/name: euro-office
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: euro-office
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: euro-office
+spec:
+  replicas: 1
+  # The first start regenerates the font cache before the server answers; the
+  # default ten-minute deadline is shorter than that on one core.
+  progressDeadlineSeconds: 2100
+  # The cache of open documents belongs to one process: two replicas would each
+  # hold their own copy of the same file being edited.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: euro-office
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: euro-office
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      # The vendor's own shutdown step waits at least 30 seconds for open
+      # documents to be saved back to the drive, so the grace period is sized
+      # for it rather than for the default.
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: document-server
+          image: ghcr.io/euro-office/documentserver:v9.3.8@sha256:0f19cb676d48f85b826e199ac9e773ea12130f7d32bfc9a45e86aea320441b8a
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            # The connector signs its requests with a secret both sides hold;
+            # without it the editors would be an open document editor on a
+            # public hostname.
+            - name: JWT_ENABLED
+              value: "true"
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: euro-office-credentials
+                  key: jwt-secret
+            # Pinned on both sides rather than left to two defaults that happen
+            # to agree: the connector signs into this header, and a mismatch
+            # rejects every document request.
+            - name: JWT_HEADER
+              value: Authorization
+            # The bundled example application has no access control.
+            - name: EXAMPLE_ENABLED
+              value: "false"
+            - name: ADMINPANEL_ENABLED
+              value: "false"
+            # Every document is fetched from the Nextcloud Service, a private
+            # address the request filter refuses unless told otherwise.
+            - name: ALLOW_PRIVATE_IP_ADDRESS
+              value: "true"
+            # The shared PostgreSQL: the image's own database is pre-initialised
+            # on the image, and a fresh volume hides it, so the container exits.
+            - name: DB_TYPE
+              value: postgres
+            - name: DB_HOST
+              value: postgresql
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: euro-office-credentials
+                  key: db-name
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: euro-office-credentials
+                  key: db-user
+            - name: DB_PWD
+              valueFrom:
+                secretKeyRef:
+                  name: euro-office-credentials
+                  key: db-password
+            # One worker: the container's memory is the tighter limit, and the
+            # node is shared with the rest of the platform.
+            - name: NGINX_WORKER_PROCESSES
+              value: "1"
+          # The first start regenerates the font cache, which on one core takes
+          # minutes; the bootstrap waits longer than this probe ever will.
+          startupProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          livenessProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/usr/bin/documentserver-prepare4shutdown.sh"]
+          # 2Gi is the namespace's per-container ceiling, and the vendor asks for
+          # 4 GB; on a single node that ceiling is the binding constraint, so the
+          # limit is recorded here and the gap is a shared-instance task.
+          resources:
+            requests:
+              cpu: 300m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            # Open documents. Losing it loses edits that have not been saved
+            # back to the drive yet.
+            - name: data
+              mountPath: /var/lib/euro-office/documentserver
+              subPath: cache
+            # Runtime state: the settings written at start, and — had we not
+            # supplied them — the generated JWT and secure-link secrets.
+            - name: data
+              mountPath: /var/www/euro-office/Data
+              subPath: data
+            # `/etc/…` and `/var/log/…` are not mounted: the image ships content
+            # in both and an empty mount hides it, so the server does not start.
+            # Configuration arrives as environment variables and logs stay in
+            # the container, where a restart discards them.
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: euro-office-data-pvc

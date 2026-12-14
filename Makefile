@@ -146,10 +146,9 @@ up:
 	fi
 	@printf "Cluster is up and all services are ready\n"
 
-# The apply loop is alphabetical, so keycloak would wait on a database that the
-# later postgresql pass creates: postgres goes first, and valkey — the cache and
-# session store every other app reads — with it. The health gate at the top of up
-# ran before any app existed, so readiness is asserted again here.
+# postgresql and valkey come before the rest in the apply loop too, so a plain
+# `make apply` reaches them first; this pass applies them before anything is
+# seeded, and asserts readiness again before the loop reads them.
 bootstrap:
 	$(MAKE) apply APP=postgresql
 	$(MAKE) apply APP=valkey
@@ -249,14 +248,19 @@ endif
 	if [[ ! -f .certs/kosmos.local-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
-	for app_k8s_dir in src/apps/*/k8s; do \
+	# postgresql and valkey are named before the glob because every consumer
+	# reads a Secret or a database this loop creates: the glob alone sorts
+	# euro-office and nextcloud ahead of both.
+	seen=""; for app_k8s_dir in src/apps/postgresql/k8s src/apps/valkey/k8s src/apps/*/k8s; do \
 		[ -d "$$app_k8s_dir" ] || continue; \
 		app="$${app_k8s_dir#src/apps/}"; \
 		app="$${app%/k8s}"; \
+		case "$$seen " in *" $$app "*) continue ;; esac; \
+		seen="$$seen$$app "; \
 		if [ "$$app" = "_template" ]; then continue; fi; \
 		. src/scripts/app-applies.sh; \
 		if ! app_applies "$$app"; then continue; fi; \
-		$(MAKE) .apply APP="$$app"; \
+		$(MAKE) .apply APP="$$app" || exit 1; \
 	done
 else
 	$(MAKE) .apply APP="$(APP)"
