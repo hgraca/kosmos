@@ -369,10 +369,12 @@ grep -Fq "held by ${holder}" "$scratch/refused-restore.log" ||
   fail "a refused restore must name who holds the lock"
 
 # A fence recorded on the lease refuses the next run, whatever its wait: the
-# lease expiring is not a promise that the fence is gone.
+# lease expiring is not a promise that the fence is gone. The test records the
+# fence and releases its own lock in one patch, so no run can take the lease
+# in between, and the refusal lands on the take instead of after a 300s wait.
 "${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
-  -p '{"metadata":{"annotations":{"kosmos.local/uncleared-fence":"web worker"}}}' >/dev/null ||
-  fail "could not record a fence on the lease"
+  -p "{\"metadata\":{\"annotations\":{\"kosmos.local/uncleared-fence\":\"web worker\"}},\"spec\":{\"holderIdentity\":\"released:${holder}\",\"renewTime\":\"1970-01-01T00:00:00.000000Z\"}}" >/dev/null ||
+  fail "could not release the test lock with a fence on it"
 if out="$(make backup DEST="$scratch/fenced" 2>&1)"; then
   fail "a lease carrying a fence must refuse the run"
 fi
