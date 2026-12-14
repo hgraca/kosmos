@@ -55,8 +55,8 @@ app_enabled() {
     occ app:list --output=json 2>/dev/null | jq -e --arg a "$1" '.enabled | has($a)' >/dev/null 2>&1
 }
 
-echo "==> Enabling the OIDC backend, the groupware and the theme"
-for app in user_oidc calendar contacts "$THEME_APP" eurooffice; do
+echo "==> Enabling the OIDC backend, the groupware, external storage and the theme"
+for app in user_oidc files_external calendar contacts "$THEME_APP" eurooffice; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -64,6 +64,14 @@ for app in user_oidc calendar contacts "$THEME_APP" eurooffice; do
         echo "    enabled ${app}"
     fi
 done
+
+# Personal external mounts stay off: the drive's mount is the platform's, not a
+# member-created connection to arbitrary hosts. Pin both settings rather than
+# relying on the app's defaults.
+occ config:app:set files_external allow_user_mounting --type=boolean --value=false >/dev/null ||
+    fail "could not pin user external storage off"
+occ config:app:set files_external user_mounting_backends --type=string --value="" >/dev/null ||
+    fail "could not clear the user mounting backends"
 
 echo "==> Pointing the sign-in at the platform's identity"
 # `--mapping-uid=preferred_username` is deliberate: the realm's username is the
@@ -107,8 +115,16 @@ for asset in logo:lockup/kosmos-logo.svg favicon:icon/favicon.svg; do
 done
 
 echo "==> Setting what a new account starts from"
-# 10 GiB: the member-storage work caps a *bucket*, which is another surface.
-occ config:app:set files default_quota --value="10 GB" >/dev/null ||
+# One value: the bucket quota policy, which the seed and storage service apply to
+# Garage buckets as well. Nextcloud's default quota keeps the local home in step;
+# the mounted drive itself is bounded by its Garage bucket quota.
+quotas_file="src/apps/garage/config/bucket-quotas.json"
+[ -f "$quotas_file" ] || fail "missing the bucket quota policy: ${quotas_file}"
+quota_bytes="$(jq -r '.default.maxSize // empty' "$quotas_file")"
+if ! [[ "$quota_bytes" =~ ^[0-9]+$ ]] || [ "$quota_bytes" -le 0 ]; then
+    fail "${quotas_file}: default.maxSize must be a positive number of bytes"
+fi
+occ config:app:set files default_quota --value="$quota_bytes" >/dev/null ||
     fail "could not set the default quota"
 
 echo "==> Pointing the office connector at the document server"

@@ -3,7 +3,8 @@
 Runs the platform seed inside the cluster, once a minute, so an account that
 appears in the realm becomes everything it owns: a forge account, `<login>-org`,
 `<login>/site` seeded from the template, the `sites-users` ingress rule, the
-`sites-sync` entry and the Garage bucket.
+`sites-sync` entry, the Garage bucket, and the pre-provisioned Nextcloud account
+with its drive mounted on that bucket.
 
 It exists because a sign-up happens with nobody at a workstation, and
 `make seed` is the only thing that knows how to provision an account. Rather than
@@ -37,7 +38,7 @@ may run at the same time — `concurrencyPolicy` only serialises the CronJob.
 
 ## Why the cluster is trusted with this
 
-The seed reaches Forgejo, Keycloak and Garage by `kubectl exec` into their pods,
+The seed reaches Forgejo, Keycloak, Garage and Nextcloud by `kubectl exec` into their pods,
 and writes the `sites-sync` Secret, the `sites-users` Ingress and the `sites`
 deployment. That is a namespace-wide privilege. It is deliberately _not_ given to
 the `sites` pod, which builds and serves untrusted user sites: the front door and

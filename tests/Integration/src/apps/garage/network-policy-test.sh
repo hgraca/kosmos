@@ -72,6 +72,24 @@ if ! grep -Eq 'protocol:[[:space:]]*UDP([[:space:]]|$)' "$NETWORK_POLICY"; then
   fail "NetworkPolicy DNS egress must include UDP protocol (DNS uses UDP by default)"
 fi
 
+# ============================================================================
+# Test 3b: The drive's external storage reaches the S3 API only
+# ============================================================================
+echo "      - checking nextcloud reads its bucket over the S3 API only"
+if ! grep -Eq 'name:[[:space:]]*garage-allow-s3-from-nextcloud([[:space:]]|$)' "$NETWORK_POLICY"; then
+  fail "Missing NetworkPolicy garage-allow-s3-from-nextcloud — the drive mounts a Garage bucket"
+fi
+nextcloud_doc="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*garage-allow-s3-from-nextcloud/ {print}' "$NETWORK_POLICY")"
+if ! grep -Eq 'app\.kubernetes\.io/name:[[:space:]]*nextcloud([[:space:]]|$)' <<<"$nextcloud_doc"; then
+  fail "garage-allow-s3-from-nextcloud must select app.kubernetes.io/name: nextcloud"
+fi
+if ! grep -Eq 'port:[[:space:]]*3900([[:space:]]|$)' <<<"$nextcloud_doc"; then
+  fail "garage-allow-s3-from-nextcloud must allow port 3900"
+fi
+if grep -Eq 'port:[[:space:]]*3903([[:space:]]|$)' <<<"$nextcloud_doc"; then
+  fail "garage-allow-s3-from-nextcloud must not allow port 3903 — the drive does not administer Garage"
+fi
+
 echo "      - checking DNS egress rule allows TCP protocol"
 if ! grep -Eq 'protocol:[[:space:]]*TCP([[:space:]]|$)' "$NETWORK_POLICY"; then
   fail "NetworkPolicy DNS egress must include TCP protocol (DNS uses TCP for large responses)"

@@ -86,4 +86,46 @@ async function listBucket(request, bucket, { accessKey, secretKey }) {
   });
 }
 
-module.exports = { s3Credentials, listBucket, S3_HOST };
+function signedHeaders(method, path, payloadHash, { accessKey, secretKey }) {
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, ''); // 20260101T000000Z
+  const dateStamp = amzDate.slice(0, 8);
+  const canonicalHeaders = `host:${S3_HOST}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signed = 'host;x-amz-content-sha256;x-amz-date';
+  const canonicalRequest = [method, path, '', canonicalHeaders, signed, payloadHash].join('\n');
+  const scope = `${dateStamp}/${REGION}/${SERVICE}/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
+  const signingKey = hmac(
+    hmac(hmac(hmac(`AWS4${secretKey}`, dateStamp), REGION), SERVICE),
+    'aws4_request',
+  );
+  const signature = crypto.createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+  return {
+    host: S3_HOST,
+    'x-amz-content-sha256': payloadHash,
+    'x-amz-date': amzDate,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`,
+  };
+}
+
+function s3Request(request, method, path, { accessKey, secretKey, body = '' }) {
+  const payloadHash = sha256Hex(body);
+  return request.fetch(`https://${S3_HOST}${path}`, {
+    method,
+    failOnStatusCode: false,
+    headers: signedHeaders(method, path, payloadHash, { accessKey, secretKey }),
+    ...(method === 'PUT' ? { data: body } : {}),
+  });
+}
+
+/** Writes an object straight into a bucket. */
+function putObject(request, bucket, key, body, creds) {
+  return s3Request(request, 'PUT', `/${bucket}/${key}`, { ...creds, body });
+}
+
+/** Deletes an object straight from a bucket. */
+function deleteObject(request, bucket, key, creds) {
+  return s3Request(request, 'DELETE', `/${bucket}/${key}`, { ...creds, body: '' });
+}
+
+module.exports = { s3Credentials, listBucket, putObject, deleteObject, S3_HOST };

@@ -61,15 +61,29 @@ a label's room is whatever the slug leaves after `user-` and the separator; the
 service refuses a label that would not fit rather than sending a name a client
 cannot carry.
 
-`config/bucket-quotas.json` holds the default every bucket gets — 100 MiB, no
+`config/bucket-quotas.json` holds the default every bucket gets — 10 GiB, no
 object ceiling — published as the `garage-bucket-quotas` ConfigMap. The seed
 applies it to each user's bucket on every run; the storage service applies it when
-a member creates one. `byAccountType` is reserved for the per-account-type
+a member creates one. This bucket policy is the effective cap on the member's
+Nextcloud drive too, since the drive's files live in `user-<slug>`; Nextcloud's
+`default_quota` reads the same figure for the local home storage, which the
+external mount does not use. `byAccountType` is reserved for the per-account-type
 overrides that come with account types; nothing reads it yet.
 
 The quota is **per bucket**, so it does not bound a member: the storage service
 caps an account at 20 buckets and a bucket at 8 credentials, and that cap is what
-actually bounds usage today.
+actually bounds usage today. A quota also does not partition the shared Garage
+volume — the development `garage-data-pv` is 10 GiB for the whole instance — so
+the aggregate ceiling is the volume; size it and the cluster layout for the
+expected membership, or lower the policy in `config/bucket-quotas.json`.
+
+The Nextcloud drive mounts each member's default `user-<slug>` bucket over
+`files_external` using the seeded `garage-s3-<slug>` key, so the drive and the
+member's S3 client read and write the same objects. The other buckets a member
+creates stay S3-only. `make backup` archives Garage's `garage-meta-pvc` and
+`garage-data-pvc` volumes and its `garage-*` Secrets (admin credentials, storage
+token, per-user S3 keys) with the platform, so the drive's files and their
+credentials are backed up.
 
 ## The storage service's own credential
 

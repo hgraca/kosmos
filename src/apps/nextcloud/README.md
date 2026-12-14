@@ -150,20 +150,74 @@ The Valkey ACL admits `~nextcloud:*` **and** `~PHPREDIS_SESSION:*`: phpredis
 writes session keys under a fixed prefix no setting can rename, so the consumer
 names that pattern in `NEXTCLOUD_VALKEY_KEY_PATTERNS`.
 
+## Member storage
+
+The drive's files are the member's own Garage bucket `user-<slug>`: the
+`files_external` app mounts it with the Amazon S3 backend (`amazons3`, static
+`amazons3::accesskey` credentials) at `/`. `ConfigAdapter` maps `/` onto the
+user's `files/` root, so the mount shadows the local home folder and the bucket's
+objects are what the drive shows. The same files stay reachable with the
+member's S3 key at `https://s3.kosmos.local`. Only the seeded default bucket is
+mounted; buckets the member creates on `/account` stay S3-only. Files that lived
+in the local home before the mount are shadowed rather than migrated — local
+installs start fresh.
+
+The mount reuses the seeded key in Secret `garage-s3-<slug>` — it is not listed
+on `/account`, so it remains separate from the credentials a member mints. The
+server reaches Garage over the in-cluster Service `http://garage:3900` (path
+style, region `garage`, no TLS); the NetworkPolicy pair admits only the S3 port
+3900, never the administration port. The mount enables sharing and checks for
+changes on direct access (`filesystem_check_changes=1`), so an object written
+straight into the bucket is picked up on the next folder read. Trash and versions
+stay in the local data directory, as external storage keeps them.
+
+The seeder's reconcile pass (`src/scripts/seed-platform.sh` §14) owns the
+provisioning: it pre-creates a realm account through `user_oidc`'s OCS
+provisioning API only while the account is missing (rechecked immediately before
+the call, since the provisioning API copies the skeleton over existing files),
+converges the member's mount idempotently (creating it, or updating drifted
+configuration and verifying it answers when it changed), and seeds any missing
+skeleton files into the bucket once per mount through `files:put`, recorded as a
+`kosmos_skeleton_seeded` mount option. Existing accounts are never
+re-provisioned and the marker keeps the skeleton from being copied again once it
+has landed — a member's edits or deletions are left alone. Personal external
+mounts stay off:
+`scripts/seed.sh` pins `allow_user_mounting` false and clears
+`user_mounting_backends`. A failed step is logged as a warning and retried on the
+next one-minute run; a person signing in before the seeder reaches them still
+gets an account from the token.
+
+The quota has one source: `src/apps/garage/config/bucket-quotas.json` (10 GiB).
+The seed applies that figure to Garage buckets, so **the member's bucket quota is
+the drive's effective cap**. Nextcloud's `default_quota` (and the per-user quota
+set when an account is provisioned) are read from the same file for the local
+home storage, but the mounted external
+drive is not wrapped by Nextcloud's quota wrapper and its S3 backend reports no
+free space: a member sees no quota figure on the drive root and a write past the
+limit is refused by Garage. `make backup` now archives Garage's two volumes with
+the drive, because that is where the files live.
+
 ## What a new account gets
 
-Nothing is pre-created: `user_oidc` provisions the account from the token at
-first sign-in, which is what makes the flow work for a person who signs up and
-opens the drive immediately. `scripts/seed.sh` sets the instance side of it —
-`files.default_quota` 10 GiB, `en_GB` language and locale, the platform's logo
-and slogan — and the seeder CronJob converges the realm those come from.
+The seeder pre-provisions the account through `user_oidc`'s provisioning API and
+attaches its mount, so the first sign-in lands on a ready drive. A person who signs
+up and opens the drive before the next one-minute reconcile still gets the
+account from the token at first sign-in; the mount and bucket follow on the next
+pass. `scripts/seed.sh` sets the instance side — `files.default_quota` from the
+bucket quota policy, `en_GB` language and locale, the platform's logo and slogan.
 
 ## What a new account finds
 
 `skeletondirectory` points at `app/skeleton`, baked into the image: one
 `Welcome.md` that names the platform, the address that is the login, and the
-calendar beside the files. It is read once, when the instance initialises a
-person's files — an existing account keeps whatever it has.
+calendar beside the files. It is read when the instance initialises a person's
+files, and the seeder copies any missing skeleton file into the bucket once the
+mount is attached, marking the mount so it never re-copies the skeleton over a
+member's edits; an existing account keeps whatever it has. Garage ignores S3
+conditional writes (`If-None-Match`), so the seed checks the folder immediately
+before writing each missing file rather than relying on a storage-level
+create-if-absent; a concurrent direct-S3 write of the same name in that instant is
+subject to Garage's last-writer-wins semantics.
 
 ## Mail
 
