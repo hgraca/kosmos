@@ -11,6 +11,13 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
 - `k8s/middleware.yaml` — the `traefik-dashboard-auth` basic-auth middleware, in `kube-system`
   because Traefik resolves a middleware only inside its route's namespace; and
   `security-headers`, in `kosmos` for the same reason, attached per host.
+- `k8s/security-middlewares.yaml` — the three edge IP filters: `security-blocklist`
+  (`denyip`), `security-reputation` (`threatdb`) and `security-crowdsec` (the CrowdSec
+  bouncer), all in `kosmos` and attached at the `websecure` entrypoint in `helmchart.yaml`.
+- The chart also enables JSON access logs (headers dropped except `User-Agent`) for
+  CrowdSec, declares the pinned plugins, and mounts `crowdsec-bouncer-key` read-only at
+  `/etc/traefik/crowdsec`. `scripts/set-secrets.sh` writes that key for both namespaces and
+  `.wait-traefik` runs it before the chart.
 - `k8s/network-policy.yaml` — the fence around the pod: public entrypoints open, the API on 8080
   reachable only by the two proxies and the kubelet's probes. Applied through `envsubst`, because
   the cluster ranges are Make variables.
@@ -59,6 +66,23 @@ The metrics port is **not** opened. Nothing scrapes it — SigNoz is deferred �
 still a door; the SigNoz change brings its own rule. Note that `helmchart.yaml`'s
 `prometheus.io/port` says `8082` while the container exposes metrics on `9100`; the annotation is
 wrong today and nothing notices because nothing scrapes it.
+
+## IP filters ride the entrypoint; headers stay per host
+
+Three middlewares in `k8s/security-middlewares.yaml` are attached at the `websecure` entrypoint in
+`helmchart.yaml` — `security-blocklist` (curated ranges, `denyip` plugin), `security-reputation`
+(FireHOL level1 every six hours, `threatdb` plugin, fail-open) and `security-crowdsec` (CrowdSec
+bouncer in `stream` mode, every cluster range trusted). They run before any router, so every host
+is covered and a route added later is covered the day it is added. None writes a response header,
+so the reason the headers stay off the entrypoint does not apply to them.
+
+The middlewares judge the client address Traefik sees. The chart sets
+`service.spec.externalTrafficPolicy: Local` so a load balancer hands over the real client address;
+if a proxy sits in front of Traefik, Traefik's `forwardedHeaders.trustedIPs` must name it and so
+must the plugins — `forwardedHeadersTrustedIPs` on the CrowdSec bouncer and `trustedProxyDepth` on
+threatdb. In local k3d the peer is the edge proxy's address, which `clientTrustedIPs` and the
+reputation `allowList` trust; a ban there is proved by the runtime test's wiring checks, not by a
+browser request.
 
 ## Security headers are attached per host, not per entrypoint
 

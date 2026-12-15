@@ -13,8 +13,11 @@ agent reads Traefik's access logs. Traefik enforces the decisions through the
 | `crowdsec-agent` | DaemonSet      | reads `/var/log/containers/traefik-*_kube-system_*.log` (the `crowdsecurity/traefik` collection) and reports to the LAPI                                |
 
 The official chart is installed by a `HelmChart` CR (`crowdsec-0.24.3`), chart
-and image pinned. Two PersistentVolumeClaims hold the LAPI's state and its
-CAPI credentials (default storage class `local-path`).
+and image pinned. One PersistentVolumeClaim (default storage class `local-path`)
+holds the LAPI's config and CAPI credentials. The LAPI database is deliberately
+ephemeral: a registered bouncer keeps its key hash there and CrowdSec's startup
+only adds a missing name, so a persisted database would strand a rotated key;
+decisions refetch from the Central API and the agent on restart.
 
 ## The node's logs
 
@@ -41,12 +44,47 @@ minute, so the request path never calls it. `clientTrustedIPs` carries the
 four cluster ranges — the edge sees the k3d proxy's address and a still-running
 agent must never lock out pods or probes.
 
+## Real client IP
+
+The bouncer judges the address Traefik sees. Traefik's service runs with
+`externalTrafficPolicy: Local` so a load balancer keeps the real client address;
+if another proxy sits in front, name it in Traefik's `forwardedHeaders.trustedIPs`
+and in the bouncer's `forwardedHeadersTrustedIPs`. Locally the peer is k3d's edge
+proxy — trusted, so no browser request can prove a ban; the runtime test asserts
+the wiring instead.
+
+## Rotation
+
+`src/apps/traefik/scripts/set-secrets.sh` writes both Secrets on every run and
+keeps `crowdsec-bouncer-applied` (a `key-sha256` marker) of the key the pods
+were last restarted with. When the desired key's hash differs from that marker
+it restarts the LAPI — which registers the bouncer from its environment on a
+fresh database — and Traefik, which rereads the mounted file, then updates the
+marker. A crash at any boundary makes the next run repeat the restarts, so the
+marker never claims a key the pods do not hold. Losing one of the two Secrets is
+not a rotation: the other copy is reused; losing both mints a new key and
+restarts.
+
+## Single-node only
+
+The agent's PV binds one node's `/var/log`. That is right for this single-node
+k3d cluster; a multi-node cluster needs a log volume per node (a local-path
+StorageClass or a DaemonSet-local hostPath, which PodSecurity baseline rejects),
+so the agent would stay Pending on every node but one.
+
 ## What it does not cover
 
 - **AppSec / WAF** is disabled (the chart default): this is IP remediation,
   not request-body inspection.
-- **Offline**: the LAPI retries CAPI registration until the network is back;
-  the bouncer keeps its last stream cache and fails open in the meantime, so
-  the platform keeps serving.
-- **Metrics** are not scraped yet; the NetworkPolicy leaves the agent's 6060
-  closed and the LAPI's metrics port is disabled.
+- **Offline**: the bouncer runs with `updateMaxFailure: -1` and
+  `streamStartupBlock: false` — a LAPI outage keeps the last stream cache and
+  never turns into 403s for every client. The LAPI retries CAPI registration
+  until the network is back.
+- **Metrics** are not scraped yet: the LAPI's metrics port is disabled and the
+  agent's 6060 admits only kubelet probes (the chart gates its probes on that
+  port), never another pod.
+- **Credentials**: there is no `make creds` row — the bouncer key is consumed by
+  the pods only and has no operator use.
+- **Egress** is https only to any destination: NetworkPolicy is L3/L4 and the
+  CAPI and hub sit behind rotating CDN addresses, so a pinned `ipBlock` would
+  break blocklist and hub updates. There is no L7 egress proxy in the platform.
