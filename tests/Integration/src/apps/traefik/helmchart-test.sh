@@ -123,12 +123,13 @@ fi
 echo "      - checking the Traefik plugins are declared with pinned versions"
 for pair in \
   'denyip' 'github.com/kvncrw/denyip' \
-  'bouncer' 'github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin'; do
+  'bouncer' 'github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin' \
+  'threatdb' 'github.com/kallisti5/threatdb'; do
   if ! grep -Fq "$pair" <<<"$file_content"; then
     fail "helmchart.yaml must declare $pair — the security middlewares ride it"
   fi
 done
-for plugin in denyip bouncer; do
+for plugin in denyip bouncer threatdb; do
   if ! grep -A6 "^[[:space:]]*$plugin:" <<<"$file_content" | grep -Eq 'version:[[:space:]]*"?v[0-9]+\.[0-9]+\.[0-9]+'; then
     fail "the $plugin plugin must pin a version — a floating plugin changes what runs on restart"
   fi
@@ -154,6 +155,15 @@ if ! grep -A3 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'name: crowd
 fi
 if ! grep -A4 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'mountPath: /etc/traefik/crowdsec'; then
   fail "the key must mount at the path the bouncer middleware reads"
+fi
+echo "      - checking cross-namespace middleware references are allowed"
+# The trailing Middlewares live in kosmos; this controller is in kube-system.
+if ! grep -A4 'kubernetesCRD:' <<<"$file_content" | grep -Eq 'allowCrossNamespace:[[:space:]]*true'; then
+  fail "providers.kubernetesCRD.allowCrossNamespace must be true — the entrypoint references kosmos middlewares"
+fi
+echo "      - checking the load balancer hands Traefik the client address"
+if ! grep -A5 '^[[:space:]]*service:' <<<"$file_content" | grep -Eq 'externalTrafficPolicy:[[:space:]]*Local'; then
+  fail "service.spec.externalTrafficPolicy must be Local — an IP filter cannot judge a balancer address"
 fi
 
 # ─── Test 6: the cluster starts without the bundled chart ───────────────────
@@ -205,15 +215,19 @@ fi
 if grep -Eq '^[[:space:]]*-[[:space:]]*[^#]*security-headers' <<<"$websecure"; then
   fail "security-headers must stay per host: at websecure it would override auth.kosmos.local's own headers"
 fi
-for mw in kosmos-security-blocklist@kubernetescrd kosmos-security-crowdsec@kubernetescrd; do
+for mw in \
+  kosmos-security-blocklist@kubernetescrd \
+  kosmos-security-reputation@kubernetescrd \
+  kosmos-security-crowdsec@kubernetescrd; do
   if ! grep -Fq -- "$mw" <<<"$websecure"; then
     fail "the websecure entrypoint must carry $mw so every host is filtered by default"
   fi
 done
 block_line="$(grep -n 'kosmos-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+reputation_line="$(grep -n 'kosmos-security-reputation@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
 crowd_line="$(grep -n 'kosmos-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
-if [ "$block_line" -gt "$crowd_line" ]; then
-  fail "the static blocklist must run before the bouncer: cheap checks first"
+if [ "$block_line" -gt "$reputation_line" ] || [ "$reputation_line" -gt "$crowd_line" ]; then
+  fail "the chain must run blocklist, reputation, crowdsec: cheaper checks first"
 fi
 MIDDLEWARE="src/apps/traefik/k8s/middleware.yaml"
 if [ ! -f "$MIDDLEWARE" ]; then

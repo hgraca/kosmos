@@ -34,10 +34,18 @@ spec:
     service:
       spec:
         ipFamilyPolicy: PreferDualStack
+        # Keep the client address at the edge: behind a load balancer the peer
+        # would otherwise be the balancer, which no IP filter can judge.
+        externalTrafficPolicy: Local
     providers:
       kubernetesIngress:
         publishedService:
           enabled: true
+      # The security middlewares live in kosmos and are referenced from the
+      # websecure entrypoint on this controller in kube-system: cross-namespace
+      # references are off by default and would reject them.
+      kubernetesCRD:
+        allowCrossNamespace: true
     # Plugins are fetched from the Traefik plugin catalog when the pod starts;
     # the versions are pinned so a catalog update cannot change what runs.
     experimental:
@@ -48,6 +56,9 @@ spec:
         bouncer:
           moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
           version: v1.8.4
+        threatdb:
+          moduleName: github.com/kallisti5/threatdb
+          version: v0.1.5
     # The LAPI is the one thing the bouncer needs a credential for: the same
     # key sits in crowdsec-bouncer-key and is mounted read-only here.
     volumes:
@@ -78,6 +89,7 @@ spec:
         http:
           middlewares:
             - kosmos-security-blocklist@kubernetescrd
+            - kosmos-security-reputation@kubernetescrd
             - kosmos-security-crowdsec@kubernetescrd
     additionalArguments:
       - --api.dashboard=true

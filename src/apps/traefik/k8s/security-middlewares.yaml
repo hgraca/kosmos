@@ -34,6 +34,43 @@ spec:
         - 5.231.63.0/24
         - 14.102.240.0/20
 ---
+# Public threat feeds, downloaded on a schedule and checked from memory, never
+# on the request path. A feed that is unreachable keeps the last good copy and
+# fails open — an outage of a list may not take the platform down.
+#
+# Private addresses never reach the list (excludePrivateIPs). KOSMOS_EDGE_CIDR
+# is allowed because the firehol_level1 feed is fullbogons and contains
+# 198.18.0.0/15 itself: locally the peer is the edge proxy, so allowlisting it
+# is what keeps the platform serving. In staging externalTrafficPolicy: Local
+# hands Traefik the real client, which is judged by the list; trustedProxyDepth
+# stays 0 because an untrusted forwarded header is spoofable.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-reputation
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/part-of: kosmos
+spec:
+  plugin:
+    threatdb:
+      providers:
+        firehol-level1:
+          name: FireHOL level1
+          url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
+          # A truncated or error page is far smaller than the real list.
+          minEntries: 100
+      excludePrivateIPs: true
+      allowList:
+        - ${KOSMOS_CLUSTER_CIDR}
+        - ${KOSMOS_SERVICE_CIDR}
+        - ${KOSMOS_NODE_CIDR}
+        - ${KOSMOS_EDGE_CIDR}
+      failClosed: false
+      refreshInterval: 6h
+      requestTimeout: 10s
+---
 # CrowdSec's enforcement point: bans from the community blocklist and from the
 # scenarios the agent runs over Traefik's access logs are enforced here. Stream
 # mode keeps a local cache refreshed from the LAPI, so the request path never

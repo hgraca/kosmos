@@ -33,6 +33,29 @@ for bad in '10.0.0.0/8' '10.42.' '10.43.' '172.16.' '172.31.' '192.168.' '198.18
   fi
 done
 
+echo "      - checking the reputation filter downloads public lists safely"
+reputation="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-reputation/ {print}' "$MIDDLEWARES")"
+[ -n "$reputation" ] || fail "security-reputation middleware is missing"
+grep -Fq 'namespace: kosmos' <<<"$reputation" ||
+  fail "security-reputation must live in kosmos, like the other edge middlewares"
+grep -Fq 'threatdb:' <<<"$reputation" ||
+  fail "security-reputation must use the threatdb plugin"
+grep -Fq 'url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset' <<<"$reputation" ||
+  fail "the reputation filter needs at least one public list url"
+grep -Eq 'minEntries:[[:space:]]*[1-9]' <<<"$reputation" ||
+  fail "minEntries guards against a truncated or error page replacing the list"
+grep -Eq 'excludePrivateIPs:[[:space:]]*true' <<<"$reputation" ||
+  fail "private addresses must bypass the lists"
+grep -Eq 'failClosed:[[:space:]]*false' <<<"$reputation" ||
+  fail "an unreachable feed must fail open, not take the platform down"
+for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+  grep -Fq "\${$var}" <<<"$reputation" ||
+    fail "the reputation filter must allow $var so internal traffic is never blocked"
+done
+if grep -Fq 'statusPath' <<<"$reputation"; then
+  fail "statusPath would open an unauthenticated endpoint with no consumer"
+fi
+
 echo "      - checking the CrowdSec bouncer rides the stream from the LAPI"
 crowdsec="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-crowdsec/ {print}' "$MIDDLEWARES")"
 [ -n "$crowdsec" ] || fail "security-crowdsec middleware is missing"
