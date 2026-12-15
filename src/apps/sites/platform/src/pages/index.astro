@@ -20,7 +20,14 @@ const section = 'py-10 sm:py-14';
       <div class="mx-auto w-full max-w-7xl px-6">
         <div class="grid grid-cols-1 items-center gap-10 py-9 sm:py-12 lg:grid-cols-12">
           <div class="lg:col-span-7">
-            <div class="flex flex-wrap items-center gap-2">
+            <h1 class="max-w-[34rem] font-semibold text-foreground">
+              <span class="block text-hero">{headlineLead}</span>
+              {headlineSub && (
+                <span class="mt-1.5 block text-hero-sub text-foreground/85">{headlineSub}</span>
+              )}
+            </h1>
+
+            <div class="mt-4 flex flex-wrap items-center gap-2">
               <p class="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/5 px-3 py-1 font-mono text-[0.65rem] uppercase tracking-[0.18em] text-primary">
                 <span aria-hidden="true" class="inline-block size-1.5 rounded-full bg-primary"></span>
                 {frontmatter.badge}
@@ -30,13 +37,6 @@ const section = 'py-10 sm:py-14';
                 {frontmatter.status}
               </p>
             </div>
-
-            <h1 class="mt-5 max-w-[34rem] font-semibold text-foreground">
-              <span class="block text-hero">{headlineLead}</span>
-              {headlineSub && (
-                <span class="mt-1.5 block text-hero-sub text-foreground/85">{headlineSub}</span>
-              )}
-            </h1>
 
             <p class="mt-5 max-w-[38rem] text-pretty text-lg leading-relaxed text-foreground-muted">
               {frontmatter.intro}
