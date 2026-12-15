@@ -23,8 +23,8 @@ KOSMOS_ENV="${KOSMOS_ENV:-local}"
 REALM_BRUTE_FORCE="true"
 
 # Without a transport the reset link can only fail, so it is not offered at all.
-if mailpit_available; then
-    REALM_SMTP_JSON='{"host":"mailpit","port":"1025","from":"no-reply@kosmos.local","fromDisplayName":"Kosmos","ssl":"false","starttls":"false","auth":"false"}'
+if smtp4dev_available; then
+    REALM_SMTP_JSON='{"host":"smtp4dev","port":"1025","from":"no-reply@kosmos.local","fromDisplayName":"Kosmos","ssl":"false","starttls":"false","auth":"false"}'
     REALM_RESET_PASSWORD="true"
 else
     # An empty object is a value, not the absence of one: it is what clears a

@@ -7,10 +7,10 @@ fail() {
   exit 1
 }
 
-echo "    - validating that a message sent under local can only reach mailpit"
+echo "    - validating that a message sent under local can only reach smtp4dev"
 
-POLICY="src/apps/mailpit/k8s/network-policy.yaml"
-[ -f "$POLICY" ] || fail "Missing mailpit policy: $POLICY"
+POLICY="src/apps/smtp4dev/k8s/network-policy.yaml"
+[ -f "$POLICY" ] || fail "Missing smtp4dev policy: $POLICY"
 
 # A checkout can hold dependency dumps the scan must never read.
 scan() { # <pattern> [path...]
@@ -21,34 +21,46 @@ echo "      - checking every configured mail host is the dev inbox"
 hosts="$(scan 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' src/apps |
   sed -E 's/.*SMTP_ADDR[[:space:]]*=[[:space:]]*//' | tr -d '\r' | sort -u)"
 for host in $hosts; do
-  [ "$host" = "mailpit" ] || fail "a mail transport points at $host, not mailpit"
+  [ "$host" = "smtp4dev" ] || fail "a mail transport points at $host, not smtp4dev"
 done
 # The realm's transport is JSON inside its attribute script.
 realm_hosts="$(scan '"host"[[:space:]]*:[[:space:]]*"[^"]*"' src/apps/keycloak/scripts |
   sed -E 's/.*"host"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | sort -u)"
 for host in $realm_hosts; do
-  [ "$host" = "mailpit" ] || fail "the realm's mail transport points at $host, not mailpit"
+  [ "$host" = "smtp4dev" ] || fail "the realm's mail transport points at $host, not smtp4dev"
 done
+# The seeder writes the Mail app accounts outside src/apps, so its hosts are
+# checked here too: both the IMAP and the SMTP leg must name the dev inbox.
+if grep -Fq 'mail:account:create-imap' src/scripts/seed-platform.sh; then
+  grep -Fq 'smtp4dev 1143 none' src/scripts/seed-platform.sh ||
+    fail "the seeded Mail account's IMAP host is not smtp4dev"
+  grep -Fq 'smtp4dev 1025 none' src/scripts/seed-platform.sh ||
+    fail "the seeded Mail account's SMTP host is not smtp4dev"
+fi
 
 echo "      - finding the apps that can send mail"
 # The words a mail client is configured with. A hit that is not a sender is
 # listed below rather than dropped, so a new hit fails loudly instead of hiding.
+# A reserved hostname in the sign-up list is one such hit: `smtp4dev` is an
+# address the portal refuses, not a transport any app sends through.
 senders=""
 for app_dir in src/apps/*/; do
   app="$(basename "$app_dir")"
-  if grep -rIq --exclude-dir=node_modules --exclude-dir=dist \
+  mail_hits="$(grep -rIn --exclude-dir=node_modules --exclude-dir=dist \
     --include='*.sh' --include='*.js' --include='*.mjs' --include='*.yaml' --include='*.yml' \
     --include='*.ini' --include='*.template' --include='*.json' \
-    -iE 'smtp|mailer|nodemailer|sendmail|mail_host|mail_url' "$app_dir" 2>/dev/null; then
+    -iE 'smtp|mailer|nodemailer|sendmail|mail_host|mail_url' "$app_dir" 2>/dev/null |
+    grep -vE "^[^:]+:[0-9]+:[[:space:]]*'smtp4dev',?\$" || true)"
+  if [ -n "$mail_hits" ]; then
     senders="$senders $app"
   fi
 done
 # The inbox itself carries these words; it receives mail, it does not send it.
-senders="$(printf '%s\n' $senders | grep -vx 'mailpit' | sort -u | tr '\n' ' ' || true)"
+senders="$(printf '%s\n' $senders | grep -vx 'smtp4dev' | sort -u | tr '\n' ' ' || true)"
 [ -n "${senders// /}" ] || fail "no mail sender found: the scan is broken"
 
-# One block of the mailpit policy admits one sender's egress on the SMTP port.
-# The policy's own labels name mailpit, and the allowance's `to` names mailpit
+# One block of the smtp4dev policy admits one sender's egress on the SMTP port.
+# The policy's own labels name smtp4dev, and the allowance's `to` names smtp4dev
 # again; only the top-level podSelector names the app that is being admitted.
 policy_selectors() {
   awk -v RS='---' '/policyTypes/ && /Egress/ && /port: 1025/' "$POLICY" |
@@ -76,13 +88,13 @@ allows_sender() { # <app>
 
 echo "      - checking every sender is admitted by the dev inbox"
 for app in $senders; do
-  allows_sender "$app" || fail "mailpit's policy must admit $app, which sends mail"
+  allows_sender "$app" || fail "smtp4dev's policy must admit $app, which sends mail"
 done
 if [ "$(policy_selectors | wc -l)" -ne "$(policy_targets | wc -l)" ]; then
   fail "every allowance must name the mail server it sends to"
 fi
 for target in $(policy_targets); do
-  [ "$target" = "mailpit" ] || fail "an allowance sends mail to $target, not mailpit"
+  [ "$target" = "smtp4dev" ] || fail "an allowance sends mail to $target, not smtp4dev"
 done
 
 echo "      - checking no admitted sender is one that never sends"
@@ -90,8 +102,8 @@ admitted="$(policy_selectors)"
 for app in $admitted; do
   case " $senders " in
     *" $app "*) ;;
-    *) fail "mailpit admits $app, which configures no mail transport" ;;
+    *) fail "smtp4dev admits $app, which configures no mail transport" ;;
   esac
 done
 
-echo "    - development mail can only reach mailpit"
+echo "    - development mail can only reach smtp4dev"

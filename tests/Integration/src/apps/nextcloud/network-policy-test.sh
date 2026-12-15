@@ -75,9 +75,9 @@ fi
 
 echo "      - checking the mail edge lives beside the mail server"
 # One allowance per sender, owned by the app that is not deployed everywhere.
-grep -Fq 'mailpit-allow-nextcloud-smtp-egress' src/apps/mailpit/k8s/network-policy.yaml ||
-  fail "mailpit's policy must admit the drive's mail"
-grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/mailpit/k8s/network-policy.yaml ||
+grep -Fq 'smtp4dev-allow-nextcloud-mail-egress' src/apps/smtp4dev/k8s/network-policy.yaml ||
+  fail "smtp4dev's policy must admit the drive's mail"
+grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/smtp4dev/k8s/network-policy.yaml ||
   fail "the allowance must select the sender"
 
 echo "    - nextcloud network policy is valid"

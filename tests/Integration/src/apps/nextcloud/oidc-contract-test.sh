@@ -36,7 +36,7 @@ grep -Fq 'allow_multiple_user_backends --type=string --value=0' "$SEED" ||
   fail "the local password form must be switched off"
 apps_loop="$(grep -E '^for app in .*"?\$THEME_APP"?.*; do$' "$SEED")" ||
   fail "the seed enables the apps it carries in one loop"
-for app in user_oidc calendar contacts; do
+for app in user_oidc calendar contacts mail; do
   grep -qw -- "$app" <<<"$apps_loop" ||
     fail "$app must be enabled beside the theme"
 done
@@ -44,7 +44,7 @@ done
 echo "      - checking the backend is in the image, not fetched at run time"
 docker_loop="$(grep -E '^[[:space:]]*for app in .*user_oidc-v[0-9]' src/apps/nextcloud/Dockerfile)" ||
   fail "the apps the release does not ship are unpacked from pinned releases"
-for app in user_oidc calendar contacts eurooffice; do
+for app in user_oidc calendar contacts eurooffice mail; do
   grep -Eq -- "${app}-v[0-9]+\.[0-9]+\.[0-9]+( |;)" <<<"$docker_loop" ||
     fail "$app must be baked in from an exact pinned release (${app}-vX.Y.Z)"
 done

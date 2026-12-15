@@ -60,6 +60,26 @@ if ! grep -Fq 'docker build -f src/apps/seeder/Dockerfile' "$BUILD"; then
   fail "the image must be built from the repository root"
 fi
 
+echo "      - checking the seeder knows where the dev mail server runs"
+grep -Fq 'COPY src/apps/smtp4dev' "$DOCKERFILE" ||
+  fail "the image must carry the smtp4dev module markers the shared rule reads"
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+mkdir -p "$probe/src/scripts" "$probe/src/apps/smtp4dev"
+cp src/scripts/app-applies.sh "$probe/src/scripts/"
+cp src/apps/smtp4dev/ENVIRONMENTS "$probe/src/apps/smtp4dev/"
+available() { # <env>
+  (cd "$probe" && KOSMOS_ENV="$1" bash -c '. src/scripts/app-applies.sh && smtp4dev_available') </dev/null
+}
+if ! available local; then
+  fail "smtp4dev must be available in local inside the seeder layout"
+fi
+for env in staging prod; do
+  if available "$env"; then
+    fail "smtp4dev must not be available in $env inside the seeder layout"
+  fi
+done
+
 echo "      - checking the privilege stays in the namespace and stays small"
 for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do
   if ! grep -Fq "\"$resource\"" "$RBAC"; then

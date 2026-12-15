@@ -213,15 +213,15 @@ render_for local "$local_realm" || fail "the realm does not render for local"
 render_for staging "$staging_realm" || fail "the realm does not render for staging"
 render_for prod "$prod_realm" || fail "the realm does not render for prod"
 
-# Dev has a mail transport (Mailpit), so the reset link is offered and points at it.
+# Dev has a mail transport (smtp4dev), so the reset link is offered and points at it.
 if [ "$(jq -r '.resetPasswordAllowed' "$local_realm")" != "true" ]; then
   fail "the local cluster must offer the password reset: it has a transport"
 fi
-if [ "$(jq -r '.smtpServer.host' "$local_realm")" != "mailpit" ]; then
-  fail "the local realm must send through mailpit"
+if [ "$(jq -r '.smtpServer.host' "$local_realm")" != "smtp4dev" ]; then
+  fail "the local realm must send through smtp4dev"
 fi
 if [ "$(jq -r '.smtpServer.port' "$local_realm")" != "1025" ]; then
-  fail "the local realm must send through the mailpit SMTP port"
+  fail "the local realm must send through the smtp4dev SMTP port"
 fi
 # Dev passwords are the account's own username, so no policy may apply.
 if [ "$(jq -r 'has("passwordPolicy")' "$local_realm")" != "false" ]; then
@@ -263,10 +263,10 @@ if [ "$(jq -r '.users[0].credentials[0].value' "$prod_realm")" != "realm-secret"
   fail "outside local the realm must take the passwords from the environment"
 fi
 
-# Staging is not a development cluster: Mailpit runs on a developer's machine, so
+# Staging is not a development cluster: smtp4dev runs on a developer's machine, so
 # a reset link there would send mail into an inbox nobody expects to hold it.
 if [ "$(jq -r '.resetPasswordAllowed' "$staging_realm")" != "false" ]; then
-  fail "staging must not offer a reset link: Mailpit runs on a developer's machine"
+  fail "staging must not offer a reset link: smtp4dev runs on a developer's machine"
 fi
 if [ "$(jq -r '.smtpServer | length' "$staging_realm")" != "0" ]; then
   fail "staging must carry no mail transport"

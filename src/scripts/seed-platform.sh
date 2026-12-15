@@ -59,6 +59,18 @@ forge_login() {
 }
 
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
+# The issuer's host sits under the platform domain (auth.kosmos.local and
+# login.kosmos.local both serve kosmos.local): take its last two labels.
+issuer_host="${KOSMOS_ISSUER#*://}"
+issuer_host="${issuer_host%%/*}"
+issuer_host="${issuer_host%%:*}"
+IFS='.' read -ra issuer_labels <<<"${issuer_host}"
+issuer_label_count="${#issuer_labels[@]}"
+if [ "${issuer_label_count}" -ge 2 ]; then
+    KOSMOS_DOMAIN="${issuer_labels[issuer_label_count - 2]}.${issuer_labels[issuer_label_count - 1]}"
+else
+    KOSMOS_DOMAIN="${issuer_host}"
+fi
 OPS_USER="kosmos-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
 # the username, so the fallback covers a Secret that has not caught up yet.
@@ -1288,7 +1300,7 @@ for workload in sites sites-storage; do
     fi
 done
 
-# --- 14. Nextcloud accounts and their Garage-backed drive --------------------
+# --- 14. Nextcloud accounts, their Garage-backed drive and the dev inbox -----
 #
 # Task 1 let user_oidc provision an account from the token at first sign-in. A
 # mount, though, belongs to an existing account. The reconcile pass pre-creates
@@ -1302,6 +1314,44 @@ echo "==> Nextcloud accounts and drive mounts"
 nextcloud_occ() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
+}
+
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
+
+# Gives a member the Mail app account that reads the development inbox. The
+# issued Kosmos address is the login, never the recovery address. smtp4dev
+# accepts any credentials and serves one mailbox.
+nextcloud_ensure_mail_account() { # <uid> <address>
+    local uid="$1" address="$2" out
+    [ -n "${address}" ] || return 0
+    if out="$(nextcloud_occ mail:account:create-imap "${uid}" "Kosmos" "${address}" \
+        smtp4dev 1143 none "${address}" kosmos \
+        smtp4dev 1025 none "${address}" kosmos 2>&1)"; then
+        echo "    mail    ${uid} -> ${address}"
+        return 0
+    fi
+    case "${out}" in
+        *"already has an account"*) return 0 ;;
+        *)
+            echo "WARN: Nextcloud could not configure mail for ${uid}: ${out}" >&2
+            return 1
+            ;;
+    esac
+}
+
+# One query instead of an occ call per member on every minute's pass. The Mail
+# app's table is read through Nextcloud's own connection, so the prefix follows
+# the instance rather than assuming `oc_`.
+nextcloud_mail_account_users() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r '
+require "/var/www/html/lib/base.php";
+$prefix = \OC::$server->get(\OCP\IConfig::class)->getSystemValueString("dbtableprefix", "oc_");
+$db = \OC::$server->get(\OCP\IDBConnection::class);
+foreach ($db->executeQuery("SELECT DISTINCT user_id FROM {$prefix}mail_accounts")->fetchAll() as $row) {
+    echo $row["user_id"], "\n";
+}'
 }
 
 # Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
@@ -1560,6 +1610,12 @@ else
         ! jq -e 'type == "array"' <<<"${NEXTCLOUD_MOUNTS}" >/dev/null 2>&1; then
         echo "WARN: could not read Nextcloud's external mounts; will retry next run" >&2
     else
+        smtp4dev_runs=no
+        nextcloud_mail_users=""
+        if smtp4dev_available; then
+            smtp4dev_runs=yes
+            nextcloud_mail_users="$(nextcloud_mail_account_users 2>/dev/null || true)"
+        fi
         nextcloud_clear_mount_temps
         while IFS=$'\t' read -r nc_user nc_email nc_display; do
             [ -n "${nc_user}" ] || continue
@@ -1616,6 +1672,16 @@ else
                 fi
             fi
             echo "    drive   ${nc_user} -> ${bucket}"
+            nc_address="${nc_user}"
+            case "${nc_user}" in
+                *@*) ;;
+                *) nc_address="${nc_user}@${KOSMOS_DOMAIN}" ;;
+            esac
+            if [ "${smtp4dev_runs}" = yes ] &&
+                ! grep -Fxq "${nc_user}" <<<"${nextcloud_mail_users}" &&
+                ! nextcloud_ensure_mail_account "${nc_user}" "${nc_address}"; then
+                echo "WARN: Nextcloud mail account for ${nc_user} will retry next run" >&2
+            fi
         done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" "))] | @tsv' <<<"${users_json}")
     fi
 fi

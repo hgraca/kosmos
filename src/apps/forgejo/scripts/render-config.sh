@@ -59,7 +59,7 @@ fi
 
 # No transport where no mail server runs, so
 # a pod's message cannot reach a real inbox.
-if mailpit_available; then
+if smtp4dev_available; then
     if [ ! -f "$MAILER" ]; then
         echo "Missing mail transport: $MAILER" >&2
         exit 1

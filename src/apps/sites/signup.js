@@ -19,7 +19,7 @@ const RESERVED_HOSTS = new Set([
   's3',
   'traefik',
   'traefik-fallback',
-  'mailpit',
+  'smtp4dev',
   'signup',
   'login',
   'logout',

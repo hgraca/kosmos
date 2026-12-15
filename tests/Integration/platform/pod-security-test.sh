@@ -71,9 +71,9 @@ done
 
 echo "      - checking every pulled image names a digest"
 # A tag can be repointed without a commit; a digest cannot. The images built on
-# this machine are pulled with `Never`, so a digest would name nothing a registry
-# could resolve.
-pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^kosmos-(sites|seeder):local$' | sort -u)"
+# this machine keep their tag instead: sites/seeder are pulled with `Never`,
+# smtp4dev with `IfNotPresent`, and a digest would name nothing a registry has.
+pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^kosmos-(sites|seeder):local$|^(docker\.io/library/)?kosmos-smtp4dev:[0-9]+\.[0-9]+\.[0-9]+$' | sort -u)"
 [ -n "$pulled" ] || fail "expected third-party images under src/apps/*/k8s/"
 while IFS= read -r ref; do
   case "$ref" in

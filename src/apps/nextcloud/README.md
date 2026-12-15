@@ -106,7 +106,7 @@ release this image carries, has no per-app `httpclient.allowlocal` (it is on
 no SSO at all.
 
 What bounds it is the pod's egress policy, not the flag: PostgreSQL, Valkey,
-Mailpit, the office document server, DNS and Traefik — nothing else. A
+smtp4dev, the office document server, DNS and Traefik — nothing else. A
 user-supplied URL therefore cannot
 reach the cloud metadata address or another pod; kube-router drops it before
 Nextcloud's client sees an answer. What it _can_ reach is the public hostnames
@@ -229,11 +229,22 @@ subject to Garage's last-writer-wins semantics.
 
 ## Mail
 
-Share notices go to Mailpit where one runs: `scripts/set-secrets.sh` writes
-`smtp-host=mailpit` in an environment the mailpit app's `ENVIRONMENTS` names, and
-an empty host elsewhere, which is what makes the image's `smtp.config.php` write
-no transport at all. Development never delivers mail; a shared instance has no
-mail server yet (see the roadmap).
+The Mail app (`mail` v5.13.7) is baked into the image like the other apps the
+release does not ship and enabled by `scripts/seed.sh`. Its server is the
+development inbox: share notices go to smtp4dev where one runs —
+`scripts/set-secrets.sh` writes `smtp-host=smtp4dev` in an environment the
+smtp4dev app's `ENVIRONMENTS` names, and an empty host elsewhere, which is what
+makes the image's `smtp.config.php` write no transport at all. Development never
+delivers mail; a shared instance has no mail server yet (see the roadmap).
+
+Where smtp4dev runs, the seeder (`src/scripts/seed-platform.sh` §14) gives every
+member a Mail account backed by smtp4dev's IMAP (`smtp4dev:1143`, no TLS) and
+SMTP (`smtp4dev:1025`, no TLS). The dev inbox accepts any credentials and serves
+one shared mailbox, which is what a development catch-all is for.
+
+The dashboard's system layout is pinned to `calendar,mail`: Upcoming events on
+the left, Important mail on the right, in two columns. A member who reorders
+their own dashboard keeps that choice; the default is the platform's.
 
 ## Credentials
 

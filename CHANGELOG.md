@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+### The dev inbox becomes smtp4dev and Nextcloud Mail reads it
+
+- Mailpit is replaced by smtp4dev for the local development inbox: SMTP on `1025`, IMAP on `1143` (admitted to Nextcloud only) and the web UI at `smtp4dev.kosmos.local` on `8080`, still local-only, in-memory and unable to relay. Keycloak, Forgejo and Nextcloud transports point at `smtp4dev`; the network-policy allowances and the mail-routing contract moved with them.
+- smtp4dev ships no theme hook, so a thin derived image adds the design-system token sheet, an Element Plus variable mapping and the shared `kosmos-theme` cookie reader to its static UI; the reader is shared by Nextcloud and smtp4dev from `src/design-system/js/kosmos-theme-cookie.js` at image build (Keycloak keeps its inline reader).
+- Nextcloud carries the pinned Mail app 5.13.7 and enables it in the seed. The dashboard's system layout is pinned to `calendar,mail` — Upcoming events on the left and Important mail on the right in two columns. The seeder reads existing mail accounts in one query and creates each member's account against smtp4dev's IMAP and SMTP, addressed by the Kosmos-issued address rather than the recovery address.
+
 ### The header names the app you are on beside its menu trigger
 
 - The signed-in menu trigger draws a 3x3 grid of dots instead of the hamburger and carries the current page's app (Account on `/account`, Storage on `/storage`) with its icon and label inside the same button, matching the Nextcloud app bar; the label is hidden on pages outside the menu's apps and whenever the browser is signed out.
@@ -131,7 +137,7 @@
 
 ### Mailpit keeps its own look
 
-- The pinned `axllent/mailpit:v1.33.1` embeds its UI in the binary and offers no theme, stylesheet or logo override — `--label` is the only branding flag. A custom image and a rewriting proxy were considered and rejected for a developer-only surface; the decision and its reasoning are in `src/apps/mailpit/README.md`, and the manifest test keeps the label asserted.
+- The pinned `axllent/mailpit:v1.33.1` embeds its UI in the binary and offers no theme, stylesheet or logo override — `--label` is the only branding flag. A custom image and a rewriting proxy were considered and rejected for a developer-only surface; the decision and its reasoning are in `src/apps/smtp4dev/README.md`; that decision was reversed on 2026-12-16 when smtp4dev replaced Mailpit, whose static UI can carry the tokens.
 
 ### The CMS preview reads like the site
 

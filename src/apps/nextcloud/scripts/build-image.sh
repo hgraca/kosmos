@@ -22,6 +22,8 @@ node "${APP_DIR}/tools/rgb-vars.mjs" \
     "${APP_DIR}/kosmos_theme/css/kosmos-tokens.css" \
     "${APP_DIR}/kosmos_theme/css/kosmos-rgb.css" \
     "${APP_DIR}/kosmos_theme/css/kosmos.css"
+mkdir -p "${APP_DIR}/kosmos_theme/js"
+cp src/design-system/js/kosmos-theme-cookie.js "${APP_DIR}/kosmos_theme/js/kosmos-theme.js"
 
 mkdir -p "$BUILD_DIR"
 # `make up` builds images before it applies anything, and the certificates are

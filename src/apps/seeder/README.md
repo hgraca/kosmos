@@ -76,7 +76,7 @@ true`, and no captcha stands in front of the form. The sign-up route itself _is_
 throttled — the portal answers `429` after five requests a minute from one client
 (`SIGNUP_LIMIT`, `src/apps/sites/ratelimit.js`), which bounds both the disk and the
 realm. Keycloak does have a transport in development — the realm points at
-Mailpit, which is what makes the password-reset link work there — but Mailpit runs
+smtp4dev, which is what makes the password-reset link work there — but smtp4dev runs
 only on a developer's own machine, so no shared environment can send anything yet.
 Before any deployment that is not a development cluster, verification and a captcha
 are still owed.
