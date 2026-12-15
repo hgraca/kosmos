@@ -85,12 +85,12 @@ components:
     rounded: "{rounded.md}"
     padding: "0.625rem 1.25rem"
   chip-segment:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.surface-raised}"
     textColor: "{colors.foreground-muted}"
     rounded: "{rounded.sm}"
-    padding: "0.25rem 0.5rem"
+    padding: "0.375rem"
   chip-segment-selected:
-    backgroundColor: "{colors.surface-raised}"
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.foreground}"
   card:
     backgroundColor: "{colors.background}"
@@ -126,7 +126,7 @@ so the offering looks built rather than promised.
 - One action blue, used rarely and consistently.
 - Depth from surface tone first, a soft shadow second.
 - Type does the hierarchy work: one sans, one mono for data.
-- Every variant (Nord, Slate, Zinc, and the two originals) shares the structure and changes only the token values.
+- Every variant shares the structure and changes only the token values.
 
 ## Colors
 
@@ -138,8 +138,8 @@ blue for action and a frost teal for emphasis inside product surfaces.
 - **Nordic Blue** (`{colors.primary}`): every primary action, the active step
   number, the emphasised column in the comparison table, and links that act.
   Muted deliberately — it reads as institutional paint, not as a brand shout.
-- **Nordic Blue Wash** (`{colors.primary-muted}`): the selected segment in the
-  variant picker and other quiet "this one is chosen" fills.
+- **Nordic Blue Wash** (`{colors.primary-muted}`): other quiet "this one is
+  chosen" fills.
 
 ### Secondary
 
@@ -152,8 +152,8 @@ blue for action and a frost teal for emphasis inside product surfaces.
 - **Cool Paper** (`{colors.background}`): the page itself.
 - **Band** (`{colors.surface}`): alternating section bands, and any card that is
   deliberately quieter than its neighbours.
-- **Raised** (`{colors.surface-raised}`): cards, the selected chip, and the
-  window chrome of a product mock.
+- **Raised** (`{colors.surface-raised}`): cards, the theme chip and its panel,
+  and the window chrome of a product mock.
 - **Ink** (`{colors.foreground}`): body text and headings.
 - **Muted Ink** (`{colors.foreground-muted}`): secondary text, labels, captions,
   and every status line that is not the primary message.
@@ -184,8 +184,7 @@ state are always written as words; colour only reinforces what the text says.
 
 **Character:** A neutral grotesque that stays legible at 10px inside a product
 mock and holds its shape at 68px in the hero. The mono is reserved for measurement
-and machine text — commit shas, section labels, the variant picker — never as
-decoration.
+and machine text — commit shas, section labels — never as decoration.
 
 ### Hierarchy
 
@@ -219,7 +218,7 @@ a single hairline marks the boundary where a band ends.
 Content sections run full width for the visual blocks (the product grid, the
 comparison table) and split 4/8 at large sizes where a heading column beside its
 content leaves less dead horizontal space. The sticky bar holds the wordmark and
-the variant picker on the left, navigation on the right; it is sticky only above
+the theme chip on the left, navigation on the right; it is sticky only above
 640px, because on a phone it would eat a fifth of the viewport.
 
 Density is deliberate: cards are 20px padded, grids run to four columns on wide
@@ -267,12 +266,13 @@ rectangular and steady; no pills for containers, no blobs.
 
 ### Chips
 
-- **Style:** the variant picker is a single segmented rail — one border around the
-  group, dividers between segments — rather than a row of loose tags. Segments are
-  mono, uppercase, 10.4px, tracked 0.1em.
-- **State:** the pressed segment takes the Raised background, ink text and a small
-  shadow; the others stay muted. State is announced with `aria-pressed`, not colour
-  alone.
+- **Style:** the theme picker is a chip — a hairline ring on the Raised surface —
+  carrying the active variant's swatch and the active mode's icon, with no visible
+  text. It opens a Raised panel of seven swatch buttons and three icon buttons;
+  each choice's name lives in `aria-label` and `title`.
+- **State:** a pressed choice takes the Band background, ink and the Rule border
+  inside the Raised panel; the others stay muted. State is announced with
+  `aria-pressed`, not colour or shape alone.
 
 ### Cards / Containers
 
