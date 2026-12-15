@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15
+
+### The edge filters by source IP in three layers
+
+- Three Traefik middlewares are attached at the `websecure` entrypoint, so every host — including the identity provider and the dashboard — is filtered by default and a route added later is covered the day it is added. They write no response header, which is why the entrypoint rule that keeps `security-headers` per host still holds (test 9 now forbids only a headers middleware there and asserts the chain's order).
+- **Blocklist** (`security-blocklist`, `denyip` plugin): a curated deny list edited in `src/apps/traefik/k8s/security-middlewares.yaml`, seeded from FireHOL's attack-source list; no network dependency.
+- **Reputation** (`security-reputation`, `threatdb` plugin): downloads FireHOL level1 every six hours, checks cached sets from memory, rejects truncated downloads (`minEntries`), keeps the last good copy and fails open; private addresses and all four cluster ranges are excluded so internal traffic is never blocked.
+- **CrowdSec** (`security-crowdsec`, bouncer plugin in `stream` mode): new `src/apps/crowdsec` app — the official chart (`crowdsec-0.24.3`, image pinned to `v1.8.2@sha256`) runs the LAPI and a log-reading agent over containerd's container logs with the `crowdsecurity/traefik` collection. Traefik now emits JSON access logs with headers dropped except `User-Agent`. The agent reads the node's `/var/log` through a read-only PV/PVC because PodSecurity `baseline` rejects a `hostPath` volume in a pod spec.
+- One `BOUNCER_KEY_traefik` lives in `crowdsec-bouncer-key` (kube-system, mounted into Traefik) and `crowdsec-keys` (kosmos, registered by the LAPI); `src/apps/traefik/scripts/set-secrets.sh` mints and keeps it and `.wait-traefik` runs that before the chart, or a fresh cluster has nothing to mount. `CROWDSEC_BOUNCER_KEY` in `.env` overrides it; its placeholder is the same "generate and keep" signal as Euro-Office's JWT.
+- AppSec/WAF stays off (deferred), and the agent's metrics port stays closed until SigNoz scrapes it. In local the client address is the k3d proxy and trusted, so a browser cannot prove a ban; a `# requires-cluster` runtime test asserts the wiring instead — traffic still serves, the middlewares exist, the logs are JSON, and the bouncer streams from the LAPI while the agent tails Traefik's log.
+
 ## 2026-12-14
 
 ### The pull request gate runs what needs no cluster
