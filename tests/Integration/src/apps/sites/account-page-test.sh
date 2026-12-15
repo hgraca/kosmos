@@ -54,14 +54,34 @@ fi
 echo "      - checking the hostname rule is shared, not copied"
 # A page that re-inlines the rule is how the two drifted apart before.
 DONE="src/apps/sites/platform/src/pages/signup/done.astro"
-for page in "$PAGE" "$DONE"; do
-  if ! grep -Fq "lib/hostname.mjs" "$page"; then
-    fail "$(basename "$page") must take the hostname rule from lib/hostname.mjs"
-  fi
-  if grep -Fq '[^a-z0-9]+' "$page"; then
-    fail "$(basename "$page") carries its own copy of the hostname rule"
+if ! grep -Fq "lib/hostname.mjs" "$DONE"; then
+  fail "done.astro must take the hostname rule from lib/hostname.mjs"
+fi
+if grep -Fq '[^a-z0-9]+' "$DONE"; then
+  fail "done.astro carries its own copy of the hostname rule"
+fi
+
+echo "      - checking the account page no longer repeats the header's app links"
+# The signed-in menu is where a member reaches their site, git and storage: the
+# page holds the account's own details and nothing the menu already offers.
+for row in 'Your site' 'Your git' 'Your editor' 'Your storage'; do
+  if grep -Fq "$row" "$PAGE"; then
+    fail "the account page must not repeat the menu's $row link"
   fi
 done
+for hook in data-site data-git data-admin; do
+  if grep -Fq "$hook" "$PAGE"; then
+    fail "the account page must not keep the $hook hook"
+  fi
+done
+
+echo "      - checking the recovery address heading says what it changes"
+if ! grep -Fq 'Change your recovery address' "$PAGE"; then
+  fail "the recovery form's heading must say it changes the recovery address"
+fi
+if grep -Fq '>Change it<' "$PAGE"; then
+  fail "the recovery heading must not stay the generic Change it"
+fi
 
 echo "      - checking the page can change the recovery address"
 if ! grep -Fq 'data-recovery-form' "$PAGE"; then

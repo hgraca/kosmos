@@ -71,6 +71,30 @@ test('the namespace is the account label, and the platform agrees with the seede
   assert.equal(slugFor(undefined), '');
 });
 
+// The portal offers a member's site editor on the slug the session reports: a
+// slug no DNS label accepts would build a host that cannot resolve, so the two
+// rules for "usable label" must agree.
+test('the portal and the pages agree on which slug can name a site host', async () => {
+  const { HOSTNAME_OK } = require('../signup');
+  const { isHostname } = await import('../platform/src/lib/hostname.mjs');
+
+  for (const slug of ['user1', 'aaaa-dddd', '', 'a', 'a'.repeat(63), 'a'.repeat(64), '-x', 'x-', 'a_b']) {
+    assert.equal(HOSTNAME_OK(slug), isHostname(slug), slug);
+  }
+});
+
+// A well-formed label can still be a host a member has no site on: the platform's
+// own hosts, the forge's reserves, and an organisation's `-org` namespace.
+test('the portal offers a site editor only on a personal site host', () => {
+  const { SITE_HOST_OK } = require('../signup');
+
+  assert.equal(SITE_HOST_OK('user1'), true);
+  assert.equal(SITE_HOST_OK('aaaa-dddd'), true);
+  for (const host of ['', 'a', '-x', 'a_b', 'a'.repeat(64), 'git', 'admin', 'kosmos', 'alice-org']) {
+    assert.equal(SITE_HOST_OK(host), false, host);
+  }
+});
+
 // The seeder decides which bucket a person's storage lives under, so its copy of
 // the rule is the one that must agree with the portal's. It is read out of the
 // script and run, rather than restated: a test that retyped the sed expression

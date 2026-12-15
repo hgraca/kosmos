@@ -60,6 +60,12 @@ function HOSTNAME_OK(host) {
   return /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(host);
 }
 
+// The full rule for a personal site's host: a usable label that is neither a
+// reserved platform host nor an organisation's `-org` namespace.
+function SITE_HOST_OK(host) {
+  return HOSTNAME_OK(host) && !RESERVED_HOSTS.has(host) && !host.endsWith('-org');
+}
+
 // The addresses this name may have, in order: `first.last`, then the middle
 // initials from the right, then the whole thing numbered. One name is enough.
 function* addresses(name) {
@@ -101,7 +107,7 @@ function suggestEmail(name, domain, held) {
   for (const local of addresses(name)) {
     const candidate = Array.isArray(local) ? local.join('.') : local;
     const host = slug(candidate);
-    if (!HOSTNAME_OK(host) || RESERVED_HOSTS.has(host) || host.endsWith('-org')) continue;
+    if (!SITE_HOST_OK(host)) continue;
     if (held.orgs.has(host)) continue;
     const email = `${candidate}@${domain}`;
     if (!held.emails.has(email)) return { email };
@@ -147,7 +153,7 @@ function validateSignup(input, domain, taken = new Set()) {
   if (addressDomain !== domain) return { error: 'email' };
 
   const host = slug(local);
-  if (!HOSTNAME_OK(host) || RESERVED_HOSTS.has(host) || host.endsWith('-org')) {
+  if (!SITE_HOST_OK(host)) {
     return { error: 'email' };
   }
   if (taken.has(host)) return { error: 'taken' };
@@ -304,5 +310,6 @@ module.exports = {
   seal,
   RESERVED_HOSTS,
   HOSTNAME_OK,
+  SITE_HOST_OK,
   PASSWORD_MIN,
 };
