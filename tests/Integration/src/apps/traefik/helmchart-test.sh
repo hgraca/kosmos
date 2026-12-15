@@ -69,7 +69,7 @@ fi
 if ! grep -Fq 'redirectScheme' "$REDIRECT" || ! grep -Fq 'entryPoints:' "$REDIRECT"; then
   fail "the redirect must be a middleware on the web entrypoint"
 fi
-if grep -Fq 'redirections.entrypoint.to' "$file_content"; then
+if grep -Fq 'redirections.entrypoint.to' <<<"$file_content"; then
   fail "the entrypoint redirect builds a Location with the internal port; use the middleware instead"
 fi
 API_SERVICE="src/apps/traefik/k8s/api-service.yaml"
@@ -119,6 +119,17 @@ if grep -Fq '$' <<<"$file_content"; then
   fail "helmchart*.yaml files are applied as-is; a \$ variable would reach the API server literally"
 fi
 
+# ─── Test 5b: the Traefik plugins are declared and pinned ───────────────────
+echo "      - checking the Traefik plugins are declared with pinned versions"
+for pair in 'denyip' 'github.com/kvncrw/denyip'; do
+  if ! grep -Fq "$pair" <<<"$file_content"; then
+    fail "helmchart.yaml must declare the $pair plugin — the blocklist middleware rides it"
+  fi
+done
+if ! grep -A6 'denyip:' <<<"$file_content" | grep -Eq 'version:[[:space:]]*"?v[0-9]+\.[0-9]+\.[0-9]+'; then
+  fail "the denyip plugin must pin a version — a floating plugin changes what runs on restart"
+fi
+
 # ─── Test 6: the cluster starts without the bundled chart ───────────────────
 echo "      - checking the cluster is created with traefik disabled"
 if ! grep -Fq -- '--disable=traefik@server:0' "$MAKEFILE_PATH"; then
@@ -144,14 +155,27 @@ if grep -rq --include="*.yaml" --include="*.yml" 'traefik.containo.us' src/apps/
   fail "Traefik 3 dropped the traefik.containo.us group — migrate to traefik.io/v1alpha1"
 fi
 
-# ─── Test 9: the security headers are per route, not per entrypoint ────────
+# ─── Test 9: headers stay per host; only IP filters ride the entrypoint ──────
 # `auth.kosmos.local` already sends a year-long HSTS, `no-referrer` and a real
-# CSP. An entrypoint middleware would replace all three and leave the identity
-# provider weaker than it found it, so the headers are attached per host instead.
-echo "      - checking no entrypoint middleware replaces the provider's headers"
+# CSP. A headers middleware at the entrypoint would replace all three and leave
+# the identity provider weaker than it found it, so the headers are attached per
+# host instead. IP-filter middlewares write no header, so they may ride the
+# `websecure` entrypoint and cover every host — existing and future.
+echo "      - checking the websecure entrypoint carries no headers middleware"
+websecure="$file_content"
 if grep -Eq 'websecure:' <<<"$(sed -n '/^    ports:/,/^    [a-z]/p' <<<"$file_content")"; then
-  fail "the websecure entrypoint must carry no middleware: it would override auth.kosmos.local's own headers"
+  websecure="$(sed -n '/^    ports:/,/^    [a-z]/p' <<<"$file_content")"
+else
+  fail "the websecure entrypoint must carry the IP-filter middlewares so every host is covered"
 fi
+if grep -Eq '^[[:space:]]*-[[:space:]]*[^#]*security-headers' <<<"$websecure"; then
+  fail "security-headers must stay per host: at websecure it would override auth.kosmos.local's own headers"
+fi
+for mw in kosmos-security-blocklist@kubernetescrd; do
+  if ! grep -Fq -- "$mw" <<<"$websecure"; then
+    fail "the websecure entrypoint must carry $mw so every host is filtered by default"
+  fi
+done
 MIDDLEWARE="src/apps/traefik/k8s/middleware.yaml"
 if [ ! -f "$MIDDLEWARE" ]; then
   fail "Missing $MIDDLEWARE"

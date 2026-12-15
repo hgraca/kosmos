@@ -1,0 +1,35 @@
+# Edge security middlewares, attached at the `websecure` entrypoint from
+# `helmchart.yaml` so every host — including the identity provider and the
+# dashboard — is covered without touching each route.
+#
+# Unlike `security-headers`, none of these writes a response header, so the
+# reason that kept the headers off the entrypoint does not apply: the identity
+# provider's own headers stay exactly as it sent them.
+#
+# This one is the static, curated deny list: entries are edited here and apply
+# on the next `make apply APP=traefik`. It has no network dependency. Public
+# threat feeds are `security-reputation`'s job, behaviour-driven bans are
+# `security-crowdsec`'s.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-blocklist
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/part-of: kosmos
+spec:
+  # Traefik has no built-in deny list (only `ipAllowList`), so the curated list
+  # rides the `denyip` plugin — one `ipDenyList` of addresses or CIDRs.
+  plugin:
+    denyip:
+      ipDenyList:
+        # Seeded 2026-12-15 from FireHOL's level1 netset (attack sources):
+        # https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
+        # Never add a cluster range — KOSMOS_*_CIDR — here.
+        - 1.10.16.0/20
+        - 2.56.192.0/22
+        - 5.42.92.0/24
+        - 5.188.236.0/23
+        - 5.231.63.0/24
+        - 14.102.240.0/20
