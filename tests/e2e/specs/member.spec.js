@@ -28,18 +28,18 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // All of this is rendered by the browser from the server's session, so nothing
   // below the header is covered by a contract test.
   await openAccountMenu(page);
-  await expect(page.getByRole('link', { name: 'Account' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Git' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Cloud' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Storage' })).toBeVisible();
-  await page.getByRole('link', { name: 'Account' }).click();
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Git', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   // The menu marks the page a person is on, and the external apps open in a tab.
   await openAccountMenu(page);
-  await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', { name: 'Storage' })).not.toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', { name: 'Git' })).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('link', { name: 'Cloud' })).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Storage', exact: true })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Git', exact: true })).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toHaveAttribute('target', '_blank');
   const menu = page.locator('[data-account-menu]');
   const toggle = page.getByRole('button', { name: 'Account and apps' });
   await page.keyboard.press('Escape');
@@ -51,7 +51,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(menu).toBeHidden();
   // Following an in-portal link closes it, so going back does not raise it again.
   await openAccountMenu(page);
-  await page.getByRole('link', { name: 'Storage' }).click();
+  await page.getByRole('link', { name: 'Storage', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/storage$/);
   await page.goBack();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
@@ -168,11 +168,11 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
 
   await signInAtPortal(page, member);
   await openAccountMenu(page);
-  await page.getByRole('link', { name: 'Storage' }).click();
+  await page.getByRole('link', { name: 'Storage', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/storage$/);
   await openAccountMenu(page);
-  await expect(page.getByRole('link', { name: 'Storage' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('link', { name: 'Account' })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Storage', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).not.toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-account-menu]')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Account and apps' })).toHaveAttribute(
