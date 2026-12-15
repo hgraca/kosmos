@@ -33,3 +33,36 @@ spec:
         - 5.188.236.0/23
         - 5.231.63.0/24
         - 14.102.240.0/20
+---
+# CrowdSec's enforcement point: bans from the community blocklist and from the
+# scenarios the agent runs over Traefik's access logs are enforced here. Stream
+# mode keeps a local cache refreshed from the LAPI, so the request path never
+# calls it. Every internal range is trusted: the edge sees the k3d proxy's
+# address and a banned pod address could take the platform down.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-crowdsec
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/part-of: kosmos
+spec:
+  plugin:
+    bouncer:
+      enabled: true
+      crowdsecMode: stream
+      # Fail open: the plugin's default (0) marks the stream unhealthy on the
+      # first failed refresh and 403s every client; -1 never does.
+      updateMaxFailure: -1
+      # Do not hold Traefik's config load on the initial stream fetch.
+      streamStartupBlock: false
+      crowdsecLapiScheme: http
+      crowdsecLapiHost: crowdsec-service.kosmos.svc.cluster.local:8080
+      crowdsecLapiPath: /
+      crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik
+      clientTrustedIPs:
+        - ${KOSMOS_CLUSTER_CIDR}
+        - ${KOSMOS_SERVICE_CIDR}
+        - ${KOSMOS_NODE_CIDR}
+        - ${KOSMOS_EDGE_CIDR}

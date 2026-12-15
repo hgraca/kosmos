@@ -47,7 +47,7 @@ refuse_template_file() { # <file>
     if [ "$status" -eq 1 ]; then
         return 0
     fi
-    offenders="$(cut -d= -f1 <<<"$matches" | grep -vx 'EURO_OFFICE_JWT_SECRET' | sort || true)"
+    offenders="$(cut -d= -f1 <<<"$matches" | grep -vxE 'EURO_OFFICE_JWT_SECRET|CROWDSEC_BOUNCER_KEY' | sort || true)"
     if [ -z "$offenders" ]; then
         return 0
     fi

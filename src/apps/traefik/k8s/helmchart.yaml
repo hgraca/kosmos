@@ -45,6 +45,26 @@ spec:
         denyip:
           moduleName: github.com/kvncrw/denyip
           version: v1.3.0
+        bouncer:
+          moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+          version: v1.8.4
+    # The LAPI is the one thing the bouncer needs a credential for: the same
+    # key sits in crowdsec-bouncer-key and is mounted read-only here.
+    volumes:
+      - name: crowdsec-bouncer-key
+        mountPath: /etc/traefik/crowdsec
+        type: secret
+    # CrowdSec parses the access logs; json keeps the fields the traefik parser
+    # reads, and only User-Agent survives the header filter — cookies and
+    # Authorization must never reach the log.
+    accessLog:
+      enabled: true
+      format: json
+      fields:
+        headers:
+          defaultMode: drop
+          names:
+            User-Agent: keep
     ports:
       # Nothing routes on plain HTTP: port 80 exists only to answer the request
       # with a redirect to https.
@@ -58,6 +78,7 @@ spec:
         http:
           middlewares:
             - kosmos-security-blocklist@kubernetescrd
+            - kosmos-security-crowdsec@kubernetescrd
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which

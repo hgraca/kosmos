@@ -1,0 +1,36 @@
+# The agent reads the node's container logs. PodSecurity `baseline` forbids a
+# hostPath volume in a pod spec, so the node's /var/log arrives as a read-only
+# bind through the platform's PV/PVC pattern — the same way every other app's
+# data mounts. Read-only in the pod: the agent parses what the kubelet wrote.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: crowdsec-agent-logs-pv
+  labels:
+    app.kubernetes.io/name: crowdsec
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /var/log
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: crowdsec-agent-logs-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: crowdsec
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

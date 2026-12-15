@@ -33,4 +33,34 @@ for bad in '10.0.0.0/8' '10.42.' '10.43.' '172.16.' '172.31.' '192.168.' '198.18
   fi
 done
 
+echo "      - checking the CrowdSec bouncer rides the stream from the LAPI"
+crowdsec="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-crowdsec/ {print}' "$MIDDLEWARES")"
+[ -n "$crowdsec" ] || fail "security-crowdsec middleware is missing"
+grep -Fq 'namespace: kosmos' <<<"$crowdsec" ||
+  fail "security-crowdsec must live in kosmos, like the other edge middlewares"
+grep -Fq 'crowdsecMode: stream' <<<"$crowdsec" ||
+  fail "stream mode keeps the request path off the LAPI"
+grep -Eq 'updateMaxFailure:[[:space:]]*-1' <<<"$crowdsec" ||
+  fail "updateMaxFailure must be -1: the default (0) fails closed on the first failed refresh"
+grep -Eq 'streamStartupBlock:[[:space:]]*false' <<<"$crowdsec" ||
+  fail "streamStartupBlock must be false: the edge must start while the LAPI is down"
+grep -Fq 'crowdsecLapiScheme: http' <<<"$crowdsec" ||
+  fail "the in-cluster LAPI speaks plain http"
+grep -Fq 'crowdsecLapiHost: crowdsec-service.kosmos.svc.cluster.local:8080' <<<"$crowdsec" ||
+  fail "the bouncer must reach the LAPI Service in kosmos on 8080"
+grep -Fq 'crowdsecLapiPath: /' <<<"$crowdsec" ||
+  fail "the LAPI is served at the root path"
+grep -Fq 'crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik' <<<"$crowdsec" ||
+  fail "the bouncer key must come from the mounted secret file"
+if grep -Eq 'crowdsecLapiKey:' <<<"$crowdsec"; then
+  fail "the bouncer key must never be inlined in the middleware"
+fi
+for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+  grep -Fq "\${$var}" <<<"$crowdsec" ||
+    fail "the bouncer must trust $var so internal traffic is never banned"
+done
+if grep -Fq 'crowdsecAppsecEnabled' <<<"$crowdsec"; then
+  fail "AppSec is deferred: the bouncer must not enable it"
+fi
+
 echo "    - edge security middlewares are valid"

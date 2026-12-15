@@ -121,13 +121,39 @@ fi
 
 # ─── Test 5b: the Traefik plugins are declared and pinned ───────────────────
 echo "      - checking the Traefik plugins are declared with pinned versions"
-for pair in 'denyip' 'github.com/kvncrw/denyip'; do
+for pair in \
+  'denyip' 'github.com/kvncrw/denyip' \
+  'bouncer' 'github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin'; do
   if ! grep -Fq "$pair" <<<"$file_content"; then
-    fail "helmchart.yaml must declare the $pair plugin — the blocklist middleware rides it"
+    fail "helmchart.yaml must declare $pair — the security middlewares ride it"
   fi
 done
-if ! grep -A6 'denyip:' <<<"$file_content" | grep -Eq 'version:[[:space:]]*"?v[0-9]+\.[0-9]+\.[0-9]+'; then
-  fail "the denyip plugin must pin a version — a floating plugin changes what runs on restart"
+for plugin in denyip bouncer; do
+  if ! grep -A6 "^[[:space:]]*$plugin:" <<<"$file_content" | grep -Eq 'version:[[:space:]]*"?v[0-9]+\.[0-9]+\.[0-9]+'; then
+    fail "the $plugin plugin must pin a version — a floating plugin changes what runs on restart"
+  fi
+done
+
+# ─── Test 5c: Traefik feeds CrowdSec and mounts the bouncer key ─────────────
+echo "      - checking the access log is JSON without credentials"
+if ! grep -A2 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Eq 'enabled:[[:space:]]*true'; then
+  fail "accessLog must be enabled — CrowdSec parses these logs"
+fi
+if ! grep -A6 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Eq 'format:[[:space:]]*json'; then
+  fail "the access log must be json — the traefik parser reads those fields"
+fi
+if ! grep -A12 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Eq 'defaultMode:[[:space:]]*drop'; then
+  fail "access log headers must default to drop so cookies and Authorization stay out"
+fi
+if ! grep -A14 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Fq 'User-Agent: keep'; then
+  fail "User-Agent must survive the header filter — the traefik parser reads it"
+fi
+echo "      - checking the bouncer key is mounted, never inlined"
+if ! grep -A3 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'name: crowdsec-bouncer-key'; then
+  fail "the Traefik pod must mount the crowdsec-bouncer-key secret"
+fi
+if ! grep -A4 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'mountPath: /etc/traefik/crowdsec'; then
+  fail "the key must mount at the path the bouncer middleware reads"
 fi
 
 # ─── Test 6: the cluster starts without the bundled chart ───────────────────
@@ -147,6 +173,14 @@ if ! grep -Fq 'src/apps/traefik/k8s/helmchart.yaml' <<<"$wait_traefik_body"; the
 fi
 if ! grep -Eq '^[[:space:]]*#' <<<"$wait_traefik_body"; then
   fail ".wait-traefik needs a comment explaining why the polling wait exists"
+fi
+secret_line="$(grep -n 'src/apps/traefik/scripts/set-secrets.sh' <<<"$wait_traefik_body" | cut -d: -f1 | head -1)"
+chart_line="$(grep -n 'apply -f src/apps/traefik/k8s/helmchart.yaml' <<<"$wait_traefik_body" | cut -d: -f1 | head -1)"
+if [ -z "$secret_line" ]; then
+  fail ".wait-traefik must run traefik's set-secrets first — the pod mounts the bouncer key secret"
+fi
+if [ "$secret_line" -gt "$chart_line" ]; then
+  fail "the bouncer key secret must exist before the chart creates the pod that mounts it"
 fi
 
 # ─── Test 8: no manifest still speaks the v2 CRD group ──────────────────────
@@ -171,11 +205,16 @@ fi
 if grep -Eq '^[[:space:]]*-[[:space:]]*[^#]*security-headers' <<<"$websecure"; then
   fail "security-headers must stay per host: at websecure it would override auth.kosmos.local's own headers"
 fi
-for mw in kosmos-security-blocklist@kubernetescrd; do
+for mw in kosmos-security-blocklist@kubernetescrd kosmos-security-crowdsec@kubernetescrd; do
   if ! grep -Fq -- "$mw" <<<"$websecure"; then
     fail "the websecure entrypoint must carry $mw so every host is filtered by default"
   fi
 done
+block_line="$(grep -n 'kosmos-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+crowd_line="$(grep -n 'kosmos-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+if [ "$block_line" -gt "$crowd_line" ]; then
+  fail "the static blocklist must run before the bouncer: cheap checks first"
+fi
 MIDDLEWARE="src/apps/traefik/k8s/middleware.yaml"
 if [ ! -f "$MIDDLEWARE" ]; then
   fail "Missing $MIDDLEWARE"

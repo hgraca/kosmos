@@ -1,0 +1,131 @@
+# CrowdSec's fence: the LAPI admits the Traefik bouncer and its own agent, the
+# agent admits nothing, and both leave the cluster only for DNS, the LAPI and
+# the Central API on 443. The chart's agent metrics port is deliberately not
+# opened: nothing scrapes it until SigNoz lands.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crowdsec-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: crowdsec
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: crowdsec
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crowdsec-allow-lapi-from-bouncer-and-agent
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: crowdsec
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: crowdsec
+      type: lapi
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # The Traefik bouncer asks the LAPI for the decision stream.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+        # The agent registers with the LAPI and streams alerts to it.
+        - podSelector:
+            matchLabels:
+              k8s-app: crowdsec
+              type: agent
+        # kubelet's probes arrive on 8080 from a node address, not a pod one.
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+        - ipBlock:
+            cidr: ${KOSMOS_EDGE_CIDR}
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crowdsec-allow-agent-probes
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: crowdsec
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: crowdsec
+      type: agent
+  policyTypes:
+    - Ingress
+  ingress:
+    # The chart gates the agent's probes on its metrics port; kubelet's probes
+    # arrive from a node address, not a pod one. No pod may reach 6060.
+    - from:
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+        - ipBlock:
+            cidr: ${KOSMOS_EDGE_CIDR}
+      ports:
+        - port: 6060
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: crowdsec-allow-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: crowdsec
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: crowdsec
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # The agent reaches the LAPI; the LAPI is local-only otherwise.
+    - to:
+        - podSelector:
+            matchLabels:
+              k8s-app: crowdsec
+              type: lapi
+      ports:
+        - port: 8080
+          protocol: TCP
+    # The Central API and hub: https only, any destination. NetworkPolicy is
+    # L3/L4 and those endpoints sit behind CDN addresses that rotate, so a
+    # pinned ipBlock would break blocklist and hub updates; there is no L7
+    # egress proxy in the platform to carry a host allowlist.
+    - ports:
+        - port: 443
+          protocol: TCP
