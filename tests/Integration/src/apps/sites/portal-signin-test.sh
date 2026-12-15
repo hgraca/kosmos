@@ -106,20 +106,14 @@ for href in "href: '/account'" "href: 'https://git.kosmos.local/'" "href: 'https
     fail "the member menu must link to $href"
   fi
 done
-# The tiles read as two rows: Account and Storage above Site, Cloud and Git.
-if ! grep -Fq 'grid-cols-6' "$HEADER"; then
-  fail "the app grid must carry six columns for the two-row span layout"
+# The tiles share one size in a three-column grid: Account, Storage and Site
+# above Cloud and Git.
+if ! grep -Fq 'grid-cols-3' "$HEADER"; then
+  fail "the app grid must carry three equal columns"
 fi
-for tile in "app: 'account'|col-span-3" "app: 'storage'|col-span-3" \
-  "app: 'site'|col-span-2" "app: 'cloud'|col-span-2" "app: 'git'|col-span-2"; do
-  app="${tile%%|*}"
-  span="${tile##*|}"
-  entry="$(grep -F "$app" "$HEADER" || true)"
-  case "$entry" in
-    *"$span"*) ;;
-    *) fail "the $app tile must span $span so the menu reads as two rows" ;;
-  esac
-done
+if grep -Fq 'col-span-' "$HEADER"; then
+  fail "the app tiles must share one size, without column spans"
+fi
 # The external apps open in another tab; the in-portal pages stay here.
 for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/'; do
   entry="$(grep -F "href: '$url'" "$HEADER" || true)"
