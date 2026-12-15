@@ -48,7 +48,7 @@ files.
 
 | Path                        | Owns                                                                                                                                                                                                              |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tokens/kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, colour space — and which variant a document wears when it names none                                                                           |
+| `tokens/kosmos.tokens.json` | everything identical across variants — type scale, radii, spacing, shadows, colour space — and which variant a document wears when it names none                                                                  |
 | `tokens/variants/*.json`    | the 26 semantic tokens, per variant, in `light` and `dark`                                                                                                                                                        |
 | `build.mjs`                 | validation and CSS generation; refuses to emit a palette that fails its gate                                                                                                                                      |
 | `css/theme.css`             | the mapping from tokens to semantic utilities (`bg-surface`, `text-foreground-muted`, `border-border`), the variables daisyUI components read, and the browser surfaces (selection, caret, scrollbar, focus ring) |

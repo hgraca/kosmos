@@ -24,7 +24,7 @@ for f in "$CONTRACT" "$BUILD" "$THEME" "$APP/src/styles/app.css" "$APP/astro.con
 done
 
 echo "      - checking the shared contract"
-for key in meta typography radius spacing; do
+for key in meta typography radius spacing shadow; do
   grep -q "\"$key\"" "$CONTRACT" || fail "the contract must define '$key'"
 done
 grep -q '"colorSpace": "oklch"' "$CONTRACT" || fail "the contract must declare oklch"

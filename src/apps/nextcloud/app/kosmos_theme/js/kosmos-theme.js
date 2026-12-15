@@ -27,4 +27,40 @@
   var root = document.documentElement;
   root.setAttribute('data-kosmos', variant);
   root.setAttribute('data-mode', mode);
+
+  // Mirror the mode onto Nextcloud's body attrs;
+  // dark rules read them; body mapping outranks.
+  var theme = mode === 'dark' ? 'dark' : 'light';
+
+  function applyNextcloudTheme() {
+    var body = document.body;
+    if (!body) {
+      return;
+    }
+    var highContrast = false;
+    var supplementary = [];
+    Array.prototype.slice.call(body.attributes).forEach(function (attribute) {
+      if (attribute.name.indexOf('data-theme-') === 0) {
+        var id = attribute.name.slice('data-theme-'.length);
+        body.removeAttribute(attribute.name);
+        if (id === 'light-highcontrast' || id === 'dark-highcontrast') {
+          highContrast = true;
+        } else if (id === 'opendyslexic' || id === 'reduced-motion') {
+          supplementary.push(id);
+        }
+      }
+    });
+    var primary = highContrast ? theme + '-highcontrast' : theme;
+    body.setAttribute('data-theme-' + primary, '');
+    supplementary.forEach(function (id) {
+      body.setAttribute('data-theme-' + id, '');
+    });
+    body.setAttribute('data-themes', [primary].concat(supplementary).join(','));
+  }
+
+  if (document.body) {
+    applyNextcloudTheme();
+  } else {
+    document.addEventListener('DOMContentLoaded', applyNextcloudTheme);
+  }
 })();

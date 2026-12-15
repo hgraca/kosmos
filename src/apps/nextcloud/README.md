@@ -83,11 +83,19 @@ to the instance's own chrome. Its boot class adds, in order:
 | `kosmos-theme.js`   | the shared `kosmos-theme` cookie → `data-kosmos` / `data-mode` |
 
 Nextcloud's light/dark switch is deliberately not consulted: one product means
-one place where the look is chosen. The mapping keys on `:root[data-kosmos]` so
-it outranks the theming app's own `:root` block whatever order the stylesheets
-land in. The theming app still supplies the instance name, the logo, the favicon
-and the slogan, and `disable-user-theming` keeps a person from repainting what
-the platform decided.
+one place where the look is chosen. The mapping keys on `:root[data-kosmos]` and
+lands on body too, so it outranks the theming app's own `:root` and body
+`[data-theme-*]` blocks whatever order the stylesheets land in; it removes
+Nextcloud's default wallpaper (`--image-background: none`) so the page paints
+from `--background`, maps the remaining surfaces, status tints/text, borders,
+radii, placeholders and font face from the tokens, and draws dashboard widgets
+as raised cards. The cookie reader replaces the server-set `data-theme-default`
+with the chosen mode's `data-theme-light`/`dark` and `data-themes`, so the rules
+and icons Nextcloud keys on those attributes follow the Kosmos mode instead of
+the operating system. Components that query `prefers-color-scheme` directly
+still see the operating system's mode — a Nextcloud limitation. The theming app
+still supplies the instance name, the logo, the favicon and the slogan, and
+`disable-user-theming` keeps a person from repainting what the platform decided.
 
 ### Why the SSRF guard is off, and what bounds it
 

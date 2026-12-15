@@ -5,20 +5,36 @@
 // The design tokens are oklch, which carries no channel triplet: `rgba(var(--x),
 // 0.8)` cannot be derived from it in CSS. Nextcloud declares its overlays that
 // way, so the triplets are computed here from the generated token sheet and
-// written beside it — same source, no second palette.
+// written beside it — same source, no second palette. When the mapping sheet is
+// passed too, the derived status tints also get triplets, so their legacy
+// `*-rgb` channels describe the same colour as their `--color-*` value.
 //
-//   node rgb-vars.mjs <tokens.css> <out.css>
+//   node rgb-vars.mjs <tokens.css> <out.css> [mapping.css]
 
 import { readFile, writeFile } from 'node:fs/promises';
 
-const [, , input, output] = process.argv;
+const [, , input, output, mappingFile] = process.argv;
 if (!input || !output) {
-  console.error('usage: rgb-vars.mjs <tokens.css> <out.css>');
+  console.error('usage: rgb-vars.mjs <tokens.css> <out.css> [mapping.css]');
   process.exit(1);
 }
 
+const STATUSES = ['error', 'warning', 'success', 'info'];
+
+let statusMixes = {};
+if (mappingFile) {
+  const mapping = await readFile(mappingFile, 'utf8');
+  for (const status of STATUSES) {
+    const match = new RegExp(
+      `--color-${status}:\\s*color-mix\\(in srgb, var\\(--([a-z-]+)\\) (\\d+)%, var\\(--surface\\)\\);`,
+    ).exec(mapping);
+    if (!match) throw new Error(`mapping has no --color-${status} tint rule: ${mappingFile}`);
+    statusMixes[status] = { token: `--${match[1]}`, percent: Number(match[2]) };
+  }
+}
+
 // oklch -> linear sRGB -> gamma-encoded sRGB -> 0-255 channels.
-function toRgb(value) {
+function toRgbChannels(value) {
   const match = /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(value.trim());
   if (!match) throw new Error(`not an oklch() colour: ${value}`);
   const [, l, pct, c, h] = match;
@@ -46,8 +62,10 @@ function toRgb(value) {
     return Math.round(gamma * 255);
   };
 
-  return linear.map(encode).join(', ');
+  return linear.map(encode);
 }
+
+const toRgb = (value) => toRgbChannels(value).join(', ');
 
 const css = await readFile(input, 'utf8');
 
@@ -78,9 +96,25 @@ function blocks(source) {
       // The at-rule keeps its wrapper; its inner rules are rendered inside it.
       for (const inner of blocks(body)) rendered.push(`${selector} {\n${inner}\n}`);
     } else {
-      const decls = [...body.matchAll(/(--[a-z0-9-]+):\s*(oklch\([^;]+\));/g)];
-      if (decls.length > 0) {
-        const triplets = decls.map(([, name, value]) => `  ${name}-rgb: ${toRgb(value)};`);
+      const declarations = [...body.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)];
+      const all = new Map(declarations.map(([, name, value]) => [name, value.trim()]));
+      const colorDecls = [...all].filter(([, value]) => /^oklch\(/.test(value));
+      const triplets = colorDecls.map(([name, value]) => `  ${name}-rgb: ${toRgb(value)};`);
+      const surface = all.get('--surface');
+      if (surface && /^oklch\(/.test(surface)) {
+        const surfaceChannels = toRgbChannels(surface);
+        for (const [status, mix] of Object.entries(statusMixes)) {
+          const token = all.get(mix.token);
+          if (!token || !/^oklch\(/.test(token)) continue;
+          const channels = toRgbChannels(token).map((value, index) =>
+            Math.round(
+              value * (mix.percent / 100) + surfaceChannels[index] * (1 - mix.percent / 100),
+            ),
+          );
+          triplets.push(`  --kosmos-status-${status}-rgb: ${channels.join(', ')};`);
+        }
+      }
+      if (triplets.length > 0) {
         rendered.push(`${selector} {\n${triplets.join('\n')}\n}`);
       }
     }
