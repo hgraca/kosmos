@@ -23,10 +23,10 @@ test('the realm admin reaches the keycloak console and nothing else', async ({ p
   const closed = await page.goto('https://auth.kosmos.local/realms/kosmos/account/');
   expect(closed.status()).toBe(404);
 
-  // The forge only trusts that realm, so its identity provider refuses too.
+  // The forge only trusts that realm, so its sign-in route reaches that
+  // provider and the provider refuses an identity it does not hold.
   await page.goto('https://git.kosmos.local/user/login');
-  await page.getByRole('link', { name: /sign in with kosmos/i }).click();
-  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//);
+  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//, { timeout: 20_000 });
   await page.fill('#username', realmAdmin.username);
   await page.fill('#password', realmAdmin.password);
   await page.click('#kc-login');

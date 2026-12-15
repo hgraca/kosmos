@@ -43,9 +43,11 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   await page.goto('https://mailpit.kosmos.local/');
   await expect(page).toHaveURL(/mailpit\.kosmos\.local/);
 
-  // The forge is readable, but offers a sign-in and shows no private repository.
+  // The forge sends a visitor to the platform's sign-in instead of offering a
+  // page of its own, and shows no private repository behind it.
   await page.goto('https://git.kosmos.local/');
-  await expect(page.getByRole('link', { name: /sign in/i }).first()).toBeVisible();
+  await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\//, { timeout: 20_000 });
+  await expect(page.locator('#username')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/user1\/site/);
 
   // ── every privileged surface challenges ────────────────────────────────────

@@ -205,6 +205,52 @@ if ! grep -Fq 'ENABLE_INTERNAL_SIGNIN = false' src/apps/forgejo/config/app.ini.t
   fail "the forge must not offer a username/password form — every user signs in through the identity provider"
 fi
 
+echo "      - checking an unauthenticated visit reaches the identity provider"
+if ! grep -Fq 'LANDING_PAGE = login' src/apps/forgejo/config/app.ini.template; then
+  fail "the forge landing page must be the sign-in flow, so a signed-in browser lands logged in"
+fi
+redirect_manifest="src/apps/forgejo/k8s/login-redirect.yaml"
+if [ ! -f "$redirect_manifest" ]; then
+  fail "the proxy redirect for the forge's sign-in route is missing"
+fi
+if ! grep -Fq 'kind: Middleware' "$redirect_manifest" || ! grep -Fq 'redirectRegex' "$redirect_manifest"; then
+  fail "the sign-in route must be redirected by a Traefik Middleware"
+fi
+if ! grep -Fq 'permanent: false' "$redirect_manifest"; then
+  fail "the sign-in redirect must not be cached permanently"
+fi
+if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: kosmos' "$redirect_manifest"; then
+  fail "the middleware must be named forgejo-login-redirect in kosmos — that is the name the ingress references"
+fi
+if ! grep -Fq 'user/login' "$redirect_manifest" || ! grep -Fq 'user/oauth2/' "$redirect_manifest"; then
+  fail "the redirect must send the forge's sign-in route to the OIDC source"
+fi
+if ! grep -Fq '(\?.*)?$' "$redirect_manifest"; then
+  fail "the redirect regex must capture the query so redirect_to survives"
+fi
+if ! grep -Fq '$1' "$redirect_manifest"; then
+  fail "the redirect must carry the query (redirect_to) through"
+fi
+if ! grep -Fq 'user/oauth2/${FORGEJO_IDENTITY_NAME}' "$redirect_manifest"; then
+  fail "the redirect must target the OIDC source name the registration uses"
+fi
+rendered_redirect="$(FORGEJO_IDENTITY_NAME=Kosmos envsubst '$FORGEJO_IDENTITY_NAME' < "$redirect_manifest")"
+if ! grep -Fq 'https://git.kosmos.local/user/oauth2/Kosmos' <<<"$rendered_redirect"; then
+  fail "the rendered redirect must carry the identity source name"
+fi
+if grep -Fq 'FORGEJO_IDENTITY_NAME' <<<"$rendered_redirect"; then
+  fail "the identity source placeholder must be substituted in the manifest pipeline"
+fi
+if ! grep -Fq '$$FORGEJO_IDENTITY_NAME' Makefile || ! grep -Fq 'FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)"' Makefile; then
+  fail "the Makefile manifest pipeline must pass FORGEJO_IDENTITY_NAME to envsubst"
+fi
+if ! grep -Fq 'kosmos-forgejo-login-redirect@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
+  fail "the forge ingress must attach the sign-in redirect middleware"
+fi
+if ! grep -Fq 'kosmos-security-headers@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
+  fail "the forge ingress must keep the platform security headers"
+fi
+
 echo "      - checking a malformed issuer is refused before the poll"
 if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse an issuer that names no realm"

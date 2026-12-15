@@ -68,9 +68,9 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   });
 
   // ── and at the forge, under the local part, without a second account ──────
-  await page.goto('https://git.kosmos.local/user/login');
-  await page.getByRole('link', { name: /sign in with kosmos/i }).click();
+  await page.goto('https://git.kosmos.local/');
   await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 
   // ── the site follows from the realm: the seeder provisions it ─────────────
   // A build runs on first sight, so this is a wait, not a failure.

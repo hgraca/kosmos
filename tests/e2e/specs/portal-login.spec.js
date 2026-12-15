@@ -36,12 +36,14 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   await expect(page.getByRole('button', { name: 'Sign In' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Sign Up' })).toHaveCount(0);
 
-  // ── the browser is already known to an application: no form is offered ────
-  await page.goto('https://git.kosmos.local/user/login');
-  await page.getByRole('link', { name: /sign in with kosmos/i }).click();
-  await page.waitForLoadState('domcontentloaded');
+  // ── the browser is already known to an application: no form, no click ─────
+  await page.goto('https://git.kosmos.local/');
   await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
+  // The sign-in redirect carries redirect_to through the provider.
+  await page.goto('https://git.kosmos.local/user/login?redirect_to=%2Fexplore%2Frepos');
+  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/explore\/repos$/, { timeout: 30_000 });
 
   // ── signing out at the portal ends the provider session ───────────────────
   await page.goto('https://kosmos.local/');

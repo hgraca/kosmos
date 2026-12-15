@@ -51,8 +51,10 @@ account from the **Sign Up** button on `kosmos.local` — the login they choose 
 the address they get, and the seeder provisions the rest within a minute.
 
 Forgejo signs in through Keycloak only — its own username/password form is
-disabled and the button reads "Sign in with Kosmos". Members of `kosmos-admins`
-are the instance administrators; every user additionally owns `<user>-org`.
+disabled, and an unauthenticated visit goes straight to the identity provider,
+where an existing realm session signs the browser in without a prompt. Members
+of `kosmos-admins` are the instance administrators; every user additionally
+owns `<user>-org`.
 
 ## Who can do what
 

@@ -1,0 +1,14 @@
+# The proxy sends the sign-in route to Keycloak:
+# an active realm session signs in without a prompt.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forgejo-login-redirect
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: forgejo
+spec:
+  redirectRegex:
+    permanent: false
+    regex: '^https://git\.kosmos\.local/user/login/?(\?.*)?$'
+    replacement: "https://git.kosmos.local/user/oauth2/${FORGEJO_IDENTITY_NAME}$1"

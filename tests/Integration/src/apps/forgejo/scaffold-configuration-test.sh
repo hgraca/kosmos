@@ -15,6 +15,7 @@ FORGEJO_K8S_DIR="$FORGEJO_ROOT/k8s"
 required_paths=(
   "$FORGEJO_K8S_DIR/forgejo.yaml"
   "$FORGEJO_K8S_DIR/ingress.yaml"
+  "$FORGEJO_K8S_DIR/login-redirect.yaml"
   "$FORGEJO_K8S_DIR/network-policy.yaml"
   "$FORGEJO_K8S_DIR/storage.yaml"
   "$FORGEJO_ROOT/config/app.ini.template"
