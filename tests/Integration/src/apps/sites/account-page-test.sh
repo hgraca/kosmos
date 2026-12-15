@@ -94,6 +94,47 @@ if ! grep -Fq "url.pathname === '/account/email'" src/apps/sites/server.js; then
   fail "the portal must serve the route the form posts to"
 fi
 
+echo "      - checking the second factor opens the provider's own enrolment page"
+if ! grep -Fq 'data-second-factor' "$PAGE"; then
+  fail "the account page must offer a second-factor control"
+fi
+if ! grep -Fq "/login/start?kc_action=CONFIGURE_TOTP&flow=" "$PAGE"; then
+  fail "the control must start the provider's CONFIGURE_TOTP action"
+fi
+if ! grep -Fq "'/account/second-factor/start'" "$PAGE"; then
+  fail "the page must ask the portal for a signed flow token"
+fi
+if ! grep -Fq 'window.open(' "$PAGE"; then
+  fail "the enrolment page must open in a popup"
+fi
+if ! grep -Fq 'popupPosition(window, width, height)' "$PAGE"; then
+  fail "the enrolment popup must be centred by the shared helper"
+fi
+if grep -Fq "'/account/second-factor'" "$PAGE"; then
+  fail "the page must not arm the factor through a portal write route"
+fi
+if ! grep -Fq "event.data.action === 'CONFIGURE_TOTP'" "$PAGE"; then
+  fail "the page must confirm only the verified second-factor action"
+fi
+if ! grep -Fq "'/account/second-factor/cancel'" "$PAGE"; then
+  fail "closing the popup must clear the action it armed"
+fi
+if ! grep -Fq 'if (!response.ok) throw' "$PAGE"; then
+  fail "a failed cancel cleanup must be reported, not masked as unchanged"
+fi
+if ! grep -Fq 'URLSearchParams({ flow })' "$PAGE"; then
+  fail "cancel cleanup must name the signed flow it is clearing"
+fi
+if ! grep -Fq '&return=account' "$PAGE"; then
+  fail "the blocked-popup fallback must return to the account page"
+fi
+if ! grep -Fq "get('second-factor')" "$PAGE"; then
+  fail "the page must show the outcome left by the fallback"
+fi
+if ! grep -Fq 'enrolling.closed' "$PAGE"; then
+  fail "the control must ignore clicks while its popup is open"
+fi
+
 echo "      - checking the header leads to the account page"
 if ! grep -Fq "href: '/account'" "$HEADER"; then
   fail "the header must link to /account"

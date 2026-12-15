@@ -109,18 +109,19 @@ if [ -z "$ttl" ] || [ "$ttl" -gt 30 ]; then
     fail "TOKEN_TTL_MS must be 30 minutes or less: the realm idles a session out at 1800s"
 fi
 
-echo "      - arming a second factor never touches a secret"
-if ! grep -Fq "CONFIGURE_TOTP" "$SESSIONS"; then
-    fail "the session service must arm the provider's own TOTP enrolment"
-fi
-if ! grep -Fq "/second-factor" "$SESSIONS"; then
-    fail "the session service must expose the second-factor route the portal calls"
-fi
-if ! grep -Fq "/account/second-factor" "$SERVER"; then
-    fail "the portal must expose the second-factor route"
-fi
-if ! grep -Fq "trustedWriteOrigin" "$SERVER"; then
-    fail "a write the cookie authorises must check where it came from"
+echo "      - the second factor stays the provider's own action"
+grep -Fq "CONFIGURE_TOTP" "$SESSIONS" ||
+    fail "the session service must arm the provider's required action"
+grep -Fq "/second-factor" "$SESSIONS" ||
+    fail "the session service must serve the second-factor route"
+grep -Fq "/account/second-factor/cancel" "$SERVER" ||
+    fail "the portal must expose the cancel cleanup route"
+grep -Fq "armSecondFactor(session.sub, flowId, expiresAt)" "$SERVER" ||
+    fail "the portal must arm the action for the flow subject"
+grep -Fq "secondFactorState(expectedSub)" "$SERVER" ||
+    fail "the callback must verify the enrolled credentials"
+if grep -Fq "target.searchParams.set('kc_action'" "$SERVER"; then
+    fail "the provider must not run an action unbound to the subject"
 fi
 
 echo "      - checking the service holds the narrow credential alone"
@@ -208,32 +209,74 @@ const http = require('node:http');
 const fs = require('node:fs');
 const file = process.argv[2];
 const pathFile = process.argv[3];
+const actionFile = process.argv[4];
+const failFile = process.argv[5];
+const actions = new Map();
+let raced = false;
 http
-  .createServer((req, res) => {
+  .createServer(async (req, res) => {
     if (req.url.endsWith('/protocol/openid-connect/token')) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ access_token: 'admin-token', expires_in: 60 }));
       return;
     }
+    if (req.headers.authorization !== 'Bearer admin-token') {
+      res.writeHead(401).end();
+      return;
+    }
     if (req.method === 'DELETE' && /^(?:\/keycloak)?\/admin\/realms\/kosmos\/sessions\//.test(req.url)) {
-      if (req.headers.authorization !== 'Bearer admin-token') {
-        res.writeHead(401).end();
-        return;
-      }
       fs.appendFileSync(file, `${req.url.split('/').pop()}\n`);
       fs.appendFileSync(pathFile, `${req.url}\n`);
       res.writeHead(204).end();
+      return;
+    }
+    const user = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)$/.exec(req.url);
+    if (user && req.method === 'GET') {
+      const queued =
+        actions.get(user[1]) ||
+        (user[1] === 'abc-123'
+          ? ['UPDATE_PASSWORD']
+          : user[1] === 'prearmed'
+            ? ['CONFIGURE_TOTP']
+            : []);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ requiredActions: queued }));
+      return;
+    }
+    if (user && req.method === 'PUT') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (failFile && fs.existsSync(failFile)) {
+        res.writeHead(500).end();
+        return;
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      let next = body.requiredActions || [];
+      if (user[1] === 'racer' && !raced && next.includes('CONFIGURE_TOTP')) {
+        raced = true;
+        next = [...next.filter((action) => action !== 'CONFIGURE_TOTP'), 'VERIFY_EMAIL'];
+      }
+      actions.set(user[1], next);
+      fs.appendFileSync(actionFile, `${user[1]}:${next.join(',')}\n`);
+      res.writeHead(204).end();
+      return;
+    }
+    const credentials = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/credentials$/.exec(req.url);
+    if (credentials && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(credentials[1] === 'abc-123' ? [{ type: 'otp' }] : []));
       return;
     }
     res.writeHead(404).end();
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
     KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
+    SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
     SESSIONS_TOKEN=let-me-in PORT=18096 node "$SESSIONS" >"$sandbox/sessions.log" 2>&1 &
 sessions_pid=$!
 
@@ -253,12 +296,149 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
     -H 'Authorization: Bearer wrong' "http://127.0.0.1:18096/sessions/abc-123")"
 [ "$code" = "401" ] || fail "a wrong bearer must be refused, got ${code}"
 
+arm() {
+    curl -s -o /dev/null -w '%{http_code}' -X POST \
+        -H 'Authorization: Bearer let-me-in' -H 'content-type: application/json' \
+        --data "{\"flow\":\"$2\",\"expiresAt\":${3:-9999999999}}" \
+        "http://127.0.0.1:18096/accounts/$1/second-factor"
+}
+clear() {
+    curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+        -H 'Authorization: Bearer let-me-in' \
+        "http://127.0.0.1:18096/accounts/$1/second-factor?flow=$2"
+}
+
+code="$(arm abc-123 flow-alpha)"
+[ "$code" = "204" ] || fail "arming the second factor must answer 204, got ${code}"
+grep -qx 'abc-123:UPDATE_PASSWORD,CONFIGURE_TOTP' "$sandbox/actions" ||
+    fail "arming must merge the action the provider already queued"
+before="$(wc -l <"$sandbox/actions" | tr -d ' ')"
+code="$(arm abc-123 flow-alpha)"
+[ "$code" = "204" ] || fail "replaying an arm must answer 204, got ${code}"
+after="$(wc -l <"$sandbox/actions" | tr -d ' ')"
+[ "$before" = "$after" ] || fail "replaying an arm must not rewrite the provider"
+code="$(arm abc-123 flow-beta)"
+[ "$code" = "204" ] || fail "a concurrent arm must answer 204, got ${code}"
+after="$(wc -l <"$sandbox/actions" | tr -d ' ')"
+[ "$before" = "$after" ] || fail "a concurrent arm must not rewrite the provider"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":true}' ] ||
+    fail "the state must report the credential and armed action, got ${body}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor?flow=flow-alpha")"
+[ "$body" = '{"active":true}' ] || fail "an armed flow must be active, got ${body}"
+code="$(clear abc-123 flow-alpha)"
+[ "$code" = "204" ] || fail "clearing one flow must answer 204, got ${code}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor?flow=flow-alpha")"
+[ "$body" = '{"active":false}' ] || fail "a cleared flow must be inactive, got ${body}"
+after="$(wc -l <"$sandbox/actions" | tr -d ' ')"
+[ "$before" = "$after" ] || fail "clearing one concurrent flow must keep the action"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":true}' ] ||
+    fail "the other flow must keep the action armed, got ${body}"
+code="$(clear abc-123 flow-alpha)"
+[ "$code" = "204" ] || fail "replaying a cancel must answer 204, got ${code}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":true}' ] ||
+    fail "a replayed cancel must not touch another flow, got ${body}"
+code="$(clear abc-123 flow-beta)"
+[ "$code" = "204" ] || fail "clearing the last flow must answer 204, got ${code}"
+[ "$(tail -n1 "$sandbox/actions")" = 'abc-123:UPDATE_PASSWORD' ] ||
+    fail "clearing must remove only the TOTP action"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":false}' ] ||
+    fail "the cleared state must report disarmed, got ${body}"
+
+# A completed flow removes the action and invalidates every other hold.
+code="$(arm abc-123 flow-done)"
+[ "$code" = "204" ] || fail "arming the completing flow must answer 204, got ${code}"
+code="$(arm abc-123 flow-left)"
+[ "$code" = "204" ] || fail "arming the leftover flow must answer 204, got ${code}"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+    -H 'Authorization: Bearer let-me-in' \
+    "http://127.0.0.1:18096/accounts/abc-123/second-factor?flow=flow-done&complete=1")"
+[ "$code" = "204" ] || fail "completing a flow must answer 204, got ${code}"
+[ "$(tail -n1 "$sandbox/actions")" = 'abc-123:UPDATE_PASSWORD' ] ||
+    fail "completing must remove the TOTP action"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor?flow=flow-left")"
+[ "$body" = '{"active":false}' ] || fail "a leftover flow must be invalidated, got ${body}"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+    -H 'Authorization: Bearer let-me-in' \
+    "http://127.0.0.1:18096/accounts/abc-123/second-factor?flow=flow-done&complete=1")"
+[ "$code" = "409" ] || fail "completing a consumed flow must answer 409, got ${code}"
+
+# An expired flow is swept and the action it held is removed.
+code="$(arm abc-123 flow-past 1)"
+[ "$code" = "204" ] || fail "arming an expired flow must answer 204, got ${code}"
+for _ in $(seq 1 30); do
+    body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+    case "$body" in *'"armed":false'*) break ;; esac
+    sleep 0.1
+done
+[ "$body" = '{"configured":true,"armed":false}' ] ||
+    fail "the sweep must remove an expired flow's action, got ${body}"
+
+code="$(arm prearmed flow-pre)"
+[ "$code" = "204" ] || fail "arming a pre-queued account must answer 204, got ${code}"
+code="$(clear prearmed flow-pre)"
+[ "$code" = "204" ] || fail "clearing a pre-queued account must answer 204, got ${code}"
+if grep -Fq 'prearmed:' "$sandbox/actions"; then
+    fail "a pre-existing required action must be preserved, not rewritten"
+fi
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/other/second-factor")"
+[ "$body" = '{"configured":false,"armed":false}' ] ||
+    fail "an account without TOTP must report no credential, got ${body}"
+
+# A concurrent writer that replaces the list mid-flow is detected and re-merged.
+code="$(arm racer flow-race)"
+[ "$code" = "204" ] || fail "arming across a concurrent write must answer 204, got ${code}"
+[ "$(tail -n1 "$sandbox/actions")" = 'racer:VERIFY_EMAIL,CONFIGURE_TOTP' ] ||
+    fail "arming must re-apply its action on top of the concurrent list, got $(tail -n1 "$sandbox/actions")"
+
+# A failed final cleanup keeps its hold, so the retry can remove the action.
+code="$(arm abc-123 flow-fail)"
+[ "$code" = "204" ] || fail "re-arming before cleanup retry must answer 204, got ${code}"
+: >"$sandbox/fail-write"
+code="$(clear abc-123 flow-fail)"
+[ "$code" = "502" ] || fail "a failed cleanup write must answer 502, got ${code}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":true}' ] ||
+    fail "a failed cleanup write must leave the action armed, got ${body}"
+rm -f "$sandbox/fail-write"
+code="$(clear abc-123 flow-fail)"
+[ "$code" = "204" ] || fail "the cleanup retry must answer 204, got ${code}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":false}' ] ||
+    fail "the retried cleanup must remove the action, got ${body}"
+
+# The hold survives a service restart, so a cancelled flow still clears it.
+code="$(arm abc-123 flow-restart)"
+[ "$code" = "204" ] || fail "arming before restart must answer 204, got ${code}"
+ls "$sandbox/state"/*.json >/dev/null 2>&1 ||
+    fail "the hold must be written to the state directory"
+kill "$sessions_pid" 2>/dev/null || true
+unset sessions_pid
+KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
+    KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
+    SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
+    SESSIONS_TOKEN=let-me-in PORT=18096 node "$SESSIONS" >>"$sandbox/sessions.log" 2>&1 &
+sessions_pid=$!
+for _ in $(seq 1 40); do
+    curl -sf "http://127.0.0.1:18096/healthz" >/dev/null 2>&1 && break
+    sleep 0.25
+done
+code="$(clear abc-123 flow-restart)"
+[ "$code" = "204" ] || fail "a restarted service must clear the saved hold, got ${code}"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
+[ "$body" = '{"configured":true,"armed":false}' ] ||
+    fail "the restarted service must remove the action, got ${body}"
+
 # A path-prefixed issuer must keep its prefix on the admin and token URLs, the
 # way the shell consumers preserve everything before /realms/.
 kill "$sessions_pid" 2>/dev/null || true
 unset sessions_pid
 KC_ISSUER="http://127.0.0.1:18095/keycloak/realms/kosmos" \
     KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
+    SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
     SESSIONS_TOKEN=let-me-in PORT=18097 node "$SESSIONS" >>"$sandbox/sessions.log" 2>&1 &
 sessions_pid=$!
 for _ in $(seq 1 40); do

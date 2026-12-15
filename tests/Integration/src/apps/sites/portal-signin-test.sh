@@ -39,21 +39,96 @@ if ! grep -Fq 'frontDoor' "$SERVER"; then
 fi
 
 echo "      - checking the code is exchanged here, with the secret"
-login_exchange="$(awk '/\/login\/callback/,/popupResult\(res, 200/' "$SERVER")"
+login_exchange="$(awk '/url\.pathname === .\/login\/callback./,/\/login\/session/' "$SERVER")"
 if ! printf '%s' "$login_exchange" | grep -Fq 'protocol/openid-connect/token'; then
   fail "the portal must exchange the code at the identity provider"
 fi
 if ! printf '%s' "$login_exchange" | grep -Fq 'KC_CLIENT_SECRET'; then
   fail "the exchange needs the client secret, which stays in the cluster"
 fi
-if ! printf '%s' "$login_exchange" | grep -Fq 'kosmos_login_state'; then
-  fail "the callback must reject a state that does not match the cookie"
+if ! printf '%s' "$login_exchange" | grep -Fq 'cookieHeader(req).get(stateName)'; then
+  fail "the callback must read the per-flow state cookie"
+fi
+if ! grep -Fq 'kosmos_login_state_${state}=' "$SERVER"; then
+  fail "each login flow must use its own state cookie"
 fi
 if ! grep -Fq 'the identity provider is not configured' "$SERVER"; then
   fail "sign-in must answer 503 rather than redirect to an empty client id"
 fi
-if ! grep -Fq 'kosmos_login_state=; Path=/login' "$SERVER"; then
+if ! grep -Fq '${name}=; Path=/login' "$SERVER"; then
   fail "the callback must spend the state cookie, not leave it valid"
+fi
+
+echo "      - checking the action is bound to the signed-in subject at the provider"
+if ! grep -Fq "CONFIGURE_TOTP" "$SERVER"; then
+  fail "the portal must allow only the actions it requests"
+fi
+if ! grep -Fq 'LOGIN_ACTIONS.has(action)' "$SERVER"; then
+  fail "the action must be checked, not forwarded blindly"
+fi
+if grep -Fq "target.searchParams.set('kc_action'" "$SERVER"; then
+  fail "the provider must not run an action unbound to the subject"
+fi
+if ! grep -Fq "armSecondFactor(session.sub, flowId, expiresAt)" "$SERVER"; then
+  fail "the portal must arm the required action for the flow subject"
+fi
+if ! grep -Fq "secondFactorFlowParts(url.searchParams.get('flow') || '')" "$SERVER"; then
+  fail "the action flow must carry a signed subject token"
+fi
+if ! grep -Fq "expiresAt <= Math.floor(Date.now() / 1000)" "$SERVER"; then
+  fail "a flow token must expire"
+fi
+if ! grep -Fq "secondFactorFlowActive(flowParts.subject, flowParts.flowId)" "$SERVER"; then
+  fail "a flow token must be checked against an active hold"
+fi
+if ! grep -Fq "url.pathname === '/account/second-factor/start'" "$SERVER"; then
+  fail "the portal must issue the flow token from the signed-in page"
+fi
+if ! grep -Fq "if (!session || !session.sub)" "$SERVER"; then
+  fail "an action flow must start from a signed-in portal session"
+fi
+if ! grep -Fq "claims.sub !== expectedSub" "$SERVER"; then
+  fail "the action flow must be bound to the initiating portal subject"
+fi
+if ! grep -Fq "secondFactorState(expectedSub)" "$SERVER"; then
+  fail "the callback must verify the enrolled credential"
+fi
+if ! grep -Fq "state.configured !== true || state.armed !== false" "$SERVER"; then
+  fail "the callback must require the credential and the action completed"
+fi
+if ! grep -Fq "clearSecondFactor(expectedSub, expectedFlow)" "$SERVER"; then
+  fail "a failed action must clear the action it armed for its flow"
+fi
+if ! grep -Fq "if (!expectedFlow || !(await completeSecondFactor(expectedSub, expectedFlow)))" "$SERVER"; then
+  fail "success must require the flow hold to be completed"
+fi
+if ! grep -Fq "clearSecondFactor(flowParts.subject, flowParts.flowId)" "$SERVER"; then
+  fail "cancel cleanup must clear the flow it names"
+fi
+if ! grep -Fq 'signValue(`${state}.${flow}`)' "$SERVER"; then
+  fail "the flow cookie must be signed so its subject cannot be forged"
+fi
+if ! grep -Fq "actionStatus === 'cancelled'" "$SERVER"; then
+  fail "a cancelled action must be reported without signing in"
+fi
+if ! grep -Fq "returnedAction !== requestedAction" "$SERVER"; then
+  fail "an action status must name the action the flow requested"
+fi
+return_line="$(grep -n 'returnedAction !== requestedAction' "$SERVER" | head -n1 | cut -d: -f1)"
+cancel_line="$(grep -n "actionStatus === 'cancelled'" "$SERVER" | head -n1 | cut -d: -f1)"
+if [ -z "$return_line" ] || [ -z "$cancel_line" ] || [ "$return_line" -ge "$cancel_line" ]; then
+  fail "the returned action must be checked before accepting cancellation"
+fi
+if ! grep -Fq "location: \`/account?second-factor=" "$SERVER"; then
+  fail "the full-page fallback must return to the account page"
+fi
+state_line="$(grep -n 'raw === undefined' "$SERVER" | head -n1 | cut -d: -f1)"
+subject_line="$(grep -n 'claims.sub !== expectedSub' "$SERVER" | head -n1 | cut -d: -f1)"
+if [ -z "$state_line" ] || [ -z "$subject_line" ] || [ "$state_line" -ge "$subject_line" ]; then
+  fail "the state must be validated before the subject is compared"
+fi
+if ! grep -Fq "action: requestedAction" "$SERVER"; then
+  fail "the popup result must name the action that was verified"
 fi
 
 echo "      - checking the popup reports back instead of navigating the page"

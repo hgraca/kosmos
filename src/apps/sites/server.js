@@ -114,6 +114,8 @@ function isAccountPath(pathname) {
 }
 const KC_CLIENT_ID = process.env.KC_CLIENT_ID || '';
 const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
+// The only action the account page may request.
+const LOGIN_ACTIONS = new Set(['CONFIGURE_TOTP']);
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
 // The realm idles a session out at 1800s; a portal cookie that outlives it
 // answers "signed in" for a session the provider has already ended.
@@ -450,16 +452,106 @@ function throttled(res, limiter, req, message) {
   return true;
 }
 
+function loginStateName(state) {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(state) ? `kosmos_login_state_${state}` : '';
+}
+
+function spendLoginState(state) {
+  const name = loginStateName(state);
+  return name ? `${name}=; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=0` : '';
+}
+
+function cookieHeader(req) {
+  const jar = new Map();
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0) jar.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
+  }
+  return jar;
+}
+
+const SECOND_FACTOR_FLOW_TTL_SECONDS = 15 * 60;
+
+async function sessionsRequest(pathname, method = 'GET', body, headers = {}) {
+  if (!SESSIONS_URL || !SESSIONS_TOKEN) return null;
+  return fetch(`${SESSIONS_URL}${pathname}`, {
+    method,
+    headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, ...headers },
+    body,
+  }).catch(() => null);
+}
+
+async function armSecondFactor(sub, flowId, expiresAt) {
+  const answer = await sessionsRequest(
+    `/accounts/${encodeURIComponent(sub)}/second-factor`,
+    'POST',
+    JSON.stringify({ flow: flowId, expiresAt }),
+    { 'content-type': 'application/json' },
+  );
+  return Boolean(answer && answer.ok);
+}
+
+async function clearSecondFactor(sub, flowId) {
+  const answer = await sessionsRequest(
+    `/accounts/${encodeURIComponent(sub)}/second-factor?flow=${encodeURIComponent(flowId)}`,
+    'DELETE',
+  );
+  return Boolean(answer && answer.ok);
+}
+
+async function completeSecondFactor(sub, flowId) {
+  const answer = await sessionsRequest(
+    `/accounts/${encodeURIComponent(sub)}/second-factor?flow=${encodeURIComponent(flowId)}&complete=1`,
+    'DELETE',
+  );
+  return Boolean(answer && answer.ok);
+}
+
+async function secondFactorFlowActive(sub, flowId) {
+  const answer = await sessionsRequest(
+    `/accounts/${encodeURIComponent(sub)}/second-factor?flow=${encodeURIComponent(flowId)}`,
+  );
+  if (!answer || !answer.ok) return false;
+  const body = await answer.json().catch(() => null);
+  return Boolean(body && body.active === true);
+}
+
+async function secondFactorState(sub) {
+  const answer = await sessionsRequest(`/accounts/${encodeURIComponent(sub)}/second-factor`);
+  if (!answer || !answer.ok) return null;
+  const body = await answer.json().catch(() => null);
+  if (!body || typeof body.configured !== 'boolean' || typeof body.armed !== 'boolean') return null;
+  return body;
+}
+
+function secondFactorFlow(sub, flowId, expiresAt) {
+  const signature = signValue(`second-factor:${sub}:${flowId}:${expiresAt}`);
+  return `${sub}.${flowId}.${expiresAt}.${signature}`;
+}
+
+function secondFactorFlowParts(flow) {
+  const parts = String(flow || '').split('.');
+  if (parts.length !== 4) return null;
+  const [subject, flowId, expiresText, signature] = parts;
+  const expiresAt = Number(expiresText);
+  if (!subject || !/^[A-Za-z0-9_-]{8,128}$/.test(flowId) || !Number.isInteger(expiresAt)) return null;
+  if (!sameSecret(signValue(`second-factor:${subject}:${flowId}:${expiresAt}`), signature)) {
+    return null;
+  }
+  if (expiresAt <= Math.floor(Date.now() / 1000)) return null;
+  return { subject, flowId, expiresAt };
+}
+
 // The popup cannot say anything once it closes, so it tells the opener what
 // happened and then closes itself.
-function popupResult(res, status, payload, cookie) {
+function popupResult(res, status, payload, cookie, spendState) {
   const data = JSON.stringify(payload).replace(/</g, '\\u003c');
   const message = String(payload.error || 'You are signed in.').replace(/</g, '&lt;');
   const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' };
   // The state is spent whether the sign-in succeeded or not: leaving its cookie
   // set for its full ten minutes is a second callback this flow never needs.
-  const spendState = 'kosmos_login_state=; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=0';
-  headers['set-cookie'] = cookie ? [cookie, spendState] : spendState;
+  const cookies = [cookie, spendState].filter(Boolean);
+  if (cookies.length) headers['set-cookie'] = cookies;
   res.writeHead(status, headers);
   res.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Kosmos</title></head>
@@ -470,6 +562,25 @@ function popupResult(res, status, payload, cookie) {
     window.close();
   </script>
 </body></html>`);
+}
+
+// Full-page: back to account with the outcome.
+function loginResult(res, status, payload, cookie, returnTo, spendState) {
+  if (returnTo !== 'account') {
+    popupResult(res, status, payload, cookie, spendState);
+    return;
+  }
+  let outcome = 'failed';
+  if (payload.type === 'kosmos-signed-in') outcome = 'success';
+  if (payload.type === 'kosmos-action-cancelled') outcome = 'cancelled';
+  const cookies = [cookie, spendState].filter(Boolean);
+  const headers = {
+    location: `/account?second-factor=${outcome}`,
+    'cache-control': 'no-store',
+  };
+  if (cookies.length) headers['set-cookie'] = cookies;
+  res.writeHead(303, headers);
+  res.end();
 }
 
 // A missing page answers with the site's own 404 when it has one, so a dead URL
@@ -1044,6 +1155,32 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (throttled(res, START_LIMIT, req, 'too many sign-in attempts')) return;
+    const action = url.searchParams.get('kc_action');
+    if (action !== null && !LOGIN_ACTIONS.has(action)) {
+      sendJSON(res, 400, { error: 'that action is not available' });
+      return;
+    }
+    let actionSub = '';
+    let returnTo = '';
+    let actionFlow = '';
+    if (action) {
+      const flowParts = secondFactorFlowParts(url.searchParams.get('flow') || '');
+      if (!flowParts) {
+        sendJSON(res, 400, { error: 'that action flow is not valid' });
+        return;
+      }
+      if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+        sendJSON(res, 503, { error: 'the provider is not configured' });
+        return;
+      }
+      if (!(await secondFactorFlowActive(flowParts.subject, flowParts.flowId))) {
+        sendJSON(res, 400, { error: 'that action flow is not active' });
+        return;
+      }
+      actionSub = flowParts.subject;
+      actionFlow = flowParts.flowId;
+      if (url.searchParams.get('return') === 'account') returnTo = 'account';
+    }
     const state = crypto.randomBytes(16).toString('base64url');
     const target = new URL(`${ISSUER}/protocol/openid-connect/auth`);
     target.searchParams.set('client_id', KC_CLIENT_ID);
@@ -1051,9 +1188,12 @@ const server = http.createServer(async (req, res) => {
     target.searchParams.set('response_type', 'code');
     target.searchParams.set('scope', 'openid profile email groups');
     target.searchParams.set('state', state);
+    // Per-flow cookie: the name carries the state.
+    const flow = `${action || ''}.${actionSub}.${returnTo}.${actionFlow}`;
+    const signed = `${flow}.${signValue(`${state}.${flow}`)}`;
     res.writeHead(302, {
       location: target.toString(),
-      'set-cookie': `kosmos_login_state=${state}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'set-cookie': `kosmos_login_state_${state}=${signed}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
     });
     res.end();
     return;
@@ -1062,9 +1202,70 @@ const server = http.createServer(async (req, res) => {
   if (frontDoor && url.pathname === '/login/callback') {
     const state = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
-    const expected = /(?:^|;\s*)kosmos_login_state=([^;]+)/.exec(req.headers.cookie || '');
-    if (!code || !expected || !sameSecret(state, expected[1])) {
-      popupResult(res, 400, {
+    const stateName = loginStateName(state);
+    const raw = stateName ? cookieHeader(req).get(stateName) : undefined;
+    const parts = raw !== undefined ? raw.split('.') : [];
+    const signature = parts.length > 1 ? parts.pop() : '';
+    const [requested = '', expectedSub = '', rawReturn = '', expectedFlow = ''] = parts;
+    const requestedAction = LOGIN_ACTIONS.has(requested) ? requested : '';
+    const returnTo = rawReturn === 'account' ? 'account' : '';
+    const spent = spendLoginState(state);
+    const finish = (status, payload, cookie) =>
+      loginResult(res, status, payload, cookie, returnTo, spent);
+    if (
+      !stateName ||
+      raw === undefined ||
+      !signature ||
+      !sameSecret(signValue(`${state}.${parts.join('.')}`), signature)
+    ) {
+      finish(400, {
+        type: 'kosmos-sign-in-failed',
+        error: 'The sign-in link has expired. Close this window and start again.',
+      });
+      return;
+    }
+    const fail = async (status, payload) => {
+      if (requestedAction && expectedSub) {
+        const cleared = expectedFlow
+          ? await clearSecondFactor(expectedSub, expectedFlow)
+          : false;
+        if (!cleared) {
+          finish(502, {
+            type: 'kosmos-action-failed',
+            error: 'The second factor could not be set up. Try again later.',
+          });
+          return;
+        }
+      }
+      finish(status, payload);
+    };
+    const actionStatus = url.searchParams.get('kc_action_status') || '';
+    const returnedAction = url.searchParams.get('kc_action') || '';
+    if (actionStatus || returnedAction) {
+      if (returnedAction !== requestedAction) {
+        await fail(502, {
+          type: 'kosmos-action-failed',
+          error: 'The second factor could not be set up. Try again later.',
+        });
+        return;
+      }
+      if (actionStatus === 'cancelled') {
+        await fail(200, {
+          type: 'kosmos-action-cancelled',
+          error: 'Cancelled. Nothing was changed.',
+        });
+        return;
+      }
+      if (actionStatus !== 'success') {
+        await fail(502, {
+          type: 'kosmos-action-failed',
+          error: 'The second factor could not be set up. Try again later.',
+        });
+        return;
+      }
+    }
+    if (!code) {
+      await fail(400, {
         type: 'kosmos-sign-in-failed',
         error: 'The sign-in link has expired. Close this window and start again.',
       });
@@ -1086,7 +1287,7 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (error) {
       console.error('[portal] the identity provider is unreachable:', error.message);
-      popupResult(res, 502, {
+      await fail(502, {
         type: 'kosmos-sign-in-failed',
         error: 'The identity provider is unreachable. Try again in a moment.',
       });
@@ -1094,7 +1295,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!exchanged.body.id_token) {
       console.error('[portal] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
-      popupResult(res, 502, {
+      await fail(502, {
         type: 'kosmos-sign-in-failed',
         error: 'Signing in failed. Try again in a moment.',
       });
@@ -1103,11 +1304,35 @@ const server = http.createServer(async (req, res) => {
 
     const claims = await verifyIdToken(exchanged.body.id_token);
     if (!claims) {
-      popupResult(res, 502, {
+      await fail(502, {
         type: 'kosmos-sign-in-failed',
         error: 'Signing in could not be verified. Try again in a moment.',
       });
       return;
+    }
+    if (requestedAction && claims.sub !== expectedSub) {
+      await fail(502, {
+        type: 'kosmos-action-failed',
+        error: 'The second factor could not be set up. Try again later.',
+      });
+      return;
+    }
+    if (requestedAction) {
+      const state = await secondFactorState(expectedSub);
+      if (!state || state.configured !== true || state.armed !== false) {
+        await fail(502, {
+          type: 'kosmos-action-failed',
+          error: 'The second factor could not be set up. Try again later.',
+        });
+        return;
+      }
+      if (!expectedFlow || !(await completeSecondFactor(expectedSub, expectedFlow))) {
+        await fail(502, {
+          type: 'kosmos-action-failed',
+          error: 'The second factor could not be set up. Try again later.',
+        });
+        return;
+      }
     }
     const login = claims.login;
 
@@ -1126,7 +1351,15 @@ const server = http.createServer(async (req, res) => {
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
     });
-    popupResult(res, 200, { type: 'kosmos-signed-in', user: login }, cookie);
+    finish(
+      200,
+      {
+        type: 'kosmos-signed-in',
+        user: login,
+        ...(requestedAction ? { action: requestedAction } : {}),
+      },
+      cookie,
+    );
     return;
   }
 
@@ -1149,6 +1382,61 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── the person's own address ───────────────────────────────────────────────
+  // Flow token binds start/cancel to one subject.
+  if (frontDoor && url.pathname === '/account/second-factor/start' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session || !session.sub) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    const flowId = crypto.randomBytes(16).toString('base64url');
+    const expiresAt = Math.floor(Date.now() / 1000) + SECOND_FACTOR_FLOW_TTL_SECONDS;
+    if (!(await armSecondFactor(session.sub, flowId, expiresAt))) {
+      sendJSON(res, 502, { error: 'the second factor could not be set up' });
+      return;
+    }
+    sendJSON(res, 200, { flow: secondFactorFlow(session.sub, flowId, expiresAt) });
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/account/second-factor/cancel' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const flowParts = secondFactorFlowParts(String((form && form.get('flow')) || ''));
+    if (!flowParts) {
+      sendJSON(res, 400, { error: 'that action flow is not valid' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    if (!(await clearSecondFactor(flowParts.subject, flowParts.flowId))) {
+      sendJSON(res, 502, { error: 'the second factor could not be cleared' });
+      return;
+    }
+    res.writeHead(204, { 'cache-control': 'no-store' });
+    res.end();
+    return;
+  }
+
   // The session proves who is asking; the session service holds the credential
   // that writes it. The address Kosmos issued is the username and is never set
   // here, so a member can change where a reset reaches them and nothing else.
@@ -1247,34 +1535,6 @@ const server = http.createServer(async (req, res) => {
     }
     const body = answer.status === 204 ? null : await answer.json().catch(() => null);
     sendJSON(res, answer.status, body, { 'cache-control': 'no-store' });
-    return;
-  }
-
-  // Enrolling a second factor arms the provider's own page: the person is asked
-  // for a code at their next sign-in, and this repository never handles a secret.
-  if (frontDoor && url.pathname === '/account/second-factor' && req.method === 'POST') {
-    if (!trustedWriteOrigin(req, host)) {
-      sendJSON(res, 403, { error: 'this change must come from the account page' });
-      return;
-    }
-    const { session } = sessionFor(req);
-    if (!session) {
-      sendJSON(res, 401, { error: 'not signed in' });
-      return;
-    }
-    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
-      sendJSON(res, 503, { error: 'the provider is not configured' });
-      return;
-    }
-    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/second-factor`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${SESSIONS_TOKEN}` },
-    }).catch(() => null);
-    if (!answer || !answer.ok) {
-      sendJSON(res, 502, { error: 'the second factor could not be armed' });
-      return;
-    }
-    sendJSON(res, 200, { enrol: true });
     return;
   }
 

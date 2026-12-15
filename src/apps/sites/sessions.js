@@ -6,9 +6,14 @@
 // cluster, can delete a realm session or set a person's recovery address. It runs
 // no user code and serves nothing public.
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const http = require('node:http');
+const path = require('node:path');
 
 const PORT = Number(process.env.PORT || 8090);
+const STATE_DIR = process.env.SESSIONS_STATE_DIR || '/tmp/sites-sessions-state';
+fs.mkdirSync(STATE_DIR, { recursive: true });
 // Supplied by the manifest, never defaulted: this service deletes sessions at
 // whatever issuer it is given, so a guessed one is a guessed realm.
 const ISSUER = process.env.KC_ISSUER;
@@ -48,6 +53,116 @@ const AUTH_BASE = `${issuer.origin}${issuer.pathname.slice(0, -`/realms/${REALM}
 const ADMIN = `${AUTH_BASE}/admin/realms/${REALM}`;
 
 let cached = { value: '', expires: 0 };
+const holds = new Map();
+const userLocks = new Map();
+const MAX_FLOWS = 8;
+
+function holdsPath(userId) {
+  const name = crypto.createHash('sha256').update(userId).digest('hex');
+  return path.join(STATE_DIR, `${name}.json`);
+}
+
+function loadHold(userId) {
+  if (holds.has(userId)) return holds.get(userId);
+  try {
+    const data = JSON.parse(fs.readFileSync(holdsPath(userId), 'utf8'));
+    if (
+      data &&
+      data.subject === userId &&
+      typeof data.preexisting === 'boolean' &&
+      data.flows &&
+      typeof data.flows === 'object'
+    ) {
+      const flows = new Map();
+      for (const [id, expiresAt] of Object.entries(data.flows)) {
+        if (typeof expiresAt === 'number' && Number.isFinite(expiresAt)) flows.set(id, expiresAt);
+      }
+      const hold = { preexisting: data.preexisting, flows };
+      holds.set(userId, hold);
+      return hold;
+    }
+  } catch {
+    // No saved hold for this subject.
+  }
+  return null;
+}
+
+async function saveHold(userId, hold) {
+  if (!hold || hold.flows.size === 0) {
+    await fsp.rm(holdsPath(userId), { force: true });
+    holds.delete(userId);
+    return;
+  }
+  const file = holdsPath(userId);
+  const temp = `${file}.${process.pid}.tmp`;
+  const data = {
+    subject: userId,
+    preexisting: hold.preexisting,
+    flows: Object.fromEntries(hold.flows),
+  };
+  await fsp.writeFile(temp, JSON.stringify(data));
+  await fsp.rename(temp, file);
+  holds.set(userId, hold);
+}
+
+function withUserLock(userId, task) {
+  const previous = userLocks.get(userId) || Promise.resolve();
+  const result = previous.then(task, task);
+  const settled = result.catch(() => {});
+  userLocks.set(userId, settled);
+  return result.finally(() => {
+    if (userLocks.get(userId) === settled) userLocks.delete(userId);
+  });
+}
+
+async function readRequiredActions(userId, token) {
+  const response = await fetch(`${ADMIN}/users/${encodeURIComponent(userId)}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    console.error(`[sessions] the provider answered ${response.status} reading the account`);
+    return null;
+  }
+  const user = await response.json().catch(() => ({}));
+  return new Set(user.requiredActions || []);
+}
+
+async function writeRequiredActions(userId, token, actions) {
+  const changed = await fetch(`${ADMIN}/users/${encodeURIComponent(userId)}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ requiredActions: [...actions] }),
+  });
+  if (!changed.ok) {
+    console.error(`[sessions] the provider answered ${changed.status} for a second factor`);
+    return false;
+  }
+  return true;
+}
+
+// The provider has no conditional update — PUT /users/{id} replaces the whole
+// requiredActions list (Keycloak 26.8.2 UserResource.updateUser). Read right
+// before writing and read back after, re-applying only our one action on top
+// of whatever list is there, so a concurrent writer's list is merged, not
+// dropped from our snapshot.
+async function setRequiredAction(userId, token, action, wanted) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const actions = await readRequiredActions(userId, token);
+    if (!actions) return false;
+    if (actions.has(action) === wanted) return true;
+    if (wanted) actions.add(action);
+    else actions.delete(action);
+    if (!(await writeRequiredActions(userId, token, actions))) return false;
+    const confirmed = await readRequiredActions(userId, token);
+    if (!confirmed) return false;
+    if (confirmed.has(action) === wanted) return true;
+  }
+  return false;
+}
+
+async function removeRequiredAction(userId, token) {
+  return setRequiredAction(userId, token, 'CONFIGURE_TOTP', false);
+}
 
 async function adminToken() {
   if (cached.value && cached.expires > Date.now() + 5_000) return cached.value;
@@ -102,39 +217,158 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── the second factor ──────────────────────────────────────────────────────
-  // This arms Keycloak's own enrolment page; it never sees or stores a TOTP
-  // secret. Setting an action that is already set is a no-op, so a second request
-  // is harmless.
+  // The provider owns the secret; this arms, reads
+  // and clears only its required action.
   if (secondFactor) {
-    if (req.method !== 'POST') {
-      send(res, 405, { error: 'use POST' });
-      return;
-    }
+    const base = `${ADMIN}/users/${encodeURIComponent(secondFactor[1])}`;
     try {
       const token = await adminToken();
-      const account = `${ADMIN}/users/${encodeURIComponent(secondFactor[1])}`;
-      const current = await fetch(account, { headers: { authorization: `Bearer ${token}` } });
-      if (!current.ok) {
-        console.error(`[sessions] the provider answered ${current.status} reading the account`);
-        send(res, 502, { error: 'the provider refused' });
+      if (req.method === 'GET') {
+        const flowId = url.searchParams.get('flow');
+        if (flowId) {
+          const hold = loadHold(secondFactor[1]);
+          send(res, 200, { active: Boolean(hold && hold.flows.has(flowId)) });
+          return;
+        }
+        const headers = { authorization: `Bearer ${token}` };
+        const [listed, current] = await Promise.all([
+          fetch(`${base}/credentials`, { headers }),
+          fetch(base, { headers }),
+        ]);
+        if (!listed.ok || !current.ok) {
+          console.error(`[sessions] the provider answered ${listed.status}/${current.status}`);
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        const credentials = await listed.json().catch(() => null);
+        const user = await current.json().catch(() => null);
+        if (!Array.isArray(credentials) || !user) {
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        send(res, 200, {
+          configured: credentials.some((credential) => credential.type === 'otp'),
+          armed: (user.requiredActions || []).includes('CONFIGURE_TOTP'),
+        });
         return;
       }
-      // A PUT carries the whole list, so replacing it would drop an action the
-      // provider had already queued (`UPDATE_PASSWORD`, say). Merge instead.
-      const user = await current.json().catch(() => ({}));
-      const actions = new Set([...(user.requiredActions || []), 'CONFIGURE_TOTP']);
-      const armed = await fetch(account, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ requiredActions: [...actions] }),
-      });
-      if (!armed.ok) {
-        console.error(`[sessions] the provider answered ${armed.status} for a second factor`);
-        send(res, 502, { error: 'the provider refused' });
+      if (req.method === 'POST' || req.method === 'DELETE') {
+        const userId = secondFactor[1];
+        if (req.method === 'POST') {
+          let body;
+          try {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          } catch {
+            send(res, 400, { error: 'the body is not json' });
+            return;
+          }
+          const flowId = String((body && body.flow) || '');
+          const expiresAt = Number(body && body.expiresAt);
+          if (!/^[A-Za-z0-9_-]{8,128}$/.test(flowId) || !Number.isFinite(expiresAt)) {
+            send(res, 400, { error: 'a flow and expiry are required' });
+            return;
+          }
+          await withUserLock(userId, async () => {
+            const actions = await readRequiredActions(userId, token);
+            if (!actions) {
+              send(res, 502, { error: 'the provider refused' });
+              return;
+            }
+            const now = Date.now() / 1000;
+            let hold = loadHold(userId);
+            if (hold && actions.has('CONFIGURE_TOTP') && hold.flows.has(flowId)) {
+              send(res, 204);
+              return;
+            }
+            if (hold) {
+              hold = {
+                preexisting: hold.preexisting,
+                flows: new Map([...hold.flows].filter(([, expires]) => expires > now)),
+              };
+            }
+            let next;
+            if (!actions.has('CONFIGURE_TOTP')) {
+              next = { preexisting: false, flows: new Map(hold ? hold.flows : []) };
+            } else if (hold) {
+              next = { preexisting: hold.preexisting, flows: new Map(hold.flows) };
+            } else {
+              next = { preexisting: true, flows: new Map() };
+            }
+            if (next.flows.size >= MAX_FLOWS) {
+              send(res, 429, { error: 'too many open flows' });
+              return;
+            }
+            next.flows.set(flowId, expiresAt);
+            if (!actions.has('CONFIGURE_TOTP')) {
+              await saveHold(userId, next);
+              if (!(await setRequiredAction(userId, token, 'CONFIGURE_TOTP', true))) {
+                try {
+                  await saveHold(userId, hold);
+                } catch {
+                  // Keep the provider error.
+                }
+                send(res, 502, { error: 'the provider refused' });
+                return;
+              }
+            } else {
+              await saveHold(userId, next);
+            }
+            console.log('[sessions] armed a second factor');
+            send(res, 204);
+          });
+          return;
+        }
+        const flowId = url.searchParams.get('flow') || '';
+        const complete = url.searchParams.get('complete') === '1';
+        if (!/^[A-Za-z0-9_-]{8,128}$/.test(flowId)) {
+          send(res, 400, { error: 'a flow is required' });
+          return;
+        }
+        await withUserLock(userId, async () => {
+          const hold = loadHold(userId);
+          if (!hold || !hold.flows.has(flowId)) {
+            if (complete) {
+              send(res, 409, { error: 'that flow is not active' });
+              return;
+            }
+            send(res, 204);
+            return;
+          }
+          if (complete) {
+            if (!hold.preexisting && !(await removeRequiredAction(userId, token))) {
+              send(res, 502, { error: 'the provider refused' });
+              return;
+            }
+            await saveHold(userId, null);
+            console.log('[sessions] completed a second factor');
+            send(res, 204);
+            return;
+          }
+          const next = { preexisting: hold.preexisting, flows: new Map(hold.flows) };
+          next.flows.delete(flowId);
+          if (next.flows.size > 0) {
+            await saveHold(userId, next);
+            send(res, 204);
+            return;
+          }
+          if (hold.preexisting) {
+            await saveHold(userId, null);
+            send(res, 204);
+            return;
+          }
+          if (!(await removeRequiredAction(userId, token))) {
+            send(res, 502, { error: 'the provider refused' });
+            return;
+          }
+          await saveHold(userId, null);
+          console.log('[sessions] cleared a second factor');
+          send(res, 204);
+        });
         return;
       }
-      console.log('[sessions] armed a second factor');
-      send(res, 204);
+      send(res, 405, { error: 'use GET, POST or DELETE' });
     } catch (error) {
       console.error(`[sessions] ${error.message}`);
       send(res, 502, { error: 'the provider is unreachable' });
@@ -221,3 +455,47 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => console.log(`[sessions] listening on ${PORT}`));
+
+const SWEEP_MS = Number(process.env.SESSIONS_SWEEP_MS || 60_000);
+
+async function sweep() {
+  let names = [];
+  try {
+    names = await fsp.readdir(STATE_DIR);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(path.join(STATE_DIR, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    const userId = data && data.subject;
+    if (!userId) continue;
+    await withUserLock(userId, async () => {
+      const hold = loadHold(userId);
+      if (!hold) return;
+      const now = Date.now() / 1000;
+      const flows = new Map([...hold.flows].filter(([, expiresAt]) => expiresAt > now));
+      if (flows.size === hold.flows.size) return;
+      if (flows.size > 0) {
+        await saveHold(userId, { preexisting: hold.preexisting, flows });
+        return;
+      }
+      if (hold.preexisting) {
+        await saveHold(userId, null);
+        return;
+      }
+      const token = await adminToken();
+      if (!(await removeRequiredAction(userId, token))) return;
+      await saveHold(userId, null);
+    }).catch((error) => console.error(`[sessions] sweep: ${error.message}`));
+  }
+}
+
+setInterval(() => {
+  sweep().catch(() => {});
+}, SWEEP_MS).unref();
