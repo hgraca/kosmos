@@ -6,6 +6,10 @@ set -euo pipefail
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+BASE="${KOSMOS_PROJECT_ROOT:-${COMMON:+$(dirname "$COMMON")}}"
+mkdir -p "${BASE:-$ROOT}/storage/sites-sessions"
 
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.

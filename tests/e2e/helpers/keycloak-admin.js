@@ -105,4 +105,20 @@ async function removeSecondFactors(request, account) {
   await removeSecondFactorsWith(request, token, id);
 }
 
-module.exports = { ensureAccount, setPassword, removeSecondFactors, recoveryAddress };
+async function requiredActions(request, account) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, account.username);
+  const response = await request.get(`${AUTH}/admin/realms/${REALM}/users/${id}`, {
+    headers: headers(token),
+  });
+  if (!response.ok()) throw new Error(`read ${account.username}: ${response.status()}`);
+  return (await response.json()).requiredActions || [];
+}
+
+module.exports = {
+  ensureAccount,
+  setPassword,
+  removeSecondFactors,
+  recoveryAddress,
+  requiredActions,
+};

@@ -249,9 +249,10 @@ const currentApp = apps.find((app) => {
       // A popup is placed in desktop coordinates: it needs
       // this screen's origin, not only its width.
       const { left, top } = popupPosition(window, width, height);
+      const popupName = `kosmos-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       popup = window.open(
         '/login/start',
-        'kosmos-sign-in',
+        popupName,
         `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
       );
       // A blocked popup returns null: sign in on this page rather than nothing.

@@ -47,12 +47,12 @@ became random.
 when it reports back; the server does the code exchange with the secret, so the
 browser never holds one. The routes serve the platform's hosts only (`frontDoor`):
 
-| Route                 | Does                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `GET /login/start`    | `503` when no provider client is configured; otherwise sets a state cookie and sends the popup to the provider            |
-| `GET /login/callback` | checks the state, exchanges the code, writes the shared session, then posts the result to the opener and spends the state |
-| `GET /login/session`  | `{signedIn, user, email, slug}` for the header (its site tile uses `slug`), `/account` and `/storage`                     |
-| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                            |
+| Route                 | Does                                                                                                                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                              |
+| `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie |
+| `GET /login/session`  | `{signedIn, user, email, slug}` for the header (its site tile uses `slug`), `/account` and `/storage`                                                                                                                                        |
+| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                               |
 
 The session is **identity only**: what it may edit is decided per host, by
 `mayEdit`, when the CMS signs in, and the session records that host as its
@@ -195,6 +195,30 @@ address: the page posts here, this server asks [the session service](#signing-ou
 with the credential only it holds, and that service writes the realm's `email`
 through the admin API. The address Kosmos issued is the username, and no route
 writes it.
+
+The second-factor control opens a blank popup synchronously, asks
+`POST /account/second-factor/start` for a signed flow token carrying a per-flow
+nonce and expiry, and navigates the popup to
+`/login/start?kc_action=CONFIGURE_TOTP&flow=…`; the start endpoint arms the
+provider's own `CONFIGURE_TOTP` required action for that signed-in portal subject,
+so the existing SSO session lands directly on the QR code and manual key.
+Completing it creates the credential and clears the action; the portal never sees
+or stores the secret. Each flow gets its own state cookie and popup window, so
+concurrent tabs do not overwrite each other's state or results; the session
+service serializes and persists per-subject flow holds keyed by nonce on its small
+state volume, so one closing does not disarm another, a restart can still clear an
+abandoned flow, expired holds are swept, and actions queued before a flow are left
+alone; because the provider replaces the whole action list, each write re-reads
+and re-merges only its own action after a concurrent change. A failed cleanup
+keeps its hold for retry and surfaces the failure. The
+login start only accepts a flow token that is active and unexpired, and the
+callback only accepts the flow when the verified token subject matches the
+initiating subject and the provider reports both the OTP credential present and
+the required action cleared; success also requires completing the flow, which
+invalidates every other hold for that subject, and closing the popup POSTs the
+flow token to `/account/second-factor/cancel` to release its hold. If the popup is
+blocked, the same flow navigates in the page and returns to
+`/account?second-factor=…`, where the page shows the outcome.
 
 The page asks `GET /login/session` for `{signedIn, user, email, slug}` and renders
 nothing until the answer arrives; the header uses `slug` as the site editor's host.

@@ -73,6 +73,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
 
 
   <script>
+    import { popupPosition } from '@design-system/js/popup-position.mjs';
     import { watchSession } from '../lib/portal-session.mjs';
 
     // Everything is looked up inside this page's own root: the header carries data
@@ -158,18 +159,132 @@ import { TextField } from '@design-system/components/atoms/TextField';
       secondNote.textContent = message;
       secondNote.hidden = false;
     };
-    secondButton?.addEventListener('click', async () => {
-      try {
-        const response = await fetch('/account/second-factor', { method: 'POST' });
-        if (!response.ok) {
-          saySecond('That could not be set up just now. Try again later.');
-          return;
-        }
-        secondButton.disabled = true;
-        saySecond('Ready. Sign out and back in: you will be asked for a code.');
-      } catch {
-        saySecond('Your account could not be reached just now. Try again.');
+    const outcomes = {
+      success: 'Second factor is set up. You will be asked for a code at your next sign-in.',
+      cancelled: 'Second factor setup was cancelled. Nothing was changed.',
+      failed: 'The second factor could not be set up. Try again later.',
+    } as const;
+    const outcome = new URLSearchParams(window.location.search).get('second-factor');
+    if (outcome) {
+      if (outcome === 'success' || outcome === 'cancelled' || outcome === 'failed') {
+        saySecond(outcomes[outcome]);
+        if (outcome === 'success' && secondButton) secondButton.disabled = true;
       }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('second-factor');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    // Unique popup name; theme matches its prefix.
+    let enrolling: Window | null = null;
+    let watching: number | null = null;
+    let closing: number | null = null;
+    let opening = false;
+    let activeFlow = '';
+    const stopWatching = () => {
+      if (watching === null) return;
+      window.clearInterval(watching);
+      watching = null;
+    };
+    const cancelled = () => saySecond(outcomes.cancelled);
+    const cancelFlow = async (flow: string) => {
+      try {
+        const response = await fetch('/account/second-factor/cancel', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ flow }).toString(),
+        });
+        if (!response.ok) throw new Error(String(response.status));
+      } catch {
+        saySecond(
+          'Second factor setup was cancelled, but the provider could not be cleared. Try again.',
+        );
+        return;
+      }
+      cancelled();
+    };
+    const watchClosed = () => {
+      stopWatching();
+      if (closing !== null) return;
+      const popup = enrolling;
+      closing = window.setTimeout(() => {
+        closing = null;
+        if (enrolling !== popup || !popup || !popup.closed) return;
+        enrolling = null;
+        const flow = activeFlow;
+        activeFlow = '';
+        void cancelFlow(flow);
+      }, 600);
+    };
+    secondButton?.addEventListener('click', async () => {
+      if (opening || (enrolling && !enrolling.closed)) {
+        if (enrolling) enrolling.focus();
+        return;
+      }
+      opening = true;
+      const width = 520;
+      const height = 720;
+      const { left, top } = popupPosition(window, width, height);
+      const popupName = `kosmos-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const popup = window.open(
+        'about:blank',
+        popupName,
+        `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
+      );
+      let flow = '';
+      try {
+        const response = await fetch('/account/second-factor/start', { method: 'POST' });
+        if (!response.ok) throw new Error(String(response.status));
+        const body = await response.json().catch(() => ({}));
+        flow = String(body.flow || '');
+        if (!flow) throw new Error('no flow');
+      } catch {
+        opening = false;
+        if (popup && !popup.closed) popup.close();
+        saySecond(outcomes.failed);
+        return;
+      }
+      opening = false;
+      activeFlow = flow;
+      const popupUrl = `/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(flow)}`;
+      if (!popup) {
+        window.location.assign(`${popupUrl}&return=account`);
+        return;
+      }
+      enrolling = popup;
+      popup.location.href = popupUrl;
+      watching = window.setInterval(() => {
+        if (enrolling && enrolling.closed) watchClosed();
+      }, 400);
+      saySecond('Scan the code or enter the key in your authenticator app.');
+    });
+    window.addEventListener('message', (event) => {
+      if (!enrolling || event.origin !== window.location.origin || event.source !== enrolling) return;
+      stopWatching();
+      if (closing !== null) {
+        window.clearTimeout(closing);
+        closing = null;
+      }
+      enrolling = null;
+      activeFlow = '';
+
+      if (
+        event.data &&
+        event.data.type === 'kosmos-signed-in' &&
+        event.data.action === 'CONFIGURE_TOTP'
+      ) {
+        if (secondButton) secondButton.disabled = true;
+        saySecond(outcomes.success);
+        return;
+      }
+      if (event.data && event.data.type === 'kosmos-action-cancelled') {
+        cancelled();
+        return;
+      }
+      if (event.data && event.data.type === 'kosmos-action-failed') {
+        saySecond(outcomes.failed);
+        return;
+      }
+      saySecond('That could not be set up just now. Try again later.');
     });
 
   </script>

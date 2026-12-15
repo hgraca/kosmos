@@ -29,3 +29,35 @@ spec:
   resources:
     requests:
       storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: sites-sessions-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sessions
+    type: local
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: manual
+  hostPath:
+    path: ${KOSMOS_PROJECT_ROOT}/storage/sites-sessions
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sites-sessions-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites-sessions
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: manual
+  resources:
+    requests:
+      storage: 16Mi

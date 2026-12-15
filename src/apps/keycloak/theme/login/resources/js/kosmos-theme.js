@@ -41,7 +41,7 @@
  */
 (function () {
   'use strict';
-  if (window.name !== 'kosmos-sign-in' || !window.opener) return;
+  if (window.name.indexOf('kosmos-sign-in') !== 0 || !window.opener) return;
 
   var chrome = function () {
     return {
