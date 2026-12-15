@@ -23,7 +23,7 @@ wait_for_status "https://kosmos.local/healthz" 200 60 ||
   fail "the portal did not answer — an edge middleware may be failing every request"
 
 echo "      - checking the entrypoint middlewares exist in the cluster"
-for mw in security-blocklist security-crowdsec; do
+for mw in security-blocklist security-reputation security-crowdsec; do
   "${KUBECTL[@]}" -n kosmos get middleware "$mw" >/dev/null 2>&1 ||
     fail "the $mw middleware is not present in kosmos"
 done
