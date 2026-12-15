@@ -7,13 +7,13 @@
 # inside the image.
 FROM nextcloud:35-apache
 
-# The four apps the release does not ship and the platform needs: the OIDC
-# backend, the calendar and contacts the drive is meant to come with, and the
-# connector for the office suite beside it.
+# The five apps the release does not ship and the platform needs: the OIDC
+# backend, the calendar and contacts the drive is meant to come with, the mail
+# client whose inbox is the dev server, and the connector for the office suite.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends curl ca-certificates procps; \
-    for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7; do \
+    for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7 mail-v5.13.7; do \
     name="${app%-v*}"; \
     curl -fsSL -o "/tmp/${app}.tar.gz" \
     "https://github.com/nextcloud-releases/${name}/releases/download/v${app##*-v}/${app}.tar.gz"; \

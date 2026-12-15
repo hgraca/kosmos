@@ -46,15 +46,15 @@ esac
 refuse_template_secret NEXTCLOUD_POSTGRESQL_PASSWORD || exit 1
 refuse_template_secret NEXTCLOUD_VALKEY_PASSWORD || exit 1
 
-# Mailpit is a development inbox, and one rule decides whether it runs here —
+# smtp4dev is a development inbox, and one rule decides whether it runs here —
 # the same rule the apply loop and the other mail transports ask. An empty host
 # is what makes the image's smtp.config.php write no transport at all, rather
 # than one pointing at an inbox that is not there.
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 smtp_host=""
-if mailpit_available; then
-    smtp_host="mailpit"
+if smtp4dev_available; then
+    smtp_host="smtp4dev"
 fi
 
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic nextcloud-credentials \

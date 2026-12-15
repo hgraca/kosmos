@@ -1,14 +1,14 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-default-deny
+  name: smtp4dev-default-deny
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/name: smtp4dev
   policyTypes:
     - Ingress
     - Egress
@@ -16,14 +16,14 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-allow-ingress
+  name: smtp4dev-allow-ingress
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/name: smtp4dev
   policyTypes:
     - Ingress
   ingress:
@@ -33,7 +33,7 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
       ports:
-        - port: 8025
+        - port: 8080
           protocol: TCP
     # SMTP from the apps that send mail.
     - from:
@@ -41,18 +41,26 @@ spec:
       ports:
         - port: 1025
           protocol: TCP
+    # IMAP is read by the drive's Mail app only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 1143
+          protocol: TCP
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-allow-keycloak-smtp-egress
+  name: smtp4dev-allow-keycloak-smtp-egress
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
   # Keycloak's own egress policy allows only PostgreSQL and DNS, so a realm
   # pointed at this mail server cannot reach it without this allowance. It lives
-  # here rather than with Keycloak because Mailpit is the app that is not
+  # here rather than with Keycloak because smtp4dev is the app that is not
   # deployed everywhere: no mail server, no edge to it.
   podSelector:
     matchLabels:
@@ -63,7 +71,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: mailpit
+              app.kubernetes.io/name: smtp4dev
       ports:
         - port: 1025
           protocol: TCP
@@ -71,10 +79,10 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-allow-forgejo-smtp-egress
+  name: smtp4dev-allow-forgejo-smtp-egress
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
   # Forgejo's egress policy admits PostgreSQL, Traefik and DNS only, so its
   # mailer cannot reach this server without the allowance.
@@ -87,7 +95,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: mailpit
+              app.kubernetes.io/name: smtp4dev
       ports:
         - port: 1025
           protocol: TCP
@@ -95,14 +103,15 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-allow-nextcloud-smtp-egress
+  name: smtp4dev-allow-nextcloud-mail-egress
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
-  # The drive's share notices and password mails take the same edge. The
-  # allowance lives here for the same reason the others do: Mailpit is the app
-  # that is not deployed everywhere, so no mail server, no edge to it.
+  # The drive sends share notices and reads its Mail app's inbox from this
+  # server. The allowance lives here for the same reason the others do:
+  # smtp4dev is the app that is not deployed everywhere, so no mail server, no
+  # edge to it.
   podSelector:
     matchLabels:
       app.kubernetes.io/name: nextcloud
@@ -112,22 +121,24 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: mailpit
+              app.kubernetes.io/name: smtp4dev
       ports:
         - port: 1025
+          protocol: TCP
+        - port: 1143
           protocol: TCP
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: mailpit-allow-dns-egress
+  name: smtp4dev-allow-dns-egress
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/name: smtp4dev
   policyTypes:
     - Egress
   egress:

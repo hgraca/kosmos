@@ -1,0 +1,132 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: smtp4dev
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: smtp4dev
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: smtp4dev
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: smtp4dev
+    spec:
+      securityContext:
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smtp4dev
+          image: docker.io/library/kosmos-smtp4dev:3.16.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: smtp
+              containerPort: 1025
+              protocol: TCP
+            - name: imap
+              containerPort: 1143
+              protocol: TCP
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # The base image writes its data under XDG_CONFIG_HOME; /tmp is the
+            # only writable path. An empty Database keeps the inbox in memory.
+            - name: XDG_CONFIG_HOME
+              value: /tmp
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "8080"
+            - name: SERVEROPTIONS__URLS
+              value: http://*:8080
+            - name: SERVEROPTIONS__HOSTNAME
+              value: smtp4dev
+            - name: SERVEROPTIONS__PORT
+              value: "1025"
+            - name: SERVEROPTIONS__IMAPPORT
+              value: "1143"
+            # POP3 is not consumed by anything on the platform.
+            - name: SERVEROPTIONS__POP3PORT
+              value: ""
+            - name: SERVEROPTIONS__DATABASE
+              value: ""
+            - name: SERVEROPTIONS__LOCKSETTINGS
+              value: "true"
+            - name: SERVEROPTIONS__NUMBEROFMESSAGESTOKEEP
+              value: "500"
+            # The local dev inbox has no accounts, as Mailpit had none: IMAP
+            # accepts any login and SMTP accepts any credentials.
+            - name: SERVEROPTIONS__AUTHENTICATIONREQUIRED
+              value: "false"
+            - name: SERVEROPTIONS__SMTPALLOWANYCREDENTIALS
+              value: "true"
+          startupProbe:
+            httpGet:
+              path: /api/server
+              port: http
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet:
+              path: /api/server
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/server
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 200m
+              memory: 384Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: smtp4dev
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: smtp4dev
+spec:
+  selector:
+    app.kubernetes.io/name: smtp4dev
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+      protocol: TCP
+    - name: imap
+      port: 1143
+      targetPort: imap
+      protocol: TCP
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

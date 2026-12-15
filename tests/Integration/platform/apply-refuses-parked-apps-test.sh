@@ -19,11 +19,11 @@ applies() { # <app> <env>
 if ! applies keycloak local; then
   fail "an app with neither marker must apply everywhere"
 fi
-if applies mailpit staging; then
-  fail "mailpit must not apply outside its ENVIRONMENTS"
+if applies smtp4dev staging; then
+  fail "smtp4dev must not apply outside its ENVIRONMENTS"
 fi
-if ! applies mailpit local; then
-  fail "mailpit must apply in local"
+if ! applies smtp4dev local; then
+  fail "smtp4dev must apply in local"
 fi
 if applies openbao local; then
   fail "a DISABLED app must not apply anywhere"
@@ -58,7 +58,7 @@ refused() { # <app> <env> <file>
     *) fail "the refusal must point at $3, got: $out" ;;
   esac
 }
-refused mailpit staging ENVIRONMENTS
+refused smtp4dev staging ENVIRONMENTS
 refused openbao local DISABLED
 
 echo "    - an explicit apply cannot bypass an app's markers"

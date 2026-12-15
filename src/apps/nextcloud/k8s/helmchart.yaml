@@ -40,7 +40,7 @@ spec:
       existingSecret:
         enabled: true
         secretName: nextcloud-credentials
-      # SMTP through Mailpit where one runs. The secret decides: under local it
+      # SMTP through smtp4dev where one runs. The secret decides: under local it
       # carries the dev inbox, elsewhere it carries an empty host, and the
       # image's smtp.config.php then writes no transport at all.
       mail:
@@ -69,7 +69,7 @@ spec:
           set -eu
           # The entrypoint syncs the image into the instance on install or
           # upgrade only, so an app added to the image later would never arrive.
-          for app in user_oidc calendar contacts eurooffice; do
+          for app in user_oidc calendar contacts eurooffice mail; do
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done

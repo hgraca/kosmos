@@ -1,23 +1,23 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: mailpit
+  name: smtp4dev
   namespace: kosmos
   labels:
-    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/name: smtp4dev
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
   rules:
-    - host: mailpit.kosmos.local
+    - host: smtp4dev.kosmos.local
       http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service:
-                name: mailpit
+                name: smtp4dev
                 port:
-                  number: 8025
+                  number: 8080

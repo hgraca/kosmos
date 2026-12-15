@@ -22,7 +22,7 @@ check "${DOMAIN}" 127.0.0.2
 check "www.${DOMAIN}" 127.0.0.2
 check "git.${DOMAIN}" 127.0.0.2
 check "auth.${DOMAIN}" 127.0.0.2
-check "mailpit.${DOMAIN}" 127.0.0.2
+check "smtp4dev.${DOMAIN}" 127.0.0.2
 # A name that exists only as a wildcard: proves the whole domain is handled,
 # not just the entries in /etc/hosts.
 check "user1.${DOMAIN}" 127.0.0.2

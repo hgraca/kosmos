@@ -10,7 +10,7 @@
 const { test, expect } = require('@playwright/test');
 const { credentials, openSignIn, signOutAtPortal } = require('../helpers/auth');
 const { ensureAccount, recoveryAddress, setPassword } = require('../helpers/keycloak-admin');
-const { waitForResetLink } = require('../helpers/mailpit');
+const { waitForResetLink } = require('../helpers/smtp4dev');
 
 const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
 

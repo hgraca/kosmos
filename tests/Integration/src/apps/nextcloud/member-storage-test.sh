@@ -76,7 +76,7 @@ grep -Fq 'secret_value "garage-s3-${slug}" access-key-id' "$SEED" ||
   fail "the mount must reuse the seeded access key id"
 grep -Fq 'secret_value "garage-s3-${slug}" secret-access-key' "$SEED" ||
   fail "the mount must reuse the seeded secret access key"
-nc_section="$(awk '/Nextcloud accounts and drive mounts/{found=1} found' "$SEED")"
+nc_section="$(awk '/Nextcloud accounts, their Garage-backed drive and the dev inbox/{found=1} found' "$SEED")"
 if grep -Fq 'CreateKey' <<<"$nc_section" || grep -Fq 'key create' <<<"$nc_section"; then
   fail "the drive must reuse the seeded key rather than minting another"
 fi

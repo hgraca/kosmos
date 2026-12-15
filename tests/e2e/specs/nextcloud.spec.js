@@ -193,6 +193,65 @@ test('the drive signs a member in through the platform identity', async ({ page,
   await context.clearCookies();
 });
 
+// The landing page is the platform's two-column dashboard: Upcoming events on
+// the left and the Mail widget on the right, backed by the dev inbox.
+test('the dashboard opens on Upcoming events and Mail side by side', async ({ page, context }) => {
+  const member = credentials('user');
+
+  await page.goto('https://cloud.kosmos.local/');
+  await page.waitForLoadState('domcontentloaded');
+  await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
+  await page.fill('#username', member.username);
+  await page.fill('#password', member.password);
+  await page.click('#kc-login');
+  await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+
+  await expect(page.locator('.panel')).toHaveCount(2, { timeout: 30_000 });
+  const panels = await page.locator('.panel').evaluateAll((elements) =>
+    elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        title: element.querySelector('h2')?.innerText.trim() || '',
+        text: element.innerText,
+        x: box.x,
+        y: box.y,
+      };
+    }));
+  const events = panels.find((panel) => /Upcoming events/i.test(panel.title));
+  const mail = panels.find((panel) => /Important mail/i.test(panel.title));
+  expect(events, 'Upcoming events is on the dashboard').toBeTruthy();
+  expect(mail, 'Important mail is on the dashboard').toBeTruthy();
+  expect(events.x, 'Upcoming events sits on the left').toBeLessThan(mail.x);
+  expect(Math.abs(events.y - mail.y), 'the two widgets share one row').toBeLessThan(5);
+  await context.clearCookies();
+});
+
+// Local only: smtp4dev and the seeded Mail accounts exist only in a developer's
+// cluster, so outside local the Mail app stays on its setup screen.
+test('the Mail app and its dashboard widget read the dev inbox', async ({ page, context }) => {
+  test.skip((process.env.KOSMOS_ENV || 'local') !== 'local', 'mail is wired in local only');
+  const member = credentials('user');
+
+  await page.goto('https://cloud.kosmos.local/');
+  await page.waitForLoadState('domcontentloaded');
+  await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
+  await page.fill('#username', member.username);
+  await page.fill('#password', member.password);
+  await page.click('#kc-login');
+  await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+
+  const mailPanel = page.locator('.panel', { hasText: 'Important mail' });
+  await expect(mailPanel).toBeVisible({ timeout: 30_000 });
+  await expect(mailPanel).not.toContainText('Set up an account');
+
+  // The Mail app opens on the account's inbox, not on the setup form.
+  await page.goto('https://cloud.kosmos.local/apps/mail/');
+  await expect(page).toHaveURL(/\/apps\/mail\/box\/(priority|\d+)/, { timeout: 30_000 });
+  await expect(page.locator('body')).toContainText('Inbox', { timeout: 30_000 });
+  await expect(page.locator('body')).not.toContainText('Connect your mail account');
+  await context.clearCookies();
+});
+
 // The office suite is one product with the drive: a member who is already
 // signed in creates a document and edits it without a second identity. What is
 // asserted is the chain, not the editor's own UI — the editor frame has to come

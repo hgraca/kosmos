@@ -56,7 +56,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware, external storage and the theme"
-for app in user_oidc files_external calendar contacts "$THEME_APP" eurooffice; do
+for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -113,6 +113,11 @@ for asset in logo:lockup/kosmos-logo.svg favicon:icon/favicon.svg; do
         fail "could not copy the ${key}"
     occ theming:config "$key" "/tmp/kosmos-${key}" >/dev/null || fail "could not set the ${key}"
 done
+
+echo "==> Setting the dashboard layout"
+# Upcoming events on the left and Important mail on the right: two columns.
+occ config:app:set dashboard layout --value=calendar,mail >/dev/null ||
+    fail "could not set the dashboard layout"
 
 echo "==> Setting what a new account starts from"
 # One value: the bucket quota policy, which the seed and storage service apply to

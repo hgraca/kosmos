@@ -40,8 +40,19 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
     timeout: 20_000,
   });
 
-  await page.goto('https://mailpit.kosmos.local/');
-  await expect(page).toHaveURL(/mailpit\.kosmos\.local/);
+  await page.goto('https://smtp4dev.kosmos.local/');
+  await expect(page).toHaveURL(/smtp4dev\.kosmos\.local/);
+  const smtp4devTheme = await page.evaluate(() => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    return {
+      variant: root.getAttribute('data-kosmos'),
+      elPrimary: style.getPropertyValue('--el-color-primary').trim(),
+      tokenPrimary: style.getPropertyValue('--primary').trim(),
+    };
+  });
+  expect(smtp4devTheme.variant, 'the dev inbox carries the Kosmos theme').toBeTruthy();
+  expect(smtp4devTheme.elPrimary, 'smtp4dev paints from the Kosmos tokens').toBe(smtp4devTheme.tokenPrimary);
 
   // The forge sends a visitor to the platform's sign-in instead of offering a
   // page of its own, and shows no private repository behind it.

@@ -43,13 +43,13 @@ render_for() { # <env> <out>
 probe="$(mktemp -d)"
 trap 'rm -rf "$probe"' EXIT
 mkdir -p "$probe/src/apps/forgejo/config" "$probe/src/apps/forgejo/scripts" \
-  "$probe/src/apps/mailpit" "$probe/src/scripts"
+  "$probe/src/apps/smtp4dev" "$probe/src/scripts"
 cp src/apps/forgejo/config/app.ini.template src/apps/forgejo/config/mailer.ini \
   "$probe/src/apps/forgejo/config/"
 cp src/apps/forgejo/scripts/render-config.sh "$probe/src/apps/forgejo/scripts/"
 cp src/scripts/app-applies.sh "$probe/src/scripts/"
 cp src/scripts/template-secrets.sh "$probe/src/scripts/"
-printf 'local\n' >"$probe/src/apps/mailpit/ENVIRONMENTS"
+printf 'local\n' >"$probe/src/apps/smtp4dev/ENVIRONMENTS"
 
 local_ini="$(mktemp)"
 staging_ini="$(mktemp)"
@@ -70,7 +70,7 @@ echo "      - checking local mail goes to the dev inbox"
 for setting in \
   'ENABLED = true' \
   'PROTOCOL = smtp' \
-  'SMTP_ADDR = mailpit' \
+  'SMTP_ADDR = smtp4dev' \
   'SMTP_PORT = 1025' \
   'FROM = no-reply@kosmos.local'; do
   mailer_section "$local_ini" | grep -Fq "$setting" || fail "the local mailer must set: $setting"
@@ -78,7 +78,7 @@ done
 if ! grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$local_ini"; then
   fail "notifications must be mailed under local, or the inbox only ever sees the provider's mail"
 fi
-# Mailpit takes plain SMTP without credentials; a TLS or auth setting here is a
+# smtp4dev takes plain SMTP without credentials; a TLS or auth setting here is a
 # transport that would fail against it.
 if mailer_section "$local_ini" | grep -Eq '^(USER|PASSWD|SEND_AS_PLAIN_TEXT) '; then
   fail "the dev mailer must not authenticate"
@@ -97,18 +97,18 @@ for env in staging prod; do
 done
 
 echo "      - checking a parked inbox renders no transport"
-: >"$probe/src/apps/mailpit/DISABLED"
+: >"$probe/src/apps/smtp4dev/DISABLED"
 render_for local "$parked_ini" || fail "app.ini does not render with the inbox parked"
 [ -z "$(mailer_section "$parked_ini")" ] || fail "a parked inbox must not be mailed"
 if grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$parked_ini"; then
   fail "a parked inbox must not ask for notification mail"
 fi
-rm -f "$probe/src/apps/mailpit/DISABLED"
+rm -f "$probe/src/apps/smtp4dev/DISABLED"
 
 echo "      - checking no mail host other than the dev inbox is named"
 for file in "$local_ini" "$staging_ini" "$prod_ini"; do
   for host in $(grep -rhoE 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' "$file" | sed -E 's/.*=[[:space:]]*//'); do
-    [ "$host" = "mailpit" ] || fail "a rendered transport points at $host, not mailpit"
+    [ "$host" = "smtp4dev" ] || fail "a rendered transport points at $host, not smtp4dev"
   done
 done
 

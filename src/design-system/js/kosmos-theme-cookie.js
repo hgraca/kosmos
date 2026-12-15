@@ -1,14 +1,14 @@
 /*
- * Applies the visitor's Kosmos design choice to Nextcloud.
+ * Applies the visitor's Kosmos design choice to server-rendered apps.
  *
  * The choice lives in a `kosmos-theme=<variant>:<mode>` cookie on the shared
  * parent domain, which every Kosmos surface reads: the site writes it, this file
  * sets the two attributes the generated token sheet switches on. The default is
  * the platform's own variant in light, so a visitor who has not chosen anything
- * still sees Kosmos rather than Nextcloud's palette.
+ * still sees Kosmos rather than the application's own palette.
  *
- * Nextcloud's own light/dark switch is deliberately not consulted: one product
- * means one place where the look is chosen.
+ * The application's own light/dark switch is deliberately not consulted: one
+ * product means one place where the look is chosen.
  */
 (function () {
   'use strict';
@@ -28,7 +28,7 @@
   root.setAttribute('data-kosmos', variant);
   root.setAttribute('data-mode', mode);
 
-  // Mirror the mode onto Nextcloud's body attrs;
+  // Mirror the mode onto Nextcloud's server-rendered body attrs;
   // dark rules read them; body mapping outranks.
   var theme = mode === 'dark' ? 'dark' : 'light';
 
@@ -39,8 +39,10 @@
     }
     var highContrast = false;
     var supplementary = [];
+    var serverThemes = false;
     Array.prototype.slice.call(body.attributes).forEach(function (attribute) {
       if (attribute.name.indexOf('data-theme-') === 0) {
+        serverThemes = true;
         var id = attribute.name.slice('data-theme-'.length);
         body.removeAttribute(attribute.name);
         if (id === 'light-highcontrast' || id === 'dark-highcontrast') {
@@ -50,6 +52,9 @@
         }
       }
     });
+    if (!serverThemes) {
+      return;
+    }
     var primary = highContrast ? theme + '-highcontrast' : theme;
     body.setAttribute('data-theme-' + primary, '');
     supplementary.forEach(function (id) {

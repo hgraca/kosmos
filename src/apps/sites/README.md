@@ -241,8 +241,8 @@ rather than pretending it is there.
 
 **Out of scope on a development cluster:** email verification, captcha and rate
 limiting. Every account is created with `emailVerified: true`, and nothing
-throttles the route itself. Keycloak's transport points at Mailpit in development
-— that is what makes the password-reset link work there — but Mailpit runs only on
+throttles the route itself. Keycloak's transport points at smtp4dev in development
+— that is what makes the password-reset link work there — but smtp4dev runs only on
 a developer's own machine, so no other environment has a transport and the realm
 offers no reset link rather than one that cannot send. All of it is required
 before this route serves anything but a development cluster.

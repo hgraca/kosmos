@@ -81,7 +81,7 @@ Four personas, from the outside in:
 | `traefik-fallback.kosmos.local` — break-glass    | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
 | `cloud.kosmos.local` — drive, calendar, contacts | ✗                 | own files, through Keycloak   | own files                      | ✗                    |
 | `office.kosmos.local` — the editors              | ✗                 | a document the drive hands it | same                           | ✗                    |
-| `mailpit.kosmos.local` — dev mail                | read              | read                          | read                           | read                 |
+| `smtp4dev.kosmos.local` — dev mail               | read              | read                          | read                           | read                 |
 
 ## Applications
 
@@ -98,7 +98,7 @@ Four personas, from the outside in:
 | `nextcloud`    | drive, calendar and contacts, SSO only                                             | `cloud.kosmos.local`                                                       |
 | `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.kosmos.local`                                                      |
 | `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                   |
-| `mailpit`      | catch-all SMTP for development, never shipped                                      | `mailpit.kosmos.local`                                                     |
+| `smtp4dev`     | catch-all SMTP/IMAP and web UI for development, never shipped                      | `smtp4dev.kosmos.local`                                                    |
 | `coredns`      | in-cluster resolution of `*.kosmos.local`                                          | internal                                                                   |
 
 `openbao` is parked in the tree with a `DISABLED` marker: it is not applied and
@@ -218,8 +218,8 @@ from the branch's own image; its data volume, under `storage/qa/<slug>`; its own
 hosts; and a copy of every other app the branch changed, rendered into its
 namespace. What it shares, because these are the platform rather than the branch: Keycloak,
 Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, Euro-Office, OpenBao, Traefik,
-CoreDNS, oauth2-proxy, Mailpit and the seeder. They are singletons — a second Mailpit is
-not a branch's Mailpit — so a branch that changes one of them is QA'd against the
+CoreDNS, oauth2-proxy, smtp4dev and the seeder. They are singletons — a second smtp4dev is
+not a branch's smtp4dev — so a branch that changes one of them is QA'd against the
 shared instance of it, and `make qa` says so as it runs. Its site is served from the
 branch's own ref of `kosmos/website` (`qa-<slug>`), published there by the same
 step that publishes `main`, so an unmerged change is visible at one host and

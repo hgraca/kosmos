@@ -1,0 +1,117 @@
+/*
+ * Draws smtp4dev from the Kosmos tokens.
+ *
+ * The UI is Vue with Element Plus, painted from `--el-…` custom properties.
+ * Pointing those names at the semantic tokens repaints the controls, panels and
+ * overlays from the same sheet as every other Kosmos surface; no colour is
+ * written out here. The selector carries the attribute the cookie reader sets,
+ * so it outranks Element Plus's own `:root` and `html.dark` blocks whatever
+ * order the stylesheets land in.
+ */
+
+:root[data-kosmos] {
+  /* The accent: primary buttons, links, focus */
+  --el-color-primary: var(--primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary) 70%, var(--background));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary) 50%, var(--background));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary) 30%, var(--background));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary) 20%, var(--background));
+  --el-color-primary-light-9: color-mix(in srgb, var(--primary) 10%, var(--background));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--primary) 80%, var(--foreground));
+
+  /* Status */
+  --el-color-success: var(--success);
+  --el-color-success-light-3: color-mix(in srgb, var(--success) 70%, var(--background));
+  --el-color-success-light-5: color-mix(in srgb, var(--success) 50%, var(--background));
+  --el-color-success-light-7: color-mix(in srgb, var(--success) 30%, var(--background));
+  --el-color-success-light-8: color-mix(in srgb, var(--success) 20%, var(--background));
+  --el-color-success-light-9: color-mix(in srgb, var(--success) 10%, var(--background));
+  --el-color-success-dark-2: color-mix(in srgb, var(--success) 80%, var(--foreground));
+  --el-color-warning: var(--warning);
+  --el-color-warning-light-3: color-mix(in srgb, var(--warning) 70%, var(--background));
+  --el-color-warning-light-5: color-mix(in srgb, var(--warning) 50%, var(--background));
+  --el-color-warning-light-7: color-mix(in srgb, var(--warning) 30%, var(--background));
+  --el-color-warning-light-8: color-mix(in srgb, var(--warning) 20%, var(--background));
+  --el-color-warning-light-9: color-mix(in srgb, var(--warning) 10%, var(--background));
+  --el-color-warning-dark-2: color-mix(in srgb, var(--warning) 80%, var(--foreground));
+  --el-color-danger: var(--danger);
+  --el-color-danger-light-3: color-mix(in srgb, var(--danger) 70%, var(--background));
+  --el-color-danger-light-5: color-mix(in srgb, var(--danger) 50%, var(--background));
+  --el-color-danger-light-7: color-mix(in srgb, var(--danger) 30%, var(--background));
+  --el-color-danger-light-8: color-mix(in srgb, var(--danger) 20%, var(--background));
+  --el-color-danger-light-9: color-mix(in srgb, var(--danger) 10%, var(--background));
+  --el-color-danger-dark-2: color-mix(in srgb, var(--danger) 80%, var(--foreground));
+  --el-color-error: var(--danger);
+  --el-color-error-light-3: color-mix(in srgb, var(--danger) 70%, var(--background));
+  --el-color-error-light-5: color-mix(in srgb, var(--danger) 50%, var(--background));
+  --el-color-error-light-7: color-mix(in srgb, var(--danger) 30%, var(--background));
+  --el-color-error-light-8: color-mix(in srgb, var(--danger) 20%, var(--background));
+  --el-color-error-light-9: color-mix(in srgb, var(--danger) 10%, var(--background));
+  --el-color-error-dark-2: color-mix(in srgb, var(--danger) 80%, var(--foreground));
+  --el-color-info: var(--accent);
+  --el-color-info-light-3: color-mix(in srgb, var(--accent) 70%, var(--background));
+  --el-color-info-light-5: color-mix(in srgb, var(--accent) 50%, var(--background));
+  --el-color-info-light-7: color-mix(in srgb, var(--accent) 30%, var(--background));
+  --el-color-info-light-8: color-mix(in srgb, var(--accent) 20%, var(--background));
+  --el-color-info-light-9: color-mix(in srgb, var(--accent) 10%, var(--background));
+  --el-color-info-dark-2: color-mix(in srgb, var(--accent) 80%, var(--foreground));
+
+  /* Surfaces and ink */
+  --el-bg-color: var(--surface);
+  --el-bg-color-page: var(--background);
+  --el-bg-color-overlay: var(--surface-raised);
+  --el-fill-color-blank: var(--surface);
+  --el-fill-color: var(--surface);
+  --el-fill-color-light: var(--surface);
+  --el-fill-color-lighter: var(--surface);
+  --el-fill-color-extra-light: var(--surface);
+  --el-fill-color-dark: var(--surface-raised);
+  --el-fill-color-darker: var(--surface-raised);
+  --el-text-color-primary: var(--foreground);
+  --el-text-color-regular: var(--foreground);
+  --el-text-color-secondary: var(--foreground-muted);
+  --el-text-color-placeholder: var(--foreground-muted);
+  --el-text-color-disabled: var(--foreground-muted);
+  --el-border-color: var(--border);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  --el-border-color-extra-light: var(--border);
+  --el-border-color-dark: var(--border-strong);
+  --el-border-color-darker: var(--border-strong);
+  --el-border-color-hover: var(--border-strong);
+  --el-disabled-bg-color: var(--surface-raised);
+  --el-disabled-text-color: var(--foreground-muted);
+  --el-disabled-border-color: var(--border);
+  --el-mask-color: color-mix(in srgb, var(--background) 80%, transparent);
+  --el-overlay-color-lighter: color-mix(in srgb, var(--background) 80%, transparent);
+  --el-font-family: var(--font-sans);
+  --el-border-radius-base: var(--radius-md);
+  --el-border-radius-small: var(--radius-sm);
+  --el-border-radius-round: var(--radius-full);
+  --el-box-shadow: var(--shadow-raised);
+  --el-box-shadow-light: var(--shadow-raised);
+  --el-box-shadow-lighter: var(--shadow-raised);
+}
+
+:root[data-kosmos] body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+:root[data-kosmos] a {
+  color: var(--primary);
+}
+
+:root[data-kosmos] ::selection {
+  background: var(--primary-muted);
+  color: var(--foreground);
+}
+
+:root[data-kosmos] ::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+
+:root[data-kosmos] ::-webkit-scrollbar-track {
+  background: var(--surface);
+}

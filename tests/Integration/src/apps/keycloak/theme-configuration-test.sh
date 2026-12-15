@@ -111,7 +111,11 @@ grep -Fq 'samesite=lax' "$RUNTIME" ||
   fail "the cookie must be SameSite=Lax"
 grep -Fq 'kosmos-theme=([^;]*)' "$LAUNCHER" ||
   fail "the login theme must read the same cookie the runtime writes"
-for variant in slate zinc nord dracula night safe contrast; do
+for variant_file in src/design-system/tokens/variants/*.json; do
+  variant="$(basename "$variant_file" .json)"
   grep -Fq "'$variant'" "$LAUNCHER" ||
     fail "the login theme must recognise the '$variant' variant"
 done
+default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/kosmos.tokens.json)"
+grep -Fq "var variant = '${default_variant}';" "$LAUNCHER" ||
+  fail "the login theme's default must be the design system's default variant"

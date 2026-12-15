@@ -70,13 +70,13 @@ column used to hide:
 
 | Attribute              | `local` (a developer's own cluster)   | Every other environment                   |
 | ---------------------- | ------------------------------------- | ----------------------------------------- |
-| `smtpServer`           | `mailpit:1025`, no auth               | unset — there is no MTA                   |
+| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                   |
 | `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send      |
 | `passwordPolicy`       | none — a dev password is the username | `length(12) and notUsername and notEmail` |
 | `bruteForceProtected`  | `true`                                | `true`                                    |
 
 The mail pair follows _whether a transport exists_ — only the developer's cluster
-runs Mailpit — while the policy follows _whether the credentials are disposable_,
+runs smtp4dev — while the policy follows _whether the credentials are disposable_,
 which `local` is and `staging` is not.
 
 Two paths write them, and both are needed: `scripts/render-realm.sh` renders the

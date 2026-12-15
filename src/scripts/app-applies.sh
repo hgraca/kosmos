@@ -19,6 +19,6 @@ app_applies() { # <app>
     return 0
 }
 
-mailpit_available() {
-    app_applies mailpit
+smtp4dev_available() {
+    app_applies smtp4dev
 }
