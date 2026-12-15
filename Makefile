@@ -24,11 +24,21 @@ EXEC_SHELL=/bin/bash
 # checkout that has not copied .env.dist working, so no manifest renders empty.
 KOSMOS_ISSUER ?= https://auth.kosmos.local/realms/kosmos
 
-# Load .env if it exists
+# Freeze command-line values before any $(shell).
+$(foreach key,$(filter-out .%,$(.VARIABLES)),$(if $(filter command line,$(origin $(key))),$(eval override $(key) := $$(value $(key)))))
+# Caller environment beats the files.
+ENV_FILE_KEYS := $(shell cat .env.dist .env 2>/dev/null | sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' | sort -u)
+$(foreach key,$(ENV_FILE_KEYS),$(if $(filter environment,$(origin $(key))),$(eval _ENV_PRESENT_$(key) := 1)$(eval _ENV_SAVED_$(key) := $$(value $(key)))))
+# Layer: .env.dist defaults, then .env overrides.
+ifeq (,$(wildcard .env.dist))
+$(error .env.dist is missing; run make from the checkout root)
+endif
+include .env.dist
 ifneq (,$(wildcard .env))
 	include .env
-	export
 endif
+export
+$(foreach key,$(ENV_FILE_KEYS),$(if $(_ENV_PRESENT_$(key)),$(eval override $(key) := $$(_ENV_SAVED_$(key)))))
 # Override the command line so a recursive expression is never expanded, then
 # export the raw value so the default still reaches recipes.
 override KOSMOS_ISSUER := $(value KOSMOS_ISSUER)

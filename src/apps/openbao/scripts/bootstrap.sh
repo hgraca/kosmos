@@ -3,11 +3,13 @@ set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 
-# This script copies `.env` into the pod and into the store, so it reads the
-# file rather than the environment: the rule has to look at the file.
+# Validate the merged file, not the environment.
+merged_env="$(mktemp)"
+trap 'rm -f "$merged_env"' EXIT
+bash src/scripts/merge-env.sh >"$merged_env" || exit 1
 # shellcheck source=src/scripts/template-secrets.sh
 . src/scripts/template-secrets.sh
-refuse_template_file .env || exit 1
+refuse_template_file "$merged_env" ".env merged over .env.dist" || exit 1
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" delete pod openbao-0 --ignore-not-found=true >/dev/null
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/openbao --timeout=300s >/dev/null
@@ -47,11 +49,11 @@ if printf '%s' "$status_json" | grep -Eq '"sealed"[[:space:]]*:[[:space:]]*true'
 fi
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- sh -lc "BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN='$root_token' bao secrets list -format=json | grep -q '"kv/"' || BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN='$root_token' bao secrets enable -path=kv kv-v2 >/dev/null"
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp ".env" "$pod_name:/tmp/kosmos-openbao.env" >/dev/null
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" cp "$merged_env" "$pod_name:/tmp/kosmos-openbao.env" >/dev/null
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$root_token" sh -lc 'set -euo pipefail; while IFS= read -r line; do case "$line" in ""|\#*) continue ;; esac; key="${line%%=*}"; value="${line#*=}"; bao kv put "kv/kosmos/env/$key" value="$value" >/dev/null; done < /tmp/kosmos-openbao.env'
 
 existing_keys_json="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec "$pod_name" -- env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN="$root_token" sh -lc 'bao kv list -format=json kv/kosmos/env 2>/dev/null || printf "[]"')"
-desired_keys_json="$(python -c 'import json; keys=[]; f=open(".env", encoding="utf-8"); [keys.append((line.strip().split("=", 1)[0])) for line in f if line.strip() and not line.strip().startswith("#") and "=" in line]; print(json.dumps(keys))')"
+desired_keys_json="$(MERGED_ENV="$merged_env" python -c 'import json, os; keys=[]; f=open(os.environ["MERGED_ENV"], encoding="utf-8"); [keys.append((line.strip().split("=", 1)[0])) for line in f if line.strip() and not line.strip().startswith("#") and "=" in line]; print(json.dumps(keys))')"
 stale_keys="$(EXISTING_KEYS_JSON="$existing_keys_json" DESIRED_KEYS_JSON="$desired_keys_json" python -c 'import json, os; existing=set(json.loads(os.environ.get("EXISTING_KEYS_JSON", "[]") or "[]")); desired=set(json.loads(os.environ.get("DESIRED_KEYS_JSON", "[]") or "[]")); print("\n".join(sorted(existing-desired)))')"
 
 if [ -n "$stale_keys" ]; then
@@ -61,4 +63,4 @@ if [ -n "$stale_keys" ]; then
     done <<< "$stale_keys"
 fi
 
-echo "Loaded .env variables into OpenBao and synced service injection secret"
+echo "Loaded the merged .env environment into OpenBao and synced service injection secret"

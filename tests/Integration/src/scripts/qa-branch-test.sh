@@ -91,8 +91,10 @@ probe="$(mktemp -d)"
 trap 'rm -rf "$probe"' EXIT
 mkdir -p "$probe/src/scripts/qa"
 cp "$SCRIPT" "$probe/src/scripts/"
+cp src/scripts/load-env.sh src/scripts/merge-env.sh "$probe/src/scripts/"
 cp src/scripts/qa/slug.sh "$probe/src/scripts/qa/"
 git -C "$probe" init -q
+printf 'KOSMOS_ENV=local\n' >"$probe/.env.dist"
 printf 'KOSMOS_ISSUER=https://auth.kosmos.local/realms/kosmos\n' >"$probe/.env"
 if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
     fail "an explicit issuer must not be replaced by the checkout's .env"

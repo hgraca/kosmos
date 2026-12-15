@@ -18,10 +18,8 @@ ISSUER="https://auth.kosmos.local"
 SCRATCH="$(mktemp -d)"
 NAME="kosmos-import-check-$$"
 
-set -a
-# shellcheck disable=SC1091  # the project's own values, read at run time
-. ./.env
-set +a
+# shellcheck source=src/scripts/load-env.sh
+. src/scripts/load-env.sh .
 
 # A local cluster runs on the convention that every password is its own username,
 # and `.env.dist` ships a placeholder the developer replaces. Either way the
