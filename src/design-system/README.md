@@ -29,7 +29,7 @@ reverse. Each component owns a directory with its markup and a barrel:
 | atom     | `MockIcon`             | one drawn icon, no composition                                |
 | atom     | `AudienceMock`         | a single self-contained figure                                |
 | molecule | `AppWindow`            | composes `MockIcon` with window chrome and a product layout   |
-| molecule | `ThemePicker`          | a rail of buttons that switches variant and mode              |
+| molecule | `ThemePicker`          | a chip that opens a panel of variant swatches and mode icons  |
 | template | `BaseLayoutWithHeader` | the portal's document shell with its one header               |
 | template | `CmsAdmin`             | the document every site's `/admin/` serves, minus its preview |
 

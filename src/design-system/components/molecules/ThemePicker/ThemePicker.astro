@@ -1,42 +1,142 @@
 ---
-// A comparison control, not part of the product's chrome: it exists so the
-// variants can be seen side by side. Removing this import removes the picker.
+// A chip opens a panel of swatches and mode icons;
+// names stay in aria-label and title only.
+import { Icon } from '../../atoms/Icon';
+import slate from '../../../tokens/variants/slate.json';
+import zinc from '../../../tokens/variants/zinc.json';
+import nord from '../../../tokens/variants/nord.json';
+import dracula from '../../../tokens/variants/dracula.json';
+import night from '../../../tokens/variants/night.json';
+import safe from '../../../tokens/variants/safe.json';
+import contrast from '../../../tokens/variants/contrast.json';
+
 const variants = [
-  { id: 'slate', label: 'Slate' },
-  { id: 'zinc', label: 'Zinc' },
-  { id: 'nord', label: 'Nord' },
-  { id: 'dracula', label: 'Dracula' },
-  { id: 'night', label: 'Night' },
-  { id: 'safe', label: 'Safe' },
-  { id: 'contrast', label: 'Contrast' },
+  { id: 'slate', label: 'Slate', light: slate.light },
+  { id: 'zinc', label: 'Zinc', light: zinc.light },
+  { id: 'nord', label: 'Nord', light: nord.light },
+  { id: 'dracula', label: 'Dracula', light: dracula.light },
+  { id: 'night', label: 'Night', light: night.light },
+  { id: 'safe', label: 'Safe', light: safe.light },
+  { id: 'contrast', label: 'Contrast', light: contrast.light },
 ];
 const modes = [
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'auto', label: 'Auto' },
-];
+  { id: 'light', label: 'Light', icon: 'sun' },
+  { id: 'dark', label: 'Dark', icon: 'moon' },
+  { id: 'auto', label: 'Auto', icon: 'auto' },
+] as const;
 
-// Segments carry state, so the rail pays for one border instead of seven.
-const segment =
-  'rounded-sm px-1.5 py-0.5 font-mono text-[0.6rem] uppercase tracking-[0.06em] text-foreground-muted transition-colors hover:text-foreground aria-pressed:bg-surface-raised aria-pressed:text-foreground aria-pressed:shadow-sm';
+const option =
+  'grid size-7 place-items-center rounded-sm border border-transparent text-foreground-muted transition-colors hover:bg-surface hover:text-foreground aria-pressed:border-border-strong aria-pressed:bg-surface aria-pressed:text-foreground';
 ---
 
-<div
-  data-theme-picker
-  role="group"
-  aria-label="Design variant"
-  class="inline-flex max-w-full flex-nowrap items-center overflow-x-auto rounded-md border border-border bg-surface p-0.5 sm:flex-wrap sm:overflow-visible"
->
-  {variants.map((variant) => (
-    <button type="button" data-variant={variant.id} aria-pressed="false" class={segment}>
-      {variant.label}
-    </button>
-  ))}
-  <span aria-hidden="true" class="mx-1.5 hidden h-4 w-px shrink-0 bg-border-strong sm:block"></span>
-  {modes.map((mode) => (
-    <button type="button" data-mode={mode.id} aria-pressed="false" class={segment}>
-      {mode.label}
-    </button>
-  ))}
+<div data-theme-picker class="relative inline-flex">
+  <button
+    type="button"
+    data-theme-trigger
+    aria-controls="theme-panel"
+    aria-expanded="false"
+    aria-label="Design variant and mode"
+    class="inline-flex h-8 items-center gap-1.5 rounded-md bg-surface-raised px-2 ring-1 ring-border transition-colors hover:ring-border-strong"
+  >
+    <span
+      aria-hidden="true"
+      class="inline-flex size-3.5 items-center justify-center rounded-sm border border-border-strong"
+      style="background: var(--background)"
+    >
+      <span class="inline-block size-1.5 rounded-full" style="background: var(--primary)"></span>
+    </span>
+    {modes.map((mode) => (
+      <span data-mode-icon={mode.id} aria-hidden="true">
+        <Icon name={mode.icon} class="size-3.5" />
+      </span>
+    ))}
+  </button>
+  <div
+    id="theme-panel"
+    data-theme-panel
+    role="group"
+    aria-label="Design variant and mode"
+    hidden
+    class="absolute left-0 top-full z-50 mt-1.5 flex flex-col gap-1.5 rounded-md border border-border-strong bg-surface-raised p-2 shadow-raised"
+  >
+    <div role="group" aria-label="Design variant" class="grid grid-cols-4 gap-1">
+      {variants.map((variant) => (
+        <button
+          type="button"
+          data-variant={variant.id}
+          aria-pressed="false"
+          aria-label={variant.label}
+          title={variant.label}
+          class={option}
+        >
+          <span
+            aria-hidden="true"
+            class="inline-flex size-3.5 items-center justify-center rounded-sm border border-border-strong"
+            style={`background: ${variant.light.background}`}
+          >
+            <span
+              class="inline-block size-1.5 rounded-full"
+              style={`background: ${variant.light.primary}`}
+            ></span>
+          </span>
+        </button>
+      ))}
+    </div>
+    <span aria-hidden="true" class="h-px bg-border"></span>
+    <div role="group" aria-label="Mode" class="flex gap-1">
+      {modes.map((mode) => (
+        <button
+          type="button"
+          data-mode={mode.id}
+          aria-pressed="false"
+          aria-label={mode.label}
+          title={mode.label}
+          class={option}
+        >
+          <Icon name={mode.icon} class="size-4" />
+        </button>
+      ))}
+    </div>
+  </div>
 </div>
 
+<style>
+  /* Follow root attrs painted pre-paint. */
+  [data-mode-icon] {
+    display: none;
+  }
+  :global(html[data-mode-choice='auto']) [data-mode-icon='auto'],
+  :global(html:not([data-mode-choice='auto'])[data-mode='dark']) [data-mode-icon='dark'],
+  :global(html:not([data-mode-choice='auto']):not([data-mode='dark'])) [data-mode-icon='light'] {
+    display: inline-flex;
+  }
+</style>
+
+<script>
+  // Open/close only; theme.js owns the choice.
+  // One picker per header owns the panel id.
+  const picker = document.querySelector<HTMLElement>('[data-theme-picker]');
+  const trigger = picker?.querySelector<HTMLButtonElement>('[data-theme-trigger]');
+  const panel = picker?.querySelector<HTMLElement>('[data-theme-panel]');
+  if (picker && trigger && panel) {
+    const setOpen = (open: boolean) => {
+      panel.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    };
+    trigger.addEventListener('click', () => setOpen(panel.hidden));
+    picker.addEventListener('click', (event) => {
+      if (!(event.target as Element).closest('button[data-variant], button[data-mode]')) return;
+      setOpen(false);
+      trigger.focus();
+    });
+    document.addEventListener('click', (event) => {
+      if (!picker.contains(event.target as Node)) setOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || panel.hidden) return;
+      const inside = picker.contains(document.activeElement);
+      setOpen(false);
+      if (inside) trigger.focus();
+    });
+  }
+</script>

@@ -138,6 +138,17 @@ function paintPicker(choice) {
   picker.querySelectorAll('[data-mode]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.mode === choice.mode));
   });
+  // Name the chip for a screen reader; skip a
+  // choice the picker does not offer.
+  const trigger = picker.querySelector('[data-theme-trigger]');
+  if (!trigger) return;
+  const name = (attr) =>
+    picker.querySelector(`[${attr}][aria-pressed="true"]`)?.getAttribute('aria-label');
+  const parts = [name('data-variant'), name('data-mode')].filter(Boolean).join(', ');
+  trigger.setAttribute(
+    'aria-label',
+    parts ? `Design variant and mode: ${parts}` : 'Design variant and mode',
+  );
 }
 
 export function applyTheme(choice, place) {
@@ -168,6 +179,8 @@ export function initTheme() {
     picker.addEventListener('click', async (event) => {
       const button = event.target.closest('button');
       if (!button) return;
+      // The opener carries neither choice, so stop here.
+      if (!button.dataset.variant && !button.dataset.mode) return;
       if (button.dataset.variant) choice = { ...choice, variant: button.dataset.variant };
       if (button.dataset.mode) choice = { ...choice, mode: button.dataset.mode };
       write(STORAGE_KEY, choice);
