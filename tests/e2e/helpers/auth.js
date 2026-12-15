@@ -94,7 +94,7 @@ async function signInAtPortal(page, user) {
 
   const signIn = page.getByRole('button', { name: 'Sign In' });
   const signUp = page.getByRole('link', { name: 'Sign Up' });
-  if (await page.getByRole('button', { name: 'Sign out' }).isVisible()) return;
+  if (await page.getByRole('button', { name: 'Account and apps' }).isVisible()) return;
 
   await expect(signIn).toBeVisible();
   await expect(signUp).toBeVisible();
@@ -105,9 +105,34 @@ async function signInAtPortal(page, user) {
   await popup.click('#kc-login');
 
   // The header is the proof: it only swaps once the popup has reported back.
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(signIn).toHaveCount(0);
   await expect(signUp).toHaveCount(0);
+}
+
+/**
+ * Opens the member menu in the header — the single control a signed-in member
+ * gets, holding the platform's apps and the way out.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function openAccountMenu(page) {
+  const toggle = page.getByRole('button', { name: 'Account and apps' });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(page.locator('[data-account-menu]')).toBeVisible();
+}
+
+/**
+ * Signs out at the portal the way a member does: through the header's menu.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function signOutAtPortal(page) {
+  await openAccountMenu(page);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 30_000 });
 }
 
 /**
@@ -176,6 +201,8 @@ module.exports = {
   credentials,
   openSignIn,
   signInAtPortal,
+  openAccountMenu,
+  signOutAtPortal,
   loginViaKeycloak,
   loginToCms,
   expectSignedIn,

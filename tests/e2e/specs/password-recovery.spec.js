@@ -8,7 +8,7 @@
 // mail transport owns those environments, so there is nothing to send and no
 // link to follow.
 const { test, expect } = require('@playwright/test');
-const { credentials, openSignIn } = require('../helpers/auth');
+const { credentials, openSignIn, signOutAtPortal } = require('../helpers/auth');
 const { ensureAccount, recoveryAddress, setPassword } = require('../helpers/keycloak-admin');
 const { waitForResetLink } = require('../helpers/mailpit');
 
@@ -61,16 +61,17 @@ for (const persona of personas) {
       // that session first — otherwise the check below would pass without it.
       await page.goto('https://kosmos.local/');
       await page.waitForLoadState('networkidle').catch(() => {});
-      if (await page.getByRole('button', { name: 'Sign out' }).isVisible()) {
-        await page.getByRole('button', { name: 'Sign out' }).click();
-        await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 30_000 });
+      if (await page.getByRole('button', { name: 'Account and apps' }).isVisible()) {
+        await signOutAtPortal(page);
       }
 
       const again = await openSignIn(page);
       await again.fill('#username', account.username);
       await again.fill('#password', recovered);
       await again.click('#kc-login');
-      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       await setPassword(request, account, account.password);
     }

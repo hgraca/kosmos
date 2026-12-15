@@ -34,10 +34,10 @@ if [ "${root_queries}" -ne 1 ]; then
 fi
 
 echo "      - checking the page does not reuse the header's hook"
-# The header matches [data-account] within its own scope; a page that reuses the
-# name is matched by whichever query runs first.
-if grep -Eq 'data-account([^a-z-]|$)' "$PAGE"; then
-  fail "the account page must not reuse the header's data-account hook"
+# The header carries the member menu's hooks within its own scope; a page that
+# reuses a name is matched by whichever query runs first.
+if grep -Eq 'data-(account-menu(-toggle)?|member)([^a-z-]|$)' "$PAGE"; then
+  fail "the account page must not reuse the header's member-menu hooks"
 fi
 
 echo "      - checking the page shows both addresses, each from its own attribute"
@@ -75,11 +75,11 @@ if ! grep -Fq "url.pathname === '/account/email'" src/apps/sites/server.js; then
 fi
 
 echo "      - checking the header leads to the account page"
-if ! grep -Fq 'href="/account"' "$HEADER"; then
+if ! grep -Fq "href: '/account'" "$HEADER"; then
   fail "the header must link to /account"
 fi
-if ! grep -Fq 'data-account' "$HEADER"; then
-  fail "the account link must be one of the session-dependent controls"
+if ! grep -Fq "app: 'account'" "$HEADER"; then
+  fail "the account link must be one of the menu's app tiles"
 fi
 if ! grep -Fq 'data-signout' "$HEADER"; then
   fail "the header must still carry the sign-out control"
@@ -87,9 +87,16 @@ fi
 
 echo "      - checking the account link is shown only to a signed-in member"
 # The portal's header never changes shape, so the controls swap instead: the
-# link belongs to the same group as sign-out, not beside sign-in.
-if ! grep -Eq "querySelectorAll<HTMLElement>\(\s*'\[data-account\]," "$HEADER"; then
-  fail "the account link must be revealed with sign-out, not beside sign-in"
+# menu holding the apps and sign-out is revealed as one, never beside sign-in.
+if ! grep -Fq 'data-member hidden' "$HEADER"; then
+  fail "the member menu must be revealed with the session, not beside sign-in"
+fi
+flat="$(tr '\n' ' ' < "$HEADER")"
+if ! grep -Eq 'data-account-menu[[:space:]]+hidden' <<<"$flat"; then
+  fail "the apps in the menu must start closed"
+fi
+if ! grep -Fq '{apps.map(' "$HEADER"; then
+  fail "the member menu must render its app tiles from the one apps list"
 fi
 
 echo "    - account page and entry point are valid"

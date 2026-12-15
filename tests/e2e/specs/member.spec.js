@@ -8,7 +8,9 @@ const {
   credentials,
   loginViaKeycloak,
   loginToCms,
+  openAccountMenu,
   signInAtPortal,
+  signOutAtPortal,
   slugFor,
   localPart,
 } = require('../helpers/auth');
@@ -20,13 +22,44 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible();
 
   // ── the header leads to the account, and it says what the account owns ─────
   // All of this is rendered by the browser from the server's session, so nothing
   // below the header is covered by a contract test.
+  await openAccountMenu(page);
+  await expect(page.getByRole('link', { name: 'Account' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Git' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cloud' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Storage' })).toBeVisible();
   await page.getByRole('link', { name: 'Account' }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  // The menu marks the page a person is on, and the external apps open in a tab.
+  await openAccountMenu(page);
+  await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Storage' })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Git' })).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('link', { name: 'Cloud' })).toHaveAttribute('target', '_blank');
+  const menu = page.locator('[data-account-menu]');
+  const toggle = page.getByRole('button', { name: 'Account and apps' });
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  // A click outside closes it too.
+  await openAccountMenu(page);
+  await page.getByRole('heading', { name: 'Your account' }).click();
+  await expect(menu).toBeHidden();
+  // Following an in-portal link closes it, so going back does not raise it again.
+  await openAccountMenu(page);
+  await page.getByRole('link', { name: 'Storage' }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/storage$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Open your storage' })).toHaveAttribute(
+    'href',
+    '/storage',
+  );
   // Two addresses, two attributes: the username is the address Kosmos issued,
   // and `email` is the person's own, where a reset mail goes.
   await expect(page.locator('[data-address]')).toHaveText(member.username);
@@ -124,7 +157,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(other.status()).toBe(403);
 });
 
-// The storage the account page hands out: a bucket the member names, a credential
+// The storage the storage page hands out: a bucket the member names, a credential
 // scoped to it, and an S3 client that reaches it by the short name. The key is
 // minted by the storage service, never by the portal, and its secret is the one
 // thing the page shows that no other surface can produce.
@@ -134,9 +167,24 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
   const label = 'photos';
 
   await signInAtPortal(page, member);
-  await page.goto('https://kosmos.local/account');
+  await openAccountMenu(page);
+  await page.getByRole('link', { name: 'Storage' }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/storage$/);
+  await openAccountMenu(page);
+  await expect(page.getByRole('link', { name: 'Storage' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Account' })).not.toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-account-menu]')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   const card = page.locator('[data-storage-card]');
   await expect(card).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open your drive in Nextcloud' })).toHaveAttribute(
+    'href',
+    'https://cloud.kosmos.local/apps/files/',
+  );
 
   // This fixture assumes the member owns nothing but their default bucket, so a
   // bucket called `photos` here is a dead run's, not a person's. A name is never
@@ -247,14 +295,14 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
     await expect(card.locator('[data-bucket-name]', { hasText: label })).toHaveCount(0, { timeout: 20_000 });
 
     // The default bucket the seed made stays: it is the one that exists before any
-    // is created, and the account page cannot delete it.
+    // is created, and the storage page cannot delete it.
     await expect(card.locator('[data-bucket-name]', { hasText: 'Your default bucket' })).toBeVisible();
     expect(slug).not.toBe('');
 
     // ── signing out removes the rows, it does not hide them ────────────────────
     // The next person to use this browser must not find the previous member's
     // buckets — or a revealed secret — in the document.
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await signOutAtPortal(page);
     await expect(card).toBeHidden({ timeout: 20_000 });
     expect(await page.locator('[data-buckets] li').count()).toBe(0);
     await expect(page.locator('[data-secret-panel]')).toBeHidden();

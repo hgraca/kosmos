@@ -3,9 +3,23 @@
 // carries the wordmark, the design-variant picker, the site's navigation and the
 // sign-in controls, and it works the same on a page that is not the site.
 import { Button } from '../../atoms/Button';
+import { Icon } from '../../atoms/Icon';
 import { Link } from '../../atoms/Link';
 import { Logo } from '../../atoms/Logo';
 import { ThemePicker } from '../ThemePicker';
+
+// The apps a signed-in member reaches, in the order the menu shows them: the
+// platform's own pages stay here, the separate applications open in a new tab.
+const apps = [
+  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false },
+  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false },
+  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true },
+  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true },
+] as const;
+const appTile =
+  'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
+const appTileIcon =
+  'flex size-9 items-center justify-center rounded-md bg-surface text-foreground ring-1 ring-border group-aria-[current=page]:bg-surface-raised';
 ---
 
 <header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
@@ -28,12 +42,62 @@ import { ThemePicker } from '../ThemePicker';
           <li><Link href="/#faq">FAQ</Link></li>
         </ul>
       </nav>
-      {/* Sign-up opens the account form; sign-in opens the provider in a popup. */}
+      {/* Sign-up opens the account form; sign-in opens the provider in a popup.
+          A member gets one menu: the apps they have access to, and the way out. */}
       <div class="flex items-center gap-2" data-auth>
         <Button variant="small" href="/signup" data-signup>Sign Up</Button>
         <Button variant="small" data-signin>Sign In</Button>
-        <Button variant="small" href="/account" data-account hidden>Account</Button>
-        <Button variant="small" data-signout hidden>Sign out</Button>
+        <div class="relative flex" data-member hidden>
+          <Button
+            variant="small"
+            data-account-menu-toggle
+            aria-label="Account and apps"
+            aria-expanded="false"
+            aria-controls="account-menu"
+          >
+            <Icon name="menu" size="size-4" />
+          </Button>
+          <div
+            id="account-menu"
+            role="group"
+            aria-label="Apps"
+            data-account-menu
+            hidden
+            class="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-border bg-surface-raised p-2 shadow-raised"
+          >
+            <p
+              class="px-1 pb-1.5 font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted"
+            >
+              Apps
+            </p>
+            <div class="grid grid-cols-4 gap-1">
+              {apps.map((app) => (
+                <a
+                  href={app.href}
+                  data-app={app.app}
+                  target={app.external ? '_blank' : undefined}
+                  rel={app.external ? 'noopener' : undefined}
+                  class={appTile}
+                >
+                  <span class={appTileIcon}>
+                    <Icon name={app.icon} size="size-4.5" />
+                  </span>
+                  <span class="text-[0.7rem] text-foreground">{app.label}</span>
+                </a>
+              ))}
+            </div>
+            <div class="mt-2 border-t border-border pt-2">
+              <button
+                type="button"
+                data-signout
+                class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-muted transition-colors hover:bg-surface hover:text-foreground"
+              >
+                <Icon name="logout" size="size-4" />
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -49,17 +113,49 @@ import { ThemePicker } from '../ThemePicker';
     const signIn = auth.querySelector('[data-signin]');
     const signOut = auth.querySelector('[data-signout]');
     let popup: Window | null = null;
-    // Signing in swaps the controls for the ones a member has: their account and
-    // the way out. The navigation above never changes shape.
-    const member = [...auth.querySelectorAll<HTMLElement>('[data-account], [data-signout]')];
+    // Signing in swaps the controls for the ones a member has: the places the
+    // platform offers them, behind one menu. The navigation above never changes shape.
+    const member = auth.querySelector<HTMLElement>('[data-member]');
+    const menu = auth.querySelector<HTMLElement>('[data-account-menu]');
+    const menuToggle = auth.querySelector<HTMLButtonElement>('[data-account-menu-toggle]');
+
+    const setMenu = (open: boolean) => {
+      if (!menu || !menuToggle) return;
+      menu.hidden = !open;
+      menuToggle.setAttribute('aria-expanded', String(open));
+    };
+
+    // A menu tile for the page the person is on is the selected one.
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    for (const link of menu?.querySelectorAll<HTMLAnchorElement>('a[data-app]') || []) {
+      if (link.origin !== window.location.origin) continue;
+      const target = new URL(link.href, window.location.href).pathname.replace(/\/+$/, '') || '/';
+      if (target === path) link.setAttribute('aria-current', 'page');
+    }
+
+    menuToggle?.addEventListener('click', () => setMenu(Boolean(menu?.hidden)));
+    // A click outside closes the menu; so does Escape, returning to the trigger.
+    document.addEventListener('click', (event) => {
+      if (!menu || menu.hidden) return;
+      if (auth.contains(event.target as Node)) return;
+      setMenu(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !menu || menu.hidden) return;
+      setMenu(false);
+      menuToggle?.focus();
+    });
+    // Following an app link leaves the page: close so a back navigation finds it shut.
+    menu?.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement).closest('a')) setMenu(false);
+    });
 
     const show = (signedIn: boolean) => {
       for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
         control.hidden = signedIn;
       }
-      for (const control of member) {
-        control.hidden = !signedIn;
-      }
+      if (member) member.hidden = !signedIn;
+      if (!signedIn) setMenu(false);
     };
 
     const refresh = async () => {

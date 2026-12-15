@@ -7,7 +7,6 @@ import { Card } from '@design-system/components/atoms/Card';
 import { Code } from '@design-system/components/atoms/Code';
 import { Link } from '@design-system/components/atoms/Link';
 import { Button } from '@design-system/components/atoms/Button';
-import { Checkbox } from '@design-system/components/atoms/Checkbox';
 import { TextField } from '@design-system/components/atoms/TextField';
 
 // From the session, never the browser.
@@ -80,118 +79,19 @@ import { TextField } from '@design-system/components/atoms/TextField';
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your editor</dt>
           <dd><Link variant="inline" data-admin href="/">—</Link></dd>
         </div>
-      </Card>
-
-      <Card data-storage-card hidden class="mt-6 p-5">
-        <h2 class="text-lg font-semibold tracking-[-0.01em]">Your storage</h2>
-        <p class="mt-1 max-w-prose text-sm text-foreground-muted">
-          Buckets of your own on the platform's object store. Any S3 client reaches them at
-          <Code>https://s3.kosmos.local</Code> (region <Code>garage</Code>, path-style) with one of
-          the credentials below.
-        </p>
-
-        <ul data-buckets class="mt-4 space-y-3"></ul>
-
-        <p data-storage-empty class="mt-4 text-sm text-foreground-muted" hidden>
-          Your storage is still being prepared. Reload in a minute.
-        </p>
-
-        <form data-bucket-form class="mt-5" >
-          <div class="flex flex-wrap items-end gap-2">
-            <div class="w-full max-w-[22rem]">
-              <TextField
-                id="bucket-label"
-                name="label"
-                label="New bucket"
-                maxlength={40}
-                pattern="[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?"
-                title="letters, digits and dashes"
-                placeholder="photos"
-              />
-            </div>
-            <Button type="submit" variant="small">Create</Button>
-          </div>
-          <p class="mt-1 text-xs text-foreground-muted">
-            Letters, digits and dashes. Your client sees it as s3.kosmos.local/photos.
-          </p>
-        </form>
-
-        <form data-credential-form class="mt-6 border-t border-border pt-4" hidden>
-          <h3 class="text-sm font-medium" data-credential-heading>New credential</h3>
-          <div class="mt-2 flex flex-wrap items-end gap-3">
-            <div class="w-full max-w-[16rem]">
-              <TextField
-                id="credential-name"
-                name="name"
-                label="Name"
-                maxlength={40}
-                required
-                pattern="[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?"
-                placeholder="laptop"
-                hint="What you will recognise it by later."
-              />
-            </div>
-            <div class="w-full max-w-[10rem]">
-              <TextField
-                id="credential-expiry"
-                name="expiresInDays"
-                type="number"
-                label="Expires in days"
-                minlength={1}
-                hint="Leave blank to keep it."
-              />
-            </div>
-          </div>
-          <div class="mt-3 flex flex-wrap items-center gap-4">
-            <Checkbox id="credential-read" name="read" label="Read" checked />
-            <Checkbox id="credential-write" name="write" label="Write" checked />
-            <Button type="submit" variant="small">Create credential</Button>
-            <Button type="button" variant="quiet" data-cancel-credential>Cancel</Button>
-          </div>
-        </form>
-
-        <Notice class="mt-4" tone="info" data-storage-note hidden></Notice>
-        <div data-secret-panel class="mt-4 rounded-md border border-border p-3" hidden>
-          <p class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted" data-secret-title>
-            Your new credential
-          </p>
-          <p class="mt-2 text-sm text-foreground-muted">
-            Anyone holding both values reaches this bucket. Show the secret again from its row
-            whenever you need it.
-          </p>
-          <pre class="mt-2 overflow-x-auto text-xs" data-secret-snippet></pre>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your storage</dt>
+          <dd><Link variant="inline" href="/storage">Open your storage</Link></dd>
         </div>
       </Card>
 
-      <template data-bucket-row>
-        <li class="rounded-md border border-border p-3">
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <span class="font-medium" data-bucket-name>—</span>
-            <span class="font-mono text-xs text-foreground-muted" data-bucket-usage>—</span>
-          </div>
-          <ul class="mt-2 space-y-2" data-bucket-credentials></ul>
-          <div class="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="small" type="button" data-add-credential>Add a credential</Button>
-            <Button variant="quiet" type="button" data-delete-bucket>Delete bucket</Button>
-          </div>
-        </li>
-      </template>
-
-      <template data-credential-row>
-        <li class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-sm" data-credential-name>—</span>
-          <span class="flex items-center gap-2">
-            <Button variant="quiet" type="button" data-reveal-credential>Show secret</Button>
-            <Button variant="quiet" type="button" data-delete-credential>Remove</Button>
-          </span>
-        </li>
-      </template>
     </div>
   </Container>
 
 
   <script>
     import { hostnameOf, isHostname } from '../lib/hostname.mjs';
+    import { watchSession } from '../lib/portal-session.mjs';
 
     // Everything is looked up inside this page's own root: the header carries data
     // hooks of its own, and a document-wide query would find those first.
@@ -248,36 +148,16 @@ import { TextField } from '@design-system/components/atoms/TextField';
       const login = (session && session.user) || '';
       if (!login) {
         offer('Sign in to see your account.');
-        showStorage(false);
         return;
       }
       fill(login, (session && session.email) || '');
       offer(null);
-      showStorage(true);
     };
 
-    // Each ask outranks the one before it: a slow answer must never repaint a
-    // page whose session has already ended.
-    let ask = 0;
-    const refresh = async () => {
-      const mine = ++ask;
-      try {
-        const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
-        const session = await response.json();
-        if (mine !== ask) return;
-        show(session.signedIn ? session : null);
-      } catch {
-        if (mine !== ask) return;
-        // A failure is not a signed-out visitor, and saying so would hide it.
-        offer('Your account could not be loaded just now. Try again.');
-      }
-    };
-
-    // The header signs in through a popup and out in place; this page needs both.
-    window.addEventListener('message', (event) => {
-      if (event.origin !== window.location.origin) return;
-      if (event.data && event.data.type === 'kosmos-signed-in') refresh();
-    });
+    // Signing in or out repaints the page through the shared session watcher.
+    const refresh = watchSession(show, () =>
+      offer('Your account could not be loaded just now. Try again.'),
+    );
     // The recovery address is the one attribute a member owns: the service holds
     // the credential, so the page only says where to send it.
     const note = q('[data-recovery-note]') as HTMLElement | null;
@@ -331,253 +211,5 @@ import { TextField } from '@design-system/components/atoms/TextField';
       }
     });
 
-    // Signing out empties the panel at once, and voids any answer still in
-    // flight: whoever uses this browser next must not see who was here.
-    window.addEventListener('kosmos-signed-out', () => {
-      ask += 1;
-      offer('Sign in to see your account.');
-      showStorage(false);
-      refresh();
-    });
-
-    // ── storage ────────────────────────────────────────────────────────────────
-    // The buckets and credentials are the service's answer, so the page draws what
-    // it is given: the row shapes live in the templates above, and cloning one
-    // keeps every control the design system's.
-    const storageCard = q('[data-storage-card]') as HTMLElement | null;
-    const bucketList = q('[data-buckets]') as HTMLElement | null;
-    const bucketRow = q('[data-bucket-row]') as HTMLTemplateElement | null;
-    const credentialRow = q('[data-credential-row]') as HTMLTemplateElement | null;
-    const bucketForm = q('[data-bucket-form]') as HTMLFormElement | null;
-    const credentialForm = q('[data-credential-form]') as HTMLFormElement | null;
-    const storageEmpty = q('[data-storage-empty]') as HTMLElement | null;
-    const storageNote = q('[data-storage-note]') as HTMLElement | null;
-    const secretPanel = q('[data-secret-panel]') as HTMLElement | null;
-    const secretTitle = q('[data-secret-title]') as HTMLElement | null;
-    const secretSnippet = q('[data-secret-snippet]') as HTMLElement | null;
-    const credentialHeading = q('[data-credential-heading]') as HTMLElement | null;
-
-    let pendingBucket = '';
-
-    const sayStorage = (message: string) => {
-      if (!storageNote) return;
-      storageNote.textContent = message;
-      storageNote.hidden = !message;
-    };
-
-    const humanBytes = (bytes: number) => {
-      if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-      const units = ['B', 'kB', 'MB', 'GB', 'TB'];
-      const step = Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1);
-      return `${(bytes / 1000 ** step).toFixed(step === 0 ? 0 : 1)} ${units[step]}`;
-    };
-
-    const askStorage = async (method: string, path: string, body?: unknown) => {
-      const response = await fetch(`/account/storage${path}`, {
-        method,
-        headers: body === undefined ? {} : { 'content-type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      const data = await response.json().catch(() => null);
-      return { ok: response.ok, status: response.status, data };
-    };
-
-    const showSecret = (title: string, bucket: string, key: string, accessKeyId: string) => {
-      if (!secretPanel || !secretSnippet || !secretTitle) return;
-      secretTitle.textContent = title;
-      secretSnippet.textContent = [
-        `endpoint  https://s3.kosmos.local`,
-        `region    garage`,
-        `bucket    ${bucket}`,
-        `access    ${accessKeyId}`,
-        `secret    ${key}`,
-        '',
-        '# aws-cli / rclone: path-style, so add',
-        '#   --endpoint-url https://s3.kosmos.local   (addressing_style = path)',
-      ].join('\n');
-      secretPanel.hidden = false;
-    };
-
-    const renderBuckets = (buckets: any[]) => {
-      if (!bucketList || !bucketRow || !credentialRow) return;
-      bucketList.textContent = '';
-      for (const bucket of buckets) {
-        const row = (bucketRow.content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
-        if (!row) continue;
-        const label = String(bucket.label || '');
-        const name = row.querySelector('[data-bucket-name]');
-        if (name) name.textContent = label || 'Your default bucket';
-        const usage = row.querySelector('[data-bucket-usage]');
-        const quota = bucket.quota && bucket.quota.maxSize ? ` of ${humanBytes(bucket.quota.maxSize)}` : '';
-        if (usage) usage.textContent = `${humanBytes(bucket.bytes)}${quota}`;
-
-        const list = row.querySelector('[data-bucket-credentials]') as HTMLElement | null;
-        if (list) {
-          for (const key of bucket.credentials || []) {
-            const item = (credentialRow.content.cloneNode(true) as DocumentFragment)
-              .firstElementChild as HTMLElement;
-            if (!item) continue;
-            const keyName = item.querySelector('[data-credential-name]');
-            if (keyName) {
-              const rights = [key.read ? 'read' : '', key.write ? 'write' : ''].filter(Boolean).join(' + ');
-              const until = key.expiration ? ` · until ${String(key.expiration).slice(0, 10)}` : '';
-              keyName.textContent = `${key.label} — ${rights || 'no access'}${until}`;
-            }
-            item.querySelector('[data-reveal-credential]')?.addEventListener('click', async () => {
-              const mine = storageAsk;
-              const answer = await askStorage('GET', `/credentials/${encodeURIComponent(key.accessKeyId)}`);
-              // A secret that arrives after the session ended belongs to nobody here.
-              if (mine !== storageAsk) return;
-              if (!answer.ok || !answer.data || !answer.data.secretAccessKey) {
-                sayStorage('That secret could not be read.');
-                return;
-              }
-              showSecret(
-                `Secret for ${key.label}`,
-                label || name?.textContent || '',
-                answer.data.secretAccessKey,
-                key.accessKeyId,
-              );
-            });
-            item.querySelector('[data-delete-credential]')?.addEventListener('click', async () => {
-              if (!confirm(`Remove the credential "${key.label}"? A client using it stops working.`)) return;
-              const mine = storageAsk;
-              const answer = await askStorage('DELETE', `/credentials/${encodeURIComponent(key.accessKeyId)}`);
-              // A load after sign-out would unhide the card for whoever is here now.
-              if (mine !== storageAsk) return;
-              sayStorage(answer.ok ? '' : 'That credential could not be removed.');
-              if (answer.ok) await loadStorage();
-            });
-            list.append(item);
-          }
-        }
-
-        row.querySelector('[data-add-credential]')?.addEventListener('click', () => {
-          pendingBucket = label;
-          if (credentialHeading) {
-            credentialHeading.textContent = `New credential for ${label || 'your default bucket'}`;
-          }
-          if (credentialForm) {
-            credentialForm.hidden = false;
-            (credentialForm.querySelector('#credential-name') as HTMLInputElement | null)?.focus();
-          }
-        });
-        row.querySelector('[data-delete-bucket]')?.addEventListener('click', async () => {
-          if (!label) {
-            sayStorage('Your default bucket cannot be deleted.');
-            return;
-          }
-          if (!confirm(`Delete the bucket "${label}"? It has to be empty first.`)) return;
-          const mine = storageAsk;
-          const answer = await askStorage('DELETE', `/buckets/${encodeURIComponent(label)}`);
-          if (mine !== storageAsk) return;
-          sayStorage(answer.ok ? '' : (answer.data && answer.data.error) || 'That bucket could not be deleted.');
-          if (answer.ok) await loadStorage();
-        });
-
-        bucketList.append(row);
-      }
-    };
-
-    // The same rule the account panel follows: an answer that arrives after the
-    // session moved on is discarded, never painted into whoever is here now.
-    let storageAsk = 0;
-    const loadStorage = async () => {
-      if (!storageCard) return;
-      const mine = ++storageAsk;
-      storageCard.hidden = false;
-      const answer = await askStorage('GET', '/buckets');
-      if (mine !== storageAsk) return;
-      if (!answer.ok || !answer.data) {
-        sayStorage('Your storage could not be loaded just now.');
-        return;
-      }
-      if (answer.data.ready === false) {
-        if (storageEmpty) storageEmpty.hidden = false;
-        renderBuckets([]);
-        return;
-      }
-      if (storageEmpty) storageEmpty.hidden = true;
-      renderBuckets(answer.data.buckets || []);
-    };
-
-    bucketForm?.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const label = String(new FormData(bucketForm).get('label') || '').trim().toLowerCase();
-      if (!label) return;
-      const mine = storageAsk;
-      const answer = await askStorage('POST', '/buckets', { label });
-      if (mine !== storageAsk) return;
-      if (!answer.ok) {
-        sayStorage((answer.data && answer.data.error) || 'That bucket could not be created.');
-        return;
-      }
-      bucketForm.reset();
-      sayStorage(`Bucket ${label} created.`);
-      await loadStorage();
-    });
-
-    credentialForm?.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const mine = storageAsk;
-      const form = new FormData(credentialForm);
-      const name = String(form.get('name') || '').trim().toLowerCase();
-      const days = String(form.get('expiresInDays') || '').trim();
-      const answer = await askStorage('POST', '/credentials', {
-        bucket: pendingBucket,
-        name,
-        read: form.get('read') === 'on',
-        write: form.get('write') === 'on',
-        ...(days ? { expiresInDays: Number(days) } : {}),
-      });
-      if (mine !== storageAsk) return;
-      if (!answer.ok || !answer.data) {
-        sayStorage((answer.data && answer.data.error) || 'That credential could not be created.');
-        return;
-      }
-      credentialForm.reset();
-      credentialForm.hidden = true;
-      sayStorage('');
-      const short = answer.data.bucket || pendingBucket;
-      showSecret(
-        `New credential ${answer.data.name}`,
-        short,
-        String(answer.data.secretAccessKey || ''),
-        String(answer.data.accessKeyId || ''),
-      );
-      await loadStorage();
-    });
-
-    q('[data-cancel-credential]')?.addEventListener('click', () => {
-      if (credentialForm) credentialForm.hidden = true;
-    });
-
-    // The panel is emptied on sign-out like the rest of the page, and filled by
-    // the same answer that fills it.
-    // Nothing a member could see survives their session: the rows and the revealed
-    // secret are removed from the document, not merely hidden, because the next
-    // person to sign in would otherwise see them until the new list arrives.
-    const forgetStorage = () => {
-      // Any load already in flight is void from here on.
-      storageAsk += 1;
-      if (bucketList) bucketList.textContent = '';
-      if (secretPanel) secretPanel.hidden = true;
-      if (secretSnippet) secretSnippet.textContent = '';
-      if (credentialForm) credentialForm.hidden = true;
-      sayStorage('');
-      if (storageEmpty) storageEmpty.hidden = true;
-    };
-
-    const showStorage = (signedIn: boolean) => {
-      if (!storageCard) return;
-      // Emptied on the way in as well as out: a second account can sign in on the
-      // same page without the first one having signed out, and the card must not
-      // show one member's buckets while the other's are still loading.
-      forgetStorage();
-      storageCard.hidden = !signedIn;
-      if (signedIn) loadStorage();
-    };
-
-    refresh();
   </script>
 </BaseLayoutWithHeader>

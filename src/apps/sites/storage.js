@@ -502,7 +502,7 @@ async function createCredential(res, slug, req) {
   const { bucket } = await bucketFor(slug, label);
   const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
   const keyName = `${bucket.name}.${name}`;
-  // Garage accepts two keys with one name, and the account page would then show
+  // Garage accepts two keys with one name, and the storage page would then show
   // two rows the member cannot tell apart: a name is unique within its bucket.
   if (bucket.credentials.some((each) => each.label === name)) {
     send(res, 409, { error: 'a credential with that name already exists on this bucket' });

@@ -288,7 +288,7 @@ render_and_apply() {
             sessions.yaml) continue ;;
             # Its credentials are the shared instance's — the scoped Garage
             # administration token and the bearer the portal shares with it — so
-            # a preview runs without it and its account page reports no storage.
+            # a preview runs without it and its storage page reports no storage.
             storage-service.yaml) continue ;;
         esac
         out="${RENDERED}/${app}/${manifest##*/}"

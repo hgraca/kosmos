@@ -30,7 +30,7 @@ platform-operator tool, not a per-user interface.
 
 ## What a member owns
 
-A member manages their own storage from `/account` on the portal, which asks the
+A member manages their own storage from `/storage` on the portal, which asks the
 storage service (`sites-storage`, see `src/apps/sites/README.md`); the key is
 minted there and never by the portal. Three rules hold that surface together:
 
