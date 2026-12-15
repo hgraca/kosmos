@@ -2,6 +2,10 @@
 
 ## 2026-12-15
 
+### The forge signs in from the platform session
+
+- Visiting `git.kosmos.local` after signing in at the platform now lands signed in: Forgejo's landing page is the sign-in flow (`LANDING_PAGE = login`) and a Traefik `forgejo-login-redirect` middleware sends `/user/login` — preserving `redirect_to` — to the Keycloak OIDC source, where an active realm session returns immediately. A visitor without a realm session gets the provider's login form instead of a Forgejo page; the source name comes from `FORGEJO_IDENTITY_NAME`, passed to the manifests through the same envsubst pipeline as the issuer.
+
 ### The header's member controls become one menu
 
 - A signed-in member no longer sees separate Account and Sign out buttons: one icon button opens a popup carrying the apps they have access to (Account, Storage, Cloud, Git) as icon tiles and Sign out below a divider. Cloud and Git open in a new tab; the tile for the page a member is on is marked `aria-current="page"` and painted selected. The trigger and menu (`data-member`, `data-account-menu`, `data-account-menu-toggle`) are hidden until the session says the browser is signed in, matching the sign-in swap; the menu closes on Escape, outside click and following an app link.

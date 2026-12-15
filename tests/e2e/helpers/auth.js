@@ -136,41 +136,36 @@ async function signOutAtPortal(page) {
 }
 
 /**
- * Signs in at the portal, then opens an application and asserts the provider
- * already knows the browser — no form, no "sign in with" step left over.
+ * Signs in at the portal, then opens the forge and asserts it signs the browser
+ * in from that session — no form, no click left over.
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
- * @param {{loginPath?: string}} [options]
  */
-async function loginViaKeycloak(page, user, options = {}) {
-  const loginPath = options.loginPath ?? '/user/login';
-
+async function loginViaKeycloak(page, user) {
   await signInAtPortal(page, user);
 
-  await page.goto(`https://git.kosmos.local${loginPath}`);
-  await page.getByRole('link', { name: /sign in with kosmos/i }).click();
-  await page.waitForLoadState('domcontentloaded');
-
-  // An existing session returns to the application without a form; a fresh one
-  // shows it.
+  // Forge sends anonymous visits to the provider;
+  // the portal session answers silently if present.
+  await page.goto('https://git.kosmos.local/');
   if (await page.locator('#username').count()) {
     await page.fill('#username', user.username);
     await page.fill('#password', user.password);
     await page.click('#kc-login');
   }
 
-  await expect(page).toHaveURL(/git\.kosmos\.local/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
   await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 }
 
 /**
  * Asserts the browser holds an authenticated session the application honours:
- * the login page bounces a signed-in user back to the landing page.
+ * the forge lands a signed-in user on the dashboard.
  */
 async function expectSignedIn(page) {
-  await page.goto('/user/login');
-  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
+  await page.goto('https://git.kosmos.local/');
+  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/);
+  await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 }
 
 /**

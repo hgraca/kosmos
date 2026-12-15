@@ -15,6 +15,8 @@ SSH_DOMAIN = git.kosmos.local
 LFS_START_SERVER = true
 LFS_JWT_SECRET = __LFS_JWT_SECRET__
 OFFLINE_MODE = true
+# Unauthenticated visits start at the sign-in flow.
+LANDING_PAGE = login
 
 [database]
 DB_TYPE = postgres

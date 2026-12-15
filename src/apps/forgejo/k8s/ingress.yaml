@@ -10,7 +10,8 @@ metadata:
     traefik.ingress.kubernetes.io/router.tls: "true"
     # The platform's headers, applied per host: the `websecure` entrypoint cannot
     # carry them without overriding the identity provider's stronger ones.
-    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd
+    # Sign-in redirects /user/login to Keycloak.
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd,kosmos-forgejo-login-redirect@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:

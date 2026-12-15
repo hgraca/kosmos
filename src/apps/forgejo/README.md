@@ -48,12 +48,19 @@ Every user also owns a Forgejo organisation of their own — `make seed` creates
 `<user>-org` and leaves that user as its owner (Forgejo shares one namespace
 between users and organisations, which is why the suffix is needed).
 
-**The sign-in page offers the identity provider only.** `ENABLE_INTERNAL_SIGNIN =
-false` removes the username/password form (no platform user has a forge password),
-and the button reads "Sign in with Kosmos" — the source is named after the
-organisation, `FORGEJO_IDENTITY_NAME` (default `Kosmos`). Because that name is
-part of the callback path (`/user/oauth2/<name>/callback`), the Keycloak client
-allows `https://git.kosmos.local/user/oauth2/*`.
+**One sign-in reaches the forge.** `LANDING_PAGE = login` sends an unauthenticated
+visit to the sign-in route, and the `forgejo-login-redirect` Traefik Middleware
+sends `/user/login` (carrying any `redirect_to`) to the OIDC source,
+`/user/oauth2/<name>`. An existing Keycloak session answers silently and returns
+signed in; without one the visitor gets the provider's login form.
+`ENABLE_INTERNAL_SIGNIN = false` still removes every local form, and the button
+offers only the identity provider, which is named after the organisation,
+`FORGEJO_IDENTITY_NAME` (default `Kosmos`, handed to the manifests as an
+envsubst variable). Because that name is part of the callback path
+(`/user/oauth2/<name>/callback`), the Keycloak client allows
+`https://git.kosmos.local/user/oauth2/*`. Because the proxy intercepts
+`/user/login`, a failed token exchange returns the browser to the provider
+rather than reaching Forgejo's own flash page.
 
 Because the source lives in Forgejo's database rather than in `app.ini`, the
 script converges it: `update-oauth --id <n>` when it exists, `add-oauth` when it
@@ -119,6 +126,7 @@ otherwise, the same behaviour as the login theme.
 | `FORGEJO_SECRET_KEY`                                      | instance secret key                           |
 | `FORGEJO_INTERNAL_TOKEN`                                  | internal API token                            |
 | `FORGEJO_OIDC_CLIENT_ID` / `_CLIENT_SECRET`               | the Keycloak client                           |
+| `FORGEJO_IDENTITY_NAME`                                   | the OIDC source name (default `Kosmos`)       |
 
 `scripts/set-config.sh` applies `scripts/render-config.sh`, which renders
 `config/app.ini.template` into the `forgejo-config` ConfigMap: the template is
