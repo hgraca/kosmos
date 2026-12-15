@@ -43,7 +43,8 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     'target',
     '_blank',
   );
-  // Two rows: Account and Storage above Site, Cloud and Git.
+  // One tile size in a three-column grid: Account, Storage and Site above
+  // Cloud and Git.
   const tileBox = async (name) => {
     const box = await page.getByRole('link', { name, exact: true }).boundingBox();
     expect(box, name).not.toBeNull();
@@ -56,11 +57,19 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     tileBox('Cloud'),
     tileBox('Git'),
   ]);
-  expect(Math.round(storageBox.y)).toBe(Math.round(accountBox.y));
-  for (const box of [siteBox, cloudBox, gitBox]) {
-    expect(Math.round(box.y)).toBeGreaterThan(Math.round(accountBox.y));
-    expect(Math.round(box.y)).toBe(Math.round(siteBox.y));
+  for (const box of [storageBox, siteBox, cloudBox, gitBox]) {
+    expect(Math.round(box.width)).toBe(Math.round(accountBox.width));
+    expect(Math.round(box.height)).toBe(Math.round(accountBox.height));
   }
+  for (const box of [storageBox, siteBox]) {
+    expect(Math.round(box.y)).toBe(Math.round(accountBox.y));
+  }
+  expect(Math.round(gitBox.y)).toBe(Math.round(cloudBox.y));
+  expect(Math.round(cloudBox.y)).toBeGreaterThan(Math.round(accountBox.y));
+  // Columns stay aligned: Cloud under Account, Git under Storage, Site third.
+  expect(Math.round(cloudBox.x)).toBe(Math.round(accountBox.x));
+  expect(Math.round(gitBox.x)).toBe(Math.round(storageBox.x));
+  expect(Math.round(siteBox.x)).toBeGreaterThan(Math.round(storageBox.x));
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   // The header names the app the person is on, beside the menu trigger.
