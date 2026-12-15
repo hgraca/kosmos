@@ -45,12 +45,8 @@ export KOSMOS_PROJECT_ROOT="$ROOT"
 # the platform's, not the issuer's.
 issuer_set="${KOSMOS_ISSUER+x}"
 caller_issuer="${KOSMOS_ISSUER:-}"
-if [ -f "${ROOT}/.env" ]; then
-    set -a
-    # shellcheck disable=SC1091
-    . "${ROOT}/.env"
-    set +a
-fi
+# shellcheck source=src/scripts/load-env.sh
+. "${SCRIPT_DIR}/load-env.sh" "${ROOT}"
 # Restore when it was set at all, so an empty value stays empty.
 [ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
 

@@ -60,6 +60,7 @@ worktree_root="$(project_root_of "$worktree")"
 echo "      - checking a checkout outside git falls back to its directory"
 outside="${tmp}/outside"
 mkdir -p "$outside"
+cp .env.dist "$outside/.env.dist"
 fallback="$(project_root_of "$outside")"
 [ "$fallback" = "$(cd "$outside" && pwd -P)" ] ||
   fail "outside git the root must be the working directory, got ${fallback}"

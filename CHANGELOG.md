@@ -2,6 +2,12 @@
 
 ## 2026-12-15
 
+### `.env` only carries overrides over `.env.dist`
+
+- `.env` is now a layer over `.env.dist` rather than a stand-alone file: the Makefile, branch-instance scripts, realm import test and OpenBao hooks read `.env.dist` first and apply `.env` on top, with `.env` winning. A caller's environment still beats both, so `KOSMOS_ENV=staging make …` sees staging.
+- OpenBao's hooks merge into a temporary file before validating and copying, so the placeholder rule reads the same resolved file the pod and store receive. `src/scripts/merge-env.sh` prints that merge and `src/scripts/load-env.sh` applies it in the shell scripts while keeping caller-provided values.
+- **Migrating a checkout that predates this:** an existing `.env` still overrides `.env.dist`; remove the `KEYCLOAK_*` username and email lines so the two-address values in `.env.dist` take effect. A locally stale `.env` is what left `/account` showing `user1` as the Kosmos address and `user1@kosmos.local` as the recovery address.
+
 ### The forge signs in from the platform session
 
 - Visiting `git.kosmos.local` after signing in at the platform now lands signed in: Forgejo's landing page is the sign-in flow (`LANDING_PAGE = login`) and a Traefik `forgejo-login-redirect` middleware sends `/user/login` — preserving `redirect_to` — to the Keycloak OIDC source, where an active realm session returns immediately. A visitor without a realm session gets the provider's login form instead of a Forgejo page; the source name comes from `FORGEJO_IDENTITY_NAME`, passed to the manifests through the same envsubst pipeline as the issuer.

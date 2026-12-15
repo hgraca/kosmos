@@ -31,17 +31,17 @@ refuse_template_secret() { # <VAR_NAME>
 
 # The same rule over a file a hook copies or loads wholesale: a `.env` read
 # straight from disk bypasses whatever the caller put in its environment.
-refuse_template_file() { # <file>
-    local file="$1" matches status offenders
+refuse_template_file() { # <file> [label]
+    local file="$1" label="${2:-$1}" matches status offenders
     if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-        echo "ERROR: ${file} cannot be read" >&2
+        echo "ERROR: ${label} cannot be read" >&2
         return 1
     fi
     # grep exits 1 for "no match" — the clean case; anything higher is a read
     # error and must fail closed rather than read as "nothing found".
     matches="$(grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' "$file")" && status=0 || status=$?
     if [ "$status" -gt 1 ]; then
-        echo "ERROR: could not read ${file}" >&2
+        echo "ERROR: could not read ${label}" >&2
         return 1
     fi
     if [ "$status" -eq 1 ]; then
@@ -54,6 +54,6 @@ refuse_template_file() { # <file>
     if [ "${KOSMOS_ENV:-local}" = "local" ]; then
         return 0
     fi
-    echo "ERROR: ${file} still holds template credentials: $(tr '\n' ' ' <<<"$offenders")" >&2
+    echo "ERROR: ${label} still holds template credentials: $(tr '\n' ' ' <<<"$offenders")" >&2
     return 1
 }

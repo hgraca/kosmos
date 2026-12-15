@@ -18,6 +18,14 @@ mkdir -p "$TESTDIR/bin"
 cat >"$TESTDIR/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
+for arg in "$@"; do
+  case "$arg" in
+    --from-env-file=*)
+      file="${arg#--from-env-file=}"
+      [ ! -f "$file" ] || cat "$file" >> "$STUB_LOG"
+      ;;
+  esac
+done
 case " $* " in
   *" apply -f - "*) cat >/dev/null ;;
 esac
@@ -245,12 +253,47 @@ echo "      - checking the OpenBao hooks refuse a template credential in the .en
   mkdir -p "$probe/src/apps/openbao/scripts" "$probe/src/scripts"
   cp src/apps/openbao/scripts/set-env-secret.sh src/apps/openbao/scripts/bootstrap.sh \
     "$probe/src/apps/openbao/scripts/"
-  cp src/scripts/template-secrets.sh "$probe/src/scripts/"
-  printf 'KEYCLOAK_ADMIN_PASSWORD=CHANGE_ME_KEYCLOAK_ADMIN_PASSWORD\n' >"$probe/.env"
+  cp src/scripts/template-secrets.sh src/scripts/merge-env.sh "$probe/src/scripts/"
+  printf 'KEYCLOAK_ADMIN_EMAIL=admin@example.com\nKEYCLOAK_ADMIN_PASSWORD=CHANGE_ME_KEYCLOAK_ADMIN_PASSWORD\n' >"$probe/.env.dist"
+  printf 'KEYCLOAK_ADMIN_PASSWORD=real-password\n' >"$probe/.env"
+
+  echo "      - checking OpenBao layers .env over the template default"
+  : > "$TESTDIR/log"
+  (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging \
+    bash src/apps/openbao/scripts/set-env-secret.sh >"$TESTDIR/out" 2>&1) ||
+    fail "an .env override must let the merged file pass in staging"
+  grep -Fq 'KEYCLOAK_ADMIN_EMAIL=admin@example.com' "$TESTDIR/log" ||
+    fail "the merged secret must carry the .env.dist default"
+  grep -Fq 'KEYCLOAK_ADMIN_PASSWORD=real-password' "$TESTDIR/log" ||
+    fail "the merged secret must carry the .env override"
+  if grep -Fq 'CHANGE_ME' "$TESTDIR/log"; then
+    fail "the merged secret must not carry a value .env overrode"
+  fi
+
+  echo "      - checking OpenBao lets the caller environment beat both files"
+  : > "$TESTDIR/log"
+  (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging KEYCLOAK_ADMIN_EMAIL=caller@example.com \
+    bash src/apps/openbao/scripts/set-env-secret.sh >"$TESTDIR/out" 2>&1) ||
+    fail "a caller value must reach the OpenBao secret"
+  grep -Fq 'KEYCLOAK_ADMIN_EMAIL=caller@example.com' "$TESTDIR/log" ||
+    fail "the merged secret must carry the caller value"
+  : > "$TESTDIR/log"
+  (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging KEYCLOAK_ADMIN_EMAIL= \
+    bash src/apps/openbao/scripts/set-env-secret.sh >"$TESTDIR/out" 2>&1) ||
+    fail "an explicitly empty caller value must reach the OpenBao secret"
+  grep -Fxq 'KEYCLOAK_ADMIN_EMAIL=' "$TESTDIR/log" ||
+    fail "the merged secret must keep the empty caller value"
+
+  echo "      - checking OpenBao refuses a placeholder only in .env.dist"
+  rm "$probe/.env"
   for hook in set-env-secret.sh bootstrap.sh; do
     : > "$TESTDIR/log"
-    if (cd "$probe" && PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" KOSMOS_NAMESPACE=kosmos \
-      KOSMOS_ENV=staging bash "src/apps/openbao/scripts/${hook}" >"$TESTDIR/out" 2>&1); then
+    if (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+      KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging \
+      bash "src/apps/openbao/scripts/${hook}" >"$TESTDIR/out" 2>&1); then
       fail "openbao ${hook} accepted a template credential outside local"
     fi
     if [ -s "$TESTDIR/log" ]; then
@@ -258,21 +301,38 @@ echo "      - checking the OpenBao hooks refuse a template credential in the .en
     fi
     grep -Fq 'KEYCLOAK_ADMIN_PASSWORD' "$TESTDIR/out" ||
       fail "openbao ${hook} did not name the template credential it refused"
+    grep -Fq '.env.dist' "$TESTDIR/out" ||
+      fail "openbao ${hook} must name the merged files it refused"
   done
   # The env hook is the one that finishes without a cluster to talk to.
-  (cd "$probe" && PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" KOSMOS_NAMESPACE=kosmos \
-    KOSMOS_ENV=local bash src/apps/openbao/scripts/set-env-secret.sh >/dev/null 2>&1) ||
+  (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=local \
+    bash src/apps/openbao/scripts/set-env-secret.sh >/dev/null 2>&1) ||
     fail "local keeps accepting the placeholder in set-env-secret.sh"
-  # A missing file is not "no placeholders": the check itself has to fail.
+
+  echo "      - checking OpenBao accepts a missing .env as no overrides"
+  printf 'KEYCLOAK_ADMIN_EMAIL=admin@example.com\nKEYCLOAK_ADMIN_PASSWORD=real-from-dist\n' >"$probe/.env.dist"
   : > "$TESTDIR/log"
-  rm "$probe/.env"
-  if (cd "$probe" && PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" KOSMOS_NAMESPACE=kosmos \
-    KOSMOS_ENV=staging bash src/apps/openbao/scripts/bootstrap.sh >"$TESTDIR/out" 2>&1); then
-    fail "openbao bootstrap must fail when .env is missing"
+  (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging \
+    bash src/apps/openbao/scripts/set-env-secret.sh >/dev/null 2>&1) ||
+    fail "a missing .env must leave the .env.dist defaults usable"
+  grep -Fq 'KEYCLOAK_ADMIN_PASSWORD=real-from-dist' "$TESTDIR/log" ||
+    fail "the merged secret must carry the .env.dist value without .env"
+
+  echo "      - checking OpenBao fails closed without .env.dist"
+  rm "$probe/.env.dist"
+  : > "$TESTDIR/log"
+  if (cd "$probe" && env -i PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" \
+    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=staging \
+    bash src/apps/openbao/scripts/bootstrap.sh >"$TESTDIR/out" 2>&1); then
+    fail "openbao bootstrap must fail when .env.dist is missing"
   fi
   if [ -s "$TESTDIR/log" ]; then
-    fail "openbao bootstrap touched the cluster without a .env"
+    fail "openbao bootstrap touched the cluster without a .env.dist"
   fi
+  grep -Fq '.env.dist' "$TESTDIR/out" ||
+    fail "openbao bootstrap must name .env.dist when it is missing"
 ) || exit 1
 
 echo "      - checking the seed pass and the instance key refuse the placeholder"
