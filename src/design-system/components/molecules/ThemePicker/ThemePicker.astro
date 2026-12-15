@@ -26,7 +26,9 @@ const modes = [
 ] as const;
 
 const option =
-  'grid size-7 place-items-center rounded-sm border border-transparent text-foreground-muted transition-colors hover:bg-surface hover:text-foreground aria-pressed:border-border-strong aria-pressed:bg-surface aria-pressed:text-foreground';
+  'grid place-items-center rounded-sm border border-transparent text-foreground-muted transition-colors hover:bg-surface hover:text-foreground aria-pressed:border-border-strong aria-pressed:bg-surface aria-pressed:text-foreground';
+const variantOption = `${option} size-5`;
+const modeOption = `${option} size-5`;
 ---
 
 <div data-theme-picker class="relative inline-flex">
@@ -36,18 +38,16 @@ const option =
     aria-controls="theme-panel"
     aria-expanded="false"
     aria-label="Design variant and mode"
-    class="inline-flex h-8 items-center gap-1.5 rounded-md bg-surface-raised px-2 ring-1 ring-border transition-colors hover:ring-border-strong"
+    class="inline-flex h-6 items-center gap-1 rounded-md bg-surface-raised px-1.5 ring-1 ring-border transition-colors hover:ring-border-strong"
   >
     <span
       aria-hidden="true"
-      class="inline-flex size-3.5 items-center justify-center rounded-sm border border-border-strong"
-      style="background: var(--background)"
-    >
-      <span class="inline-block size-1.5 rounded-full" style="background: var(--primary)"></span>
-    </span>
+      class="inline-block size-2.5 rounded-full border border-border-strong"
+      style="background: var(--primary)"
+    ></span>
     {modes.map((mode) => (
       <span data-mode-icon={mode.id} aria-hidden="true">
-        <Icon name={mode.icon} class="size-3.5" />
+        <Icon name={mode.icon} size="size-3.5" />
       </span>
     ))}
   </button>
@@ -57,9 +57,9 @@ const option =
     role="group"
     aria-label="Design variant and mode"
     hidden
-    class="absolute left-0 top-full z-50 mt-1.5 flex flex-col gap-1.5 rounded-md border border-border-strong bg-surface-raised p-2 shadow-raised"
+    class="absolute right-0 top-full z-50 mt-1 flex flex-col gap-1 rounded-md border border-border-strong bg-surface-raised p-1.5 shadow-raised"
   >
-    <div role="group" aria-label="Design variant" class="grid grid-cols-4 gap-1">
+    <div role="group" aria-label="Design variant" class="grid grid-cols-[repeat(4,auto)] gap-1.5">
       {variants.map((variant) => (
         <button
           type="button"
@@ -67,23 +67,18 @@ const option =
           aria-pressed="false"
           aria-label={variant.label}
           title={variant.label}
-          class={option}
+          class={variantOption}
         >
           <span
             aria-hidden="true"
-            class="inline-flex size-3.5 items-center justify-center rounded-sm border border-border-strong"
-            style={`background: ${variant.light.background}`}
-          >
-            <span
-              class="inline-block size-1.5 rounded-full"
-              style={`background: ${variant.light.primary}`}
-            ></span>
-          </span>
+            class="inline-block size-2.5 rounded-full border border-border-strong"
+            style={`background: ${variant.light.primary}`}
+          ></span>
         </button>
       ))}
     </div>
     <span aria-hidden="true" class="h-px bg-border"></span>
-    <div role="group" aria-label="Mode" class="flex gap-1">
+    <div role="group" aria-label="Mode" class="flex gap-1.5">
       {modes.map((mode) => (
         <button
           type="button"
@@ -91,9 +86,9 @@ const option =
           aria-pressed="false"
           aria-label={mode.label}
           title={mode.label}
-          class={option}
+          class={modeOption}
         >
-          <Icon name={mode.icon} class="size-4" />
+          <Icon name={mode.icon} size="size-3.5" />
         </button>
       ))}
     </div>
