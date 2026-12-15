@@ -5,7 +5,7 @@
 ### The header names the app you are on beside its menu trigger
 
 - The signed-in menu trigger draws a 3x3 grid of dots instead of the hamburger, and the page's app (Account on `/account`, Storage on `/storage`) sits beside it with its icon and label, matching the Nextcloud app bar. The pill is hidden on pages outside the menu's apps and whenever the browser is signed out.
-- The app menu lays its tiles out in one uniform three-column grid — Account, Storage and Site above Cloud and Git — so every tile is the same size and aligned, instead of two wide tiles above three narrow ones.
+- The app menu lays its tiles out in one uniform three-column grid — Account and Storage in the top row with the third slot empty, Site, Cloud and Git in the second — so every tile is the same size and aligned, instead of two wide tiles above three narrow ones.
 
 ## 2026-12-15
 
