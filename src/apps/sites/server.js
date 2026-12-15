@@ -125,6 +125,7 @@ const TOKEN_TTL_MS = 30 * 60 * 1000;
 // the portal holds no identity-provider credential at all.
 const { usableSession } = require('./session-guard');
 const {
+  SITE_HOST_OK,
   validateSignup,
   recoveryProblem,
   suggestEmail,
@@ -1137,7 +1138,13 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 200, { signedIn: false });
       return;
     }
-    sendJSON(res, 200, { signedIn: true, user: session.login, email: session.email || '' });
+    const slug = slugFor(session.login);
+    sendJSON(res, 200, {
+      signedIn: true,
+      user: session.login,
+      email: session.email || '',
+      slug: SITE_HOST_OK(slug) ? slug : '',
+    });
     return;
   }
 

@@ -51,7 +51,7 @@ browser never holds one. The routes serve the platform's hosts only (`frontDoor`
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `GET /login/start`    | `503` when no provider client is configured; otherwise sets a state cookie and sends the popup to the provider            |
 | `GET /login/callback` | checks the state, exchanges the code, writes the shared session, then posts the result to the opener and spends the state |
-| `GET /login/session`  | `{signedIn, user, email}` for the header, `/account` and `/storage`                                                       |
+| `GET /login/session`  | `{signedIn, user, email, slug}` for the header (its site tile uses `slug`), `/account` and `/storage`                     |
 | `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                            |
 
 The session is **identity only**: what it may edit is decided per host, by
@@ -186,7 +186,7 @@ running in this pod cannot touch an account. The account is made by
 
 | Route                 | What it does                                                                            |
 | --------------------- | --------------------------------------------------------------------------------------- |
-| `GET /account`        | what the signed-in person owns: both addresses, the site, the repository and the editor |
+| `GET /account`        | the account's own details: both addresses and the second factor                         |
 | `POST /account/email` | sets the recovery address, through the session service; never the address Kosmos issued |
 
 `/account` is a static page of the platform site, so whoever owns the session is
@@ -196,8 +196,9 @@ with the credential only it holds, and that service writes the realm's `email`
 through the admin API. The address Kosmos issued is the username, and no route
 writes it.
 
-The page asks `GET /login/session` for `{signedIn, user, email}` and renders
-nothing until the answer arrives. `user` is the realm **username**,
+The page asks `GET /login/session` for `{signedIn, user, email, slug}` and renders
+nothing until the answer arrives; the header uses `slug` as the site editor's host.
+`user` is the realm **username**,
 which is the address Kosmos issued; `email` is the person's own recovery address —
 two different attributes, shown as two rows, and the page never derives one from
 the other. A visitor with no session is told to sign in; a failed request says so

@@ -11,10 +11,13 @@ import { ThemePicker } from '../ThemePicker';
 // The apps a signed-in member reaches, in the order the menu shows them: the
 // platform's own pages stay here, the separate applications open in a new tab.
 const apps = [
-  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false },
-  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false },
-  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true },
-  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true },
+  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, cols: 'col-span-3' },
+  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, cols: 'col-span-3' },
+  // The site editor lives on the member's own host:
+  // the session fills in its href.
+  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, cols: 'col-span-2' },
+  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, cols: 'col-span-2' },
+  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, cols: 'col-span-2' },
 ] as const;
 const appTile =
   'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
@@ -73,14 +76,14 @@ const appTileIcon =
             >
               Apps
             </p>
-            <div class="grid grid-cols-4 gap-1">
+            <div class="grid grid-cols-6 gap-1">
               {apps.map((app) => (
                 <a
-                  href={app.href}
+                  href={app.href || undefined}
                   data-app={app.app}
                   target={app.external ? '_blank' : undefined}
                   rel={app.external ? 'noopener' : undefined}
-                  class={appTile}
+                  class={`${appTile} ${app.cols}`}
                 >
                   <span class={appTileIcon}>
                     <Icon name={app.icon} size="size-4.5" />
@@ -121,6 +124,7 @@ const appTileIcon =
     const member = auth.querySelector<HTMLElement>('[data-member]');
     const menu = auth.querySelector<HTMLElement>('[data-account-menu]');
     const menuToggle = auth.querySelector<HTMLButtonElement>('[data-account-menu-toggle]');
+    const siteTile = menu?.querySelector<HTMLAnchorElement>('a[data-app="site"]');
 
     const setMenu = (open: boolean) => {
       if (!menu || !menuToggle) return;
@@ -153,18 +157,25 @@ const appTileIcon =
       if ((event.target as HTMLElement).closest('a')) setMenu(false);
     });
 
-    const show = (signedIn: boolean) => {
+    let siteSlug = '';
+    const show = (signedIn: boolean, slug = siteSlug) => {
+      siteSlug = slug;
       for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
         control.hidden = signedIn;
       }
       if (member) member.hidden = !signedIn;
+      if (siteTile) {
+        siteTile.hidden = !slug;
+        if (slug) siteTile.href = `https://${slug}.kosmos.local/admin/`;
+      }
       if (!signedIn) setMenu(false);
     };
 
     const refresh = async () => {
       try {
         const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
-        show(Boolean((await response.json()).signedIn));
+        const session = await response.json();
+        show(Boolean(session.signedIn), session.slug || '');
       } catch {
         show(false);
       }

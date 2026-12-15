@@ -32,6 +32,33 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.getByRole('link', { name: 'Git', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+  // The site tile opens the member's own editor on their own host.
+  await expect(page.getByRole('link', { name: 'Site', exact: true })).toHaveAttribute(
+    'href',
+    `https://${slug}.kosmos.local/admin/`,
+  );
+  await expect(page.getByRole('link', { name: 'Site', exact: true })).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  // Two rows: Account and Storage above Site, Cloud and Git.
+  const tileBox = async (name) => {
+    const box = await page.getByRole('link', { name, exact: true }).boundingBox();
+    expect(box, name).not.toBeNull();
+    return box;
+  };
+  const [accountBox, storageBox, siteBox, cloudBox, gitBox] = await Promise.all([
+    tileBox('Account'),
+    tileBox('Storage'),
+    tileBox('Site'),
+    tileBox('Cloud'),
+    tileBox('Git'),
+  ]);
+  expect(Math.round(storageBox.y)).toBe(Math.round(accountBox.y));
+  for (const box of [siteBox, cloudBox, gitBox]) {
+    expect(Math.round(box.y)).toBeGreaterThan(Math.round(accountBox.y));
+    expect(Math.round(box.y)).toBe(Math.round(siteBox.y));
+  }
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   // The menu marks the page a person is on, and the external apps open in a tab.
@@ -56,26 +83,19 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await page.goBack();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   await expect(menu).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Open your storage' })).toHaveAttribute(
-    'href',
-    '/storage',
-  );
   // Two addresses, two attributes: the username is the address Kosmos issued,
   // and `email` is the person's own, where a reset mail goes.
   await expect(page.locator('[data-address]')).toHaveText(member.username);
   // The configured address, not merely something non-empty: a page that showed
   // the login here would pass a weaker assertion while being wrong.
   await expect(page.locator('[data-recovery]')).toHaveText(process.env.KEYCLOAK_USER_EMAIL);
-  await expect(page.locator('[data-site]')).toHaveText(`${slug}.kosmos.local`);
-  await expect(page.locator('[data-site]')).toHaveAttribute(
-    'href',
-    `https://${slug}.kosmos.local/`,
-  );
-  await expect(page.locator('[data-git]')).toHaveText(`git.kosmos.local/${localPart(member.username)}/site`);
-  await expect(page.locator('[data-admin]')).toHaveAttribute(
-    'href',
-    `https://${slug}.kosmos.local/admin/`,
-  );
+  // The header menu carries the app links now, so the page no longer repeats
+  // the site, git, editor or storage rows.
+  const panel = page.locator('[data-account-panel]');
+  for (const row of ['Your site', 'Your git', 'Your editor', 'Your storage']) {
+    await expect(panel).not.toContainText(row);
+  }
+  await expect(panel).toContainText('Change your recovery address');
 
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);
@@ -155,6 +175,28 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // deployment that renames it is not asked for a bucket that does not exist.
   const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
   expect(other.status()).toBe(403);
+});
+
+// A member whose login reduces to no usable DNS label gets no site tile: the
+// header only builds a host from the slug the session reports.
+test('the site tile hides when the session reports no usable slug', async ({ page }) => {
+  const member = credentials('user');
+  await signInAtPortal(page, member);
+  await page.route('**/login/session', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ signedIn: true, user: member.username, email: '', slug: '' }),
+    }),
+  );
+  await page.goto('https://kosmos.local/account');
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await openAccountMenu(page);
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
+  await expect(page.locator('[data-app="site"]')).toHaveCount(1);
+  await expect(page.locator('[data-app="site"]')).toBeHidden();
 });
 
 // The storage the storage page hands out: a bucket the member names, a credential

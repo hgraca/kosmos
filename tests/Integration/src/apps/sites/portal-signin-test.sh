@@ -106,6 +106,20 @@ for href in "href: '/account'" "href: 'https://git.kosmos.local/'" "href: 'https
     fail "the member menu must link to $href"
   fi
 done
+# The tiles read as two rows: Account and Storage above Site, Cloud and Git.
+if ! grep -Fq 'grid-cols-6' "$HEADER"; then
+  fail "the app grid must carry six columns for the two-row span layout"
+fi
+for tile in "app: 'account'|col-span-3" "app: 'storage'|col-span-3" \
+  "app: 'site'|col-span-2" "app: 'cloud'|col-span-2" "app: 'git'|col-span-2"; do
+  app="${tile%%|*}"
+  span="${tile##*|}"
+  entry="$(grep -F "$app" "$HEADER" || true)"
+  case "$entry" in
+    *"$span"*) ;;
+    *) fail "the $app tile must span $span so the menu reads as two rows" ;;
+  esac
+done
 # The external apps open in another tab; the in-portal pages stay here.
 for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/'; do
   entry="$(grep -F "href: '$url'" "$HEADER" || true)"
@@ -114,6 +128,25 @@ for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/'; do
     *) fail "$url must open in another tab" ;;
   esac
 done
+# The site editor lives on the member's own host, which only the session names:
+# the tile is in the menu list and the session route reports the slug behind it.
+if ! grep -Fq "app: 'site'" "$HEADER"; then
+  fail "the member menu must carry a tile for the member's own site"
+fi
+site_entry="$(grep -F "app: 'site'" "$HEADER" || true)"
+case "$site_entry" in
+  *'external: true'*) ;;
+  *) fail "the site editor must open in another tab" ;;
+esac
+if ! grep -Fq 'slugFor(session.login)' "$SERVER"; then
+  fail "the session route must report the member's site slug"
+fi
+if ! grep -Fq 'SITE_HOST_OK(slug) ? slug' "$SERVER"; then
+  fail "the session route must only offer a slug a site host can use"
+fi
+if ! grep -Fq '.kosmos.local/admin/' "$HEADER"; then
+  fail "the site tile must point at the site editor"
+fi
 if ! grep -Fq "target={app.external ? '_blank' : undefined}" <<<"$flat"; then
   fail "the external tile template must open in another tab"
 fi
