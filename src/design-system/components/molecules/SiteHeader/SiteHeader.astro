@@ -11,13 +11,13 @@ import { ThemePicker } from '../ThemePicker';
 // The apps a signed-in member reaches, in the order the menu shows them: the
 // platform's own pages stay here, the separate applications open in a new tab.
 const apps = [
-  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false },
-  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false },
+  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1 },
+  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1 },
   // The site editor lives on the member's own host:
   // the session fills in its href.
-  { label: 'Site', href: '', app: 'site', icon: 'site', external: true },
-  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true },
-  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true },
+  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2 },
+  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2 },
+  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2 },
 ] as const;
 const appTile =
   'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
@@ -94,7 +94,7 @@ const currentApp = apps.find((app) => {
                     data-app={app.app}
                     target={app.external ? '_blank' : undefined}
                     rel={app.external ? 'noopener' : undefined}
-                    class={appTile}
+                    class={`${appTile} ${app.row === 2 ? 'row-start-2' : 'row-start-1'}`}
                   >
                     <span class={appTileIcon}>
                       <Icon name={app.icon} size="size-4.5" />
