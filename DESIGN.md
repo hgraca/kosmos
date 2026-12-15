@@ -217,8 +217,8 @@ a single hairline marks the boundary where a band ends.
 
 Content sections run full width for the visual blocks (the product grid, the
 comparison table) and split 4/8 at large sizes where a heading column beside its
-content leaves less dead horizontal space. The sticky bar holds the wordmark and
-the theme chip on the left, navigation on the right; it is sticky only above
+content leaves less dead horizontal space. The sticky bar holds the wordmark on
+the left, and the navigation with the theme chip beside it on the right; it is sticky only above
 640px, because on a phone it would eat a fifth of the viewport.
 
 Density is deliberate: cards are 20px padded, grids run to four columns on wide
