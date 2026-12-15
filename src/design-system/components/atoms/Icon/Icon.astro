@@ -9,7 +9,7 @@ type Name =
   | 'moon'
   | 'auto'
   | 'account'
-  | 'menu'
+  | 'apps'
   | 'site'
   | 'git'
   | 'cloud'
@@ -24,6 +24,9 @@ interface Props {
 }
 
 const { name, size = 'size-5', class: extra = '', ...rest } = Astro.props;
+
+// Heavier stroke: the apps icon is dots, not lines.
+const strokes: Partial<Record<Name, number>> = { apps: 2.6 };
 
 const paths: Record<Name, string[]> = {
   eye: [
@@ -48,7 +51,9 @@ const paths: Record<Name, string[]> = {
     'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z',
     'M4.5 20.25a7.5 7.5 0 0 1 15 0',
   ],
-  menu: ['M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5'],
+  apps: [
+    'M5 5h.01M12 5h.01M19 5h.01M5 12h.01M12 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01',
+  ],
   site: [
     'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
     'M3.6 9h16.8M3.6 15h16.8',
@@ -76,7 +81,7 @@ const paths: Record<Name, string[]> = {
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="1.8"
+  stroke-width={strokes[name] ?? 1.8}
   stroke-linecap="round"
   stroke-linejoin="round"
   aria-hidden="true"

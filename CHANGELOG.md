@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-16
+
+### The header names the app you are on beside its menu trigger
+
+- The signed-in menu trigger draws a 3x3 grid of dots instead of the hamburger, and the page's app (Account on `/account`, Storage on `/storage`) sits beside it with its icon and label, matching the Nextcloud app bar. The pill is hidden on pages outside the menu's apps and whenever the browser is signed out.
+
 ## 2026-12-15
 
 ### `.env` only carries overrides over `.env.dist`

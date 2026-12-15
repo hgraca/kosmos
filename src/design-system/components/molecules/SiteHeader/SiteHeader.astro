@@ -23,6 +23,16 @@ const appTile =
   'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
 const appTileIcon =
   'flex size-9 items-center justify-center rounded-md bg-surface text-foreground ring-1 ring-border group-aria-[current=page]:bg-surface-raised';
+
+// The app whose page this is, if any; the pill
+// beside the trigger names it.
+const currentPath = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const currentApp = apps.find((app) => {
+  if (!app.href) return false;
+  const url = new URL(app.href, Astro.url);
+  const appPath = url.pathname.replace(/\/+$/, '') || '/';
+  return url.origin === Astro.url.origin && appPath === currentPath;
+});
 ---
 
 <header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
@@ -53,56 +63,68 @@ const appTileIcon =
       <div class="flex items-center gap-2" data-auth>
         <Button variant="small" href="/signup" data-signup>Sign Up</Button>
         <Button variant="small" data-signin>Sign In</Button>
-        <div class="relative flex" data-member hidden>
-          <Button
-            variant="small"
-            data-account-menu-toggle
-            aria-label="Account and apps"
-            aria-expanded="false"
-            aria-controls="account-menu"
-          >
-            <Icon name="menu" size="size-4" />
-          </Button>
-          <div
-            id="account-menu"
-            role="group"
-            aria-label="Apps"
-            data-account-menu
-            hidden
-            class="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-border bg-surface-raised p-2 shadow-raised"
-          >
-            <p
-              class="px-1 pb-1.5 font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted"
+        <div class="flex items-center gap-2" data-member hidden>
+          <div class="relative flex">
+            <Button
+              variant="small"
+              data-account-menu-toggle
+              aria-label="Account and apps"
+              aria-expanded="false"
+              aria-controls="account-menu"
             >
-              Apps
-            </p>
-            <div class="grid grid-cols-6 gap-1">
-              {apps.map((app) => (
-                <a
-                  href={app.href || undefined}
-                  data-app={app.app}
-                  target={app.external ? '_blank' : undefined}
-                  rel={app.external ? 'noopener' : undefined}
-                  class={`${appTile} ${app.cols}`}
-                >
-                  <span class={appTileIcon}>
-                    <Icon name={app.icon} size="size-4.5" />
-                  </span>
-                  <span class="text-[0.7rem] text-foreground">{app.label}</span>
-                </a>
-              ))}
-            </div>
-            <div class="mt-2 border-t border-border pt-2">
-              <button
-                type="button"
-                data-signout
-                class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-muted transition-colors hover:bg-surface hover:text-foreground"
+              <Icon name="apps" size="size-4" />
+            </Button>
+            <div
+              id="account-menu"
+              role="group"
+              aria-label="Apps"
+              data-account-menu
+              hidden
+              class="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border border-border bg-surface-raised p-2 shadow-raised"
+            >
+              <p
+                class="px-1 pb-1.5 font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted"
               >
-                <Icon name="logout" size="size-4" />
-                Sign out
-              </button>
+                Apps
+              </p>
+              <div class="grid grid-cols-6 gap-1">
+                {apps.map((app) => (
+                  <a
+                    href={app.href || undefined}
+                    data-app={app.app}
+                    target={app.external ? '_blank' : undefined}
+                    rel={app.external ? 'noopener' : undefined}
+                    class={`${appTile} ${app.cols}`}
+                  >
+                    <span class={appTileIcon}>
+                      <Icon name={app.icon} size="size-4.5" />
+                    </span>
+                    <span class="text-[0.7rem] text-foreground">{app.label}</span>
+                  </a>
+                ))}
+              </div>
+              <div class="mt-2 border-t border-border pt-2">
+                <button
+                  type="button"
+                  data-signout
+                  class="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-muted transition-colors hover:bg-surface hover:text-foreground"
+                >
+                  <Icon name="logout" size="size-4" />
+                  Sign out
+                </button>
+              </div>
             </div>
           </div>
+          {currentApp && (
+            <span
+              data-current-app={currentApp.app}
+              aria-current="page"
+              class="inline-flex items-center gap-1.5 rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border"
+            >
+              <Icon name={currentApp.icon} size="size-4" />
+              <span>{currentApp.label}</span>
+            </span>
+          )}
         </div>
       </div>
     </div>
@@ -132,12 +154,11 @@ const appTileIcon =
       menuToggle.setAttribute('aria-expanded', String(open));
     };
 
-    // A menu tile for the page the person is on is the selected one.
-    const path = window.location.pathname.replace(/\/+$/, '') || '/';
-    for (const link of menu?.querySelectorAll<HTMLAnchorElement>('a[data-app]') || []) {
-      if (link.origin !== window.location.origin) continue;
-      const target = new URL(link.href, window.location.href).pathname.replace(/\/+$/, '') || '/';
-      if (target === path) link.setAttribute('aria-current', 'page');
+    // The app the header names beside the trigger
+    // is the selected tile.
+    const current = auth.querySelector<HTMLElement>('[data-current-app]')?.dataset.currentApp;
+    if (current) {
+      menu?.querySelector<HTMLAnchorElement>(`a[data-app="${current}"]`)?.setAttribute('aria-current', 'page');
     }
 
     menuToggle?.addEventListener('click', () => setMenu(Boolean(menu?.hidden)));

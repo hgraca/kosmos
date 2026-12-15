@@ -16,6 +16,14 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Account and apps' })).toHaveCount(0);
+  // The current-app pill belongs to the member menu: an anonymous visitor on
+  // `/account` sees it in the markup hidden with the trigger, never shown.
+  await page.goto('https://kosmos.local/account');
+  await expect(page.locator('[data-current-app]')).toHaveCount(1);
+  await expect(page.locator('[data-current-app]')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toHaveCount(0);
+  await page.goto('https://kosmos.local/');
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
 
   // ── signing in opens the provider in a popup, not in the page ─────────────
   const [popup] = await Promise.all([

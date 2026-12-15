@@ -153,6 +153,43 @@ fi
 if ! grep -Fq "rel={app.external ? 'noopener' : undefined}" <<<"$flat"; then
   fail "the external tile template must drop the opener"
 fi
+# The trigger is a 3x3-dot apps grid, and the current app sits beside it,
+# named from the same apps list the tiles render.
+ICON="src/design-system/components/atoms/Icon/Icon.astro"
+if ! grep -Fq 'apps: [' "$ICON" || ! grep -Fq 'M5 5h.01M12 5h.01M19 5h.01' "$ICON"; then
+  fail "the icon set must draw the 3x3 apps grid as dots"
+fi
+toggle_block="$(awk '/data-account-menu-toggle/{flag=1} flag{print} flag && /<\/Button>/{exit}' "$HEADER")"
+if ! grep -Fq '<Icon name="apps"' <<<"$toggle_block"; then
+  fail "the member menu trigger must draw the 3x3-dot apps grid"
+fi
+if grep -Fq '<Icon name="menu"' <<<"$toggle_block"; then
+  fail "the member menu trigger must no longer draw the hamburger"
+fi
+if ! grep -Fq 'const currentApp = apps.find(' "$HEADER"; then
+  fail "the current app must come from the one apps list"
+fi
+if ! grep -Fq 'Astro.url.pathname' "$HEADER"; then
+  fail "the current app must match the page's path"
+fi
+if ! grep -Fq 'data-current-app={currentApp.app}' "$HEADER"; then
+  fail "the header must render the current app beside the trigger"
+fi
+if ! grep -Fq '<Icon name={currentApp.icon}' "$HEADER"; then
+  fail "the current app pill must draw the app's icon"
+fi
+if ! grep -Fq '{currentApp.label}' "$HEADER"; then
+  fail "the current app pill must name the app"
+fi
+toggle_line="$(awk '/data-account-menu-toggle/{print NR; exit}' "$HEADER")"
+pill_line="$(awk '/data-current-app=/{print NR; exit}' "$HEADER")"
+if [ -z "$pill_line" ] || [ "$pill_line" -le "$toggle_line" ]; then
+  fail "the current app pill must sit beside, after the menu trigger"
+fi
+member_line="$(awk '/data-member hidden/{print NR; exit}' "$HEADER")"
+if [ -z "$member_line" ] || [ "$pill_line" -le "$member_line" ]; then
+  fail "the current app pill must sit inside the member block, hidden when signed out"
+fi
 # The control ends both sessions in place: no window, no navigation.
 if grep -Fq 'href="/logout"' "$HEADER"; then
   fail "sign out must act on the session, not navigate the page"

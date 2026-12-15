@@ -23,6 +23,8 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible();
+  // The home page is not one of the menu's apps, so no current app is named.
+  await expect(page.locator('[data-current-app]')).toHaveCount(0);
 
   // ── the header leads to the account, and it says what the account owns ─────
   // All of this is rendered by the browser from the server's session, so nothing
@@ -61,6 +63,12 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   }
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  // The header names the app the person is on, beside the menu trigger.
+  const currentApp = page.locator('[data-current-app]');
+  await expect(currentApp).toBeVisible();
+  await expect(currentApp).toHaveAttribute('data-current-app', 'account');
+  await expect(currentApp).toHaveAttribute('aria-current', 'page');
+  await expect(currentApp).toHaveText('Account');
   // The menu marks the page a person is on, and the external apps open in a tab.
   await openAccountMenu(page);
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -69,6 +77,9 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toHaveAttribute('target', '_blank');
   const menu = page.locator('[data-account-menu]');
   const toggle = page.getByRole('button', { name: 'Account and apps' });
+  // The popup hangs from the trigger, not from the label beside it.
+  const [menuBox, toggleBox] = await Promise.all([menu.boundingBox(), toggle.boundingBox()]);
+  expect(Math.round(menuBox.x + menuBox.width)).toBe(Math.round(toggleBox.x + toggleBox.width));
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -80,6 +91,8 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await openAccountMenu(page);
   await page.getByRole('link', { name: 'Storage', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/storage$/);
+  await expect(page.locator('[data-current-app]')).toHaveAttribute('data-current-app', 'storage');
+  await expect(page.locator('[data-current-app]')).toHaveText('Storage');
   await page.goBack();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   await expect(menu).toBeHidden();
@@ -193,6 +206,8 @@ test('the site tile hides when the session reports no usable slug', async ({ pag
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
     timeout: 20_000,
   });
+  // The current app follows the page's path, not the session's site slug.
+  await expect(page.locator('[data-current-app]')).toHaveText('Account');
   await openAccountMenu(page);
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
   await expect(page.locator('[data-app="site"]')).toHaveCount(1);
