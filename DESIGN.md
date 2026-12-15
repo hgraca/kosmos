@@ -293,7 +293,7 @@ rectangular and steady; no pills for containers, no blobs.
 
 ### Navigation
 
-Sans wordmark at 18px, semibold, tight tracking. Links are mono, uppercase, 12px,
+Sans wordmark at 30px, semibold, tight tracking. Links are mono, uppercase, 12px,
 tracked wide, in Muted Ink; hover brings them to Ink and draws a one-pixel Rule
 underneath, reserved in layout so nothing shifts. The bar itself sits on the page colour at 90%
 with a backdrop blur and a header shadow, sticky above 640px.

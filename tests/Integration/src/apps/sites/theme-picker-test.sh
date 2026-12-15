@@ -133,6 +133,8 @@ grep -Fq '<ThemePicker />' <<<"$row_block" ||
 logo_block="$(awk '/class="flex w-full items-center sm:w-auto"/{flag=1} flag{print} flag && /<\/div>/{exit}' "$HEADER")"
 [ "$(grep -c '[^[:space:]]' <<<"$logo_block")" -eq 3 ] && grep -Fq '<Logo />' <<<"$logo_block" ||
   fail "the logo block holds the logo and nothing else"
+[ "$(grep -c 'text-3xl font-semibold' "$LOGO")" -eq 1 ] ||
+  fail "the wordmark must be 30px"
 
 echo "      - the chip, its icons and its panel stay compact"
 grep -Fq 'inline-flex h-6 items-center gap-1 rounded-md' "$PICKER" ||
