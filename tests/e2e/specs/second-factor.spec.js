@@ -10,7 +10,7 @@
 // reusable. So the challenge takes a code from a later window than the one that
 // enrolled, and only submits with enough of that window left to finish.
 const { test, expect } = require('@playwright/test');
-const { credentials, openSignIn, signInAtPortal } = require('../helpers/auth');
+const { credentials, openSignIn, signInAtPortal, signOutAtPortal } = require('../helpers/auth');
 const { ensureAccount } = require('../helpers/keycloak-admin');
 const { totp } = require('../helpers/totp');
 
@@ -20,11 +20,6 @@ const personas = [
   { kind: 'user', who: 'a member' },
   { kind: 'admin', who: 'the platform admin' },
 ];
-
-async function signOut(page) {
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 30_000 });
-}
 
 // Waits for a window whose code the provider has not seen, and that leaves room
 // to submit inside it: a code is single-use, and a submit that crosses the
@@ -61,7 +56,7 @@ for (const persona of personas) {
       await page.goto('https://kosmos.local/account');
       await page.locator('[data-second-factor]').click();
       await expect(page.locator('[data-second-factor-note]')).toContainText(/sign out/i);
-      await signOut(page);
+      await signOutAtPortal(page);
 
       // ── the next sign-in runs the required action and reveals the secret ───
       const enrolment = await openSignIn(page);
@@ -80,21 +75,25 @@ for (const persona of personas) {
       await enrolment.fill('#totp', enrolling);
       await enrolment.fill('#userLabel', 'e2e authenticator');
       await enrolment.click('#saveTOTPBtn');
-      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+        timeout: 30_000,
+      });
 
       // ── the factor is now demanded: the password alone stops here ──────────
-      await signOut(page);
+      await signOutAtPortal(page);
       const challenged = await openSignIn(page);
       await challenged.fill('#username', account.username);
       await challenged.fill('#password', account.password);
       await challenged.click('#kc-login');
       await expect(challenged.locator('#kc-otp-login-form')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Account and apps' })).toHaveCount(0);
 
       // ── and a code from the app completes the sign-in ──────────────────────
       await challenged.fill('#otp', await unusedCode(secret, [enrolling]));
       await challenged.click('#kc-login');
-      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+        timeout: 30_000,
+      });
     } finally {
       // Undo everything this test armed — the CONFIGURE_TOTP required action, an
       // OTP credential, a password — on an account the rest of the suite shares.

@@ -57,7 +57,7 @@ spec:
       ports:
         - port: 8090
           protocol: TCP
-    # The storage service: the buckets and credentials the account page manages.
+    # The storage service: the buckets and credentials the storage page manages.
     - to:
         - podSelector:
             matchLabels:

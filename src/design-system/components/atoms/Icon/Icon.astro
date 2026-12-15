@@ -1,15 +1,28 @@
 ---
 // The few icons the platform needs, drawn here rather than fetched: an icon is a
 // control's name, so it ships with the control and paints with `currentColor`.
-type Name = 'eye' | 'eye-off' | 'generate' | 'sun' | 'moon' | 'auto';
+type Name =
+  | 'eye'
+  | 'eye-off'
+  | 'generate'
+  | 'sun'
+  | 'moon'
+  | 'auto'
+  | 'account'
+  | 'menu'
+  | 'git'
+  | 'cloud'
+  | 'storage'
+  | 'logout';
 
 interface Props {
   name: Name;
+  size?: string;
   class?: string;
   [key: string]: unknown;
 }
 
-const { name, class: extra = '', ...rest } = Astro.props;
+const { name, size = 'size-5', class: extra = '', ...rest } = Astro.props;
 
 const paths: Record<Name, string[]> = {
   eye: [
@@ -30,11 +43,30 @@ const paths: Record<Name, string[]> = {
     'M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z',
   ],
   auto: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 3v18'],
+  account: [
+    'M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z',
+    'M4.5 20.25a7.5 7.5 0 0 1 15 0',
+  ],
+  menu: ['M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5'],
+  git: [
+    'M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+    'M8 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+    'M20 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+    'M6 7v10M8 12h8',
+  ],
+  cloud: ['M6.5 19a4.5 4.5 0 0 1 0-9 6 6 0 0 1 11.7-1.5A3.75 3.75 0 0 1 18 19H6.5Z'],
+  storage: [
+    'M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125',
+  ],
+  logout: [
+    'M15.75 9V5.25a2.25 2.25 0 0 0-2.25-2.25h-6a2.25 2.25 0 0 0-2.25 2.25v13.5a2.25 2.25 0 0 0 2.25 2.25h6a2.25 2.25 0 0 0 2.25-2.25V15',
+    'M9 12h11m0 0-3-3m3 3-3 3',
+  ],
 };
 ---
 
 <svg
-  class:list={['size-5 shrink-0', extra]}
+  class:list={[size, 'shrink-0', extra]}
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"

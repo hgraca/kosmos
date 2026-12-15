@@ -93,8 +93,32 @@ for hook in 'data-signin' 'data-signup' 'data-signout'; do
     fail "the header needs $hook to swap its buttons"
   fi
 done
-if ! grep -Fq 'data-signout hidden' "$HEADER"; then
-  fail "sign out must be hidden until the session says otherwise"
+if ! grep -Fq 'data-member hidden' "$HEADER"; then
+  fail "the member menu must be hidden until the session says otherwise"
+fi
+flat="$(tr '\n' ' ' < "$HEADER")"
+if ! grep -Eq 'data-account-menu[[:space:]]+hidden' <<<"$flat"; then
+  fail "the account menu must start closed"
+fi
+# One menu holds the apps a member has access to and the way out.
+for href in "href: '/account'" "href: 'https://git.kosmos.local/'" "href: 'https://cloud.kosmos.local/'" "href: '/storage'"; do
+  if ! grep -Fq "$href" "$HEADER"; then
+    fail "the member menu must link to $href"
+  fi
+done
+# The external apps open in another tab; the in-portal pages stay here.
+for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/'; do
+  entry="$(grep -F "href: '$url'" "$HEADER" || true)"
+  case "$entry" in
+    *'external: true'*) ;;
+    *) fail "$url must open in another tab" ;;
+  esac
+done
+if ! grep -Fq "target={app.external ? '_blank' : undefined}" <<<"$flat"; then
+  fail "the external tile template must open in another tab"
+fi
+if ! grep -Fq "rel={app.external ? 'noopener' : undefined}" <<<"$flat"; then
+  fail "the external tile template must drop the opener"
 fi
 # The control ends both sessions in place: no window, no navigation.
 if grep -Fq 'href="/logout"' "$HEADER"; then

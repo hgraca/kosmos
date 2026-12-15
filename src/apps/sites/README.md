@@ -51,7 +51,7 @@ browser never holds one. The routes serve the platform's hosts only (`frontDoor`
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `GET /login/start`    | `503` when no provider client is configured; otherwise sets a state cookie and sends the popup to the provider            |
 | `GET /login/callback` | checks the state, exchanges the code, writes the shared session, then posts the result to the opener and spends the state |
-| `GET /login/session`  | `{signedIn, user, email}` for the header and `/account`                                                                   |
+| `GET /login/session`  | `{signedIn, user, email}` for the header, `/account` and `/storage`                                                       |
 | `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                            |
 
 The session is **identity only**: what it may edit is decided per host, by
@@ -245,6 +245,17 @@ throttles the route itself. Keycloak's transport points at Mailpit in developmen
 a developer's own machine, so no other environment has a transport and the realm
 offers no reset link rather than one that cannot send. All of it is required
 before this route serves anything but a development cluster.
+
+## The storage page
+
+| Route          | What it does                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `GET /storage` | the signed-in member's buckets, credentials, S3 endpoint and a link to the drive in Nextcloud |
+
+`/storage` is a static page of the platform site, like `/account`: it asks
+`GET /login/session` and renders nothing until the answer arrives. The bucket and
+credential controls call the portal routes under [The storage service](#the-storage-service).
+Its "Open your drive in Nextcloud" link points at `cloud.kosmos.local/apps/files/`.
 
 ## Organisation sites
 

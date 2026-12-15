@@ -18,7 +18,7 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, admin);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible();
 
   // ── the forge: instance administrator and org owner ───────────────────────
   await loginViaKeycloak(page, admin);

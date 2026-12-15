@@ -158,12 +158,12 @@ The drive's files are the member's own Garage bucket `user-<slug>`: the
 user's `files/` root, so the mount shadows the local home folder and the bucket's
 objects are what the drive shows. The same files stay reachable with the
 member's S3 key at `https://s3.kosmos.local`. Only the seeded default bucket is
-mounted; buckets the member creates on `/account` stay S3-only. Files that lived
+mounted; buckets the member creates on `/storage` stay S3-only. Files that lived
 in the local home before the mount are shadowed rather than migrated — local
 installs start fresh.
 
 The mount reuses the seeded key in Secret `garage-s3-<slug>` — it is not listed
-on `/account`, so it remains separate from the credentials a member mints. The
+on `/storage`, so it remains separate from the credentials a member mints. The
 server reaches Garage over the in-cluster Service `http://garage:3900` (path
 style, region `garage`, no TLS); the NetworkPolicy pair admits only the S3 port
 3900, never the administration port. The mount enables sharing and checks for

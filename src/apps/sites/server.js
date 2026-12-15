@@ -1192,12 +1192,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── a member's own storage ─────────────────────────────────────────────────
-  // The account page lists buckets and mints credentials; the storage service
+  // The storage page lists buckets and mints credentials; the storage service
   // holds the one credential that administers the object store, so this process
   // only carries the session's name to it and never sees a key it issued.
   if (frontDoor && url.pathname.startsWith('/account/storage')) {
     if (req.method !== 'GET' && !trustedWriteOrigin(req, host)) {
-      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      sendJSON(res, 403, { error: 'this change must come from the storage page' });
       return;
     }
     const { session } = sessionFor(req);

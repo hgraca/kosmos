@@ -2,6 +2,12 @@
 
 ## 2026-12-15
 
+### The header's member controls become one menu
+
+- A signed-in member no longer sees separate Account and Sign out buttons: one icon button opens a popup carrying the apps they have access to (Account, Storage, Cloud, Git) as icon tiles and Sign out below a divider. Cloud and Git open in a new tab; the tile for the page a member is on is marked `aria-current="page"` and painted selected. The trigger and menu (`data-member`, `data-account-menu`, `data-account-menu-toggle`) are hidden until the session says the browser is signed in, matching the sign-in swap; the menu closes on Escape, outside click and following an app link.
+- The object store gained a page of its own: the S3 configuration and bucket/credential management moved from `/account` to `/storage`, which opens from a fourth menu tile and carries the "Open your drive in Nextcloud" link (`cloud.kosmos.local/apps/files/`). The account page keeps a row linking to it.
+- The profile, menu, git-branch, cloud, storage and logout icons join the shared `Icon` atom, so the header keeps drawing from the design system. The e2e helpers and specs now open the menu before asserting or clicking Sign out, and the contract tests assert the menu starts closed and links all four apps.
+
 ### The edge filters by source IP in three layers
 
 - Three Traefik middlewares are attached at the `websecure` entrypoint, so every host — including the identity provider and the dashboard — is filtered by default and a route added later is covered the day it is added. They write no response header, which is why the entrypoint rule that keeps `security-headers` per host still holds (test 9 now forbids only a headers middleware there and asserts the chain's order).

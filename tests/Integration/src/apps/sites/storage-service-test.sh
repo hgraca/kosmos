@@ -62,7 +62,7 @@ grep -Fq 'STORAGE_URL' "$SITES" || fail "the portal needs the service's address"
 grep -Fq 'name: sites-storage' "$SITES" || fail "the portal reads the shared bearer from its Secret"
 grep -Fq 'trustedWriteOrigin' "$SERVER" || fail "a write the cookie authorises must check where it came from"
 grep -Fq "url.pathname.startsWith('/account/storage')" "$SERVER" ||
-    fail "the portal must serve the account page's routes"
+    fail "the portal must serve the storage page's routes"
 # The portal forwards the rest of the path verbatim: the routes live in the
 # service, and a copy of them here would be a second contract to keep in step.
 grep -Fq "url.pathname.slice('/account/storage'.length)" "$SERVER" ||

@@ -56,7 +56,7 @@ test('a branch instance builds the ref it was given', () => {
 
 // The namespace a member's buckets live in: the same label the seeder builds and
 // the pages offer as a host, so one account names one namespace however it is
-// reached. A drift here would point the account page at buckets that are not the
+// reached. A drift here would point the storage page at buckets that are not the
 // member's.
 test('the namespace is the account label, and the platform agrees with the seeder', async () => {
   const { slugFor } = require('../hosts');
