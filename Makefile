@@ -160,6 +160,9 @@ bootstrap:
 	# k3s ships Traefik 2.x, so the cluster is created with it disabled and the
 	# app's own HelmChart is the only ingress controller. Installing it here keeps
 	# `make up` self-sufficient: a fresh cluster has an ingress before any apply.
+	# The pod mounts the CrowdSec bouncer key, so the secret must exist before the
+	# chart does — a fresh cluster has no apply loop before this point.
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/traefik/scripts/set-secrets.sh
 	kubectl --kubeconfig ".kube/config" apply -f src/apps/traefik/k8s/helmchart.yaml
 	# HelmController must pull the chart, render templates, and create the
 	# Deployment. This polling loop (up to 180s) is necessary for boot resilience.
@@ -251,11 +254,12 @@ purge:
 
 # Watched before any hook runs: a credential still holding its .env.dist
 # placeholder is refused, whatever script would have written it. EURO_OFFICE_JWT_SECRET
-# is excepted — its placeholder is the documented "generate and keep" signal.
+# and CROWDSEC_BOUNCER_KEY are excepted — their placeholder is the documented
+# "generate and keep" signal.
 .require-real-secrets:
 	@env_name="$(KOSMOS_ENV)"; env_name="$${env_name:-local}"; \
 	if [ "$$env_name" != "local" ]; then \
-		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vx 'EURO_OFFICE_JWT_SECRET' | sort)"; \
+		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vxE 'EURO_OFFICE_JWT_SECRET|CROWDSEC_BOUNCER_KEY' | sort)"; \
 		if [ -n "$$offenders" ]; then \
 			printf 'refused: template credentials still set in %s:\n%s\n' "$$env_name" "$$offenders" >&2; \
 			exit 1; \

@@ -1,0 +1,90 @@
+# CrowdSec: the LAPI and the per-node agent that reads Traefik's access logs.
+# The chart is applied as-is, so no value here carries a Make template reference;
+# the bouncer key comes from the Secret the Traefik app writes before its chart.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: crowdsec
+  namespace: kube-system
+spec:
+  chart: https://github.com/crowdsecurity/helm-charts/releases/download/crowdsec-0.24.3/crowdsec-0.24.3.tgz
+  version: 0.24.3
+  targetNamespace: kosmos
+  valuesContent: |-
+    # k3s nodes run containerd: the agent's log paths follow the runtime.
+    container_runtime: containerd
+    image:
+      repository: crowdsecurity/crowdsec
+      # The chart renders `<repository>:<tag>`; the digest sits in the tag.
+      # Chart 0.24.3's appVersion is v1.8.2; the chart's config schema is coupled to it.
+      tag: "v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+    lapi:
+      env:
+        - name: BOUNCER_KEY_traefik
+          valueFrom:
+            secretKeyRef:
+              name: crowdsec-keys
+              key: BOUNCER_KEY_traefik
+      podSecurityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        privileged: false
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
+      # The LAPI's database stays ephemeral: a registered bouncer keeps its key
+      # hash there and CrowdSec's startup only adds a missing name, so a
+      # persisted database is what strands a rotated key. The decision stream
+      # refetches from the Central API; the config PVC keeps CAPI credentials.
+      persistentVolume:
+        data:
+          enabled: false
+      # Nothing scrapes it until SigNoz lands, and an unused port is a door.
+      metrics:
+        enabled: false
+    agent:
+      env:
+        - name: COLLECTIONS
+          value: crowdsecurity/traefik
+      acquisition:
+        - namespace: kube-system
+          podName: traefik-*
+          program: traefik
+          # The log file is a symlink: poll it so a rotation or pod replace is
+          # noticed instead of inotify watching a stale target.
+          poll_without_inotify: true
+      # PodSecurity baseline forbids a hostPath volume in the pod spec, so the
+      # chart's own /var/log hostPath is off and the same tree arrives through
+      # the read-only PVC defined in storage.yaml.
+      hostVarLog: false
+      extraVolumes:
+        - name: varlog
+          persistentVolumeClaim:
+            claimName: crowdsec-agent-logs-pvc
+      extraVolumeMounts:
+        - name: varlog
+          mountPath: /var/log
+          readOnly: true
+      podSecurityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        privileged: false
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
