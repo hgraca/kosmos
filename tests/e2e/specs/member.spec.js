@@ -72,12 +72,15 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(Math.round(gitBox.x)).toBeGreaterThan(Math.round(cloudBox.x));
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
-  // The header names the app the person is on, beside the menu trigger.
+  // The header names the app the person is on inside the menu trigger button.
   const currentApp = page.locator('[data-current-app]');
   await expect(currentApp).toBeVisible();
   await expect(currentApp).toHaveAttribute('data-current-app', 'account');
   await expect(currentApp).toHaveAttribute('aria-current', 'page');
   await expect(currentApp).toHaveText('Account');
+  await expect(
+    page.getByRole('button', { name: 'Account and apps' }).locator('[data-current-app]'),
+  ).toHaveText('Account');
   // The menu marks the page a person is on, and the external apps open in a tab.
   await openAccountMenu(page);
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -104,6 +107,11 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.locator('[data-current-app]')).toHaveText('Storage');
   await page.goBack();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  await expect(menu).toBeHidden();
+  // The label is part of the trigger: clicking it opens the menu too.
+  await currentApp.click();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   // Two addresses, two attributes: the username is the address Kosmos issued,
   // and `email` is the person's own, where a reset mail goes.

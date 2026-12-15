@@ -72,7 +72,19 @@ const currentApp = apps.find((app) => {
               aria-expanded="false"
               aria-controls="account-menu"
             >
-              <Icon name="apps" size="size-4" />
+              <span class="inline-flex items-center gap-1.5">
+                <Icon name="apps" size="size-4" />
+                {currentApp && (
+                  <span
+                    data-current-app={currentApp.app}
+                    aria-current="page"
+                    class="inline-flex items-center gap-1.5 border-l border-border pl-1.5"
+                  >
+                    <Icon name={currentApp.icon} size="size-4" />
+                    <span>{currentApp.label}</span>
+                  </span>
+                )}
+              </span>
             </Button>
             <div
               id="account-menu"
@@ -115,16 +127,6 @@ const currentApp = apps.find((app) => {
               </div>
             </div>
           </div>
-          {currentApp && (
-            <span
-              data-current-app={currentApp.app}
-              aria-current="page"
-              class="inline-flex items-center gap-1.5 rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border"
-            >
-              <Icon name={currentApp.icon} size="size-4" />
-              <span>{currentApp.label}</span>
-            </span>
-          )}
         </div>
       </div>
     </div>
@@ -154,7 +156,7 @@ const currentApp = apps.find((app) => {
       menuToggle.setAttribute('aria-expanded', String(open));
     };
 
-    // The app the header names beside the trigger
+    // The app the header names in the trigger
     // is the selected tile.
     const current = auth.querySelector<HTMLElement>('[data-current-app]')?.dataset.currentApp;
     if (current) {
