@@ -17,35 +17,55 @@
  */
 
 :root,
-:root[data-kosmos] {
+:root body,
+:root[data-kosmos],
+:root[data-kosmos] body {
   /* Surfaces */
+  --image-background: none;
+  --font-face: var(--font-sans);
   --color-main-background: var(--background);
   --color-main-background-rgb: var(--background-rgb);
   --color-main-background-translucent: color-mix(in srgb, var(--background) 97%, transparent);
-  --color-main-background-blur: color-mix(in srgb, var(--background) 85%, transparent);
+  --color-main-background-blur: var(--surface-raised);
   --color-background-hover: var(--surface);
   --color-background-dark: var(--surface);
   --color-background-darker: var(--surface-raised);
   --color-background-plain: var(--background);
   --color-background-plain-text: var(--foreground);
+  --color-placeholder-light: var(--surface);
+  --color-placeholder-dark: var(--border-strong);
+  --color-mark: var(--primary-muted);
+  --color-favorite: var(--warning);
+  --color-background-selection: var(--primary-muted);
+  --color-text-selection: var(--foreground);
 
   /* Text */
   --color-main-text: var(--foreground);
   --color-main-text-rgb: var(--foreground-rgb);
   --color-text-maxcontrast: var(--foreground-muted);
+  --color-text-maxcontrast-default: var(--foreground-muted);
+  --color-text-maxcontrast-background-blur: var(--foreground-muted);
   --color-text-light: var(--foreground-muted);
   --color-text-lighter: var(--foreground-muted);
   --color-text-maxcontrast-rgb: var(--foreground-muted-rgb);
+  --color-text-error: var(--color-error-text);
+  --color-text-success: var(--color-success-text);
 
   /* Lines and controls */
   --color-border: var(--border);
   --color-border-dark: var(--border-strong);
-  --color-border-maxcontrast: var(--foreground-muted);
+  --color-border-maxcontrast: var(--border-strong);
   --color-border-rgb: var(--border-rgb);
+  --color-border-error: var(--danger);
+  --color-border-success: var(--success);
   --color-element: var(--border-strong);
   --color-element-background: var(--surface);
   --color-element-light: var(--border);
   --color-element-dark: var(--foreground-muted);
+  --color-element-error: var(--danger);
+  --color-element-info: var(--primary);
+  --color-element-success: var(--success);
+  --color-element-warning: var(--warning);
   --color-input: var(--input);
   --color-input-border: var(--border-strong);
 
@@ -56,6 +76,7 @@
   --color-primary-element-rgb: var(--primary-rgb);
   --color-primary-element-text: var(--primary-foreground);
   --color-primary-element-text-rgb: var(--primary-foreground-rgb);
+  --color-primary-element-text-dark: var(--primary-foreground);
   --color-primary-element-light: var(--primary-muted);
   --color-primary-element-light-rgb: var(--primary-muted-rgb);
   --color-primary-element-hover: color-mix(in srgb, var(--primary) 80%, var(--background));
@@ -65,35 +86,82 @@
   --color-primary-light-text: var(--primary);
   --color-primary-light-hover: color-mix(in srgb, var(--primary-muted) 80%, var(--foreground));
 
-  /* Status */
-  --color-error: var(--danger);
-  --color-error-rgb: var(--danger-rgb);
-  --color-error-text: var(--danger);
-  --color-error-hover: color-mix(in srgb, var(--danger) 80%, var(--background));
-  --color-warning: var(--warning);
-  --color-warning-rgb: var(--warning-rgb);
-  --color-warning-text: var(--warning);
-  --color-warning-hover: color-mix(in srgb, var(--warning) 80%, var(--background));
-  --color-success: var(--success);
-  --color-success-rgb: var(--success-rgb);
-  --color-success-text: var(--success);
-  --color-success-hover: color-mix(in srgb, var(--success) 80%, var(--background));
+  /* Status: tint background plus mixed text. */
+  --color-error: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  --color-error-hover: color-mix(in srgb, var(--danger) 20%, var(--surface));
+  --color-error-rgb: var(--kosmos-status-error-rgb);
+  --color-error-text: color-mix(in srgb, var(--danger) 35%, var(--foreground));
+  --color-warning: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  --color-warning-hover: color-mix(in srgb, var(--warning) 20%, var(--surface));
+  --color-warning-rgb: var(--kosmos-status-warning-rgb);
+  --color-warning-text: color-mix(in srgb, var(--warning) 35%, var(--foreground));
+  --color-success: color-mix(in srgb, var(--success) 12%, var(--surface));
+  --color-success-hover: color-mix(in srgb, var(--success) 20%, var(--surface));
+  --color-success-rgb: var(--kosmos-status-success-rgb);
+  --color-success-text: color-mix(in srgb, var(--success) 35%, var(--foreground));
+  --color-info: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  --color-info-hover: color-mix(in srgb, var(--primary) 20%, var(--surface));
+  --color-info-rgb: var(--kosmos-status-info-rgb);
+  --color-info-text: color-mix(in srgb, var(--primary) 35%, var(--foreground));
 
   /* Shape, shadow, focus */
-  --border-radius: var(--radius-md);
-  --border-radius-large: var(--radius-lg);
+  --border-radius: var(--radius-sm);
+  --border-radius-small: var(--radius-sm);
+  --border-radius-large: var(--radius-md);
   --border-radius-pill: var(--radius-full);
   --border-radius-element: var(--radius-md);
+  --border-radius-container: var(--radius-lg);
+  --border-radius-container-large: var(--radius-lg);
   --color-box-shadow: color-mix(in srgb, var(--foreground) 20%, transparent);
   --color-box-shadow-rgb: var(--foreground-rgb);
   --color-focus-ring: var(--ring);
   --color-ring: var(--ring);
 
   /* Scrollbars and loading spinners */
-  --color-scrollbar: var(--border);
+  --color-scrollbar: var(--border-strong);
   --color-scrollbar-hover: var(--border-strong);
   --color-loading-light: var(--border);
   --color-loading-dark: var(--border-strong);
+}
+
+/* Mode filters follow the chosen Kosmos mode. */
+:root[data-mode='light'],
+:root[data-mode='light'] body {
+  color-scheme: light;
+  --background-invert-if-dark: no;
+  --background-invert-if-bright: invert(100%);
+  --background-image-invert-if-bright: no;
+  --primary-invert-if-dark: invert(100%);
+  --primary-invert-if-bright: no;
+}
+
+:root[data-mode='dark'],
+:root[data-mode='dark'] body {
+  color-scheme: dark;
+  --background-invert-if-dark: invert(100%);
+  --background-invert-if-bright: no;
+  --background-image-invert-if-bright: no;
+  --primary-invert-if-dark: no;
+  --primary-invert-if-bright: invert(100%);
+}
+
+/* Tie the header veil to the page token. */
+#body-user #header {
+  --color-header: var(--background);
+}
+
+/* Dashboard widgets are raised Kosmos cards. */
+:root[data-kosmos] .panel {
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-raised);
+}
+
+/* Keep the scrollbar track transparent. */
+:root,
+body {
+  scrollbar-color: var(--color-scrollbar) transparent;
 }
 
 /*

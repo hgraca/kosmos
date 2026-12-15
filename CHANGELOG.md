@@ -17,6 +17,12 @@
 - The signed-in menu gains a Site tile, after Account, opening the member's editor at `https://<slug>.kosmos.local/admin/`; `GET /login/session` now reports the site `slug` so the header can build that host, and the globe enters the shared `Icon` atom. The tiles lay out in two rows — Account and Storage, then Site, Cloud and Git — and Site opens in a new tab like Cloud and Git.
 - The account page drops the Your site, Your git, Your editor and Your storage rows, which the menu now carries, and its recovery-address heading reads "Change your recovery address".
 
+### The drive wears the platform theme all the way through
+
+- The drive no longer paints Nextcloud's own wallpaper over the Kosmos background: `kosmos_theme` sets `--image-background: none`, maps the remaining Nextcloud surface, status, element, radius, placeholder and font variables from the design tokens, and draws dashboard widgets as raised cards with the token border and shadow.
+- The Kosmos theme cookie replaces Nextcloud's server-set `data-theme-default` with the chosen mode's `data-theme-light`/`dark` and `data-themes`, while the token mapping also lands on body to outrank Nextcloud's palette block, and mode-based invert filters follow the choice; dark mode drives the Nextcloud rules and icons keyed on those attributes even when the operating system is light. Components that query `prefers-color-scheme` directly remain OS-driven (a Nextcloud limitation). The dashboard header's hard-coded dark veil now reads the page token.
+- The theme integration test and `nextcloud.spec.js` pin the wallpaper removal, the mapped tokens, the card surface and the light/dark body theme mirroring.
+
 ### The header's member controls become one menu
 
 - A signed-in member no longer sees separate Account and Sign out buttons: one icon button opens a popup carrying the apps they have access to (Account, Storage, Cloud, Git) as icon tiles and Sign out below a divider. Cloud and Git open in a new tab; the tile for the page a member is on is marked `aria-current="page"` and painted selected. The trigger and menu (`data-member`, `data-account-menu`, `data-account-menu-toggle`) are hidden until the session says the browser is signed in, matching the sign-in swap; the menu closes on Escape, outside click and following an app link.

@@ -108,9 +108,12 @@
 }
 
 /* Depth is lifted: an offset and a soft blur, never a zero-offset halo. */
-@theme {
-  --shadow-raised: 0 1px 2px oklch(0% 0 0 / 0.06), 0 4px 12px oklch(0% 0 0 / 0.05);
-  --shadow-header: 0 1px 0 oklch(0% 0 0 / 0.05), 0 6px 16px oklch(0% 0 0 / 0.06);
+@utility shadow-raised {
+  box-shadow: var(--shadow-raised);
+}
+
+@utility shadow-header {
+  box-shadow: var(--shadow-header);
 }
 
 /* A short page and a long one keep the same width: the gutter is always there,

@@ -20,7 +20,8 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 node src/design-system/build.mjs --out "${APP_DIR}/kosmos_theme/css/kosmos-tokens.css"
 node "${APP_DIR}/tools/rgb-vars.mjs" \
     "${APP_DIR}/kosmos_theme/css/kosmos-tokens.css" \
-    "${APP_DIR}/kosmos_theme/css/kosmos-rgb.css"
+    "${APP_DIR}/kosmos_theme/css/kosmos-rgb.css" \
+    "${APP_DIR}/kosmos_theme/css/kosmos.css"
 
 mkdir -p "$BUILD_DIR"
 # `make up` builds images before it applies anything, and the certificates are

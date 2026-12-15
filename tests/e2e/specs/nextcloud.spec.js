@@ -27,22 +27,164 @@ test('the drive signs a member in through the platform identity', async ({ page,
   await expect(page.locator('body')).toContainText(/Files|All files/i, { timeout: 30_000 });
 
   // ── drawn from the tokens: the surface is the token sheet's, not theirs ────
+  await expect(page.locator('.panel').first()).toBeVisible({ timeout: 30_000 });
   const resolved = await page.evaluate(() => {
     const root = document.documentElement;
     const style = getComputedStyle(root);
+    const body = document.body;
+    const probe = document.createElement('div');
+    document.body.appendChild(probe);
+    const token = (property, name) => {
+      probe.style[property] = `var(${name})`;
+      const value = getComputedStyle(probe)[property];
+      probe.style[property] = '';
+      return value;
+    };
+    const expectedPanelBg = token('backgroundColor', '--surface-raised');
+    const expectedPanelBorderColor = token('borderTopColor', '--border');
+    const expectedPanelRadius = token('borderRadius', '--radius-lg');
+    const expectedPanelShadow = token('boxShadow', '--shadow-raised');
+    probe.remove();
+    const panel = getComputedStyle(document.querySelector('.panel'));
+    const searchField = document.querySelector('.unified-search-input__field');
     return {
       variant: root.getAttribute('data-kosmos'),
       mode: root.getAttribute('data-mode'),
       surface: style.getPropertyValue('--color-main-background').trim(),
+      blur: style.getPropertyValue('--color-main-background-blur').trim(),
       tokenBackground: style.getPropertyValue('--background').trim(),
+      tokenSurfaceRaised: style.getPropertyValue('--surface-raised').trim(),
+      tokenShadowRaised: style.getPropertyValue('--shadow-raised').trim(),
+      tokenBorderStrong: style.getPropertyValue('--border-strong').trim(),
+      scrollbar: style.getPropertyValue('--color-scrollbar').trim(),
+      scrollbarColor: getComputedStyle(root).scrollbarColor,
       font: style.getPropertyValue('--font-sans').trim(),
+      fontFace: style.getPropertyValue('--font-face').trim(),
+      wallpaper: style.getPropertyValue('--image-background').trim(),
+      bodyWallpaper: getComputedStyle(body).getPropertyValue('--image-background').trim(),
+      bodyBackgroundImage: getComputedStyle(body).backgroundImage,
+      bodySurface: getComputedStyle(body).getPropertyValue('--color-main-background').trim(),
+      bodyThemes: body.getAttribute('data-themes'),
+      bodyThemeAttributes: [...body.attributes]
+        .map((attribute) => attribute.name)
+        .filter((name) => name.startsWith('data-theme-')),
+      invertOnDark: style.getPropertyValue('--background-invert-if-dark').trim(),
+      panel: {
+        bg: panel.backgroundColor,
+        borderWidth: panel.borderTopWidth,
+        borderStyle: panel.borderTopStyle,
+        borderColor: panel.borderTopColor,
+        radius: panel.borderRadius,
+        shadow: panel.boxShadow,
+      },
+      expectedPanelBg,
+      expectedPanelBorderColor,
+      expectedPanelRadius,
+      expectedPanelShadow,
+      searchFieldBg: searchField ? getComputedStyle(searchField).backgroundColor : null,
     };
   });
   expect(resolved.variant, 'the cookie reader must name a variant').toBeTruthy();
   expect(resolved.mode).toMatch(/^(light|dark)$/);
   expect(resolved.tokenBackground, 'the token sheet must be loaded').not.toBe('');
   expect(resolved.surface, 'Nextcloud must paint from the tokens').toBe(resolved.tokenBackground);
+  expect(resolved.bodySurface, 'the body must not keep Nextcloud theme variables').toBe(
+    resolved.tokenBackground,
+  );
+  expect(resolved.blur, 'panels must use the card surface token').toBe(resolved.tokenSurfaceRaised);
   expect(resolved.font, 'the platform type family must be applied').toContain('Inter');
+  expect(resolved.fontFace, 'Nextcloud must read the platform font variable').toBe(resolved.font);
+  expect(resolved.wallpaper, "Nextcloud's own wallpaper must not paint").toBe('none');
+  expect(resolved.bodyWallpaper, 'the body must not keep a wallpaper variable').toBe('none');
+  expect(resolved.bodyBackgroundImage, 'the page must paint from the token background').toBe('none');
+  expect(resolved.bodyThemes, 'Nextcloud must follow the Kosmos mode').toBe(
+    resolved.mode === 'dark' ? 'dark' : 'light',
+  );
+  expect(resolved.bodyThemeAttributes, 'the chosen mode must be exposed to Nextcloud').toEqual([
+    `data-theme-${resolved.mode}`,
+  ]);
+  expect(resolved.invertOnDark).toBe(resolved.mode === 'dark' ? 'invert(100%)' : 'no');
+  expect(resolved.tokenShadowRaised, 'the raised shadow token must be generated').not.toBe('');
+  expect(resolved.panel.bg, 'dashboard widgets must use the raised surface').toBe(
+    resolved.expectedPanelBg,
+  );
+  expect(resolved.panel.borderWidth).toBe('1px');
+  expect(resolved.panel.borderStyle).toBe('solid');
+  expect(resolved.panel.borderColor, 'dashboard widgets must use the token border').toBe(
+    resolved.expectedPanelBorderColor,
+  );
+  expect(resolved.panel.radius, 'dashboard widgets must use the container radius').toBe(
+    resolved.expectedPanelRadius,
+  );
+  expect(resolved.panel.shadow, 'dashboard widgets must use the raised shadow').toBe(
+    resolved.expectedPanelShadow,
+  );
+  expect(resolved.panel.shadow).not.toBe('none');
+  expect(resolved.searchFieldBg, 'a data-theme-light/dark-keyed component must render').toBeTruthy();
+  expect(resolved.scrollbar, 'the scrollbar thumb must be the strong border token').toBe(
+    resolved.tokenBorderStrong,
+  );
+  expect(resolved.scrollbarColor, 'the scrollbar rule must keep a valid two-colour value').not.toBe(
+    'auto',
+  );
+
+  // ── the visitor's dark choice wins over a light operating system ──────────
+  await page.evaluate(() => {
+    document.cookie = 'kosmos-theme=slate:dark; path=/; domain=kosmos.local';
+  });
+  await page.reload();
+  await expect(page.locator('body')).toContainText(/Recommended files|Upcoming events/i, {
+    timeout: 30_000,
+  });
+  const dark = await page.evaluate(() => {
+    const root = document.documentElement;
+    const style = getComputedStyle(root);
+    const body = document.body;
+    const probe = document.createElement('div');
+    document.body.appendChild(probe);
+    probe.style.backgroundColor = 'var(--surface-raised)';
+    const expectedPanelBg = getComputedStyle(probe).backgroundColor;
+    probe.style.backgroundColor = '';
+    probe.style.boxShadow = 'var(--shadow-raised)';
+    const expectedPanelShadow = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    const panel = getComputedStyle(document.querySelector('.panel'));
+    const searchField = document.querySelector('.unified-search-input__field');
+    return {
+      mode: root.getAttribute('data-mode'),
+      bodyThemes: body.getAttribute('data-themes'),
+      bodyThemeAttributes: [...body.attributes]
+        .map((attribute) => attribute.name)
+        .filter((name) => name.startsWith('data-theme-')),
+      bodySurface: getComputedStyle(body).getPropertyValue('--color-main-background').trim(),
+      tokenBackground: style.getPropertyValue('--background').trim(),
+      invertOnDark: style.getPropertyValue('--background-invert-if-dark').trim(),
+      wallpaper: style.getPropertyValue('--image-background').trim(),
+      bodyWallpaper: getComputedStyle(body).getPropertyValue('--image-background').trim(),
+      panelBg: panel.backgroundColor,
+      expectedPanelBg,
+      panelShadow: panel.boxShadow,
+      expectedPanelShadow,
+      searchFieldBg: searchField ? getComputedStyle(searchField).backgroundColor : null,
+    };
+  });
+  expect(dark.mode).toBe('dark');
+  expect(dark.bodyThemes, 'dark-mode icons must follow the Kosmos cookie').toBe('dark');
+  expect(dark.bodyThemeAttributes).toEqual(['data-theme-dark']);
+  expect(dark.bodySurface, 'dark body must not keep Nextcloud theme variables').toBe(
+    dark.tokenBackground,
+  );
+  expect(dark.invertOnDark).toBe('invert(100%)');
+  expect(dark.wallpaper).toBe('none');
+  expect(dark.bodyWallpaper).toBe('none');
+  expect(dark.panelBg, 'dark cards must use the raised surface').toBe(dark.expectedPanelBg);
+  expect(dark.panelShadow, 'dark cards must use the black raised shadow').toBe(
+    dark.expectedPanelShadow,
+  );
+  expect(
+    dark.searchFieldBg,
+    'a [data-theme-dark]-keyed component must switch to its dark styling',
+  ).not.toBe(resolved.searchFieldBg);
 
   // ── a new account is ready to use: the drive carries its own folder set ───
   await page.goto('https://cloud.kosmos.local/apps/files/');

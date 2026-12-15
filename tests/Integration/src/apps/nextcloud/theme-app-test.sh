@@ -48,10 +48,66 @@ for mapped in '--color-main-background: var(--background)' '--color-main-text: v
 done
 grep -Fq -- '--color-main-background-rgb: var(--background-rgb)' "$CSS" ||
   fail "Nextcloud builds its overlays from the channel triplets"
+grep -Fq -- '--image-background: none' "$CSS" ||
+  fail "Nextcloud's own wallpaper must not paint over the token background"
+grep -Fq -- '--color-main-background-blur: var(--surface-raised)' "$CSS" ||
+  fail "dashboard panels must use the raised surface token"
+grep -Fq -- '--font-face: var(--font-sans)' "$CSS" ||
+  fail "Nextcloud's font face variable must carry the platform family"
+grep -Fq -- '--color-text-maxcontrast-background-blur: var(--foreground-muted)' "$CSS" ||
+  fail "text on blurred surfaces must use the muted foreground token"
+grep -Fq -- '--color-error-text: color-mix(in srgb, var(--danger)' "$CSS" ||
+  fail "error text must derive from the danger token and the foreground"
+grep -Fq -- '--color-success-text: color-mix(in srgb, var(--success)' "$CSS" ||
+  fail "success text must derive from the success token and the foreground"
+grep -Fq -- '--color-info-text: color-mix(in srgb, var(--primary)' "$CSS" ||
+  fail "info text must derive from the primary token and the foreground"
+echo "      - checking the status tints and channels pass the token gate"
+tmpdir="$(mktemp -d)"
+trap 'rm -f "$tmpdir/tokens.css" "$tmpdir/rgb.css"; rmdir "$tmpdir"' EXIT
+node src/design-system/build.mjs --out "$tmpdir/tokens.css" >/dev/null ||
+  fail "the token sheet must generate"
+node src/apps/nextcloud/app/tools/rgb-vars.mjs "$tmpdir/tokens.css" "$tmpdir/rgb.css" "$CSS" >/dev/null ||
+  fail "the channel triplets must generate"
+node tests/Integration/src/apps/nextcloud/theme-contrast.mjs "$CSS" "$tmpdir/rgb.css" ||
+  fail "status text or derived channels fail the gate"
+grep -Fq -- '--border-radius-container: var(--radius-lg)' "$CSS" ||
+  fail "container radii must use the design-system radius scale"
+grep -Fq -- '--color-scrollbar: var(--border-strong);' "$CSS" ||
+  fail "the scrollbar thumb must be a single token colour"
+grep -Fq -- 'scrollbar-color: var(--color-scrollbar) transparent;' "$CSS" ||
+  fail "the scrollbar rule must restore the transparent track"
+
+echo "      - checking the dashboard rules carry their declarations"
+header_rule="$(awk '/^#body-user #header \{/{capture=1} capture{print} capture && /^\}/{exit}' "$CSS")"
+[ -n "$header_rule" ] || fail "the dashboard header rule must be scoped to #body-user #header"
+grep -Fq -- '--color-header: var(--background);' <<<"$header_rule" ||
+  fail "the dashboard header gradient must use the page token"
+panel_rule="$(awk '/^:root\[data-kosmos\] \.panel \{/{capture=1} capture{print} capture && /^\}/{exit}' "$CSS")"
+[ -n "$panel_rule" ] || fail "the panel rule must be scoped to :root[data-kosmos] .panel"
+for decl in 'background-color: var(--surface-raised);' 'border: 1px solid var(--border);' 'border-radius: var(--radius-lg);' 'box-shadow: var(--shadow-raised);'; do
+  grep -Fq -- "$decl" <<<"$panel_rule" || fail "the panel rule must declare $decl"
+done
+
+echo "      - checking the reader mirrors the mode into Nextcloud's theme switch"
+grep -Fq "setAttribute('data-themes'" "$JS" ||
+  fail "Nextcloud's icon selection reads body[data-themes], not data-mode"
+grep -Fq "setAttribute('data-theme-' + primary" "$JS" ||
+  fail "Nextcloud components key dark rules on data-theme-dark/light"
+grep -Fq "indexOf('data-theme-') === 0" "$JS" ||
+  fail "the reader must read the server-rendered theme attributes first"
+grep -Fq 'body.removeAttribute(attribute.name)' "$JS" ||
+  fail "the reader must remove the server-rendered theme attributes before setting its own"
+node tests/Integration/src/apps/nextcloud/theme-reader-test.mjs "$JS" >/dev/null ||
+  fail "the reader must preserve Nextcloud's high-contrast and supplementary themes"
 
 echo "      - checking the selector outranks the theming app"
-grep -Fq ':root[data-kosmos] {' "$CSS" ||
+grep -Fq ':root[data-kosmos],' "$CSS" ||
   fail "the mapping must key on the attribute, or the theming app's :root wins"
+grep -Fq ':root[data-kosmos] body {' "$CSS" ||
+  fail "the mapping must also land on body to outrank its [data-theme-*] block"
+grep -Fq ":root[data-mode='dark'] body {" "$CSS" ||
+  fail "the mode filter variables must also outrank body[data-theme-*]"
 
 echo "      - checking a new account finds a Kosmos note, not Nextcloud's"
 grep -Fq "COPY app/skeleton /usr/share/kosmos/skeleton" src/apps/nextcloud/Dockerfile ||
