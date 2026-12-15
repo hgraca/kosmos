@@ -38,12 +38,26 @@ spec:
       kubernetesIngress:
         publishedService:
           enabled: true
+    # Plugins are fetched from the Traefik plugin catalog when the pod starts;
+    # the versions are pinned so a catalog update cannot change what runs.
+    experimental:
+      plugins:
+        denyip:
+          moduleName: github.com/kvncrw/denyip
+          version: v1.3.0
     ports:
       # Nothing routes on plain HTTP: port 80 exists only to answer the request
       # with a redirect to https.
       web:
         expose:
           default: true
+      # The IP-filter middlewares run before any router, so a route added later
+      # is covered the day it is added. Response headers stay per host — see
+      # README.
+      websecure:
+        http:
+          middlewares:
+            - kosmos-security-blocklist@kubernetescrd
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which
