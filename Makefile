@@ -96,6 +96,14 @@ KOSMOS_SERVICE_CIDR ?= 10.43.0.0/16
 KOSMOS_NODE_CIDR ?= 172.31.0.0/16
 KOSMOS_EDGE_CIDR ?= 198.18.0.0/15
 
+# The Talk TURN server's host port mappings: its UDP listener and a bounded
+# relay range, one mapping each because every relay port also needs a Service
+# port. The talk module's manifest carries the same range.
+TALK_TURN_RELAY_FIRST := 49160
+TALK_TURN_RELAY_LAST := 49191
+TALK_TURN_PORT_MAPS := 3478:3478/udp@loadbalancer \
+	$(foreach port,$(shell seq $(TALK_TURN_RELAY_FIRST) $(TALK_TURN_RELAY_LAST)),$(port):$(port)/udp@loadbalancer)
+
 reset: purge up test creds
 
 up:
@@ -113,6 +121,8 @@ up:
 		# A cluster created before the SSH mapping existed gets it added here; \
 		# a duplicate add is refused and harmless. \
 		k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_API_HOST):2222:22@loadbalancer" >/dev/null 2>&1 || true; \
+		# The Talk TURN listener and relay ports get the same backfill in one edit. \
+		k3d cluster edit "$(K3D_CLUSTER)" $(foreach mapping,$(TALK_TURN_PORT_MAPS),--port-add "$(K3D_API_HOST):$(mapping)") >/dev/null 2>&1 || true; \
 	else \
 		bash scripts/check-subnet.sh "$(K3D_SUBNET)" "$(K3D_CLUSTER)" || exit 1; \
 		k3d cluster create "$(K3D_CLUSTER)" \
@@ -121,6 +131,7 @@ up:
 			--port "$(K3D_API_HOST):80:80@loadbalancer" \
 			--port "$(K3D_API_HOST):443:443@loadbalancer" \
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
+			$(foreach mapping,$(TALK_TURN_PORT_MAPS),--port "$(K3D_API_HOST):$(mapping)") \
 			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
 			--k3s-arg "--disable=traefik@server:0" \
 			--k3s-arg "--kubelet-arg=image-gc-high-threshold=95@server:0" \
@@ -277,13 +288,12 @@ purge:
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
 
 # Watched before any hook runs: a credential still holding its .env.dist
-# placeholder is refused, whatever script would have written it. EURO_OFFICE_JWT_SECRET
-# and CROWDSEC_BOUNCER_KEY are excepted — their placeholder is the documented
-# "generate and keep" signal.
+# placeholder is refused, whatever script would have written it. The "generate
+# and keep" secrets are excepted: their placeholder is the documented signal.
 .require-real-secrets:
 	@env_name="$(KOSMOS_ENV)"; env_name="$${env_name:-local}"; \
 	if [ "$$env_name" != "local" ]; then \
-		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vxE 'EURO_OFFICE_JWT_SECRET|CROWDSEC_BOUNCER_KEY' | sort)"; \
+		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vxE 'EURO_OFFICE_JWT_SECRET|CROWDSEC_BOUNCER_KEY|TALK_SIGNALING_SECRET|TALK_TURN_SECRET|TALK_INTERNAL_SECRET|WHITEBOARD_JWT_SECRET' | sort)"; \
 		if [ -n "$$offenders" ]; then \
 			printf 'refused: template credentials still set in %s:\n%s\n' "$$env_name" "$$offenders" >&2; \
 			exit 1; \
@@ -298,10 +308,10 @@ endif
 	if [[ ! -f .certs/kosmos.local-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
-	# postgresql and valkey are named before the glob because every consumer
-	# reads a Secret or a database this loop creates: the glob alone sorts
-	# euro-office and nextcloud ahead of both.
-	seen=""; for app_k8s_dir in src/apps/postgresql/k8s src/apps/valkey/k8s src/apps/*/k8s; do \
+	# postgresql, valkey, talk and whiteboard are named before the glob because
+	# every consumer reads a Secret or a database this loop creates: the glob
+	# alone sorts euro-office and nextcloud ahead of them.
+	seen=""; for app_k8s_dir in src/apps/postgresql/k8s src/apps/valkey/k8s src/apps/talk/k8s src/apps/whiteboard/k8s src/apps/*/k8s; do \
 		[ -d "$$app_k8s_dir" ] || continue; \
 		app="$${app_k8s_dir#src/apps/}"; \
 		app="$${app%/k8s}"; \
@@ -393,7 +403,7 @@ reset-credentials: .require-real-secrets
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH $$FORGEJO_IDENTITY_NAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$K3D_API_HOST $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH $$FORGEJO_IDENTITY_NAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"

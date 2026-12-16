@@ -55,6 +55,10 @@ run_secrets() {
     bash "$SECRETS" >"$TESTDIR/out" 2>&1
 }
 
+echo "      - checking the template declares the JWT variable unrevealed"
+grep -Fq 'WHITEBOARD_JWT_SECRET=CHANGE_ME_' .env.dist ||
+  fail "WHITEBOARD_JWT_SECRET belongs in .env.dist, unrevealed"
+
 echo "      - checking the template value is never stored"
 CASE_JWT="CHANGE_ME_WHITEBOARD_JWT_SECRET" CASE_STORED_JWT="" run_secrets ||
   fail "the script should generate a secret where none exists"

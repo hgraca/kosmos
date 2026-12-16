@@ -1,0 +1,276 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-allow-http-from-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk
+  policyTypes:
+    - Ingress
+  ingress:
+    # Browsers open the signaling websocket through the ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - port: 8081
+          protocol: TCP
+    # The kubelet's probes arrive from a node address, not a pod one.
+    - from:
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+      ports:
+        - port: 8081
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-allow-media-from-turn
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk
+  policyTypes:
+    - Ingress
+  ingress:
+    # coturn relays a browser's TURN media to Janus's host candidates on the
+    # Janus RTP ports, which are ephemeral inside the pod; narrow the peer.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: talk-turn
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-allow-runtime-dependencies-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk
+  policyTypes:
+    - Egress
+  egress:
+    # The backend calls the drive by its public hostname, so its requests go
+    # out through Traefik rather than straight to the drive's pod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      # kube-router matches egress on the post-DNAT port: Traefik's 443 forwards
+      # to 8443 inside the pod, so both are admitted.
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Janus allocates its media relay on coturn, so its TURN traffic leaves here.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: talk-turn
+      ports:
+        - port: 3478
+          protocol: UDP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-turn-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk-turn
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-turn-allow-turn-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk-turn
+  policyTypes:
+    - Ingress
+  ingress:
+    # TURN and STUN are public services: browsers reach them through the edge,
+    # which klipper DNATs to this pod. The node and cluster ranges cover klipper
+    # SNATing the source before it reaches the pod.
+    - from:
+        - ipBlock:
+            cidr: ${KOSMOS_EDGE_CIDR}
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+        - ipBlock:
+            cidr: ${KOSMOS_CLUSTER_CIDR}
+      ports:
+        - port: 3478
+          protocol: UDP
+        - port: 49160
+          protocol: UDP
+        - port: 49161
+          protocol: UDP
+        - port: 49162
+          protocol: UDP
+        - port: 49163
+          protocol: UDP
+        - port: 49164
+          protocol: UDP
+        - port: 49165
+          protocol: UDP
+        - port: 49166
+          protocol: UDP
+        - port: 49167
+          protocol: UDP
+        - port: 49168
+          protocol: UDP
+        - port: 49169
+          protocol: UDP
+        - port: 49170
+          protocol: UDP
+        - port: 49171
+          protocol: UDP
+        - port: 49172
+          protocol: UDP
+        - port: 49173
+          protocol: UDP
+        - port: 49174
+          protocol: UDP
+        - port: 49175
+          protocol: UDP
+        - port: 49176
+          protocol: UDP
+        - port: 49177
+          protocol: UDP
+        - port: 49178
+          protocol: UDP
+        - port: 49179
+          protocol: UDP
+        - port: 49180
+          protocol: UDP
+        - port: 49181
+          protocol: UDP
+        - port: 49182
+          protocol: UDP
+        - port: 49183
+          protocol: UDP
+        - port: 49184
+          protocol: UDP
+        - port: 49185
+          protocol: UDP
+        - port: 49186
+          protocol: UDP
+        - port: 49187
+          protocol: UDP
+        - port: 49188
+          protocol: UDP
+        - port: 49189
+          protocol: UDP
+        - port: 49190
+          protocol: UDP
+        - port: 49191
+          protocol: UDP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-turn-allow-janus-turn
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk-turn
+  policyTypes:
+    - Ingress
+  ingress:
+    # Janus, the SFU, allocates its relay on coturn through this port.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: talk
+      ports:
+        - port: 3478
+          protocol: UDP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: talk-turn-allow-relay-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: talk-turn
+  policyTypes:
+    - Egress
+  egress:
+    # A TURN server relays to whatever peer address a participant advertises;
+    # replies on admitted connections are stateful, so only media needs opening.
+    - ports:
+        - protocol: UDP

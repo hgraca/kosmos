@@ -67,6 +67,22 @@ if KOSMOS_ENV=staging refuse_template_file "$TESTDIR" 2>/dev/null; then
   fail "a path that is not a readable file must fail closed"
 fi
 
+echo "      - checking the generate-and-keep placeholders stay exempt"
+exempt_file="$TESTDIR/exempt.env"
+printf '%s\n' \
+  'EURO_OFFICE_JWT_SECRET=CHANGE_ME_EURO_OFFICE_JWT_SECRET' \
+  'CROWDSEC_BOUNCER_KEY=CHANGE_ME_CROWDSEC_BOUNCER_KEY' \
+  'TALK_SIGNALING_SECRET=CHANGE_ME_TALK_SIGNALING_SECRET' \
+  'TALK_TURN_SECRET=CHANGE_ME_TALK_TURN_SECRET' \
+  'TALK_INTERNAL_SECRET=CHANGE_ME_TALK_INTERNAL_SECRET' \
+  'WHITEBOARD_JWT_SECRET=CHANGE_ME_WHITEBOARD_JWT_SECRET' >"$exempt_file"
+KOSMOS_ENV=staging refuse_template_file "$exempt_file" ||
+  fail "a generate-and-keep placeholder must pass the file rule outside local"
+for var in EURO_OFFICE_JWT_SECRET CROWDSEC_BOUNCER_KEY TALK_SIGNALING_SECRET \
+  TALK_TURN_SECRET TALK_INTERNAL_SECRET WHITEBOARD_JWT_SECRET; do
+  grep -Fq "$var" Makefile || fail "$var must be exempt in the Makefile's placeholder guard"
+done
+
 echo "      - checking every app that writes a database password refuses the placeholder"
 # The refusal has to be the guard's own message, not any early failure: a script
 # that broke before reaching it must not read as "refused".

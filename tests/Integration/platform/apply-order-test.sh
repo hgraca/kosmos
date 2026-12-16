@@ -40,6 +40,12 @@ postgres="$(position 'src/apps/postgresql/k8s')"
 [ -n "$postgres" ] || fail "the loop must name postgresql ahead of the glob"
 valkey="$(position 'src/apps/valkey/k8s')"
 [ -n "$valkey" ] || fail "the loop must name valkey ahead of the glob"
+# talk and whiteboard (t, w) sort after nextcloud (n), but the drive's seed reads
+# the Secrets they write, so they must be applied before the drive.
+talk="$(position 'src/apps/talk/k8s')"
+[ -n "$talk" ] || fail "the loop must name talk ahead of the glob"
+whiteboard="$(position 'src/apps/whiteboard/k8s')"
+[ -n "$whiteboard" ] || fail "the loop must name whiteboard ahead of the glob"
 glob="$(position 'src/apps/*/k8s')"
 [ -n "$glob" ] || fail "the loop must still glob every app"
 
@@ -47,6 +53,10 @@ glob="$(position 'src/apps/*/k8s')"
   fail "postgresql must be applied before a consumer reads its database"
 [ "$valkey" -lt "$glob" ] ||
   fail "valkey must be applied before a consumer reads its Secret"
+[ "$talk" -lt "$glob" ] ||
+  fail "talk must be applied before the drive's seed reads its Secret"
+[ "$whiteboard" -lt "$glob" ] ||
+  fail "whiteboard must be applied before the drive's seed reads its Secret"
 
 echo "      - checking the named apps are not applied twice"
 grep -Fq 'case "$$seen "' <<<"$loop_block" ||

@@ -73,11 +73,13 @@ WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 DATA_ROOT="${ROOT}/storage/qa/${SLUG}"
 PUBLISH_WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish-${SLUG}}"
 
-# Apps that are the platform's data plane, not the branch's to duplicate: the
-# identity provider, the forge, the object store and the database are shared by
-# every instance, and reaching a second copy of one from a branch would be a
-# different platform wearing its name.
-SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing "
+# Apps that are the platform's, not the branch's to duplicate: the identity
+# provider, the forge, the object store and the database are shared by every
+# instance, and reaching a second copy of one from a branch would be a
+# different platform wearing its name. The draw.io editor, maps routing, Talk
+# and Whiteboard are singletons bound to one hostname, so a branch shares them
+# as well.
+SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing talk whiteboard "
 
 # ── 1. the branch exists, and locally it is what origin has ───────────────────
 # The baseline is this branch against main, so main is refreshed with it: a stale

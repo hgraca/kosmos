@@ -1,0 +1,27 @@
+# The signaling server is opened by the browser as a websocket, so it answers
+# on its own hostname through Traefik. Authorization is the ticket the Talk app
+# signs into every connection; the backend holds no accounts of its own.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: talk
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: signaling.kosmos.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: talk
+                port:
+                  number: 8081

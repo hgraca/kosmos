@@ -190,7 +190,7 @@ grep -Fq "'origin/main^{commit}'" "$SCRIPT" ||
 
 echo "      - checking the shared data plane is shared"
 grep -Fq 'SHARED_APPS="' "$SCRIPT" || fail "the apps that must not be duplicated are named"
-for app in keycloak forgejo garage postgresql drawio maps-routing; do
+for app in keycloak forgejo garage postgresql drawio maps-routing talk whiteboard; do
     grep -Fq " ${app} " "$SCRIPT" || fail "${app} is the platform's, not the branch's"
 done
 
