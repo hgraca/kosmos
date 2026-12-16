@@ -337,7 +337,7 @@ while IFS= read -r declared; do
     [ -n "${d_user}" ] && [ "${d_user}" != "null" ] || continue
 
     raw="$(keycloak_script SEED_USER="${d_user}" SEED_EMAIL="${d_email}" \
-        SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" SEED_ENV="${KOSMOS_ENV}" <<'EOS'
+        SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" <<'EOS'
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
 if [ -z "$uid" ]; then
     $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
@@ -346,11 +346,8 @@ if [ -z "$uid" ]; then
     $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
     echo created
 else
-    # Development keeps the password equal to the username, so a changed .env
-    # cannot leave a stale password behind.
-    if [ "$SEED_ENV" = local ]; then
-        $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_USER" >/dev/null || exit 1
-    fi
+    # A user that exists keeps the password it has: the member may have changed
+    # it at /account, and resetting it each pass would undo that every minute.
     echo exists
 fi
 

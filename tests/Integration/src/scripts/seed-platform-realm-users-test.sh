@@ -35,6 +35,11 @@ fi
 if ! grep -Fq 'set-password' "$SEED"; then
   fail "a user created by the seed needs the password from the template"
 fi
+# A member's changed password at /account must survive the seeder's run, so an
+# existing user's password is never rewritten on the reconcile pass.
+if grep -Fq -- '--new-password "$SEED_USER"' "$SEED"; then
+  fail "the seed must not rewrite an existing member's password on every pass"
+fi
 # The admin base is derived from the issuer, so a malformed one must stop the
 # seed rather than administer nothing while reporting success.
 if ! grep -Fq 'must be a realm issuer' "$SEED"; then
