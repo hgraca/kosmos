@@ -2,6 +2,7 @@
 set -euo pipefail
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # Validate the merged file, not the environment.
 merged_env="$(mktemp)"
@@ -10,6 +11,13 @@ bash src/scripts/merge-env.sh >"$merged_env" || exit 1
 # shellcheck source=src/scripts/template-secrets.sh
 . src/scripts/template-secrets.sh
 refuse_template_file "$merged_env" ".env merged over .env.dist" || exit 1
+
+# shellcheck source=src/scripts/wait-for-workload.sh
+. src/scripts/wait-for-workload.sh
+wait_for_workload "$KOSMOS_NAMESPACE" statefulset openbao || {
+    echo "OpenBao statefulset did not appear" >&2
+    exit 1
+}
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" delete pod openbao-0 --ignore-not-found=true >/dev/null
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status statefulset/openbao --timeout=300s >/dev/null

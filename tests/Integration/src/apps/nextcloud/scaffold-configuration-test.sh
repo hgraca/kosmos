@@ -62,6 +62,25 @@ grep -Fq 'still holds the template value' src/apps/nextcloud/scripts/set-secrets
 # instance and `make creds` cannot disagree.
 grep -Fq 'nextcloud-password}' src/apps/nextcloud/scripts/bootstrap.sh ||
   fail "the install must take the admin password from the Secret"
+
+echo "      - checking the bootstrap waits in an order a fresh boot survives"
+BOOTSTRAP="src/apps/nextcloud/scripts/bootstrap.sh"
+line_of() { grep -nF -- "$1" "$BOOTSTRAP" | head -1 | cut -d: -f1 || true; }
+deployment_wait="$(line_of 'wait_for_workload "$KOSMOS_NAMESPACE" deployment nextcloud')"
+server_wait="$(line_of 'pgrep -x apache2')"
+status_query="$(line_of 'occ status --output=json')"
+install="$(line_of 'occ maintenance:install')"
+rollout="$(line_of 'rollout status deployment/nextcloud')"
+for named in "deployment_wait:$deployment_wait" "server_wait:$server_wait" \
+  "status_query:$status_query" "install:$install" "rollout:$rollout"; do
+  [ -n "${named#*:}" ] || fail "the bootstrap is missing ${named%%:*}; the fresh-boot waits and install must stay"
+done
+[ "$deployment_wait" -lt "$rollout" ] ||
+  fail "the bootstrap must wait for the Deployment to exist before its rollout status"
+[ "$server_wait" -lt "$status_query" ] ||
+  fail "the bootstrap must let the entrypoint finish initialising before reading the status"
+[ "$install" -lt "$rollout" ] ||
+  fail "the bootstrap must install the instance before waiting for it to become ready"
 if grep -Fq -- '--admin-pass "$NEXTCLOUD_ADMIN_PASSWORD"' src/apps/nextcloud/scripts/bootstrap.sh; then
   fail "the install must not read the password from .env, which holds a placeholder"
 fi

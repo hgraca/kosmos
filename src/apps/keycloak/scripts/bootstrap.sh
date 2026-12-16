@@ -20,6 +20,10 @@ fail() {
 
 echo "Wiring the Kosmos themes"
 
+# shellcheck source=src/scripts/wait-for-workload.sh
+. src/scripts/wait-for-workload.sh
+wait_for_workload "$KOSMOS_NAMESPACE" deployment keycloak || fail "keycloak deployment did not appear"
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
     fail "keycloak did not become ready"
 

@@ -16,6 +16,10 @@ fail() {
     exit 1
 }
 
+# shellcheck source=src/scripts/wait-for-workload.sh
+. src/scripts/wait-for-workload.sh
+wait_for_workload "$KOSMOS_NAMESPACE" deployment euro-office || fail "euro-office deployment did not appear"
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/euro-office --timeout=1800s >/dev/null ||
     fail "the document server did not become ready"
 

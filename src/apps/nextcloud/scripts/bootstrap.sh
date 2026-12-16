@@ -40,11 +40,23 @@ for var in NEXTCLOUD_POSTGRESQL_DATABASE NEXTCLOUD_POSTGRESQL_USERNAME NEXTCLOUD
     [ -n "${!var:-}" ] || fail "${var} must be set in .env"
 done
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
-    fail "nextcloud did not become ready"
+# shellcheck source=src/scripts/wait-for-workload.sh
+. src/scripts/wait-for-workload.sh
+wait_for_workload "$KOSMOS_NAMESPACE" deployment nextcloud || fail "nextcloud deployment did not appear"
+
+# The entrypoint syncs and installs before starting Apache; waiting for the web
+# server keeps the status query from racing the image's own first-boot install.
+for _ in {1..180}; do
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+        pgrep -x apache2 >/dev/null 2>&1 && break
+    sleep 2
+done
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+    pgrep -x apache2 >/dev/null 2>&1 ||
+    fail "the nextcloud web server did not start"
 
 occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
@@ -70,6 +82,10 @@ case "$installed" in
         ;;
     *) fail "unexpected instance status: ${installed}" ;;
 esac
+
+# Confirm the deployment is ready after the install.
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+    fail "nextcloud did not become ready"
 
 # The realm import runs once, for a realm that does not exist yet, so the client
 # this app signs in with has to be created against a realm that is already there.

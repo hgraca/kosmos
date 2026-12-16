@@ -97,7 +97,7 @@ spec:
         - name: fix-permissions
           image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
-          command: ["sh", "-c", "chown -R 33:33 /www"]
+          command: ["sh", "-c", "mkdir -p /www/root /www/html /www/data /www/config /www/custom_apps /www/tmp /www/themes && chown -R 33:33 /www"]
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -182,3 +182,7 @@ spec:
       limits:
         cpu: 500m
         memory: 1Gi
+    # First-boot init syncs the image and installs before Apache listens; the
+    # liveness probe would kill it after 30s, so probe startup separately first.
+    startupProbe:
+      enabled: true

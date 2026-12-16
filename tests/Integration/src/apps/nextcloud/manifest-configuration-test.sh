@@ -46,6 +46,20 @@ echo "      - checking the volume is claimed by the instance's own user"
 grep -Fq 'name: fix-permissions' <<<"$chart" ||
   fail "a hostPath claim gets no fsGroup from kubelet, so the directories are chowned before the app starts"
 grep -Fq 'chown -R 33:33 /www' <<<"$chart" || fail "the init container must chown the volume to www-data"
+# kubelet creates missing subPath targets as root after init containers, so the
+# init container must create the mount directories before it chowns the volume.
+init_command="$(grep -E 'command:.*mkdir -p /www/' <<<"$chart" || true)"
+[ -n "$init_command" ] || fail "the init container must create the subPath directories before the chown"
+for dir in root html data config custom_apps tmp themes; do
+  grep -Fq "/www/$dir" <<<"$init_command" ||
+    fail "the init container must create /www/$dir, a subPath the app writes"
+done
+grep -Eq 'mkdir -p [^"]*&& chown -R 33:33 /www' <<<"$init_command" ||
+  fail "the subPath directories must exist before the chown runs"
+
+echo "      - checking first-boot init is not measured by the liveness probe"
+grep -A1 'startupProbe:' <<<"$chart" | grep -Fq 'enabled: true' ||
+  fail "first-boot init outlasts the liveness probe; startup must be probed separately"
 
 echo "      - checking storage, ingress and cron"
 grep -Fq 'existingClaim: nextcloud-data-pvc' <<<"$chart" || fail "the drive must use the module's own claim"
