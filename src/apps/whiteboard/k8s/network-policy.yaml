@@ -1,0 +1,98 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whiteboard-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: whiteboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whiteboard
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whiteboard-allow-http-from-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: whiteboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whiteboard
+  policyTypes:
+    - Ingress
+  ingress:
+    # Every browser opens its websocket through the ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - port: 3002
+          protocol: TCP
+    # The kubelet's probes arrive from a node address, not a pod one.
+    - from:
+        - ipBlock:
+            cidr: ${KOSMOS_NODE_CIDR}
+      ports:
+        - port: 3002
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: whiteboard-allow-runtime-dependencies-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: whiteboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: whiteboard
+  policyTypes:
+    - Egress
+  egress:
+    # The browser's origin is the public Nextcloud host, so the server's
+    # recording request goes back out through Traefik rather than around it.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      # kube-router matches egress on the post-DNAT port: Traefik's 443 forwards
+      # to 8443 inside the pod, so both are admitted.
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
