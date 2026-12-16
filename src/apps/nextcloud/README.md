@@ -51,9 +51,11 @@ image under an unchanged tag is invisible to kubelet.
 
 The app-only extensions fill the ordinary gaps in the suite — notes, tasks,
 boards, forms, polls, wiki, tables, shared budgets, appointments, passwords,
-music, RSS, announcements and external links. They ride in the image from pinned
-releases, the chart's `before-starting` hook copies them into an instance that
-already exists, and `scripts/seed.sh` enables each one.
+music, RSS, announcements and external links — and carry `unroundedcorners`,
+which squares the interface's corners (see [Unrounded corners](#unrounded-corners)).
+They ride in the image from pinned releases, the chart's `before-starting` hook
+copies them into an instance that already exists, and `scripts/seed.sh` enables
+each one.
 
 | App                  | Version   | Release source                                |
 | -------------------- | --------- | --------------------------------------------- |
@@ -71,8 +73,9 @@ already exists, and `scripts/seed.sh` enables each one.
 | `passwords`          | 2026.11.0 | `git.mdns.eu` project 45 package              |
 | `music`              | 3.3.1     | `nc-music/music`                              |
 | `news`               | 29.0.0    | `nextcloud/news`                              |
+| `unroundedcorners`   | 1.1.6     | `OliverParoczai/nextcloud-unroundedcorners`   |
 
-Seven of the fourteen come from `nextcloud-releases` as exact-version tarballs;
+Seven of the fifteen come from `nextcloud-releases` as exact-version tarballs;
 the rest come from each upstream project's own pinned release, in the same
 Dockerfile build. `passwords` is pinned by its package path version (`2026.11.0`);
 the appinfo inside reports `2026.11.20`. Every tarball is checked against the
@@ -327,6 +330,13 @@ one shared mailbox, which is what a development catch-all is for.
 The dashboard's system layout is pinned to `calendar,mail`: Upcoming events on
 the left, Important mail on the right, in two columns. A member who reorders
 their own dashboard keeps that choice; the default is the platform's.
+
+## Unrounded corners
+
+`unroundedcorners` v1.1.6 squares the interface's corners: buttons, fields,
+menus and the app's own cards take a 4px radius, overriding the radii
+`kosmos_theme` maps from the tokens. The theme's dashboard panel keeps the
+container radius, which its own rule sets from the token directly.
 
 ## Credentials
 

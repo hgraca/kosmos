@@ -8,8 +8,9 @@ FROM nextcloud:35-apache
 # The apps the release does not ship and the platform needs: the OIDC backend,
 # the calendar and contacts the drive is meant to come with, the mail client
 # whose inbox is the dev server, the connector for the office suite, and the
-# extensions (see the Extensions section of README.md). Every tarball is checked
-# against the sha256 digest of its pin.
+# extensions (see the Extensions section of README.md), and the square corners
+# the interface is styled with. Every tarball is checked against the sha256
+# digest of its pin.
 # `passwords` package path is 2026.11.0; its appinfo reports 2026.11.20.
 RUN set -eux; \
     apt-get update; \
@@ -43,7 +44,7 @@ RUN set -eux; \
     rm -f "/tmp/${app}.tar.gz"; \
     done; \
     for app in tasks-v0.18.1 collectives-v4.8.0 cospend-v4.6.1 appointments-v2.9.0 \
-        passwords-v2026.11.0 music-v3.3.1 news-v29.0.0; do \
+        passwords-v2026.11.0 music-v3.3.1 news-v29.0.0 unroundedcorners-v1.1.6; do \
     name="${app%-v*}"; \
     version="${app##*-v}"; \
     case "$name" in \
@@ -54,6 +55,7 @@ RUN set -eux; \
     passwords) url="https://git.mdns.eu/api/v4/projects/45/packages/generic/passwords/${version}/passwords.tar.gz"; sha=a9ec1a639b89d69c82be23fdbd1c078a54e463df8673490456bd35a968be0820 ;; \
     music) url="https://github.com/nc-music/music/releases/download/v${version}/nc-music-${version}.tar.gz"; sha=d8d1a5e12bdeb4630c82071c863babe3baec041698edbb75b445b53e3ef755ea ;; \
     news) url="https://github.com/nextcloud/news/releases/download/${version}/news.tar.gz"; sha=e51d400e5712b5dc65d3499ab2752e89f03c50f7cfca25cede0e81db92c4b89a ;; \
+    unroundedcorners) url="https://github.com/OliverParoczai/nextcloud-unroundedcorners/releases/download/v${version}/unroundedcorners-v${version}.tar.gz"; sha=4429d77e7976749d0da5c349fb4fa3712b29fe1e211de98f8377e48e41681a5d ;; \
     *) echo "no release URL for ${app}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${app}.tar.gz" "$url"; \

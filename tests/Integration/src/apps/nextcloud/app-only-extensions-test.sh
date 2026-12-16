@@ -19,7 +19,7 @@ CHART="src/apps/nextcloud/k8s/helmchart.yaml"
 SEED="src/apps/nextcloud/scripts/seed.sh"
 README="src/apps/nextcloud/README.md"
 
-EXPECTED_EXTENSIONS="announcementcenter appointments collectives cospend deck external forms music news notes passwords polls tables tasks"
+EXPECTED_EXTENSIONS="announcementcenter appointments collectives cospend deck external forms music news notes passwords polls tables tasks unroundedcorners"
 EXPECTED_EXTENSIONS_LINES="$(tr ' ' '\n' <<<"$EXPECTED_EXTENSIONS")"
 
 echo "      - checking the image pins every app with a version and a checksum"
