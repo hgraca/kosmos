@@ -190,8 +190,15 @@ grep -Fq "'origin/main^{commit}'" "$SCRIPT" ||
 
 echo "      - checking the shared data plane is shared"
 grep -Fq 'SHARED_APPS="' "$SCRIPT" || fail "the apps that must not be duplicated are named"
-for app in keycloak forgejo garage postgresql; do
+for app in keycloak forgejo garage postgresql drawio maps-routing; do
     grep -Fq " ${app} " "$SCRIPT" || fail "${app} is the platform's, not the branch's"
+done
+
+echo "      - checking a branch cannot claim a platform host"
+# shellcheck source=src/scripts/qa/slug.sh
+. src/scripts/qa/slug.sh
+for host in cloud office drawio routing auth git kosmos; do
+    qa_reserved_slug "$host" || fail "the branch slug ${host} would take a platform host"
 done
 grep -Fq 'qa-realm.sh' "$SCRIPT" || fail "the branch host has to be allowed to sign in"
 # A shared app the branch changed is QA'd against yesterday's version unless the

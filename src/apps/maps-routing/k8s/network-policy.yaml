@@ -1,0 +1,45 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maps-routing-default-deny
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: maps-routing
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maps-routing-allow-http-from-ingress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: maps-routing
+  policyTypes:
+    - Ingress
+  ingress:
+    # The browser calls the engine directly through Traefik; the Service
+    # forwards 80 to the container's 5000, and both ends are admitted so the
+    # rule holds whichever side kube-router reads.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 5000
+          protocol: TCP

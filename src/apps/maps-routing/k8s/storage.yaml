@@ -1,0 +1,39 @@
+# One volume for the OpenStreetMap extract and the three routing graphs built
+# from it on the host. The files are too large to ship in an image; the deploy
+# mounts this read-only and the pod never parses OSM data.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: maps-routing-data-pv
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    type: local
+spec:
+  storageClassName: manual
+  capacity:
+    storage: 12Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: "${KOSMOS_PROJECT_ROOT}/storage/maps-routing"
+    # `set-config.sh` builds the data into this directory before the manifests
+    # are applied, so the PV can require it rather than let kubelet create it as
+    # root, where the host build could not write.
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: maps-routing-data-pvc
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+spec:
+  storageClassName: manual
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 12Gi
