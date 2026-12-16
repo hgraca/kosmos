@@ -18,7 +18,7 @@ RUN set -eux; \
     for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7 mail-v5.13.7 \
         external-v10.0.1 announcementcenter-v7.5.2 notes-v6.1.2 deck-v1.19.0 forms-v5.5.0 \
         polls-v9.3.0 tables-v2.5.0 groupfolders-v23.0.3 files_accesscontrol-v6.0.2 \
-        previewgenerator-v5.15.0; do \
+        previewgenerator-v5.15.0 maps-v1.8.0; do \
     name="${app%-v*}"; \
     case "$name" in \
     user_oidc) sha=6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775 ;; \
@@ -36,6 +36,7 @@ RUN set -eux; \
     groupfolders) sha=51311ad40b97d7c12495b865a5e2da7c83d690ecb1cceaa0cd0633be43c076e3 ;; \
     files_accesscontrol) sha=ba775d4fbfc05809abb98e0999b00bd999c51bf5273d75e7bcf503245ad91fa3 ;; \
     previewgenerator) sha=e90a57c6cd02a5c6cc36163f37c94297a2ffd2443ccbf0164881e8fd7b324fd9 ;; \
+    maps) sha=4e44ea40268d2f942967b847840e18c37318a0d1ca1c1572e7f635ce3ac32c04 ;; \
     esac; \
     curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${app}.tar.gz" \
     "https://github.com/nextcloud-releases/${name}/releases/download/v${app##*-v}/${app}.tar.gz"; \
@@ -44,7 +45,8 @@ RUN set -eux; \
     rm -f "/tmp/${app}.tar.gz"; \
     done; \
     for app in tasks-v0.18.1 collectives-v4.8.0 cospend-v4.6.1 appointments-v2.9.0 \
-        passwords-v2026.11.0 music-v3.3.1 news-v29.0.0 unroundedcorners-v1.1.6; do \
+        passwords-v2026.11.0 music-v3.3.1 news-v29.0.0 unroundedcorners-v1.1.6 \
+        drawio-v4.3.11; do \
     name="${app%-v*}"; \
     version="${app##*-v}"; \
     case "$name" in \
@@ -56,6 +58,7 @@ RUN set -eux; \
     music) url="https://github.com/nc-music/music/releases/download/v${version}/nc-music-${version}.tar.gz"; sha=d8d1a5e12bdeb4630c82071c863babe3baec041698edbb75b445b53e3ef755ea ;; \
     news) url="https://github.com/nextcloud/news/releases/download/${version}/news.tar.gz"; sha=e51d400e5712b5dc65d3499ab2752e89f03c50f7cfca25cede0e81db92c4b89a ;; \
     unroundedcorners) url="https://github.com/OliverParoczai/nextcloud-unroundedcorners/releases/download/v${version}/unroundedcorners-v${version}.tar.gz"; sha=4429d77e7976749d0da5c349fb4fa3712b29fe1e211de98f8377e48e41681a5d ;; \
+    drawio) url="https://github.com/arnowelzel/drawio-nextcloud/releases/download/v${version}/drawio-v${version}.tar.gz"; sha=459618aa1dc2e7f19677540cfbe868f4415b024669bcf018cf81752f969d9709 ;; \
     *) echo "no release URL for ${app}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${app}.tar.gz" "$url"; \

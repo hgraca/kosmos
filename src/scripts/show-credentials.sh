@@ -120,6 +120,8 @@ printf '  Keycloak:          %s\n' "$auth_origin"
 printf '  Forgejo:           https://git.kosmos.local\n'
 printf '  Nextcloud:         https://cloud.kosmos.local (SSO — the Keycloak account)\n'
 printf '  Office:            https://office.kosmos.local (loaded by the drive, JWT-authorised)\n'
+printf '  Diagramming:       https://drawio.kosmos.local (loaded by the drive, offline editor)\n'
+printf '  Maps routing:      https://routing.kosmos.local (OSRM — car, bicycle, foot)\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"

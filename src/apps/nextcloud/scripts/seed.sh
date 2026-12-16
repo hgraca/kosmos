@@ -56,7 +56,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
-for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners; do
+for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -155,6 +155,25 @@ occ config:app:set previewgenerator job_disabled --value=false --type=boolean >/
     fail "could not keep the preview background job enabled"
 occ config:app:set previewgenerator job_max_execution_time --value=300 --type=integer >/dev/null ||
     fail "could not cap the preview background job"
+
+# Maps routes through the self-hosted OSRM engines: the plugin appends the
+# profile and coordinates to the same base URL for all three. The public demo
+# and the (inert in 1.8.0) MapLibre style URL stay off.
+MAPS_ROUTING="https://routing.kosmos.local/route/v1"
+for key in osrmCarURL osrmBikeURL osrmFootURL; do
+    occ config:app:set maps "$key" --value="$MAPS_ROUTING" >/dev/null ||
+        fail "could not point Maps at the self-hosted routing engine"
+done
+occ config:app:set maps osrmDEMO --value=0 >/dev/null ||
+    fail "could not disable the public OSRM demo server"
+occ config:app:set maps maplibreStreetStyleURL --value="" >/dev/null ||
+    fail "could not leave the unused MapLibre style setting empty"
+
+# Diagramming frames the self-hosted editor, offline: no remote operations.
+occ config:app:set drawio DrawioUrl --value="https://drawio.kosmos.local" >/dev/null ||
+    fail "could not point Diagramming at the self-hosted editor"
+occ config:app:set drawio DrawioOffline --value=yes >/dev/null ||
+    fail "could not pin the diagrams.net editor offline"
 
 echo "==> Pointing the office connector at the document server"
 # Three addresses, and none of them is the others: the browser loads the editor

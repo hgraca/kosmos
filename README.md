@@ -83,6 +83,8 @@ Four personas, from the outside in:
 | `traefik-fallback.kosmos.local` — break-glass    | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
 | `cloud.kosmos.local` — drive, calendar, contacts | ✗                 | own files, through Keycloak   | own files                      | ✗                    |
 | `office.kosmos.local` — the editors              | ✗                 | a document the drive hands it | same                           | ✗                    |
+| `drawio.kosmos.local` — the diagram editor       | ✗                 | a diagram the drive frames it | same                           | ✗                    |
+| `routing.kosmos.local` — maps routing            | ✗                 | directions over OSM data      | same                           | ✗                    |
 | `smtp4dev.kosmos.local` — dev mail               | read              | read                          | read                           | read                 |
 
 ## Applications
@@ -99,6 +101,8 @@ Four personas, from the outside in:
 | `postgresql`   | database for Keycloak, Forgejo, Nextcloud and the office suite                     | internal                                                                   |
 | `nextcloud`    | drive, calendar and contacts, SSO only                                             | `cloud.kosmos.local`                                                       |
 | `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.kosmos.local`                                                      |
+| `drawio`       | self-hosted diagrams.net editor behind Nextcloud Diagramming                       | `drawio.kosmos.local`                                                      |
+| `maps-routing` | self-hosted OSRM routing for Nextcloud Maps, car/bicycle/foot over the Netherlands | `routing.kosmos.local`                                                     |
 | `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                   |
 | `smtp4dev`     | catch-all SMTP/IMAP and web UI for development, never shipped                      | `smtp4dev.kosmos.local`                                                    |
 | `coredns`      | in-cluster resolution of `*.kosmos.local`                                          | internal                                                                   |
