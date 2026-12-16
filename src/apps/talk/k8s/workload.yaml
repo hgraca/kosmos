@@ -1,0 +1,464 @@
+# The services behind Nextcloud Talk: the high-performance backend (signaling,
+# NATS and the Janus SFU in one vendor container) and coturn for TURN/STUN.
+#
+# Both answer on signaling.kosmos.local: Traefik routes 443 to the backend's
+# websocket on 8081, while the k3d host mappings forward 3478/udp and the
+# bounded relay range to coturn's LoadBalancer Service.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: talk-startup
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+data:
+  # /start.sh writes the vendor's signaling.conf and eturnal.yml and then execs
+  # its arguments. This wrapper adds the MCU's TURN REST API to signaling.conf
+  # from the container environment, then starts the bundled services.
+  entrypoint.sh: |
+    #!/bin/sh
+    cat >> /conf/signaling.conf <<TURN
+    [turn]
+    apikey = ${INTERNAL_SECRET}
+    secret = ${TURN_SECRET}
+    servers = turn:talk-turn:3478?transport=udp
+    TURN
+    exec dinit --system --container nats-server eturnal janus signaling
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: talk
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  selector:
+    app.kubernetes.io/name: talk
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talk
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk
+spec:
+  replicas: 1
+  # The backend owns its NATS and Janus state in memory; two replicas would
+  # split the same rooms between them.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: talk
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: talk
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: talk
+          image: ghcr.io/nextcloud-releases/aio-talk:20261202_125732@sha256:50e83956f7a9bbd22d8c7c89c273be9438e99e088b1fc9b737f6c2b8d64b88ae
+          imagePullPolicy: IfNotPresent
+          # Runs after the image's /start.sh wrote its configs; the wrapper adds
+          # the TURN REST API section and starts the bundled services.
+          args:
+            - /bin/sh
+            - /etc/kosmos/entrypoint.sh
+          ports:
+            - name: http
+              containerPort: 8081
+              protocol: TCP
+          env:
+            # The backend calls the drive by the browser's origin, which is
+            # what the drive's Host header and TLS trust expect.
+            - name: NC_DOMAIN
+              value: cloud.kosmos.local
+            # The domain the TURN server is reachable on; the container uses
+            # it to build its whitelist and relay address.
+            - name: TALK_HOST
+              value: signaling.kosmos.local
+            - name: TALK_PORT
+              value: "3478"
+            - name: TURN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: talk-credentials
+                  key: turn-secret
+            - name: SIGNALING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: talk-credentials
+                  key: signaling-secret
+            - name: INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: talk-credentials
+                  key: internal-secret
+            # Pinned false: the start script adds the mounted platform CA to
+            # the container's trust bundle, so the drive's certificate verifies.
+            - name: SKIP_CERT_VERIFY
+              value: "false"
+          startupProbe:
+            httpGet:
+              path: /api/v1/welcome
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/v1/welcome
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/welcome
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # The start script writes both service configurations here.
+            - name: conf
+              mountPath: /conf
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            - name: var-lib-turn
+              mountPath: /var/lib/turn
+            # The start script watches this directory for extra CA files and
+            # folds them into a bundle in /tmp.
+            - name: mkcert-ca
+              mountPath: /usr/local/share/ca-certificates
+              readOnly: true
+            - name: startup
+              mountPath: /etc/kosmos
+              readOnly: true
+            # Replaces the vendor config so Janus allocates its media relay on
+            # coturn; scripts/set-config.sh renders the TURN REST API key in.
+            - name: janus-config
+              mountPath: /etc/janus/janus.jcfg
+              subPath: janus.jcfg
+              readOnly: true
+      volumes:
+        - name: conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: var-lib-turn
+          emptyDir: {}
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
+        - name: startup
+          configMap:
+            name: talk-startup
+        - name: janus-config
+          secret:
+            secretName: talk-janus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: talk-turn
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  selector:
+    app.kubernetes.io/name: talk-turn
+  ports:
+    - name: turn-udp
+      port: 3478
+      targetPort: 3478
+      protocol: UDP
+    - name: relay-49160
+      port: 49160
+      targetPort: 49160
+      protocol: UDP
+    - name: relay-49161
+      port: 49161
+      targetPort: 49161
+      protocol: UDP
+    - name: relay-49162
+      port: 49162
+      targetPort: 49162
+      protocol: UDP
+    - name: relay-49163
+      port: 49163
+      targetPort: 49163
+      protocol: UDP
+    - name: relay-49164
+      port: 49164
+      targetPort: 49164
+      protocol: UDP
+    - name: relay-49165
+      port: 49165
+      targetPort: 49165
+      protocol: UDP
+    - name: relay-49166
+      port: 49166
+      targetPort: 49166
+      protocol: UDP
+    - name: relay-49167
+      port: 49167
+      targetPort: 49167
+      protocol: UDP
+    - name: relay-49168
+      port: 49168
+      targetPort: 49168
+      protocol: UDP
+    - name: relay-49169
+      port: 49169
+      targetPort: 49169
+      protocol: UDP
+    - name: relay-49170
+      port: 49170
+      targetPort: 49170
+      protocol: UDP
+    - name: relay-49171
+      port: 49171
+      targetPort: 49171
+      protocol: UDP
+    - name: relay-49172
+      port: 49172
+      targetPort: 49172
+      protocol: UDP
+    - name: relay-49173
+      port: 49173
+      targetPort: 49173
+      protocol: UDP
+    - name: relay-49174
+      port: 49174
+      targetPort: 49174
+      protocol: UDP
+    - name: relay-49175
+      port: 49175
+      targetPort: 49175
+      protocol: UDP
+    - name: relay-49176
+      port: 49176
+      targetPort: 49176
+      protocol: UDP
+    - name: relay-49177
+      port: 49177
+      targetPort: 49177
+      protocol: UDP
+    - name: relay-49178
+      port: 49178
+      targetPort: 49178
+      protocol: UDP
+    - name: relay-49179
+      port: 49179
+      targetPort: 49179
+      protocol: UDP
+    - name: relay-49180
+      port: 49180
+      targetPort: 49180
+      protocol: UDP
+    - name: relay-49181
+      port: 49181
+      targetPort: 49181
+      protocol: UDP
+    - name: relay-49182
+      port: 49182
+      targetPort: 49182
+      protocol: UDP
+    - name: relay-49183
+      port: 49183
+      targetPort: 49183
+      protocol: UDP
+    - name: relay-49184
+      port: 49184
+      targetPort: 49184
+      protocol: UDP
+    - name: relay-49185
+      port: 49185
+      targetPort: 49185
+      protocol: UDP
+    - name: relay-49186
+      port: 49186
+      targetPort: 49186
+      protocol: UDP
+    - name: relay-49187
+      port: 49187
+      targetPort: 49187
+      protocol: UDP
+    - name: relay-49188
+      port: 49188
+      targetPort: 49188
+      protocol: UDP
+    - name: relay-49189
+      port: 49189
+      targetPort: 49189
+      protocol: UDP
+    - name: relay-49190
+      port: 49190
+      targetPort: 49190
+      protocol: UDP
+    - name: relay-49191
+      port: 49191
+      targetPort: 49191
+      protocol: UDP
+  # k3d's load balancer reaches a node port through klipper, which serves
+  # LoadBalancer services. The host mappings are K3D_API_HOST:<port> -> node:<port>.
+  type: LoadBalancer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talk-turn
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: talk-turn
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: talk-turn
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: talk-turn
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: turn
+          image: coturn/coturn:4.19.2-r0@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: turn-udp
+              containerPort: 3478
+              protocol: UDP
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: TURN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: talk-credentials
+                  key: turn-secret
+          args:
+            - "-n"
+            - "--listening-port=3478"
+            - "--no-tcp"
+            - "--listening-ip=$(POD_IP)"
+            - "--relay-ip=$(POD_IP)"
+            # Relay candidates advertise K3D_API_HOST (127.0.0.2 by default),
+            # the alias k3d maps the host ports from.
+            - "--external-ip=${K3D_API_HOST}/$(POD_IP)"
+            # Must match the Service's relay ports and TALK_TURN_PORT_MAPS.
+            - "--min-port=49160"
+            - "--max-port=49191"
+            - "--fingerprint"
+            - "--use-auth-secret"
+            - "--static-auth-secret=$(TURN_SECRET)"
+            - "--realm=kosmos.local"
+            # With the default 127.0.0.2 alias a peer's relay address lies in
+            # the loopback range; coturn drops loopback peers without this.
+            - "--allow-loopback-peers"
+            - "--no-multicast-peers"
+            # Abandoned clients release their relay port within two minutes;
+            # active allocations refresh before this cap.
+            - "--max-allocate-lifetime=120"
+            # Traefik terminates TLS for the platform; browsers reach this
+            # server on the plain port the host mapping publishes.
+            - "--no-tls"
+            - "--log-file=stdout"
+            - "--simple-log"
+            - "--pidfile=/tmp/turnserver.pid"
+          # TURN is UDP-only, so the probe asks the running server for a STUN
+          # binding rather than opening a TCP connection to 3478.
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - turnutils_stunclient -p 3478 "$POD_IP"
+            periodSeconds: 3
+            timeoutSeconds: 5
+            failureThreshold: 20
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - turnutils_stunclient -p 3478 "$POD_IP"
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - turnutils_stunclient -p 3478 "$POD_IP"
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              # The vendor binary carries a file capability; exec fails with
+              # EPERM unless NET_BIND_SERVICE is in the bounding set.
+              add:
+                - NET_BIND_SERVICE
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: var-lib-coturn
+              mountPath: /var/lib/coturn
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: var-lib-coturn
+          emptyDir: {}
