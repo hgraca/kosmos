@@ -34,6 +34,18 @@ is_placeholder_value() {
   [[ "$value" == CHANGE_ME* ]]
 }
 
+# A `.env` that merely copied the template carries a placeholder, not a secret.
+env_password() {
+  local value="$1"
+
+  if [ -z "$value" ] || is_placeholder_value "$value"; then
+    printf '<set in .env>'
+    return
+  fi
+
+  printf '%s' "$value"
+}
+
 print_row() {
   local application="$1"
   local credential="$2"
@@ -56,9 +68,12 @@ keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-boots
 if [ "${KOSMOS_ENV:-local}" = "local" ]; then
   keycloak_realm_admin_password="${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}"
   keycloak_admin_password="${KEYCLOAK_ADMIN_USERNAME:-realm-admin}"
+  keycloak_user_password="${KEYCLOAK_USER_USERNAME:-user1@kosmos.local}"
+  keycloak_user2_password="${KEYCLOAK_USER2_USERNAME:-user2@kosmos.local}"
 else
-  keycloak_realm_admin_password="$(value_or_fallback "" "${KEYCLOAK_REALM_ADMIN_PASSWORD:-}")"
-  [ -n "$keycloak_realm_admin_password" ] || keycloak_realm_admin_password="<set in .env>"
+  keycloak_realm_admin_password="$(env_password "${KEYCLOAK_REALM_ADMIN_PASSWORD:-}")"
+  keycloak_user_password="$(env_password "${KEYCLOAK_USER_PASSWORD:-}")"
+  keycloak_user2_password="$(env_password "${KEYCLOAK_USER2_PASSWORD:-}")"
 fi
 
 garage_admin_token_secret_name="garage-credentials"
@@ -119,6 +134,8 @@ print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 # admin is the platform user every application signs in as.
 print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}" "$keycloak_realm_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
+print_row "Keycloak" "Member" "${KEYCLOAK_USER_USERNAME:-user1@kosmos.local}" "$keycloak_user_password"
+print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@kosmos.local}" "$keycloak_user2_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 
 # One S3 key per user, scoped to a bucket of their own. The secret lives in

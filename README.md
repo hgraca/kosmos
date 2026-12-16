@@ -28,8 +28,10 @@ Kosmos never mails the address it issued.
 
 Two administrators, deliberately different identities: `kosmos-admin` uses the
 platform and cannot open the Keycloak console, `admin` governs Keycloak and cannot
-sign in to any application. `make creds` prints them, plus the Traefik dashboard's basic-auth pair
-(`admin` / `admin`).
+sign in to any application. `make creds` prints them and the member fixtures (`user1`, `user2`);
+the Traefik dashboard's break-glass basic-auth pair (`admin` / `admin` by default in `local`) is
+written from `TRAEFIK_DASHBOARD_USER` / `TRAEFIK_DASHBOARD_PASSWORD` by
+`src/apps/traefik/scripts/set-secrets.sh`, not printed there.
 
 **These passwords exist because `KOSMOS_ENV=local` is the default: in development
 every password is its own username.** Any other environment takes real secrets
