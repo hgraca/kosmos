@@ -129,4 +129,28 @@ fi
 
 grep -Eq '(^|[[:space:]])up([[:space:]]|$)' <<<"$reset_rule" || fail "reset no longer runs up"
 
+# ─── Test 5: kubelet keeps the local images the cluster was booted with ─────
+
+echo "      - checking k3d raises kubelet's image GC ceiling for the shared host disk"
+
+for arg in \
+  '--kubelet-arg=image-gc-high-threshold=95@server:0' \
+  '--kubelet-arg=image-gc-low-threshold=90@server:0'; do
+  if ! grep -Fq -- "--k3s-arg \"$arg\"" <<<"$up_body"; then
+    fail "up must pass --k3s-arg \"$arg\": the node shares the host disk, and the 85% default prunes the locally imported images"
+  fi
+done
+
+echo "      - checking up refuses a cluster created without the image-GC thresholds"
+
+for needle in \
+  'docker inspect "k3d-$(K3D_CLUSTER)-server-0"' \
+  "'image-gc-high-threshold=95'" \
+  "'image-gc-low-threshold=90'" \
+  'make purge && make up'; do
+  if ! grep -Fq -- "$needle" <<<"$up_body"; then
+    fail "up must detect an existing cluster without both kubelet image-GC thresholds and name the recreate path ($needle)"
+  fi
+done
+
 echo "    - up bootstraps an empty cluster end to end"

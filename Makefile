@@ -101,7 +101,14 @@ reset: purge up test creds
 up:
 	@printf "\n==> Bringing cluster up\n"
 	mkdir -p storage/logs .kube
+	# The node shares the host filesystem, so kubelet's 85% image-GC ceiling
+	# prunes the locally imported images on a busy disk; keep them until 95%.
 	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then \
+		node_cmd="$$(docker inspect "k3d-$(K3D_CLUSTER)-server-0" --format '{{json .Config.Cmd}}' 2>/dev/null || true)"; \
+		if ! grep -Fq -- 'image-gc-high-threshold=95' <<< "$$node_cmd" || ! grep -Fq -- 'image-gc-low-threshold=90' <<< "$$node_cmd"; then \
+			printf "Cluster %s predates the kubelet image-GC fix; run 'make purge && make up' to recreate it\n" "$(K3D_CLUSTER)"; \
+			exit 1; \
+		fi; \
 		k3d cluster start "$(K3D_CLUSTER)"; \
 		# A cluster created before the SSH mapping existed gets it added here; \
 		# a duplicate add is refused and harmless. \
@@ -116,6 +123,8 @@ up:
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
 			--k3s-arg "--disable=traefik@server:0" \
+			--k3s-arg "--kubelet-arg=image-gc-high-threshold=95@server:0" \
+			--k3s-arg "--kubelet-arg=image-gc-low-threshold=90@server:0" \
 			--wait; \
 	fi
 	k3d kubeconfig get "$(K3D_CLUSTER)" > .kube/config
