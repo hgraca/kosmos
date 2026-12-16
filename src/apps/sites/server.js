@@ -693,12 +693,12 @@ function sameOwner(a, b) {
 // A personal site belongs to the account whose login names it. The address is
 // never proof: a visitor chooses it, and nothing has verified it.
 async function mayEdit(owner, login) {
+  // The login is the address Kosmos issued; the forge knows a person by its
+  // local part, so both a personal site and an org team compare that name.
+  const name = String(login).includes('@')
+    ? String(login).slice(0, String(login).lastIndexOf('@'))
+    : String(login);
   if (owner.kind === 'user') {
-    // The login is the address; the site belongs to its local part, which is the
-    // forge username.
-    const name = String(login).includes('@')
-      ? String(login).slice(0, String(login).lastIndexOf('@'))
-      : String(login);
     return name === owner.name;
   }
   const teams = await fetchJSON(`${FORGEJO}/api/v1/orgs/${owner.name}/teams`, {
@@ -711,7 +711,7 @@ async function mayEdit(owner, login) {
     const members = await fetchJSON(`${FORGEJO}/api/v1/teams/${team.id}/members`, {
       headers: { authorization: `token ${TOKEN}` },
     }).catch(() => ({ status: 0, body: [] }));
-    if ((members.body || []).some((member) => member.login === login)) return true;
+    if ((members.body || []).some((member) => member.login === name)) return true;
   }
   return false;
 }
