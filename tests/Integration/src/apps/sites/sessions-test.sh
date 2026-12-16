@@ -219,9 +219,12 @@ const actionFile = process.argv[4];
 const failFile = process.argv[5];
 const passwordFile = process.argv[6];
 const overlapFile = process.argv[7];
+const issueFile = process.argv[8];
 const actions = new Map();
 let raced = false;
 let checking = false;
+let verifiedSessions = 0;
+let staleTokenSimulated = false;
 http
   .createServer(async (req, res) => {
     if (req.url.endsWith('/protocol/openid-connect/token')) {
@@ -255,8 +258,17 @@ http
         checking = true;
         await new Promise((resolve) => setTimeout(resolve, 150));
         checking = false;
+        verifiedSessions += 1;
+        const sessionState = `verify-${verifiedSessions}`;
+        fs.appendFileSync(issueFile, `${sessionState}\n`);
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ access_token: 'user-token', expires_in: 60 }));
+        res.end(
+          JSON.stringify({
+            access_token: 'user-token',
+            expires_in: 60,
+            session_state: sessionState,
+          }),
+        );
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -268,7 +280,16 @@ http
       return;
     }
     if (req.method === 'DELETE' && /^(?:\/keycloak)?\/admin\/realms\/kosmos\/sessions\//.test(req.url)) {
-      fs.appendFileSync(file, `${req.url.split('/').pop()}\n`);
+      const ending = req.url.split('/').pop();
+      // One verification session answers 401 first, modelling a stale cached
+      // admin token; the retry must still end it.
+      if (ending.startsWith('verify-') && !staleTokenSimulated) {
+        staleTokenSimulated = true;
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid_token' }));
+        return;
+      }
+      fs.appendFileSync(file, `${ending}\n`);
       fs.appendFileSync(pathFile, `${req.url}\n`);
       res.writeHead(204).end();
       return;
@@ -291,6 +312,10 @@ http
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (body.value === 'server-error') {
+        res.writeHead(500).end();
+        return;
+      }
       if (body.value === 'policy-refused') {
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ errorMessage: 'Password must not be equal to username' }));
@@ -329,7 +354,7 @@ http
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
@@ -512,6 +537,16 @@ code="$(change_password member current-secret policy-refused)"
 [ "$code" = "400" ] || fail "a password the provider refuses must answer 400, got ${code}"
 grep -Fq 'equal to username' "$sandbox/pw-body" ||
     fail "the provider's policy reason must reach the caller, got $(cat "$sandbox/pw-body")"
+# The password grant opens a provider session; none may be left behind, a
+# refused write included.
+[ "$(wc -l <"$sandbox/verify-issued" | tr -d ' ')" -ge 4 ] ||
+    fail "the stub never issued a verification session"
+[ "$(grep -c '^verify-' "$sandbox/seen")" -eq "$(wc -l <"$sandbox/verify-issued" | tr -d ' ')" ] ||
+    fail "every verification session must be ended, refused write included"
+code="$(change_password member current-secret server-error)"
+[ "$code" = "502" ] || fail "a provider failure setting the password must answer 502, got ${code}"
+[ "$(grep -c '^verify-' "$sandbox/seen")" -eq "$(wc -l <"$sandbox/verify-issued" | tr -d ' ')" ] ||
+    fail "every verification session must be ended, provider failure included"
 code="$(change_password member '' new-secret-pass)"
 [ "$code" = "400" ] || fail "a missing current password must answer 400, got ${code}"
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
