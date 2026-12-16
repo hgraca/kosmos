@@ -41,8 +41,11 @@ In development (`KOSMOS_ENV=local`, the default) every password **is** its
 username. For the console administrator that is `admin`/`admin`; for the realm's
 users the username is the address Kosmos issued, so `user1@kosmos.local` signs in
 with `user1@kosmos.local`, and likewise `kosmos-admin@kosmos.local` and
-`user2@kosmos.local`. `scripts/render-realm.sh` applies that, and the seeder
-enforces it on users that already exist.
+`user2@kosmos.local`. `scripts/render-realm.sh` applies that when the seeder
+creates a declared user; an existing user keeps the password it has, so a
+password a member changed at `/account` survives the seed's minute pass.
+`make reset-credentials` restores every declared user's password to the rendered
+value (`scripts/reset-users.sh`).
 
 Anywhere else the realm carries a password policy, and it bites at two different
 moments. A declared user **being created** takes its password from `.env` through
