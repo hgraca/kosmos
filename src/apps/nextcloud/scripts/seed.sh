@@ -55,8 +55,8 @@ app_enabled() {
     occ app:list --output=json 2>/dev/null | jq -e --arg a "$1" '.enabled | has($a)' >/dev/null 2>&1
 }
 
-echo "==> Enabling the OIDC backend, the groupware, external storage and the theme"
-for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice; do
+echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
+for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
