@@ -128,6 +128,8 @@ const TOKEN_TTL_MS = 30 * 60 * 1000;
 const { usableSession } = require('./session-guard');
 const {
   SITE_HOST_OK,
+  PASSWORD_MIN,
+  PASSWORD_MAX,
   validateSignup,
   recoveryProblem,
   suggestEmail,
@@ -1483,6 +1485,80 @@ const server = http.createServer(async (req, res) => {
     // the realm: otherwise the next refresh paints the address just replaced.
     session.email = email;
     sendJSON(res, 200, { email });
+    return;
+  }
+
+  // The session says who is asking; the current password says they own it. The
+  // session service checks it against the provider and writes the new one.
+  if (frontDoor && url.pathname === '/account/password' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const current = String((form && form.get('current')) || '');
+    const password = String((form && form.get('password')) || '');
+    const confirm = String((form && form.get('confirm')) || '');
+    if (!current) {
+      sendJSON(res, 400, { error: 'Enter your current password.' });
+      return;
+    }
+    if (password !== confirm) {
+      sendJSON(res, 400, { error: 'The two new passwords do not match.' });
+      return;
+    }
+    if (password.length < PASSWORD_MIN) {
+      sendJSON(res, 400, { error: 'The password needs at least twelve characters.' });
+      return;
+    }
+    if (password.length > PASSWORD_MAX) {
+      sendJSON(res, 400, { error: 'The password can be at most two hundred characters.' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/password`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ current, password }),
+    }).catch(() => null);
+    if (!answer) {
+      sendJSON(res, 502, { error: 'The password could not be changed just now. Try again.' });
+      return;
+    }
+    if (answer.status === 403) {
+      sendJSON(res, 400, { error: 'The current password is not correct.' });
+      return;
+    }
+    if (answer.status === 409) {
+      sendJSON(res, 400, {
+        error: 'Your account is waiting for an action to finish. Complete it and try again.',
+      });
+      return;
+    }
+    if (!answer.ok) {
+      const body = await answer.json().catch(() => ({}));
+      if (answer.status === 400 && body && typeof body.detail === 'string' && body.detail) {
+        sendJSON(res, 400, { error: body.detail });
+        return;
+      }
+      sendJSON(res, 502, { error: 'The password could not be changed just now. Try again.' });
+      return;
+    }
+    sendJSON(res, 200, { ok: true });
     return;
   }
 

@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+### The account page changes the password, and drops a stray label
+
+- `/account` gains a **Change your password** section: the current password, the new password twice, and the strength bar the sign-up form uses on the new one. The portal enforces the same twelve-character floor as sign-up and hands the new password to the session service, which proves the current one with a password grant through the `sites-sessions` client and writes the new one with the admin API; the realm's own policy still has the last word.
+- The recovery-address field no longer repeats the "New recovery address" label: the section heading already says what it changes, and the input keeps that label for screen readers only (`TextField` gained a `hideLabel` prop).
+- The `sites-sessions` client gains Direct Access Grants — the password grant that verifies a current password — and the seeder switches it on for an existing realm too. The realm's direct grant flow loses its conditional OTP step (`bootstrap.sh`), because a password grant cannot supply a TOTP code and would otherwise refuse every correct password of a member who enrolled the second factor; the same run revokes the grant from every other client (the public `admin-cli` included), so only the confidential session client can use it. A pending required action answers its own message instead of "current password is not correct".
+
 ### A fresh cluster boots without manual repair
 
 - Nextcloud's `fix-permissions` init container creates the volume's subPath mount directories before chowning them to `www-data`; kubelet had created them root-owned after init ran, so `config/` could not take `config.php` and the image's install failed on a wiped cluster. The chart also probes startup separately so first-boot init is not killed by the liveness probe, and `bootstrap.sh` installs before waiting for the rollout.

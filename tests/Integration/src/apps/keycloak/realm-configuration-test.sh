@@ -109,6 +109,9 @@ fi
 if [ "$(jq -r '.clients[] | select(.clientId == "sites-sessions") | .standardFlowEnabled' "$REALM")" != "false" ]; then
   fail "the sessions client must not sign a person in"
 fi
+if [ "$(jq -r '.clients[] | select(.clientId == "sites-sessions") | .directAccessGrantsEnabled' "$REALM")" != "true" ]; then
+  fail "the sessions client must allow the password grant, or the account page cannot check a current password"
+fi
 # A placeholder the render substitutes is fine; a real secret in a committed file
 # is not, and a client with no secret at all is how Keycloak is asked to mint one.
 if [ "$(jq -r '[.clients[] | select(.clientId == "sites" or .clientId == "sites-sessions") | select(.secret != null)] | length' "$REALM")" -ne 0 ]; then
@@ -308,6 +311,20 @@ fi
 # operand is silently accepted and changes nothing.
 if ! grep -Fq 'bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON"' src/apps/keycloak/scripts/bootstrap.sh; then
   fail "bootstrap.sh must pass the four values into the pod, not only name the flags"
+fi
+# The password grant verifies a member's current password; the direct grant
+# flow's conditional OTP step would refuse a correct password for TOTP users.
+if ! grep -Fq 'authentication/flows/direct%20grant/executions' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must disable the direct-grant OTP step on an existing realm"
+fi
+# kcadm defaults to the master realm; the flow to change is the kosmos one.
+if ! grep -Fq 'authentication/flows/direct%20grant/executions" -r kosmos' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "the direct-grant flow update must name the kosmos realm"
+fi
+# Without the OTP step, any other client holding the grant would skip the second
+# factor; only the confidential session client may keep it.
+if ! grep -Fq 'directAccessGrantsEnabled=false' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must revoke the direct grant from clients other than sites-sessions"
 fi
 
 echo "    - keycloak realm template is valid"

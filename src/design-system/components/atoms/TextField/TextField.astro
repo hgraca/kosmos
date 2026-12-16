@@ -15,6 +15,7 @@ interface Props {
   title?: string;
   value?: string;
   hint?: string;
+  hideLabel?: boolean;
   [key: string]: unknown;
 }
 
@@ -31,6 +32,7 @@ const {
   title,
   value,
   hint,
+  hideLabel = false,
   ...rest
 } = Astro.props;
 
@@ -42,7 +44,7 @@ const hintClass = 'mt-1 text-xs text-foreground-muted';
 ---
 
 <div>
-  <label class={labelClass} for={id}>{label}</label>
+  <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
   <div class="mt-1 flex items-stretch">
     <input
       class:list={['field mt-0', hasSuffix && 'rounded-r-none']}

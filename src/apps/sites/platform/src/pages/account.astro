@@ -7,6 +7,7 @@ import { Card } from '@design-system/components/atoms/Card';
 import { Code } from '@design-system/components/atoms/Code';
 import { Button } from '@design-system/components/atoms/Button';
 import { TextField } from '@design-system/components/atoms/TextField';
+import { PasswordField } from '@design-system/components/molecules/PasswordField';
 
 // From the session, never the browser.
 // Blank until the server answers.
@@ -40,13 +41,19 @@ import { TextField } from '@design-system/components/atoms/TextField';
         <div class="border-t border-border pt-3">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Change your recovery address</dt>
           <dd class="mt-2">
-            <form data-recovery-form class="flex flex-wrap items-end gap-2">
+            <form
+              data-recovery-form
+              method="post"
+              action="/account/email"
+              class="flex flex-wrap items-end gap-2"
+            >
               <div class="w-full max-w-[22rem]">
                 <TextField
                   id="recovery-new"
                   name="email"
                   type="email"
-                  label="New recovery address"
+                  label="Recovery address"
+                  hideLabel
                   autocomplete="email"
                   required
                   maxlength={254}
@@ -56,16 +63,61 @@ import { TextField } from '@design-system/components/atoms/TextField';
               <Button type="submit" variant="small">Save</Button>
             </form>
           </dd>
+          <dd class="mt-2"><Notice tone="info" data-recovery-note hidden></Notice></dd>
         </div>
-        <dd class="mt-2"><Notice tone="info" data-recovery-note hidden></Notice></dd>
+        <div class="border-t border-border pt-3">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Change your password</dt>
+          <dd class="mt-2">
+            <form
+              data-password-form
+              method="post"
+              action="/account/password"
+              class="grid gap-3"
+            >
+              <div class="w-full max-w-[22rem]">
+                <TextField
+                  id="password-current"
+                  name="current"
+                  type="password"
+                  label="Current password"
+                  autocomplete="current-password"
+                  required
+                />
+              </div>
+              <div class="w-full max-w-[22rem]">
+                <PasswordField
+                  id="password-new"
+                  name="password"
+                  label="New password"
+                  minlength={12}
+                  hint="At least twelve characters."
+                />
+              </div>
+              <div class="w-full max-w-[22rem]">
+                <TextField
+                  id="password-confirm"
+                  name="confirm"
+                  type="password"
+                  label="Repeat new password"
+                  autocomplete="new-password"
+                  required
+                />
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <Button type="submit" variant="small">Change password</Button>
+              </div>
+            </form>
+          </dd>
+          <dd class="mt-2"><Notice tone="info" data-password-note hidden></Notice></dd>
+        </div>
         <div class="border-t border-border pt-3">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Second factor</dt>
           <dd class="mt-2 flex flex-wrap items-center gap-2">
             <p class="text-sm text-foreground-muted">A six-digit code at sign-in, from an app on your phone.</p>
             <Button type="button" variant="small" data-second-factor>Set it up</Button>
           </dd>
+          <dd class="mt-2"><Notice tone="info" data-second-factor-note hidden></Notice></dd>
         </div>
-        <dd class="mt-2"><Notice tone="info" data-second-factor-note hidden></Notice></dd>
       </Card>
 
     </div>
@@ -149,6 +201,60 @@ import { TextField } from '@design-system/components/atoms/TextField';
         await refresh();
       } catch {
         say('Your account could not be reached just now. Try again.');
+      }
+    });
+
+    const passwordNote = q('[data-password-note]') as HTMLElement | null;
+    const passwordForm = q('[data-password-form]') as HTMLFormElement | null;
+    const sayPassword = (message: string) => {
+      if (!passwordNote) return;
+      passwordNote.textContent = message;
+      passwordNote.hidden = false;
+    };
+
+    const passwordSubmit = q('[data-password-form] button[type="submit"]') as HTMLButtonElement | null;
+    let changing = false;
+    passwordForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (changing) return;
+      const fields = new FormData(passwordForm);
+      const current = String(fields.get('current') || '');
+      const next = String(fields.get('password') || '');
+      const confirm = String(fields.get('confirm') || '');
+      if (next !== confirm) {
+        sayPassword('The two new passwords do not match.');
+        return;
+      }
+      if (next.length < 12) {
+        sayPassword('The password needs at least twelve characters.');
+        return;
+      }
+      if (next.length > 200) {
+        sayPassword('The password can be at most two hundred characters.');
+        return;
+      }
+      changing = true;
+      if (passwordSubmit) passwordSubmit.disabled = true;
+      try {
+        const response = await fetch('/account/password', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ current, password: next, confirm }).toString(),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          sayPassword(body.error || 'That password could not be changed.');
+          return;
+        }
+        passwordForm.reset();
+        const nextField = q('#password-new') as HTMLInputElement | null;
+        nextField?.dispatchEvent(new Event('input', { bubbles: true }));
+        sayPassword('Saved. Your new password is the one to sign in with now.');
+      } catch {
+        sayPassword('Your account could not be reached just now. Try again.');
+      } finally {
+        changing = false;
+        if (passwordSubmit) passwordSubmit.disabled = false;
       }
     });
 

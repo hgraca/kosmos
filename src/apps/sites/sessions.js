@@ -1,10 +1,12 @@
 // Ends a session at the identity provider, on behalf of the portal, and writes
-// the one account attribute the portal owns.
+// the account attributes the portal owns: the recovery address, the password,
+// and the second factor's required action.
 //
-// The portal must do both without holding a provider credential itself, so it
-// holds one narrow credential instead: this service, and nothing else in the
-// cluster, can delete a realm session or set a person's recovery address. It runs
-// no user code and serves nothing public.
+// The portal must do all of this without holding a provider credential itself,
+// so it holds one narrow credential instead: this service, and nothing else in
+// the cluster, can delete a realm session, set a recovery address or password,
+// or arm and clear the second-factor action. It runs no user code and serves
+// nothing public.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -203,8 +205,9 @@ const server = http.createServer(async (req, res) => {
 
   const session = /^\/sessions\/([^/]+)$/.exec(url.pathname);
   const account = /^\/accounts\/([^/]+)\/email$/.exec(url.pathname);
+  const accountPassword = /^\/accounts\/([^/]+)\/password$/.exec(url.pathname);
   const secondFactor = /^\/accounts\/([^/]+)\/second-factor$/.exec(url.pathname);
-  if (!session && !account && !secondFactor) {
+  if (!session && !account && !accountPassword && !secondFactor) {
     send(res, 404, { error: 'not found' });
     return;
   }
@@ -412,6 +415,109 @@ const server = http.createServer(async (req, res) => {
       }
       console.log('[sessions] changed a recovery address');
       send(res, 204);
+    } catch (error) {
+      console.error(`[sessions] ${error.message}`);
+      send(res, 502, { error: 'the provider is unreachable' });
+    }
+    return;
+  }
+
+  // ── the account password ───────────────────────────────────────────────────
+  // Two provider calls: a password grant proves the current one, the admin API
+  // writes the new one. The provider's own policy still has the last word.
+  if (accountPassword) {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    let body;
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    } catch {
+      send(res, 400, { error: 'the body is not json' });
+      return;
+    }
+    const current = String((body && body.current) || '');
+    const password = String((body && body.password) || '');
+    if (!current || !password) {
+      send(res, 400, { error: 'the current and new passwords are required' });
+      return;
+    }
+    const userId = accountPassword[1];
+    try {
+      // Check and write are one step for the account: two concurrent changes
+      // must not both validate the old password and race the new one.
+      await withUserLock(userId, async () => {
+        const token = await adminToken();
+        const lookup = await fetch(`${ADMIN}/users/${encodeURIComponent(userId)}`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        const user = await lookup.json().catch(() => null);
+        if (!lookup.ok || !user || !user.username) {
+          console.error(`[sessions] the provider answered ${lookup.status} reading the account`);
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        // A pending required action (an armed second-factor setup, a temporary
+        // reset) makes the provider refuse the password grant outright, so the
+        // caller must not be told the password was wrong.
+        if (Array.isArray(user.requiredActions) && user.requiredActions.length > 0) {
+          send(res, 409, { error: 'pending-action' });
+          return;
+        }
+        const verified = await fetch(`${AUTH_BASE}/realms/${REALM}/protocol/openid-connect/token`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'password',
+            client_id: CLIENT_ID,
+            client_secret: CLIENT_SECRET,
+            username: user.username,
+            password: current,
+          }),
+        });
+        if (!verified.ok) {
+          const failure = await verified.json().catch(() => ({}));
+          const detail = String((failure && failure.error_description) || '');
+          if (detail.includes('not fully set up')) {
+            send(res, 409, { error: 'pending-action' });
+            return;
+          }
+          if (failure.error === 'invalid_grant') {
+            send(res, 403, { error: 'wrong-password' });
+            return;
+          }
+          console.error(`[sessions] the provider answered ${verified.status} checking a password`);
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        const written = await fetch(
+          `${ADMIN}/users/${encodeURIComponent(userId)}/reset-password`,
+          {
+            method: 'PUT',
+            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ type: 'password', value: password, temporary: false }),
+          },
+        );
+        if (!written.ok) {
+          const refusal = await written.json().catch(() => ({}));
+          const detail = String(
+            (refusal && (refusal.error_description || refusal.errorMessage)) || '',
+          );
+          if (written.status === 400) {
+            console.error(`[sessions] the provider refused a password: ${detail || 'policy'}`);
+            send(res, 400, { error: 'policy', detail: detail || 'That password is not allowed.' });
+            return;
+          }
+          console.error(`[sessions] the provider answered ${written.status} setting a password`);
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        console.log('[sessions] changed an account password');
+        send(res, 204);
+      });
     } catch (error) {
       console.error(`[sessions] ${error.message}`);
       send(res, 502, { error: 'the provider is unreachable' });

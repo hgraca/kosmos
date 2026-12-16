@@ -178,7 +178,7 @@
       "publicClient": false,
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "defaultClientScopes": ["kc-admin-api", "roles"]
     }
   ],

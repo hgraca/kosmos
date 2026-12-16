@@ -66,4 +66,10 @@ for page in "${pages[@]}"; do
     grep -E 'components/(atoms|molecules)/' || true)
 done
 
+echo "      - checking a hidden field label stays in the accessibility tree"
+TEXTFIELD="src/design-system/components/atoms/TextField/TextField.astro"
+if ! grep -Fq "hideLabel && 'sr-only'" "$TEXTFIELD"; then
+  fail "TextField's hideLabel must render the label sr-only, not drop it"
+fi
+
 echo "    design-system usage is valid"

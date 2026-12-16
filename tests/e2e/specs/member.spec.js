@@ -126,6 +126,23 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     await expect(panel).not.toContainText(row);
   }
   await expect(panel).toContainText('Change your recovery address');
+  // The section heading already names the field, so the input carries no second
+  // label; the password form asks for the current one and the new one twice,
+  // with the same strength bar the sign-up form uses on the new field.
+  await expect(panel).not.toContainText('New recovery address');
+  await expect(panel.locator('label[for="recovery-new"]')).toHaveClass(/sr-only/);
+  await expect(panel).toContainText('Change your password');
+  await expect(panel.locator('[data-strength="password-new"]')).toBeVisible();
+  const passwordForm = panel.locator('[data-password-form]');
+  const passwordNote = panel.locator('[data-password-note]');
+  await passwordForm.locator('#password-current').fill('not-the-password');
+  await passwordForm.locator('#password-new').fill('a-long-enough-password');
+  await passwordForm.locator('#password-confirm').fill('a-different-password');
+  await passwordForm.getByRole('button', { name: 'Change password' }).click();
+  await expect(passwordNote).toHaveText('The two new passwords do not match.');
+  await passwordForm.locator('#password-confirm').fill('a-long-enough-password');
+  await passwordForm.getByRole('button', { name: 'Change password' }).click();
+  await expect(passwordNote).toHaveText('The current password is not correct.');
 
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);

@@ -688,10 +688,26 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
             clientId: "sites-sessions", name: "Sites sessions", enabled: true,
             protocol: "openid-connect", publicClient: false,
             serviceAccountsEnabled: true, standardFlowEnabled: false,
-            directAccessGrantsEnabled: false
+            directAccessGrantsEnabled: true
         }')"
         sessions_id="$(kc "${KADMIN}/clients?clientId=sites-sessions" | jq -r '.[0].id')"
         echo "    created the sessions client"
+    fi
+
+    # Checking a current password is a password grant through this client, so an
+    # existing realm needs the grant switched on too.
+    sessions_client="$(kc "${KADMIN}/clients/${sessions_id}")"
+    if [ -z "${sessions_client}" ] || ! jq -e '.id' <<<"${sessions_client}" >/dev/null 2>&1; then
+        echo "    WARN: could not read the sessions client; direct access grants not reconciled" >&2
+    elif [ "$(jq -r '.directAccessGrantsEnabled // false' <<<"${sessions_client}")" != "true" ]; then
+        kc -o /dev/null -X PUT "${KADMIN}/clients/${sessions_id}" \
+            -d "$(jq '.directAccessGrantsEnabled = true' <<<"${sessions_client}")"
+        granted="$(kc "${KADMIN}/clients/${sessions_id}" | jq -r '.directAccessGrantsEnabled // false' 2>/dev/null || true)"
+        if [ "${granted}" = "true" ]; then
+            echo "    enabled direct access grants on the sessions client"
+        else
+            echo "    WARN: the sessions client direct access grants could not be enabled" >&2
+        fi
     fi
 
     # Keycloak 26.8 accepts an admin token only when it carries the built-in
