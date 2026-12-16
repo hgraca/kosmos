@@ -65,6 +65,15 @@ while IFS= read -r workload; do
     kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=120s
 done <<< "$workload_list"
 
+# ─── Step 4b: Reset Keycloak realm user passwords ────────────────────────────
+# After the restarts, so the pod authenticates with the secrets just written.
+
+printf "\n--- Step 4b: Resetting Keycloak realm user passwords\n"
+
+if [ -x "src/apps/keycloak/scripts/reset-users.sh" ]; then
+    KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" KOSMOS_ENV="$KOSMOS_ENV" src/apps/keycloak/scripts/reset-users.sh
+fi
+
 # ─── Step 5: Print credentials summary ───────────────────────────────────────
 
 printf "\n--- Step 5: Credentials summary\n"

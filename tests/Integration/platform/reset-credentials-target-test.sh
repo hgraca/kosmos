@@ -79,6 +79,32 @@ if ! grep -Eq 'src/apps/\*/scripts/set-secrets\.sh|src/apps/\*\*/scripts/set-sec
   fail "Script must use a glob loop pattern like 'src/apps/*/scripts/set-secrets.sh' to iterate all apps (not hardcoded app names)"
 fi
 
+# ─── Test 4b: Keycloak realm user passwords are reset ───────────────────────
+
+echo "      - checking the script resets the Keycloak realm users"
+
+if ! grep -Fq 'keycloak/scripts/reset-users.sh' "$RESET_SCRIPT"; then
+  fail "Script must reset the declared Keycloak realm users' passwords"
+fi
+KEYCLOAK_USERS_SCRIPT="src/apps/keycloak/scripts/reset-users.sh"
+if [ ! -x "$KEYCLOAK_USERS_SCRIPT" ]; then
+  fail "Missing executable Keycloak realm-user reset script at $KEYCLOAK_USERS_SCRIPT"
+fi
+# The reset uses the session service's manage-users client, not the bootstrap
+# admin, whose password is only created at Keycloak's first start.
+for token in 'render-realm.sh' 'sites-sessions' 'client_credentials' 'reset-password' \
+  'exact=true' 'select(.username == $u)'; do
+  if ! grep -Fq "$token" "$KEYCLOAK_USERS_SCRIPT"; then
+    fail "The realm-user reset script is missing: $token"
+  fi
+done
+# The pod reads its bootstrap credentials at start: reset after the restarts.
+reset_line="$(grep -n 'reset-users.sh' "$RESET_SCRIPT" | tail -1 | cut -d: -f1)"
+last_restart_line="$(grep -n 'rollout restart' "$RESET_SCRIPT" | tail -1 | cut -d: -f1)"
+if [ -z "$reset_line" ] || [ "$reset_line" -lt "$last_restart_line" ]; then
+  fail "The realm-user reset must run after the workloads restart with the new secrets"
+fi
+
 # ─── Test 5: Valkey per-app secrets are refreshed ───────────────────────────
 
 echo "      - checking script refreshes per-app Valkey credentials via set-app-secrets.sh"
