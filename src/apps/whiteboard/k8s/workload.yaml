@@ -1,0 +1,123 @@
+# The Nextcloud Whiteboard collaboration server: the websocket service the
+# browser connects to for every board, even with one editor. It is a second
+# process, not a Nextcloud app: the drive stores the boards and this pod relays
+# the live sessions and picks the browser that saves each board back.
+apiVersion: v1
+kind: Service
+metadata:
+  name: whiteboard
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: whiteboard
+spec:
+  selector:
+    app.kubernetes.io/name: whiteboard
+  ports:
+    - name: http
+      port: 3002
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: whiteboard
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: whiteboard
+spec:
+  replicas: 1
+  # Collaboration state lives in memory; two replicas would split the same
+  # board between them.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whiteboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: whiteboard
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: whiteboard
+          image: ghcr.io/nextcloud-releases/whiteboard:v2.1.3@sha256:7707215ccdec3e6ec9868e6fa8ecbc60512542fac50e716848ab347d5f440d30
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3002
+              protocol: TCP
+          env:
+            # The app and the server authenticate every websocket with this
+            # shared secret; the drive's seed writes the same one into the app.
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: whiteboard-credentials
+                  key: jwt-secret
+            # The browser's origin, which is also the URL the server allows
+            # cross-origin requests from and reaches for recordings.
+            - name: NEXTCLOUD_URL
+              value: https://cloud.kosmos.local
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "3002"
+            # Matches the Whiteboard app's default max_file_size of 10 MB.
+            - name: MAX_UPLOAD_FILE_SIZE
+              value: "10"
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/ssl/certs/kosmos-rootCA.pem
+          startupProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # Chromium's runtime, the recording scratch space and the Node
+            # process's temp files all live under /tmp.
+            - name: tmp
+              mountPath: /tmp
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/kosmos-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
