@@ -29,10 +29,10 @@ spec:
   hard:
     requests.cpu: "5"
     requests.memory: 8Gi
-    # The office suite is the app that made the ceiling visible: its editors want
-    # two cores, and a namespace sized exactly to what it already ran refused the
-    # platform's own cron jobs the moment they arrived.
-    limits.cpu: "10"
+    # Steady state holds 9 CPU (the office suite included). The ceiling leaves
+    # room for the seeder (500m, nearly continuous) and the four 1-CPU site-build
+    # Jobs a fresh seed starts: 9 + 0.5 + 4 = 13.5, which 10 refused.
+    limits.cpu: "14"
     limits.memory: 16Gi
     pods: "40"
     count/jobs.batch: "10"
