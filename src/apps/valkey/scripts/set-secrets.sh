@@ -56,11 +56,11 @@ done
 # on a restart. Comparing first keeps an apply that changed nothing from
 # restarting the cache under every consumer.
 previous_acl="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret valkey-acl \
-    -o jsonpath='{.data.users\.acl}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+    -o go-template='{{index .data "users.acl"}}' 2>/dev/null | base64 -d 2>/dev/null || true)"
 
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-if [ "$previous_acl" != "$acl_content" ]; then
+if [ "$previous_acl" != "${acl_content%$'\n'}" ]; then
     # A changed ACL only takes effect on a restart, and a restart that does not
     # land leaves every consumer on the old rules — a failure the apply has to
     # see, or a rotated credential silently stops working.
