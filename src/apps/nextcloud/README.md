@@ -38,6 +38,9 @@ them, and `kosmos_theme` is ours.
 - **`eurooffice`** v11.0.7, the connector for the office suite.
 - **`mail`** v5.13.7, the mail client whose inbox is the dev server.
 - **the extensions**, listed under [Extensions](#extensions).
+- **the runtime tools**, `ffmpeg`, `libimage-exiftool-perl`, `poppler-utils`
+  and `catdoc`, plus LibreSign's pinned helper binaries under
+  `/usr/share/kosmos/libresign` (see [Extra services](#extra-services)).
 - **`kosmos_theme`**, the app in `app/kosmos_theme`, with the token sheet
   generated from `src/design-system` and the channel triplets Nextcloud's
   overlays are built from.
@@ -156,6 +159,67 @@ on a self-hosted editor; that is a diagrams.net-hosted feature.
 `tests/Integration/src/apps/nextcloud/client-caveat-extensions-test.sh` pins the
 tier: the image pins both, the hook copies them, the seed enables them and
 applies the configuration above.
+
+### Extra services
+
+Five more extension candidates need binaries or separate services besides the
+pin and the enable. They ride in the image like the tiers above; their
+configuration and services are here:
+
+| App                    | Version | Release source                            | Needs                                                                  |
+| ---------------------- | ------- | ----------------------------------------- | ---------------------------------------------------------------------- |
+| `memories`             | 11.1.5  | `pulsejet/memories`                       | `ffmpeg` and `exiftool` in the image; cron-sidecar indexing            |
+| `fulltextsearch`       | 35.0.1  | `nextcloud-releases/fulltextsearch`       | core framework; cron-sidecar indexing                                  |
+| `files_fulltextsearch` | 35.0.2  | `nextcloud-releases/files_fulltextsearch` | Files provider: the external drive and group folders are indexed       |
+| `fulltextsearch_pgsql` | 1.8.1   | `surfcu/fulltextsearch_pgsql`             | PostgreSQL platform; `poppler-utils` and `catdoc` extract text         |
+| `libresign`            | 15.0.12 | `LibreSign/libresign`                     | pinned helper binaries under `/usr/share/kosmos/libresign`; signing CA |
+| `whiteboard`           | 2.1.3   | `nextcloud-releases/whiteboard`           | collaboration server at `whiteboard.kosmos.local`                      |
+| `spreed`               | 25.0.9  | `nextcloud-releases/spreed`               | Talk HPB and TURN/STUN at `signaling.kosmos.local`                     |
+
+**Memories** reads the drive's photos through the existing cron sidecar and
+Valkey; the image carries `ffmpeg`/`ffprobe` and `exiftool` (`libimage-exiftool-perl`).
+Its video transcoding stays at the upstream default (off) and no separate
+transcoder service runs; the seed does not run a mass `memories:index`.
+
+**Full text search** uses PostgreSQL, which Nextcloud already runs, so the
+platform is `fulltextsearch_pgsql` with the `english` text search
+configuration. The member drive is an external S3 mount and group folders are a
+separate source, so the seed opts the Files provider into both
+(`files_external` and `files_group_folders`). The platform app enables `pg_trgm`
+itself because the Nextcloud role owns its database; `poppler-utils` and
+`catdoc` extract PDF and legacy Office text in the image. New and changed files
+are queued by the Files listeners and indexed by the framework's cron job; files
+that predate the feature need the one-time operator scan
+`occ fulltextsearch:index --no-readline`, which the seed deliberately does not
+run.
+
+**LibreSign** verifies its helper binaries against the signed metadata it ships,
+so the image carries the exact pinned releases (a JRE 21.0.8+9, PDFtk 3.3.3
+and JSignPdf 3.1.0) under `/usr/share/kosmos/libresign/x86_64`; the seed points
+the app at those paths and never invokes `libresign:install`. The signing root
+CA is generated with `libresign:configure:openssl` the first time only — the
+seed skips it once `rootCert` exists, since regenerating it would orphan every
+signature made before.
+
+**Whiteboard** needs the collaboration server in `src/apps/whiteboard` at
+`whiteboard.kosmos.local`: the seed writes the backend URL into the app and
+shares the JWT from `whiteboard-credentials` with it, marked sensitive.
+
+**Talk** (`spreed`) needs the high-performance backend and TURN service in
+`src/apps/talk` at `signaling.kosmos.local` — the browser opens the signaling
+websocket over `wss://` through Traefik, and TURN/STUN answers on
+`signaling.kosmos.local:3478` through the k3d host mappings. The seed points
+Talk at both with the secrets from `talk-credentials`, and removes the upstream
+default external STUN server.
+
+Both new service modules are applied before the drive: the drive's seed reads
+their Secrets, and `talk` and `whiteboard` sort after `nextcloud`, so the apply
+loop names them ahead of the glob.
+
+`tests/Integration/src/apps/nextcloud/extensions-extra-services-test.sh` pins
+the tier: the image pins the seven apps and the binaries, the hook copies every
+app, the seed enables and configures them, and the tables above carry each
+pinned version.
 
 ## Sign-in
 

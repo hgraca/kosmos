@@ -56,7 +56,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
-for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio; do
+for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -174,6 +174,96 @@ occ config:app:set drawio DrawioUrl --value="https://drawio.kosmos.local" >/dev/
     fail "could not point Diagramming at the self-hosted editor"
 occ config:app:set drawio DrawioOffline --value=yes >/dev/null ||
     fail "could not pin the diagrams.net editor offline"
+
+echo "==> Selecting the PostgreSQL full text search platform"
+# The member drive is an external S3 mount and group folders are a separate
+# source; both are opt-in in the files provider and default to off.
+occ fulltextsearch:configure '{"search_platform":"OCA\\FullTextSearch_PgSql\\Platform\\PostgreSQLPlatform"}' >/dev/null ||
+    fail "could not select the PostgreSQL full text search platform"
+occ fulltextsearch_pgsql:configure '{"language":"english"}' >/dev/null ||
+    fail "could not pin the full text search language"
+occ files_fulltextsearch:configure '{"files_external":1,"files_group_folders":true}' >/dev/null ||
+    fail "could not index the drive and group folders in full text search"
+
+echo "==> Pointing LibreSign at the pinned binaries and its signing CA"
+# The helper binaries are baked into the image and match the signed hashes the
+# app ships, so no setup command downloads anything at apply time.
+occ config:app:set libresign java_path --value=/usr/share/kosmos/libresign/x86_64/linux/java/jdk-21.0.8+9-jre/bin/java >/dev/null ||
+    fail "could not set the LibreSign Java path"
+occ config:app:set libresign pdftk_path --value=/usr/share/kosmos/libresign/x86_64/pdftk/pdftk.jar >/dev/null ||
+    fail "could not set the LibreSign PDFtk path"
+occ config:app:set libresign jsignpdf_path --value=/usr/share/kosmos/libresign/x86_64/jsignpdf/jsignpdf-3.1.0 >/dev/null ||
+    fail "could not set the LibreSign JSignPdf path"
+# The root CA signs every document; regenerating it on each apply would orphan
+# every signature made before.
+if [ -z "$(occ config:app:get libresign rootCert 2>/dev/null || true)" ]; then
+    occ libresign:configure:openssl --cn="Kosmos LibreSign Root CA" --o="Kosmos" --c="PT" >/dev/null ||
+        fail "could not generate the LibreSign root certificate"
+fi
+
+echo "==> Pointing Whiteboard at its collaboration server"
+whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret whiteboard-credentials \
+    --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
+    fail "could not read whiteboard-credentials"
+[ -n "$whiteboard_jwt_raw" ] ||
+    fail "whiteboard-credentials is missing; apply the whiteboard app first"
+whiteboard_jwt="$(printf '%s' "$whiteboard_jwt_raw" | base64 -d)"
+occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.kosmos.local" >/dev/null ||
+    fail "could not point Whiteboard at its collaboration server"
+occ config:app:set whiteboard jwt_secret_key --value="$whiteboard_jwt" --sensitive >/dev/null ||
+    fail "could not share Whiteboard's JWT secret"
+
+echo "==> Pointing Talk at its signaling server, TURN and STUN"
+TALK_SIGNALING_URL="wss://signaling.kosmos.local"
+TALK_TURN_SERVER="signaling.kosmos.local:3478"
+talk_signaling_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
+    --ignore-not-found -o jsonpath='{.data.signaling-secret}')" ||
+    fail "could not read talk-credentials"
+[ -n "$talk_signaling_raw" ] ||
+    fail "talk-credentials is missing; apply the talk app first"
+talk_signaling_secret="$(printf '%s' "$talk_signaling_raw" | base64 -d)"
+talk_turn_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
+    -o jsonpath='{.data.turn-secret}')" || fail "could not read the Talk TURN secret"
+talk_turn_secret="$(printf '%s' "$talk_turn_raw" | base64 -d)"
+signaling_list="$(occ talk:signaling:list --output=json 2>/dev/null || true)"
+if ! jq -e --arg server "$TALK_SIGNALING_URL" --arg secret "$talk_signaling_secret" \
+    '.secret == $secret and ((.servers // []) | map(.server)) == [$server]' \
+    <<<"$signaling_list" >/dev/null 2>&1; then
+    # Replace the whole configuration: a stale signaling server left from an
+    # earlier setup would stay beside ours and leave client routing ambiguous.
+    while IFS= read -r server; do
+        [ -n "$server" ] || continue
+        occ talk:signaling:delete "$server" >/dev/null ||
+            fail "could not clear the stored Talk signaling server"
+    done < <(jq -r '.servers[]?.server' <<<"$signaling_list" 2>/dev/null || true)
+    occ talk:signaling:add "$TALK_SIGNALING_URL" "$talk_signaling_secret" >/dev/null ||
+        fail "could not point Talk at the signaling server"
+fi
+turn_list="$(occ talk:turn:list --output=json 2>/dev/null || true)"
+if ! jq -e --arg server "$TALK_TURN_SERVER" --arg secret "$talk_turn_secret" \
+    'length == 1 and .[0].schemes == "turn" and .[0].server == $server and .[0].protocols == "udp" and .[0].secret == $secret' \
+    <<<"$turn_list" >/dev/null 2>&1; then
+    # Remove every stored TURN entry, whatever its scheme or protocols, so
+    # stale transports and duplicates cannot survive the convergence.
+    while IFS=$'\t' read -r schemes server protocols; do
+        [ -n "$server" ] || continue
+        occ talk:turn:delete "$schemes" "$server" "$protocols" >/dev/null ||
+            fail "could not clear the stored Talk TURN server"
+    done < <(jq -r '.[]? | [.schemes, .server, .protocols] | @tsv' <<<"$turn_list" 2>/dev/null || true)
+    occ talk:turn:add turn "$TALK_TURN_SERVER" udp --secret="$talk_turn_secret" >/dev/null ||
+        fail "could not point Talk at the TURN server"
+fi
+stun_list="$(occ talk:stun:list --output=json 2>/dev/null || true)"
+if ! jq -e --arg server "$TALK_TURN_SERVER" '. == [$server]' <<<"$stun_list" >/dev/null 2>&1; then
+    # The upstream default is a public host; the platform serves its own.
+    while IFS= read -r server; do
+        [ -n "$server" ] || continue
+        occ talk:stun:delete "$server" >/dev/null ||
+            fail "could not clear the stored Talk STUN server"
+    done < <(jq -r '.[]?' <<<"$stun_list" 2>/dev/null || true)
+    occ talk:stun:add "$TALK_TURN_SERVER" >/dev/null ||
+        fail "could not point Talk at the platform's STUN server"
+fi
 
 echo "==> Pointing the office connector at the document server"
 # Three addresses, and none of them is the others: the browser loads the editor

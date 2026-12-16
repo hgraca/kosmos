@@ -122,6 +122,8 @@ printf '  Nextcloud:         https://cloud.kosmos.local (SSO — the Keycloak ac
 printf '  Office:            https://office.kosmos.local (loaded by the drive, JWT-authorised)\n'
 printf '  Diagramming:       https://drawio.kosmos.local (loaded by the drive, offline editor)\n'
 printf '  Maps routing:      https://routing.kosmos.local (OSRM — car, bicycle, foot)\n'
+printf '  Whiteboard:        https://whiteboard.kosmos.local (loaded by the drive, JWT-authorised)\n'
+printf '  Talk signaling:    wss://signaling.kosmos.local (HPB; TURN/STUN on signaling.kosmos.local:3478)\n'
 printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"

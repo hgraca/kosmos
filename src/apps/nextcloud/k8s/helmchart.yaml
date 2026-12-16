@@ -69,13 +69,18 @@ spec:
           set -eu
           # The entrypoint syncs the image into the instance on install or
           # upgrade only, so an app added to the image later would never arrive.
-          for app in user_oidc calendar contacts eurooffice mail external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio; do
+          for app in user_oidc calendar contacts eurooffice mail external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done
           mkdir -p /var/www/html/custom_apps/kosmos_theme
           rsync -a --delete /usr/src/nextcloud/custom_apps/kosmos_theme/ /var/www/html/custom_apps/kosmos_theme/
       extraEnv:
+        # LibreSign needs a UTF-8 locale for Java.
+        - name: LANG
+          value: C.UTF-8
+        - name: LC_ALL
+          value: C.UTF-8
         - name: REDIS_HOST
           value: valkey
         - name: REDIS_HOST_PORT
