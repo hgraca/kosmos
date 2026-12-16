@@ -31,9 +31,9 @@ function slugFor(login) {
 }
 
 function credentials(kind) {
-  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin';
+  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin@kosmos.local';
   const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'admin';
-  const user = process.env.KEYCLOAK_USER_USERNAME || 'user1';
+  const user = process.env.KEYCLOAK_USER_USERNAME || 'user1@kosmos.local';
 
   const map = {
     // The platform administrator: a user of the kosmos realm.
