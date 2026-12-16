@@ -85,6 +85,8 @@ Four personas, from the outside in:
 | `office.kosmos.local` — the editors              | ✗                 | a document the drive hands it | same                           | ✗                    |
 | `drawio.kosmos.local` — the diagram editor       | ✗                 | a diagram the drive frames it | same                           | ✗                    |
 | `routing.kosmos.local` — maps routing            | ✗                 | directions over OSM data      | same                           | ✗                    |
+| `whiteboard.kosmos.local` — whiteboard server    | ✗                 | own boards, JWT-authorised    | own boards                     | ✗                    |
+| `signaling.kosmos.local` — Talk HPB/TURN         | ✗                 | tickets from Talk, TURN:3478  | same                           | ✗                    |
 | `smtp4dev.kosmos.local` — dev mail               | read              | read                          | read                           | read                 |
 
 ## Applications
@@ -103,6 +105,8 @@ Four personas, from the outside in:
 | `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.kosmos.local`                                                      |
 | `drawio`       | self-hosted diagrams.net editor behind Nextcloud Diagramming                       | `drawio.kosmos.local`                                                      |
 | `maps-routing` | self-hosted OSRM routing for Nextcloud Maps, car/bicycle/foot over the Netherlands | `routing.kosmos.local`                                                     |
+| `whiteboard`   | collaboration server behind the Nextcloud Whiteboard app, JWT-authorised           | `whiteboard.kosmos.local`                                                  |
+| `talk`         | Nextcloud Talk high-performance backend, TURN and STUN                             | `signaling.kosmos.local` (`wss://`, TURN/STUN on `:3478`)                  |
 | `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                   |
 | `smtp4dev`     | catch-all SMTP/IMAP and web UI for development, never shipped                      | `smtp4dev.kosmos.local`                                                    |
 | `coredns`      | in-cluster resolution of `*.kosmos.local`                                          | internal                                                                   |
@@ -224,8 +228,9 @@ from the branch's own image; its data volume, under `storage/qa/<slug>`; its own
 hosts; and a copy of every other app the branch changed, rendered into its
 namespace. What it shares, because these are the platform rather than the branch: Keycloak,
 Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, Euro-Office, Draw.io, maps
-routing, OpenBao, Traefik, CoreDNS, oauth2-proxy, smtp4dev and the seeder. They are singletons — a second smtp4dev is
-not a branch's smtp4dev — so a branch that changes one of them is QA'd against the
+routing, Whiteboard, Talk, OpenBao, Traefik, CoreDNS, oauth2-proxy, smtp4dev and the seeder.
+They are singletons — a second smtp4dev is not a branch's smtp4dev — so a branch that changes
+one of them is QA'd against the
 shared instance of it, and `make qa` says so as it runs. Its site is served from the
 branch's own ref of `kosmos/website` (`qa-<slug>`), published there by the same
 step that publishes `main`, so an unmerged change is visible at one host and
