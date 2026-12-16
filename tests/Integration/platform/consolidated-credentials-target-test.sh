@@ -84,12 +84,14 @@ EOF
 chmod +x "$stub_bin_dir/kubectl"
 
 script_output="$({
-  PATH="$stub_bin_dir:$PATH" \
-  KOSMOS_NAMESPACE="kosmos" \
-  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
-  VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
-  GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
-  "$CONSOLIDATED_SCRIPT" 2>&1
+  env -u KEYCLOAK_USER_USERNAME -u KEYCLOAK_USER2_USERNAME \
+    PATH="$stub_bin_dir:$PATH" \
+    KOSMOS_NAMESPACE="kosmos" \
+    KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
+    KOSMOS_ENV="local" \
+    VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
+    GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
+    "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 if [ -z "$script_output" ]; then
@@ -122,6 +124,74 @@ required_row_labels=(
 for row_pattern in "${required_row_labels[@]}"; do
   if ! grep -Eiq "$row_pattern" <<<"$script_output"; then
     fail "Consolidated output is missing required row pattern: $row_pattern"
+  fi
+done
+
+echo "      - checking member rows follow the local username-as-password rule"
+for pattern in \
+  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| user1@kosmos\.local +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| user2@kosmos\.local +\|$'; do
+  if ! grep -Eq "$pattern" <<<"$script_output"; then
+    fail "Consolidated output must list a local member row matching: $pattern"
+  fi
+done
+
+shared_output="$({
+  PATH="$stub_bin_dir:$PATH" \
+  KOSMOS_NAMESPACE="kosmos" \
+  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
+  KOSMOS_ENV="staging" \
+  KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
+  KEYCLOAK_USER_PASSWORD="staging-user-password" \
+  KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+  KEYCLOAK_USER2_PASSWORD="staging-user2-password" \
+  "$CONSOLIDATED_SCRIPT" 2>&1
+} || true)"
+
+for pattern in \
+  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| staging-user-password +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| staging-user2-password +\|$'; do
+  if ! grep -Eq "$pattern" <<<"$shared_output"; then
+    fail "Outside local the member row must print the .env password, matching: $pattern"
+  fi
+done
+
+missing_output="$({
+  env -u KEYCLOAK_USER_PASSWORD -u KEYCLOAK_USER2_PASSWORD \
+    PATH="$stub_bin_dir:$PATH" \
+    KOSMOS_NAMESPACE="kosmos" \
+    KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
+    KOSMOS_ENV="staging" \
+    KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
+    KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+    "$CONSOLIDATED_SCRIPT" 2>&1
+} || true)"
+
+for pattern in \
+  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| <set in \.env> +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| <set in \.env> +\|$'; do
+  if ! grep -Eq "$pattern" <<<"$missing_output"; then
+    fail "Outside local a missing .env password must read <set in .env>, matching: $pattern"
+  fi
+done
+
+template_output="$({
+  PATH="$stub_bin_dir:$PATH" \
+  KOSMOS_NAMESPACE="kosmos" \
+  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
+  KOSMOS_ENV="staging" \
+  KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
+  KEYCLOAK_USER_PASSWORD="CHANGE_ME_KEYCLOAK_USER_PASSWORD" \
+  KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+  KEYCLOAK_USER2_PASSWORD="CHANGE_ME_KEYCLOAK_USER2_PASSWORD" \
+  "$CONSOLIDATED_SCRIPT" 2>&1
+} || true)"
+
+for pattern in \
+  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| <set in \.env> +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| <set in \.env> +\|$'; do
+  if ! grep -Eq "$pattern" <<<"$template_output"; then
+    fail "A template placeholder must never print as a password, matching: $pattern"
   fi
 done
 
