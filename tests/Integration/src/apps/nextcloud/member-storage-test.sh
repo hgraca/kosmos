@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The drive's files are the member's Garage bucket: the seed provisions the
+# A member's own files are the member's Garage bucket: the seed provisions the
 # Nextcloud account, attaches an external storage mount at the drive root using
 # the seeded key, and the quota policy drives both Garage and Nextcloud.
 

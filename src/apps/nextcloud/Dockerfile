@@ -8,15 +8,16 @@ FROM nextcloud:35-apache
 # The apps the release does not ship and the platform needs: the OIDC backend,
 # the calendar and contacts the drive is meant to come with, the mail client
 # whose inbox is the dev server, the connector for the office suite, and the
-# app-only extensions (see the Extensions section of README.md). Every tarball
-# is checked against the sha256 digest of its pin.
+# extensions (see the Extensions section of README.md). Every tarball is checked
+# against the sha256 digest of its pin.
 # `passwords` package path is 2026.11.0; its appinfo reports 2026.11.20.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends curl ca-certificates procps; \
     for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7 mail-v5.13.7 \
         external-v10.0.1 announcementcenter-v7.5.2 notes-v6.1.2 deck-v1.19.0 forms-v5.5.0 \
-        polls-v9.3.0 tables-v2.5.0; do \
+        polls-v9.3.0 tables-v2.5.0 groupfolders-v23.0.3 files_accesscontrol-v6.0.2 \
+        previewgenerator-v5.15.0; do \
     name="${app%-v*}"; \
     case "$name" in \
     user_oidc) sha=6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775 ;; \
@@ -31,6 +32,9 @@ RUN set -eux; \
     forms) sha=ef65ed97e1af419991bab946641843e3f5a74222fa010f043d6eec24daa03f66 ;; \
     polls) sha=e61ba33ed5f239a07b977fd45aae00da5661c58096b36fed1006f6194c9854a6 ;; \
     tables) sha=5144d6b74f4ea4e907d9942539aade55d9bf3f2e5d0e58468cd2ce5a679a23c4 ;; \
+    groupfolders) sha=51311ad40b97d7c12495b865a5e2da7c83d690ecb1cceaa0cd0633be43c076e3 ;; \
+    files_accesscontrol) sha=ba775d4fbfc05809abb98e0999b00bd999c51bf5273d75e7bcf503245ad91fa3 ;; \
+    previewgenerator) sha=e90a57c6cd02a5c6cc36163f37c94297a2ffd2443ccbf0164881e8fd7b324fd9 ;; \
     esac; \
     curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/${app}.tar.gz" \
     "https://github.com/nextcloud-releases/${name}/releases/download/v${app##*-v}/${app}.tar.gz"; \
