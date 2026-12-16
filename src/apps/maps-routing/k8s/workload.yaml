@@ -1,0 +1,312 @@
+# OSRM: the routing engine behind the Nextcloud Maps app.
+#
+# One engine per profile — the drive asks three URLs, and each OSRM process
+# serves the graph built for its profile. The browser calls the engine directly
+# on its own hostname through Traefik, with no server-side consumer in between.
+# `--mmap=1` maps the datafiles instead of loading them, keeping anonymous
+# memory small enough for the 512Mi limit on the country-sized dataset.
+apiVersion: v1
+kind: Service
+metadata:
+  name: maps-routing-car
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: car
+spec:
+  selector:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: car
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: maps-routing-bicycle
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: bicycle
+spec:
+  selector:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: bicycle
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: maps-routing-foot
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: foot
+spec:
+  selector:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: foot
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maps-routing-car
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: car
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maps-routing
+      app.kubernetes.io/component: car
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maps-routing
+        app.kubernetes.io/component: car
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: osrm
+          image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b
+          imagePullPolicy: IfNotPresent
+          command: ["osrm-routed"]
+          args:
+            - --algorithm
+            - mld
+            - --port
+            - "5000"
+            - --threads
+            - "1"
+            - --mmap=1
+            - /data/current/car/netherlands.osrm
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: maps-routing-data-pvc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maps-routing-bicycle
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: bicycle
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maps-routing
+      app.kubernetes.io/component: bicycle
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maps-routing
+        app.kubernetes.io/component: bicycle
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: osrm
+          image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b
+          imagePullPolicy: IfNotPresent
+          command: ["osrm-routed"]
+          args:
+            - --algorithm
+            - mld
+            - --port
+            - "5000"
+            - --threads
+            - "1"
+            - --mmap=1
+            - /data/current/bicycle/netherlands.osrm
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: maps-routing-data-pvc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maps-routing-foot
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: maps-routing
+    app.kubernetes.io/component: foot
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: maps-routing
+      app.kubernetes.io/component: foot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: maps-routing
+        app.kubernetes.io/component: foot
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: osrm
+          image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b
+          imagePullPolicy: IfNotPresent
+          command: ["osrm-routed"]
+          args:
+            - --algorithm
+            - mld
+            - --port
+            - "5000"
+            - --threads
+            - "1"
+            - --mmap=1
+            - /data/current/foot/netherlands.osrm
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: maps-routing-data-pvc

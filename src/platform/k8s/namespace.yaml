@@ -29,11 +29,14 @@ spec:
   hard:
     requests.cpu: "5"
     requests.memory: 8Gi
-    # Steady state holds 9 CPU (the office suite included). The ceiling leaves
-    # room for the seeder (500m, nearly continuous) and the four 1-CPU site-build
-    # Jobs a fresh seed starts: 9 + 0.5 + 4 = 13.5, which 10 refused.
-    limits.cpu: "14"
-    limits.memory: 16Gi
+    # Steady state holds 11 CPU (the office suite, maps routing and the diagram
+    # editor included). The ceiling leaves room for the seeder (500m, nearly
+    # continuous) and the four 1-CPU site-build Jobs a fresh seed starts:
+    # 11 + 0.5 + 4 = 15.5, which 14 refused.
+    limits.cpu: "18"
+    # Steady state holds about 12Gi of memory limits; the seeder (512Mi) and the
+    # four 1-GiB build Jobs need 16.4Gi, which 16Gi refused.
+    limits.memory: 20Gi
     pods: "40"
     count/jobs.batch: "10"
 ---

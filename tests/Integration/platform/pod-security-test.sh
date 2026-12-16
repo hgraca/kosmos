@@ -37,12 +37,18 @@ for key in 'requests.cpu' 'requests.memory' 'limits.cpu' 'limits.memory' 'pods:'
     fail "the ResourceQuota must bound $key"
   fi
 done
-# A fresh seed starts four 1-CPU site-build Jobs while steady state holds 9 CPU
-# and the seeder holds 500m; a ceiling of 10 left every build pod refused.
+# A fresh seed starts four 1-CPU site-build Jobs while steady state holds 11 CPU
+# and the seeder holds 500m; a ceiling of 14 refused them.
 quota_cpu="$(awk '$1 == "limits.cpu:" { gsub(/"/, "", $2); print $2; exit }' "$NAMESPACE")"
 [ -n "$quota_cpu" ] || fail "could not read the limits.cpu quota value"
-[ "$quota_cpu" -ge 14 ] ||
+[ "$quota_cpu" -ge 18 ] ||
   fail "limits.cpu $quota_cpu leaves no room for the seeder and concurrent site-build Jobs"
+# Four 1-GiB build Jobs plus the seeder need 16.4Gi on top of the ~12Gi steady
+# state; a ceiling of 16Gi refused them.
+quota_memory="$(awk '$1 == "limits.memory:" { gsub(/[^0-9]/, "", $2); print $2; exit }' "$NAMESPACE")"
+[ -n "$quota_memory" ] || fail "could not read the limits.memory quota value"
+[ "$quota_memory" -ge 20 ] ||
+  fail "limits.memory ${quota_memory}Gi leaves no room for the seeder and concurrent site-build Jobs"
 # A quota on these would turn a normal sign-up or a page edit into a failure.
 for unbounded in 'secrets:' 'services:' 'persistentvolumeclaims:'; do
   if grep -Fq "    $unbounded" "$NAMESPACE"; then

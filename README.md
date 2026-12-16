@@ -219,8 +219,8 @@ What the instance owns: its `sites`, `sites-sync` and `sites-sessions` pods, bui
 from the branch's own image; its data volume, under `storage/qa/<slug>`; its own
 hosts; and a copy of every other app the branch changed, rendered into its
 namespace. What it shares, because these are the platform rather than the branch: Keycloak,
-Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, Euro-Office, OpenBao, Traefik,
-CoreDNS, oauth2-proxy, smtp4dev and the seeder. They are singletons — a second smtp4dev is
+Forgejo, Garage (and its console), PostgreSQL, Valkey, Nextcloud, Euro-Office, Draw.io, maps
+routing, OpenBao, Traefik, CoreDNS, oauth2-proxy, smtp4dev and the seeder. They are singletons — a second smtp4dev is
 not a branch's smtp4dev — so a branch that changes one of them is QA'd against the
 shared instance of it, and `make qa` says so as it runs. Its site is served from the
 branch's own ref of `kosmos/website` (`qa-<slug>`), published there by the same

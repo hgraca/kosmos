@@ -45,4 +45,10 @@ echo "      - checking the storage service is reachable only from the portal"
 probe_from_pod "$NS" sites-storage 8091 refuse "sites-storage from a probe pod" ||
   fail "the storage service answers a pod other than the portal"
 
+echo "      - checking the browser-only services refuse a pod that is not the ingress"
+probe_from_pod "$NS" drawio 80 refuse "drawio from a probe pod" ||
+  fail "the diagrams.net editor answers a pod outside the ingress"
+probe_from_pod "$NS" maps-routing-car 80 refuse "maps-routing-car from a probe pod" ||
+  fail "the routing engine answers a pod outside the ingress"
+
 echo "    - the cluster's posture holds at runtime"
