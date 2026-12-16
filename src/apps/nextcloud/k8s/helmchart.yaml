@@ -69,7 +69,7 @@ spec:
           set -eu
           # The entrypoint syncs the image into the instance on install or
           # upgrade only, so an app added to the image later would never arrive.
-          for app in user_oidc calendar contacts eurooffice mail external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners; do
+          for app in user_oidc calendar contacts eurooffice mail external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio; do
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done

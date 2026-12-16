@@ -123,6 +123,40 @@ new writes queue through the background job.
 tier: the image pins all three, the hook copies them, the seed enables them and
 applies the configuration above.
 
+### Client and configuration caveats
+
+Two extension candidates need a backing process and configuration beyond a pin
+and an enable: `maps` comes from a `nextcloud-releases` tarball and `drawio` from
+its own upstream release, both copied onto an existing instance by the chart's
+before-starting hook and enabled by `scripts/seed.sh`.
+
+| App      | Version | Backing service                                                   |
+| -------- | ------- | ----------------------------------------------------------------- |
+| `maps`   | 1.8.0   | self-hosted OSRM (`src/apps/maps-routing`), car/bicycle/foot      |
+| `drawio` | 4.3.11  | self-hosted diagrams.net editor (`src/apps/drawio`), offline mode |
+
+**Maps** draws its base map from OpenStreetMap's public raster tile servers
+(`tile.openstreetmap.org`) and resolves addresses through
+`nominatim.openstreetmap.org`; the app has no setting to replace either, so
+those two external hosts stay documented. Its `maplibreStreetStyleURL` setting
+exists in the admin UI but is not read by the 1.8.0 frontend — upstream commit
+`864b2a63` dropped the MapLibre branch during the Leaflet port — so the seed
+leaves it empty. Directions go to the self-hosted OSRM engines in
+`src/apps/maps-routing`: `osrmCarURL`, `osrmBikeURL` and `osrmFootURL` all carry
+`https://routing.kosmos.local/route/v1`, and the plugin appends the profile
+(`car`, `bicycle`, `foot`) and coordinates; the seed pins `osrmDEMO=0` so the
+public demo server is never offered.
+
+**Diagramming** is the diagrams.net editor. The seed points `DrawioUrl` at the
+self-hosted editor in `src/apps/drawio` (`https://drawio.kosmos.local`) and pins
+`DrawioOffline=yes`, which turns off the editor's remote operations and features
+(and forces the editor UI to English). Real-time collaboration is not available
+on a self-hosted editor; that is a diagrams.net-hosted feature.
+
+`tests/Integration/src/apps/nextcloud/client-caveat-extensions-test.sh` pins the
+tier: the image pins both, the hook copies them, the seed enables them and
+applies the configuration above.
+
 ## Sign-in
 
 Keycloak is the only door. The realm declares a confidential `nextcloud` client
