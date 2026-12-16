@@ -26,12 +26,18 @@ over chart files — so no value in it may carry a `${…}` placeholder.
 
 ## The image
 
-`nextcloud:35-apache` plus the two things the release does not ship:
+`nextcloud:35-apache` plus the apps and the theme the release does not ship.
+Every app-store app arrives pinned inside the image; installing one at run time
+would reach `apps.nextcloud.com` from a sovereignty-first platform, the same
+objection that keeps Decap's bundle off an unpkg CDN. `scripts/seed.sh` enables
+them, and `kosmos_theme` is ours.
 
-- **`user_oidc`** v8.13.0, from its pinned release tarball. It is an app-store
-  app; installing it at run time would reach `apps.nextcloud.com` from a
-  sovereignty-first platform, which is the same objection that keeps Decap's
-  bundle off an unpkg CDN.
+- **`user_oidc`** v8.13.0, the OIDC backend.
+- **`calendar`** v6.6.7 and **`contacts`** v8.10.1, the groupware the drive is
+  meant to come with.
+- **`eurooffice`** v11.0.7, the connector for the office suite.
+- **`mail`** v5.13.7, the mail client whose inbox is the dev server.
+- **the app-only extensions**, listed under [Extensions](#extensions).
 - **`kosmos_theme`**, the app in `app/kosmos_theme`, with the token sheet
   generated from `src/design-system` and the channel triplets Nextcloud's
   overlays are built from.
@@ -40,6 +46,43 @@ over chart files — so no value in it may carry a `${…}` placeholder.
 root CA into the image (the issuer is signed by it, not by a public CA), builds,
 imports into k3d, and rolls the deployment when one already exists — a rebuilt
 image under an unchanged tag is invisible to kubelet.
+
+## Extensions
+
+The app-only extensions fill the ordinary gaps in the suite — notes, tasks,
+boards, forms, polls, wiki, tables, shared budgets, appointments, passwords,
+music, RSS, announcements and external links. They ride in the image from pinned
+releases, the chart's `before-starting` hook copies them into an instance that
+already exists, and `scripts/seed.sh` enables each one.
+
+| App                  | Version   | Release source                                |
+| -------------------- | --------- | --------------------------------------------- |
+| `external`           | 10.0.1    | `nextcloud-releases/external`                 |
+| `announcementcenter` | 7.5.2     | `nextcloud-releases/announcementcenter`       |
+| `notes`              | 6.1.2     | `nextcloud-releases/notes`                    |
+| `tasks`              | 0.18.1    | `nextcloud/tasks`                             |
+| `deck`               | 1.19.0    | `nextcloud-releases/deck`                     |
+| `forms`              | 5.5.0     | `nextcloud-releases/forms`                    |
+| `polls`              | 9.3.0     | `nextcloud-releases/polls`                    |
+| `collectives`        | 4.8.0     | `nextcloud/collectives`                       |
+| `tables`             | 2.5.0     | `nextcloud-releases/tables`                   |
+| `cospend`            | 4.6.1     | `julien-nc/cospend-nc`                        |
+| `appointments`       | 2.9.0     | `SergeyMosin/Appointments` tag build artifact |
+| `passwords`          | 2026.11.0 | `git.mdns.eu` project 45 package              |
+| `music`              | 3.3.1     | `nc-music/music`                              |
+| `news`               | 29.0.0    | `nextcloud/news`                              |
+
+Seven of the fourteen come from `nextcloud-releases` as exact-version tarballs;
+the rest come from each upstream project's own pinned release, in the same
+Dockerfile build. `passwords` is pinned by its package path version (`2026.11.0`);
+the appinfo inside reports `2026.11.20`. Every tarball is checked against the
+SHA-256 digest beside its pin.
+
+`tests/Integration/src/apps/nextcloud/app-only-extensions-test.sh` pins the set:
+the extension list matches the image pins, every release URL derives from its
+pinned version, every pin has a digest, the hook copies exactly the baked apps,
+the seed enables them plus the platform extras, and the table above carries each
+pinned version.
 
 ## Sign-in
 
