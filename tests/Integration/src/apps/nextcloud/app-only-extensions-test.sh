@@ -43,7 +43,7 @@ if grep -E '^[[:space:]]*[a-z0-9_]+\) url=' "$DOCKERFILE" | grep -Fvq '${version
 fi
 
 echo "      - checking the app-only tier is exactly the expected set"
-extensions="$(comm -23 <(printf '%s\n' "$pins_names") <(printf '%s\n' calendar contacts eurooffice mail user_oidc | csort))"
+extensions="$(comm -23 <(printf '%s\n' "$pins_names") <(printf '%s\n' calendar contacts eurooffice mail user_oidc groupfolders files_accesscontrol previewgenerator | csort))"
 [ "$extensions" = "$EXPECTED_EXTENSIONS_LINES" ] ||
   fail "the app-only extension set changed: expected $(tr '\n' ' ' <<<"$EXPECTED_EXTENSIONS_LINES"), found $(tr '\n' ' ' <<<"$extensions")"
 
@@ -64,9 +64,9 @@ seed_loop="$(grep -E '^[[:space:]]*for app in .*\$THEME_APP.*; do$' "$SEED" || t
 [ -n "$seed_loop" ] || fail "the seed must enable the baked-in apps"
 seed_list="$(sed -E 's/^[[:space:]]*for app in (.*); do[[:space:]]*$/\1/' <<<"$seed_loop")"
 seed_names="$(tr ' ' '\n' <<<"$seed_list" | tr -d '"' | sed '/^$/d' | csort)"
-expected_seed="$( { printf '%s\n' "$pins_names"; printf '%s\n' files_external '$THEME_APP'; } | csort )"
+expected_seed="$( { printf '%s\n' "$pins_names"; printf '%s\n' files_external workflowengine '$THEME_APP'; } | csort )"
 [ "$seed_names" = "$expected_seed" ] ||
-  fail "the seed must enable exactly the pinned apps plus files_external and the theme"
+  fail "the seed must enable exactly the pinned apps plus files_external, workflowengine and the theme"
 
 echo "      - checking the README table pins each extension to its version"
 for app in $EXPECTED_EXTENSIONS; do

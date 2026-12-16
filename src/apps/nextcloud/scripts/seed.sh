@@ -56,7 +56,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
-for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news; do
+for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -131,6 +131,30 @@ if ! [[ "$quota_bytes" =~ ^[0-9]+$ ]] || [ "$quota_bytes" -le 0 ]; then
 fi
 occ config:app:set files default_quota --value="$quota_bytes" >/dev/null ||
     fail "could not set the default quota"
+
+echo "==> Configuring the extensions"
+# Group folders stay on the local volume, so their
+# default quota follows the platform policy.
+occ config:system:set groupfolders.quota.default --value="$quota_bytes" --type=integer >/dev/null ||
+    fail "could not set the default group folder quota"
+
+# Previews pre-generate through cron at the sizes
+# the files, photos and activity apps request.
+occ background:cron >/dev/null || fail "could not pin the cron background job mode"
+occ config:app:set previewgenerator squareSizes --value="64 256" >/dev/null ||
+    fail "could not set the square preview sizes"
+occ config:app:set previewgenerator fillWidthHeightSizes --value="256 4096" >/dev/null ||
+    fail "could not set the aspect-ratio preview sizes"
+occ config:app:set previewgenerator widthSizes --value="" >/dev/null ||
+    fail "could not skip the width previews"
+occ config:app:set previewgenerator heightSizes --value="" >/dev/null ||
+    fail "could not skip the height previews"
+occ config:app:set previewgenerator coverWidthHeightSizes --value="" >/dev/null ||
+    fail "could not skip the cover previews"
+occ config:app:set previewgenerator job_disabled --value=false --type=boolean >/dev/null ||
+    fail "could not keep the preview background job enabled"
+occ config:app:set previewgenerator job_max_execution_time --value=300 --type=integer >/dev/null ||
+    fail "could not cap the preview background job"
 
 echo "==> Pointing the office connector at the document server"
 # Three addresses, and none of them is the others: the browser loads the editor

@@ -37,7 +37,7 @@ them, and `kosmos_theme` is ours.
   meant to come with.
 - **`eurooffice`** v11.0.7, the connector for the office suite.
 - **`mail`** v5.13.7, the mail client whose inbox is the dev server.
-- **the app-only extensions**, listed under [Extensions](#extensions).
+- **the extensions**, listed under [Extensions](#extensions).
 - **`kosmos_theme`**, the app in `app/kosmos_theme`, with the token sheet
   generated from `src/design-system` and the channel triplets Nextcloud's
   overlays are built from.
@@ -83,6 +83,42 @@ the extension list matches the image pins, every release URL derives from its
 pinned version, every pin has a digest, the hook copies exactly the baked apps,
 the seed enables them plus the platform extras, and the table above carries each
 pinned version.
+
+### Extra configuration
+
+Three extension candidates need configuration beyond a pin and an enable. They
+come from `nextcloud-releases` tarballs like the pinned apps above, copied onto
+an existing instance by the chart's before-starting hook, and enabled by
+`scripts/seed.sh`:
+
+| App                   | Version | Configuration                                                    |
+| --------------------- | ------- | ---------------------------------------------------------------- |
+| `groupfolders`        | 23.0.3  | default quota is the bucket-quota policy                         |
+| `files_accesscontrol` | 6.0.2   | no seeded rules; `workflowengine` stays enabled                  |
+| `previewgenerator`    | 5.15.0  | minimal preview sizes, five-minute job cap, cron background mode |
+
+**Group folders** are admin-managed: create them in the Group folders settings
+and grant them to the `kosmos-users` or `kosmos-admins` groups `user_oidc`
+provisions. Their data lives on the instance volume (`__groupfolders`), not in
+the member's Garage bucket, so the seed pins `groupfolders.quota.default` to the
+bucket-quota policy rather than leaving them unlimited. No folder is seeded.
+
+**File access control** has no instance-level configuration: rules are created
+in Flow, and the seed enables `workflowengine` so its operation is registered.
+Its storage wrapper skips CLI requests, so `occ` and the cron sidecar are not
+subject to the rules.
+
+**Preview Generator** pre-generates previews through the existing cron sidecar:
+the seed pins `backgroundjobs_mode` to `cron`, keeps the background job enabled
+with its five-minute execution cap, and reduces the generated sizes to the ones
+the files, photos and activity apps request — square 64/256 and aspect-ratio
+256/4096, with the width, height and cover families skipped. It never runs
+`preview:generate-all` at seed time: existing files get previews on demand, and
+new writes queue through the background job.
+
+`tests/Integration/src/apps/nextcloud/extensions-extra-config-test.sh` pins the
+tier: the image pins all three, the hook copies them, the seed enables them and
+applies the configuration above.
 
 ## Sign-in
 
@@ -211,7 +247,9 @@ objects are what the drive shows. The same files stay reachable with the
 member's S3 key at `https://s3.kosmos.local`. Only the seeded default bucket is
 mounted; buckets the member creates on `/storage` stay S3-only. Files that lived
 in the local home before the mount are shadowed rather than migrated — local
-installs start fresh.
+installs start fresh. Group folders are the exception: their contents stay on
+the instance volume (`__groupfolders`), not in the bucket — see
+[Extensions](#extensions).
 
 The mount reuses the seeded key in Secret `garage-s3-<slug>` — it is not listed
 on `/storage`, so it remains separate from the credentials a member mints. The
@@ -245,8 +283,9 @@ set when an account is provisioned) are read from the same file for the local
 home storage, but the mounted external
 drive is not wrapped by Nextcloud's quota wrapper and its S3 backend reports no
 free space: a member sees no quota figure on the drive root and a write past the
-limit is refused by Garage. `make backup` now archives Garage's two volumes with
-the drive, because that is where the files live.
+limit is refused by Garage. `make backup` archives Garage's two volumes with
+the drive, because that is where the member's own files live; group-folder
+contents are archived with the instance volume (`nextcloud-data.tar`).
 
 ## What a new account gets
 
