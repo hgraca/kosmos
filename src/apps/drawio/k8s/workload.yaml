@@ -1,0 +1,92 @@
+# The self-hosted diagrams.net editor behind the Nextcloud Diagramming app.
+#
+# The editor is a browser-side application the drive embeds in an iframe. It
+# serves only its own static bundle and talks to no third party in offline mode,
+# which is what keeps the diagram data inside the platform.
+apiVersion: v1
+kind: Service
+metadata:
+  name: drawio
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: drawio
+spec:
+  selector:
+    app.kubernetes.io/name: drawio
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: drawio
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: drawio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: drawio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: drawio
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: drawio
+          image: docker.io/jgraph/drawio:32.8.8@sha256:2501a8a47aa0e4900dffb47803baccc2695d10d62d6ebc1180a6f8c18c0d3eb8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # The base URL the embedded editor resolves its assets against; the
+            # browser reaches this host through Traefik, not the container port.
+            - name: PUBLIC_DNS
+              value: drawio.kosmos.local
+            - name: DRAWIO_BASE_URL
+              value: https://drawio.kosmos.local
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

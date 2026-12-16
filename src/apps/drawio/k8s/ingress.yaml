@@ -1,0 +1,26 @@
+# The drive frames the editor on its own hostname, so the browser loads the
+# diagrams.net bundle from here and not from a public service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: drawio
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: drawio
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: kosmos-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: drawio.kosmos.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: drawio
+                port:
+                  number: 80
