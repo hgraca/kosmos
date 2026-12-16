@@ -43,6 +43,13 @@ done
 . src/scripts/template-secrets.sh
 refuse_template_secret FORGEJO_OIDC_CLIENT_SECRET || exit 1
 
+# shellcheck source=src/scripts/wait-for-workload.sh
+. src/scripts/wait-for-workload.sh
+wait_for_workload "$KOSMOS_NAMESPACE" deployment forgejo || {
+    echo "Forgejo deployment did not appear" >&2
+    exit 1
+}
+
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=180s
 
 # On a fresh cluster Keycloak's apply may still be importing the realm when this

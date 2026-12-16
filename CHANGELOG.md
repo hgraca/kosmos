@@ -2,6 +2,12 @@
 
 ## 2026-12-16
 
+### A fresh cluster boots without manual repair
+
+- Nextcloud's `fix-permissions` init container creates the volume's subPath mount directories before chowning them to `www-data`; kubelet had created them root-owned after init ran, so `config/` could not take `config.php` and the image's install failed on a wiped cluster. The chart also probes startup separately so first-boot init is not killed by the liveness probe, and `bootstrap.sh` installs before waiting for the rollout.
+- Every HelmChart-backed bootstrap (Deployment or StatefulSet, OpenBao included) waits for its workload to exist before asking for its rollout status (`src/scripts/wait-for-workload.sh`), so `make up` no longer fails when the chart controller has not created it yet.
+- The `kosmos-platform` ResourceQuota `limits.cpu` is 14 instead of 10, admitting the minute seeder (500m) and the four 1-CPU site-build Jobs a fresh seed starts together.
+
 ### The dev inbox becomes smtp4dev and Nextcloud Mail reads it
 
 - Mailpit is replaced by smtp4dev for the local development inbox: SMTP on `1025`, IMAP on `1143` (admitted to Nextcloud only) and the web UI at `smtp4dev.kosmos.local` on `8080`, still local-only, in-memory and unable to relay. Keycloak, Forgejo and Nextcloud transports point at `smtp4dev`; the network-policy allowances and the mail-routing contract moved with them.
