@@ -80,7 +80,7 @@ if ! grep -Fq '${ADMIN}/users/' "$SESSIONS"; then
     fail "the address must be written through the admin API"
 fi
 if ! grep -Fq 'JSON.stringify({ email })' "$SESSIONS"; then
-    fail "only the email attribute may be written"
+    fail "the recovery-address write must carry the email attribute alone"
 fi
 
 echo "      - checking the page never leaves, and never opens a window"
@@ -132,6 +132,12 @@ if grep -Fq "KC_SESSIONS_CLIENT_SECRET" "$SITES"; then
     fail "the portal must not hold the provider credential"
 fi
 grep -Fq "sites-sessions" "$SITES" || fail "the portal needs the service's address"
+
+echo "      - checking the seeder reconciles the password grant on an existing realm"
+grep -Fq "directAccessGrantsEnabled" "$SEED" ||
+    fail "the seeder must switch the password grant on for the sessions client"
+grep -Fq "could not read the sessions client" "$SEED" ||
+    fail "a failed client read must be reported, not assumed off"
 
 echo "      - checking only the portal reaches it"
 grep -Fq "app.kubernetes.io/name: sites-sessions" "$POLICY" || fail "the service needs a policy"
@@ -211,11 +217,48 @@ const file = process.argv[2];
 const pathFile = process.argv[3];
 const actionFile = process.argv[4];
 const failFile = process.argv[5];
+const passwordFile = process.argv[6];
+const overlapFile = process.argv[7];
 const actions = new Map();
 let raced = false;
+let checking = false;
 http
   .createServer(async (req, res) => {
     if (req.url.endsWith('/protocol/openid-connect/token')) {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const grant = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+      if (grant.get('grant_type') === 'password') {
+        if (grant.get('password') === 'half-set-up') {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({ error: 'invalid_grant', error_description: 'Account is not fully set up' }),
+          );
+          return;
+        }
+        if (grant.get('password') === 'client-misconfigured') {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'invalid_client' }));
+          return;
+        }
+        const valid =
+          grant.get('client_id') === 'sites-sessions' &&
+          grant.get('client_secret') === 'secret' &&
+          grant.get('username') === 'user1@kosmos.local' &&
+          grant.get('password') === 'current-secret';
+        if (!valid) {
+          res.writeHead(401, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'invalid_grant' }));
+          return;
+        }
+        if (checking) fs.writeFileSync(overlapFile, 'two checks at once\n');
+        checking = true;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        checking = false;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ access_token: 'user-token', expires_in: 60 }));
+        return;
+      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ access_token: 'admin-token', expires_in: 60 }));
       return;
@@ -236,11 +279,25 @@ http
         actions.get(user[1]) ||
         (user[1] === 'abc-123'
           ? ['UPDATE_PASSWORD']
-          : user[1] === 'prearmed'
+          : user[1] === 'prearmed' || user[1] === 'pending'
             ? ['CONFIGURE_TOTP']
             : []);
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ requiredActions: queued }));
+      res.end(JSON.stringify({ requiredActions: queued, username: 'user1@kosmos.local' }));
+      return;
+    }
+    const reset = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/reset-password$/.exec(req.url);
+    if (reset && req.method === 'PUT') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (body.value === 'policy-refused') {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ errorMessage: 'Password must not be equal to username' }));
+        return;
+      }
+      fs.appendFileSync(passwordFile, `${reset[1]}:${body.value}:${body.temporary}\n`);
+      res.writeHead(204).end();
       return;
     }
     if (user && req.method === 'PUT') {
@@ -264,14 +321,15 @@ http
     const credentials = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/credentials$/.exec(req.url);
     if (credentials && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(credentials[1] === 'abc-123' ? [{ type: 'otp' }] : []));
+      const otp = credentials[1] === 'abc-123' || credentials[1] === 'otp-member';
+      res.end(JSON.stringify(otp ? [{ type: 'otp' }] : []));
       return;
     }
     res.writeHead(404).end();
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
@@ -409,6 +467,58 @@ code="$(clear abc-123 flow-fail)"
 body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
 [ "$body" = '{"configured":true,"armed":false}' ] ||
     fail "the retried cleanup must remove the action, got ${body}"
+
+echo "      - changing a password needs the current one and the provider's consent"
+change_password() {
+    curl -s -o "$sandbox/pw-body" -w '%{http_code}' -X POST \
+        -H 'Authorization: Bearer let-me-in' -H 'content-type: application/json' \
+        --data "{\"current\":\"$2\",\"password\":\"$3\"}" \
+        "http://127.0.0.1:18096/accounts/$1/password"
+}
+: >"$sandbox/passwords"
+code="$(change_password member wrong-secret new-secret-pass)"
+[ "$code" = "403" ] || fail "a wrong current password must answer 403, got ${code}"
+[ ! -s "$sandbox/passwords" ] || fail "a wrong current password must not write a new one"
+code="$(change_password member client-misconfigured new-secret-pass)"
+[ "$code" = "502" ] || fail "an invalid client must answer 502, not wrong password, got ${code}"
+# Two changes for one account run one at a time: the second cannot validate the
+# old password while the first holds the account.
+: >"$sandbox/overlap"
+change_password member current-secret concurrent-one >"$sandbox/pw1-code" &
+pw1=$!
+change_password member current-secret concurrent-two >"$sandbox/pw2-code" &
+pw2=$!
+wait "$pw1" "$pw2"
+[ ! -s "$sandbox/overlap" ] || fail "two password changes for one account must not overlap"
+[ "$(cat "$sandbox/pw1-code")" = "204" ] && [ "$(cat "$sandbox/pw2-code")" = "204" ] ||
+    fail "both serialized changes must answer 204, got $(cat "$sandbox/pw1-code")/$(cat "$sandbox/pw2-code")"
+code="$(change_password member current-secret new-secret-pass)"
+[ "$code" = "204" ] || fail "the right current password must answer 204, got ${code}"
+grep -qx 'member:new-secret-pass:false' "$sandbox/passwords" ||
+    fail "the new password must be written as a permanent credential, got $(cat "$sandbox/passwords")"
+# A member with TOTP enrolled must still be able to prove the password: the
+# direct-grant OTP step is disabled for this grant (bootstrap.sh).
+code="$(change_password otp-member current-secret new-secret-pass)"
+[ "$code" = "204" ] || fail "a TOTP-enrolled member must answer 204, got ${code}"
+# A pending required action (an armed second-factor setup, a temporary reset)
+# makes the provider refuse the grant; that is not a wrong password.
+code="$(change_password pending current-secret new-secret-pass)"
+[ "$code" = "409" ] || fail "a pending required action must answer 409, got ${code}"
+grep -Fq 'pending-action' "$sandbox/pw-body" ||
+    fail "a pending action must be named, got $(cat "$sandbox/pw-body")"
+code="$(change_password member half-set-up new-secret-pass)"
+[ "$code" = "409" ] || fail "a grant refused for a pending action must answer 409, got ${code}"
+code="$(change_password member current-secret policy-refused)"
+[ "$code" = "400" ] || fail "a password the provider refuses must answer 400, got ${code}"
+grep -Fq 'equal to username' "$sandbox/pw-body" ||
+    fail "the provider's policy reason must reach the caller, got $(cat "$sandbox/pw-body")"
+code="$(change_password member '' new-secret-pass)"
+[ "$code" = "400" ] || fail "a missing current password must answer 400, got ${code}"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Authorization: Bearer wrong' -H 'content-type: application/json' \
+    --data '{"current":"current-secret","password":"new-secret-pass"}' \
+    "http://127.0.0.1:18096/accounts/member/password")"
+[ "$code" = "401" ] || fail "a wrong bearer must not change a password, got ${code}"
 
 # The hold survives a service restart, so a cancelled flow still clears it.
 code="$(arm abc-123 flow-restart)"

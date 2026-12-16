@@ -94,6 +94,49 @@ if ! grep -Fq "url.pathname === '/account/email'" src/apps/sites/server.js; then
   fail "the portal must serve the route the form posts to"
 fi
 
+echo "      - checking the recovery field carries no visible label of its own"
+# The section heading already says what it changes; a second label above the
+# input is noise, but the input still needs a name for a screen reader.
+if grep -Fq 'New recovery address' "$PAGE"; then
+  fail "the recovery field must not repeat a visible label above its input"
+fi
+if ! grep -Fq 'hideLabel' "$PAGE"; then
+  fail "the recovery field's label must stay for screen readers only"
+fi
+
+echo "      - checking the page can change the password"
+if ! grep -Fq 'data-password-form' "$PAGE"; then
+  fail "the account page must offer a way to change the password"
+fi
+if ! grep -Fq 'molecules/PasswordField' "$PAGE"; then
+  fail "the new password must use the shared field with its strength bar"
+fi
+if ! grep -Fq 'name="current"' "$PAGE"; then
+  fail "changing a password must ask for the current one"
+fi
+if ! grep -Fq 'name="confirm"' "$PAGE"; then
+  fail "the new password must be typed twice"
+fi
+if ! grep -Fq "'/account/password'" "$PAGE"; then
+  fail "the password form must post to the portal, never to the provider"
+fi
+# Without a method the native fallback is a GET, putting passwords in the URL.
+if ! grep -Fq 'method="post"' "$PAGE"; then
+  fail "the account forms must post, so no password ever reaches a URL"
+fi
+# The page checks the confirmation, but a native post skips that script: the
+# portal must refuse a mismatch too.
+if ! grep -Fq "form.get('confirm')" src/apps/sites/server.js; then
+  fail "the server must refuse a mismatched password confirmation"
+fi
+# A double submit would replay the old password and overwrite the success note.
+if ! grep -Fq 'passwordSubmit.disabled = true' "$PAGE"; then
+  fail "the password form must disable its submit while the change is in flight"
+fi
+if ! grep -Fq "url.pathname === '/account/password'" src/apps/sites/server.js; then
+  fail "the portal must serve the route the password form posts to"
+fi
+
 echo "      - checking the second factor opens the provider's own enrolment page"
 if ! grep -Fq 'data-second-factor' "$PAGE"; then
   fail "the account page must offer a second-factor control"

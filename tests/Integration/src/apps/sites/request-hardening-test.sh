@@ -112,6 +112,10 @@ echo "      - a tenant page cannot change a visitor's recovery address"
 code="$(status_of -X POST -H "Origin: $TENANT" -d 'email=attacker@example.com' "$SITE/account/email")"
 [ "$code" = "403" ] || fail "a recovery-address change from a tenant origin: expected 403, observed $code"
 
+echo "      - a tenant page cannot change a visitor's password"
+code="$(status_of -X POST -H "Origin: $TENANT" -d 'current=x&password=aaaaaaaaaaaa' "$SITE/account/password")"
+[ "$code" = "403" ] || fail "a password change from a tenant origin: expected 403, observed $code"
+
 echo "      - the CMS proxy refuses what the CMS does not call"
 code="$(status_of "$SITE/admin/api/repos/kosmos/website/hooks")"
 [ "$code" = "401" ] || fail "an anonymous hooks call: expected 401, observed $code"

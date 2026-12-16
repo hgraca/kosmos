@@ -312,4 +312,5 @@ module.exports = {
   HOSTNAME_OK,
   SITE_HOST_OK,
   PASSWORD_MIN,
+  PASSWORD_MAX,
 };
