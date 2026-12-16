@@ -493,30 +493,65 @@ const server = http.createServer(async (req, res) => {
           send(res, 502, { error: 'the provider refused' });
           return;
         }
-        const written = await fetch(
-          `${ADMIN}/users/${encodeURIComponent(userId)}/reset-password`,
-          {
-            method: 'PUT',
-            headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ type: 'password', value: password, temporary: false }),
-          },
-        );
-        if (!written.ok) {
-          const refusal = await written.json().catch(() => ({}));
-          const detail = String(
-            (refusal && (refusal.error_description || refusal.errorMessage)) || '',
+        // The grant signs the member in at the provider; the session it opens is
+        // never used and would linger, so it ends with the check, whatever the
+        // write does.
+        const grant = await verified.json().catch(() => ({}));
+        const verifySession = String((grant && grant.session_state) || '');
+        let status = 502;
+        let payload = { error: 'the provider refused' };
+        try {
+          const written = await fetch(
+            `${ADMIN}/users/${encodeURIComponent(userId)}/reset-password`,
+            {
+              method: 'PUT',
+              headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+              body: JSON.stringify({ type: 'password', value: password, temporary: false }),
+            },
           );
-          if (written.status === 400) {
-            console.error(`[sessions] the provider refused a password: ${detail || 'policy'}`);
-            send(res, 400, { error: 'policy', detail: detail || 'That password is not allowed.' });
-            return;
+          if (written.ok) {
+            console.log('[sessions] changed an account password');
+            status = 204;
+            payload = undefined;
+          } else {
+            const refusal = await written.json().catch(() => ({}));
+            const detail = String(
+              (refusal && (refusal.error_description || refusal.errorMessage)) || '',
+            );
+            if (written.status === 400) {
+              console.error(`[sessions] the provider refused a password: ${detail || 'policy'}`);
+              status = 400;
+              payload = { error: 'policy', detail: detail || 'That password is not allowed.' };
+            } else {
+              console.error(
+                `[sessions] the provider answered ${written.status} setting a password`,
+              );
+            }
           }
-          console.error(`[sessions] the provider answered ${written.status} setting a password`);
-          send(res, 502, { error: 'the provider refused' });
-          return;
+        } finally {
+          if (verifySession) {
+            try {
+              // A cached admin token can expire between the write and this call;
+              // a 401 drops it and asks once more, like the sign-out does.
+              let ended = null;
+              for (let attempt = 0; attempt < 2; attempt += 1) {
+                const fresh = await adminToken();
+                ended = await fetch(`${ADMIN}/sessions/${encodeURIComponent(verifySession)}`, {
+                  method: 'DELETE',
+                  headers: { authorization: `Bearer ${fresh}` },
+                });
+                if (ended.status !== 401 || attempt === 1) break;
+                cached = { value: '', expires: 0 };
+              }
+              if (!ended || (!ended.ok && ended.status !== 404)) {
+                console.error('[sessions] could not end the verification session');
+              }
+            } catch {
+              console.error('[sessions] could not end the verification session');
+            }
+          }
         }
-        console.log('[sessions] changed an account password');
-        send(res, 204);
+        send(res, status, payload);
       });
     } catch (error) {
       console.error(`[sessions] ${error.message}`);
