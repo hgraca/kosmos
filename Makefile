@@ -249,13 +249,14 @@ e2e:
 ifeq ($(strip $(FILE)),)
 	@cd tests/e2e && npx playwright test
 else
-	@if [ -f "tests/e2e/$(FILE)" ]; then \
-		cd tests/e2e && npx playwright test "$(FILE)"; \
-	elif [ -f "$(FILE)" ]; then \
-		cd tests/e2e && npx playwright test "$$(realpath --relative-to=tests/e2e "$(FILE)")"; \
-	else \
-		printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; \
-	fi
+	@if [ -f "tests/e2e/$(FILE)" ]; then target="tests/e2e/$(FILE)"; \
+	elif [ -f "$(FILE)" ]; then target="$(FILE)"; \
+	else printf "Error: Test file '%s' does not exist\n" "$(FILE)"; exit 1; fi; \
+	rel="$$(realpath --relative-to="$(CURDIR)/tests/e2e" "$$target")"; \
+	case "$$rel" in \
+		../*|..|"") printf "Error: Test file '%s' is outside tests/e2e\n" "$(FILE)"; exit 1 ;; \
+	esac; \
+	cd tests/e2e && npx playwright test "$$rel"
 endif
 
 down:
