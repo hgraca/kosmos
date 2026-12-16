@@ -117,6 +117,11 @@ fi
 if ! grep -Fq 'Ask one of its administrators' "$SERVER"; then
   fail "a refused organisation editor must be told what to do, not shown an empty page"
 fi
+# The token's login is the issued address; the forge team member is its local
+# part, so comparing the address denies every administrator.
+if ! grep -Fq 'member.login === name' "$SERVER"; then
+  fail "an organisation editor must be matched by the forge username, not the issued address"
+fi
 
 echo "      - checking the seed derives organisations from the realm"
 SEED="src/scripts/seed-platform.sh"
