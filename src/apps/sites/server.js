@@ -13,6 +13,13 @@ const { held: heldSignups, slug: slugifyAddress } = require('./signup');
 const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
+const {
+  validLogin: validExportLogin,
+  validSlug: validExportSlug,
+  queue: queueExport,
+  status: exportStatus,
+  claimArchive: claimExport,
+} = require('./export');
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -140,6 +147,9 @@ const {
   held,
 } = require('./signup');
 const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
+// Export requests share the volume with the seeder, which builds the archive.
+const EXPORT_DIR = process.env.EXPORT_DIR || '';
+const EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === 'HEAD';
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // A branch instance has no seeder reading its volume: a queued signup there
@@ -259,6 +269,13 @@ function signValue(value) {
   return crypto.createHmac('sha256', CMS_COOKIE_SECRET).update(value).digest('base64url');
 }
 
+function exportDownloadToken(slug, subject, requestId, readyAt) {
+  return crypto
+    .createHmac('sha256', CMS_COOKIE_SECRET)
+    .update(`export:${slug}:${subject}:${requestId}:${readyAt}`)
+    .digest('base64url');
+}
+
 // One sign-in for every Kosmos host: portal and CMS
 // alike; the cookie sits on the domain they share.
 function cookieScope(host) {
@@ -342,7 +359,7 @@ function sessionFor(req) {
 
 // Dev-only apps exist per instance: the session
 // answer says whether this one has them.
-function sessionAnswer(session, env) {
+function sessionAnswer(session, env, exportOn = false) {
   if (!session) return { signedIn: false };
   const slug = slugFor(session.login);
   return {
@@ -351,6 +368,7 @@ function sessionAnswer(session, env) {
     email: session.email || '',
     slug: SITE_HOST_OK(slug) ? slug : '',
     dev: env === 'local',
+    export: Boolean(exportOn),
   };
 }
 
@@ -1496,7 +1514,7 @@ const server = http.createServer(async (req, res) => {
     // `sessionFor` already answers null for one past its token's life, so the
     // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    sendJSON(res, 200, sessionAnswer(session, process.env.KOSMOS_ENV));
+    sendJSON(res, 200, sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON));
     return;
   }
 
@@ -1676,6 +1694,169 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     sendJSON(res, 200, { ok: true });
+    return;
+  }
+
+  // ── the member's own data export ───────────────────────────────────────────
+  // The seeder builds the archive; this process queues and streams it.
+  if (frontDoor && url.pathname === '/account/export' && req.method === 'POST') {
+    if (!EXPORT_ON) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validExportSlug(slug) || !validExportLogin(session.login)) {
+      sendJSON(res, 400, { error: 'this account has no export name' });
+      return;
+    }
+    let answer;
+    try {
+      answer = queueExport(EXPORT_DIR, slug, session.login, session.sub || '');
+    } catch (error) {
+      console.error('[export] the request could not be queued:', error.message);
+      sendJSON(res, 503, { error: 'the export could not be queued' });
+      return;
+    }
+    if (answer.status === 'ready') {
+      answer.token = exportDownloadToken(
+        slug,
+        session.sub || '',
+        answer.requestId,
+        answer.readyAt,
+      );
+    }
+    sendJSON(res, answer.status === 'ready' ? 200 : 202, answer);
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/account/export' && req.method === 'GET') {
+    if (!EXPORT_ON) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validExportSlug(slug) || !validExportLogin(session.login)) {
+      sendJSON(res, 400, { error: 'this account has no export name' });
+      return;
+    }
+    let answer;
+    try {
+      answer = exportStatus(EXPORT_DIR, slug, Date.now(), session.sub || '');
+    } catch (error) {
+      console.error('[export] the export status could not be read:', error.message);
+      sendJSON(res, 503, { error: 'the export status could not be read' });
+      return;
+    }
+    if (answer.status === 'ready') {
+      answer.token = exportDownloadToken(
+        slug,
+        session.sub || '',
+        answer.requestId,
+        answer.readyAt,
+      );
+    }
+    sendJSON(res, 200, answer);
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/account/export/download' && req.method === 'GET') {
+    if (!EXPORT_ON) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validExportSlug(slug) || !validExportLogin(session.login)) {
+      sendJSON(res, 400, { error: 'this account has no export name' });
+      return;
+    }
+    const subject = session.sub || '';
+    let state;
+    let archive;
+    let token;
+    try {
+      state = exportStatus(EXPORT_DIR, slug, Date.now(), subject);
+      if (state.status === 'ready') {
+        token = exportDownloadToken(slug, subject, state.requestId, state.readyAt);
+      }
+    } catch (error) {
+      console.error('[export] the download state could not be read:', error.message);
+      sendJSON(res, 503, { error: 'the export status could not be read' });
+      return;
+    }
+    if (state.status !== 'ready') {
+      sendJSON(res, 404, { error: 'no export is ready' });
+      return;
+    }
+    const offered = url.searchParams.get('token') || '';
+    if (!sameSecret(offered, token)) {
+      sendJSON(res, 403, { error: 'this download link is not valid' });
+      return;
+    }
+    try {
+      archive = claimExport(EXPORT_DIR, slug, subject);
+    } catch (error) {
+      console.error('[export] the archive could not be claimed:', error.message);
+      sendJSON(res, 503, { error: 'the export could not be read' });
+      return;
+    }
+    if (!archive) {
+      sendJSON(res, 404, { error: 'no export is ready' });
+      return;
+    }
+    const cleanup = () => {
+      try {
+        fs.rmSync(archive, { force: true });
+      } catch (error) {
+        console.error('[export] the archive could not be removed:', error.message);
+      }
+    };
+    let size;
+    try {
+      size = fs.statSync(archive).size;
+    } catch (error) {
+      console.error('[export] the archive could not be read:', error.message);
+      cleanup();
+      sendJSON(res, 404, { error: 'no export is ready' });
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'application/zip',
+      'content-length': size,
+      'content-disposition': `attachment; filename="${slug}.zip"`,
+      'cache-control': 'no-store',
+    });
+    const stream = fs.createReadStream(archive);
+    stream.on('error', (error) => {
+      console.error('[export] the archive could not be read:', error.message);
+      cleanup();
+      if (!res.headersSent) sendJSON(res, 502, { error: 'the export could not be read' });
+      else res.destroy();
+    });
+    res.on('finish', () => {
+      cleanup();
+      console.log(`[export] archive for ${slug} downloaded and removed`);
+    });
+    res.on('close', cleanup);
+    stream.pipe(res);
     return;
   }
 

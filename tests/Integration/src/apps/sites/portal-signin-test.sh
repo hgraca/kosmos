@@ -305,7 +305,7 @@ echo "      - checking the session answers the environment"
 if ! grep -Fq 'dev: env === ' "$SERVER"; then
   fail "the session answer must carry the environment's dev flag"
 fi
-if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV)' "$SERVER"; then
+if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON)' "$SERVER"; then
   fail "the session route must read the instance's environment"
 fi
 
