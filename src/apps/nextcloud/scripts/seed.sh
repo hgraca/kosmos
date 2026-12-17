@@ -65,6 +65,13 @@ for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffi
     fi
 done
 
+# Nextcloud's onboarding splash carries its own ads;
+# every member signs in to Kosmos instead.
+if app_enabled firstrunwizard; then
+    occ app:disable firstrunwizard >/dev/null || fail "could not disable the first-run wizard"
+    echo "    disabled firstrunwizard"
+fi
+
 # Personal external mounts stay off: the drive's mount is the platform's, not a
 # member-created connection to arbitrary hosts. Pin both settings rather than
 # relying on the app's defaults.
