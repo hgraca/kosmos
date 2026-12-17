@@ -219,10 +219,12 @@ where smtp4dev runs.
 
 ## The account page
 
-| Route                 | What it does                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------- |
-| `GET /account`        | the account's own details: both addresses and the second factor                         |
-| `POST /account/email` | sets the recovery address, through the session service; never the address Kosmos issued |
+| Route                    | What it does                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `GET /account`           | the account's own details: both addresses and the second factor                         |
+| `POST /account/email`    | sets the recovery address, through the session service; never the address Kosmos issued |
+| `GET /account/deletion`  | the pending account removal's due time, if there is one                                 |
+| `POST /account/deletion` | confirms `delete my account` and records the removal request due 24 hours later         |
 
 **Download your data.** The bottom of the account page queues an export for the
 signed-in member: `POST /account/export` writes a request onto the shared volume
@@ -274,6 +276,55 @@ which is the address Kosmos issued; `email` is the person's own recovery address
 two different attributes, shown as two rows, and the page never derives one from
 the other. A visitor with no session is told to sign in; a failed request says so
 rather than impersonating a signed-out visitor.
+
+### Removing the account
+
+The bottom of `/account` carries a **Remove your account** card. It opens a
+design-system `ConfirmDialog` that asks the member to type `delete my account`;
+the confirm button stays disabled until the text matches, and the server refuses
+any other value. On confirmation the portal writes
+`/data/deletions/<slug>.json` — the same shared volume as sign-up — with a due
+time 24 hours out, and the page reports that the account and all its data will be
+removed after 24 hours. Asking again keeps the first due time rather than
+extending the wait.
+
+The portal deletes nothing itself: the seeder's CronJob runs every minute (and
+`make seed` on the host reads the same deletion directory), and on the first pass
+after `dueAt` it removes the account everywhere — Nextcloud user and drive mount,
+Forgejo user with repositories and organisations, every Garage bucket in
+`user-<slug>` whose grant proves it is the account's (emptied first, with only
+keys that are unique and confined to those buckets deleted), the account's
+Secret, the member's site data and git cache, the sign-up reservation, and finally
+the realm user. The seeder edits the request to `status: "deleted"`, leaving a
+tombstone so the realm's declared fixture users are not recreated on the next
+pass; a later removal confirmation from a new account with the same address
+replaces that tombstone (sign-up itself leaves it alone). A step that fails leaves
+the request pending and stops the pass there — no later destructive step runs
+until it succeeds, and a step already done is idempotent — so the Keycloak user,
+removed last, outlives every failed attempt.
+
+The control is disabled on branch previews, where no seeder watches the volume,
+and for the platform administrator login and every account that owns a cached
+seeder token, whose removal would purge the Forgejo admin whose cached tokens
+the seed reuses (the seeder resolves the token owners through Forgejo and
+publishes them as `.token-owner` beside the requests), and a refused request is
+shown to the member instead of hidden; the server refuses both with a visible
+reason. While a request is pending, storage-page writes are
+refused, and scheduling is refused while a storage write is still in flight, so
+no bucket is created after the purge snapshot. `deletions` and
+`signup` are reserved slugs: an account with either name would collide with a
+control directory on the shared volume.
+
+Nextcloud's **User account deletion** (`drop_account`) app was reviewed and not
+installed: it deletes only the Nextcloud account, skips users from non-database
+backends such as `user_oidc`, and would leave the realm, forge, site and buckets
+behind. The delayed purge it implements (mark, wait, then delete) is the idea
+this platform adopted, with the seeder as the single owner of every deletion.
+The Nextcloud step follows the vendor's erasure procedure — removing the
+account's rows from the comments tables before `occ user:delete` — but Nextcloud
+itself documents residual records it does not erase (audit log, backups, shared
+files kept by recipients, federated shares and some conversation records); see
+`src/apps/nextcloud/README.md`.
 
 ### The address
 

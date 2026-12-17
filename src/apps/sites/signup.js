@@ -21,6 +21,7 @@ const RESERVED_HOSTS = new Set([
   'traefik-fallback',
   'smtp4dev',
   'signup',
+  'deletions',
   'login',
   'logout',
   'admin',
