@@ -72,6 +72,29 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: garage-allow-s3-from-seeder
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  policyTypes:
+    - Ingress
+  ingress:
+    # The seeder copies a member's buckets into their data export; S3 only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: seeder
+      ports:
+        - port: 3900
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: garage-allow-egress
   namespace: kosmos
   labels:

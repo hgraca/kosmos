@@ -1686,4 +1686,11 @@ else
     fi
 fi
 
+# --- 15. the member's data exports -----------------------------------------
+# The portal queues a request for each member who asks; the seeder builds the
+# archive from every service the account owns.
+# shellcheck source=src/scripts/export-accounts.sh
+. src/scripts/export-accounts.sh
+process_account_exports
+
 echo "==> Done"
