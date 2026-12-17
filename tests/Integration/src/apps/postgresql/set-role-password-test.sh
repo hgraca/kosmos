@@ -61,5 +61,7 @@ run_rotate kosmos-core kosmos_core secret || fail "kosmos-core must be a valid d
 grep -Fq 'ALTER DATABASE "kosmos-core" OWNER TO kosmos_core' "$TESTDIR/sql" ||
   fail "a hyphenated database name must reach ALTER DATABASE quoted"
 run_rotate kosmos-core 'kosmos-core' secret && fail "a hyphenated role is still refused" || true
+grep -Fq "invalid SQL identifier: 'kosmos-core'" "$TESTDIR/out" ||
+  fail "the hyphenated role must be refused by the identifier guard"
 
 echo "    - the role rotation helper is valid"

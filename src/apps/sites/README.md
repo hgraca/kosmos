@@ -182,6 +182,41 @@ running in this pod cannot touch an account. The account is made by
 | `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                    |
 | `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome, and why it failed |
 
+## Tester sign-up
+
+The landing page carries **Sign up as a tester to use Kosmos for free while
+testing**: a form asking only for an email address. The copy and its messages
+live in the platform site's content file, so the CMS edits them like every other
+word on the page (`public/admin/config.yml` exposes the `tester` block).
+
+| Route                              | Does                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /tester-signups/availability` | `{available: true}` where the sign-up can run; `404` on a preview, where the page hides the section                                                                                                                                                                                                          |
+| `POST /tester-signups`             | validates and normalises the address, stores it in `tester_signups` (`email` primary key, `created_at` timestamptz default now()) in the **`kosmos-core`** database, sends the Kosmos-styled confirmation mail, and answers `303` to `/?tester=joined#tester` (or `?tester=invalid` / `?tester=unavailable`) |
+
+The sign-up is off on a preview instance (`PLATFORM_REF !== HEAD`), like account
+sign-up: a branch cannot write the shared tester list. It is also off where no
+mail host is configured, since the promised confirmation could not be sent. The
+page asks the availability route and hides the section when it answers `404`.
+
+The row is inserted once (`ON CONFLICT (email) DO NOTHING`): a repeat answers as
+joined and sends no second mail. A request claims the row (`claimed_at`) before
+sending, so concurrent submissions send one mail; a pending row stays claimable
+after a crash (the claim lease is five minutes). When the SMTP send fails the new
+row is removed so a retry can try again. The mail is sent over the plain TCP
+transport `smtp4dev:1025` where smtp4dev runs (`sites-mail` secret).
+
+A changed database password rotates the role through
+`src/apps/postgresql/scripts/set-role-password.sh` before the new `sites-core-db`
+secret is written and the deployment restarted, so the role and the pod stay in
+step.
+
+The database is provisioned by the postgresql app (`KOSMOS_CORE_POSTGRESQL_*`,
+database `kosmos-core`, role `kosmos_core`); the portal reads the credentials from
+the `sites-core-db` secret. Its NetworkPolicy admits PostgreSQL 5432, and the
+smtp4dev app's policy carries the sites→smtp4dev 1025 edge so it exists only
+where smtp4dev runs.
+
 ## The account page
 
 | Route                 | What it does                                                                            |
