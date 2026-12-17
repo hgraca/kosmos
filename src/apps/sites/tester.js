@@ -1,0 +1,156 @@
+// Tester sign-ups: one address kept with its creation date, and the Kosmos-styled
+// mail that answers it. The database owns the row; the message is the courtesy.
+const { isEmail } = require('./signup');
+
+const SCHEMA = `CREATE TABLE IF NOT EXISTS tester_signups (
+  email text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  notified_at timestamptz,
+  claimed_at timestamptz
+);
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS notified_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS claimed_at timestamptz`;
+
+function validateTesterEmail(input) {
+  const email = String(input || '').trim().toLowerCase();
+  if (!email || !isEmail(email)) return { error: 'email' };
+  return { email };
+}
+
+async function ensureSchema(pool) {
+  await pool.query(SCHEMA);
+}
+
+const CLAIM_LEASE_MINUTES = 5;
+
+async function releaseClaim(pool, email, created) {
+  const sql = created
+    ? 'DELETE FROM tester_signups WHERE email = $1'
+    : 'UPDATE tester_signups SET claimed_at = NULL WHERE email = $1';
+  await pool.query(sql, [email]).catch((error) => {
+    console.error('[tester] could not release the sign-up claim:', error.message);
+  });
+}
+
+/**
+ * Stores the address once and claims it before sending, so concurrent
+ * submissions send one mail. A pending row (a crash after insert, or a claim
+ * older than the lease) is retried; a failed send releases the claim.
+ */
+async function recordTesterSignup(pool, send, email, options = {}) {
+  const inserted = await pool.query(
+    'INSERT INTO tester_signups (email, claimed_at) VALUES ($1, now()) ON CONFLICT (email) DO NOTHING RETURNING email',
+    [email],
+  );
+  let created = Boolean(inserted && inserted.rowCount > 0);
+  let claimed = created;
+  if (!claimed) {
+    const taken = await pool.query(
+      `UPDATE tester_signups SET claimed_at = now()
+       WHERE email = $1 AND notified_at IS NULL
+         AND (claimed_at IS NULL OR claimed_at < now() - interval '${CLAIM_LEASE_MINUTES} minutes')
+       RETURNING email`,
+      [email],
+    );
+    claimed = Boolean(taken && taken.rowCount > 0);
+  }
+  if (!claimed) return { status: 'already' };
+  let sent;
+  try {
+    sent = await send(testerEmail(options));
+  } catch (error) {
+    await releaseClaim(pool, email, created);
+    throw error;
+  }
+  if (sent === false) {
+    await releaseClaim(pool, email, created);
+    throw new Error('no mail transport configured');
+  }
+  const marked = await pool
+    .query('UPDATE tester_signups SET notified_at = now(), claimed_at = NULL WHERE email = $1', [email])
+    .catch((error) => {
+      console.error('[tester] could not mark the sign-up notified:', error.message);
+      return null;
+    });
+  if (!marked) throw new Error('could not mark the sign-up notified');
+  return { status: 'joined' };
+}
+
+// Slate light, the design system's default variant. Email clients do not parse
+// oklch, so the palette is spelled out in hex here (see tokens/variants/slate.json).
+const SLATE = {
+  background: '#fbfcfd',
+  surface: '#f4f6f8',
+  raised: '#ffffff',
+  foreground: '#1b222b',
+  muted: '#565e69',
+  primary: '#215da5',
+  primaryForeground: '#fafcff',
+  border: '#dadee3',
+};
+
+const SANS = "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
+const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
+
+function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
+  const base = String(siteUrl).replace(/\/+$/, '');
+  const subject = "You're on the tester list - Kosmos";
+  const text = [
+    'Hi,',
+    '',
+    'Thanks for signing up as a tester to use Kosmos for free while testing.',
+    'We will notify you when the testing phase starts.',
+    '',
+    `Visit ${base}/`,
+    '',
+    'Kosmos — more than a cloud',
+  ].join('\n');
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${subject}</title>
+</head>
+<body style="margin:0;padding:0;background:${SLATE.background};color:${SLATE.foreground};font-family:${SANS};-webkit-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${SLATE.background};">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SLATE.raised};border:1px solid ${SLATE.border};border-radius:12px;overflow:hidden;">
+          <tr>
+            <td style="padding:20px 32px;background:${SLATE.surface};border-bottom:1px solid ${SLATE.border};">
+              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Kosmos</span>
+              <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">more than a cloud</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <p style="margin:0 0 8px;font-family:${MONO};font-size:11px;line-height:1.4;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.primary};">Testing phase</p>
+              <h1 style="margin:0 0 16px;font-size:24px;line-height:1.2;letter-spacing:-0.01em;color:${SLATE.foreground};">You are on the tester list</h1>
+              <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">Thanks for signing up as a tester to use Kosmos for free while testing.</p>
+              <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts.</p>
+              <a href="${base}/" style="display:inline-block;border-radius:6px;background:${SLATE.primary};padding:10px 16px;font-size:14px;font-weight:500;line-height:1.4;color:${SLATE.primaryForeground};text-decoration:none;">Visit Kosmos</a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Kosmos — more than a cloud. Built in Europe on free software.</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, text, html };
+}
+
+module.exports = {
+  SCHEMA,
+  SLATE,
+  validateTesterEmail,
+  ensureSchema,
+  recordTesterSignup,
+  testerEmail,
+};

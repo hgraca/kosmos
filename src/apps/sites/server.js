@@ -8,8 +8,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
-const { clientAddress, SIGNUP_LIMIT, START_LIMIT } = require('./ratelimit');
+const { clientAddress, SIGNUP_LIMIT, TESTER_LIMIT, START_LIMIT } = require('./ratelimit');
 const { held: heldSignups, slug: slugifyAddress } = require('./signup');
+const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
+const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -145,6 +147,66 @@ const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 const SIGNUP_ON = Boolean(process.env.SIGNUP_DIR) && Boolean(SIGNUP_KEY) && PLATFORM_REF === 'HEAD';
 // The addresses are ours to give out, so the domain is the platform's own.
 const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
+
+// Tester sign-ups keep one address with its creation date in the shared
+// PostgreSQL's kosmos-core database, and answer through the configured SMTP.
+const CORE_DB_HOST = process.env.CORE_DB_HOST || '';
+const CORE_DB_PORT = Number(process.env.CORE_DB_PORT || 5432);
+const CORE_DB_NAME = process.env.CORE_DB_NAME || '';
+const CORE_DB_USER = process.env.CORE_DB_USER || '';
+const CORE_DB_PASSWORD = process.env.CORE_DB_PASSWORD || '';
+const MAIL_HOST = process.env.MAIL_HOST || '';
+const MAIL_PORT = Number(process.env.MAIL_PORT || 1025);
+const MAIL_FROM = process.env.MAIL_FROM || 'Kosmos <no-reply@kosmos.local>';
+// The sign-up needs both stores: a preview writes nothing, and without a mail
+// host the promised confirmation cannot be sent.
+const TESTER_ON =
+  Boolean(CORE_DB_HOST && CORE_DB_NAME && CORE_DB_USER && CORE_DB_PASSWORD) &&
+  Boolean(MAIL_HOST) &&
+  PLATFORM_REF === 'HEAD';
+
+let corePool = null;
+let coreSchema = null;
+
+function coreDatabase() {
+  if (!TESTER_ON) return null;
+  if (!corePool) {
+    // Loaded only where a database is configured: the unit tests import this
+    // module without the pg dependency installed.
+    const { Pool } = require('pg');
+    corePool = new Pool({
+      host: CORE_DB_HOST,
+      port: CORE_DB_PORT,
+      database: CORE_DB_NAME,
+      user: CORE_DB_USER,
+      password: CORE_DB_PASSWORD,
+      max: 2,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 5_000,
+      query_timeout: 5_000,
+    });
+    corePool.on('error', (error) => console.error('[tester] database pool error:', error.message));
+  }
+  return corePool;
+}
+
+function ensureTesterSchema() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!coreSchema) {
+    coreSchema = ensureSchema(pool).catch((error) => {
+      coreSchema = null;
+      throw error;
+    });
+  }
+  return coreSchema;
+}
+
+const sendMail = createMailer({
+  host: MAIL_HOST,
+  port: MAIL_PORT,
+  from: MAIL_FROM,
+});
 
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
@@ -1025,6 +1087,57 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── a visitor signs up as a tester ─────────────────────────────────────────
+  // One address, kept once with its creation date, answered with a Kosmos
+  // email. A repeat is not a failure and sends no second message.
+  if (frontDoor && url.pathname === '/tester-signups/availability' && req.method === 'GET') {
+    if (!TESTER_ON) {
+      sendNotFound(res, platformOwner());
+      return;
+    }
+    sendJSON(res, 200, { available: true });
+    return;
+  }
+  if (frontDoor && url.pathname === '/tester-signups' && req.method === 'POST') {
+    if (!TESTER_ON) {
+      sendNotFound(res, platformOwner());
+      return;
+    }
+    if (throttled(res, TESTER_LIMIT, req, 'too many sign-ups from here')) return;
+    let form;
+    try {
+      form = await readForm(req);
+    } catch (error) {
+      console.error('[tester] the form could not be read:', error.message);
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('the form was not read');
+      }
+      return;
+    }
+    const fields = form ? Object.fromEntries(form) : null;
+    const checked = validateTesterEmail(fields && fields.email);
+    if (checked.error) {
+      redirect(res, '/?tester=invalid#tester', 303);
+      return;
+    }
+    try {
+      await ensureTesterSchema();
+      await recordTesterSignup(
+        coreDatabase(),
+        async (message) => sendMail(checked.email, message),
+        checked.email,
+        { siteUrl: origin },
+      );
+    } catch (error) {
+      console.error('[tester] the sign-up could not be recorded:', error.message);
+      redirect(res, '/?tester=unavailable#tester', 303);
+      return;
+    }
+    redirect(res, '/?tester=joined#tester', 303);
+    return;
+  }
+
   // ── the CMS signs in ──────────────────────────────────────────────────────
   // The CMS signs in at the identity provider itself, not through the forge.
   // That is what makes signing out complete: we hold an ID token, so Keycloak
@@ -1795,6 +1908,9 @@ server.keepAliveTimeout = 5_000;
 
 // The unit tests import the readers; only the container starts the listener.
 if (require.main === module) {
+  ensureTesterSchema().catch((error) =>
+    console.error('[tester] the schema could not be created:', error.message),
+  );
   server.listen(PORT, () => {
     const hosts = [
       ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),

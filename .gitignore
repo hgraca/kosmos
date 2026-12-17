@@ -28,6 +28,7 @@ mcp.json
 # <<< DEVBOT - module memory
 
 # Site build artefacts — every site builds inside its own repository
+src/apps/sites/node_modules
 src/apps/sites/*/node_modules
 src/apps/sites/*/dist
 src/apps/sites/*/.astro

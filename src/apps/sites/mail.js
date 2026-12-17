@@ -1,0 +1,134 @@
+// The smallest SMTP client the portal needs: one multipart message, plain TCP,
+// no authentication — the transport is smtp4dev in local and nothing else.
+const crypto = require('node:crypto');
+const net = require('node:net');
+
+const TIMEOUT_MS = 10_000;
+
+function addressOf(from) {
+  const match = /<([^>]+)>/.exec(from);
+  return match ? match[1] : from;
+}
+
+function base64Lines(value) {
+  return Buffer.from(value, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n');
+}
+
+function buildMessage({ from, to, subject, text, html }) {
+  const boundary = `kosmos-${crypto.randomBytes(12).toString('hex')}`;
+  const id = crypto.randomBytes(12).toString('hex');
+  const senderDomain = addressOf(from).split('@').pop() || 'kosmos.local';
+  return [
+    `From: ${from}`,
+    `To: ${to}`,
+    `Subject: ${subject}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${id}@${senderDomain}>`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lines(text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    base64Lines(html),
+    `--${boundary}--`,
+    '',
+  ].join('\r\n');
+}
+
+function dotStuff(message) {
+  return message
+    .split('\r\n')
+    .map((line) => (line.startsWith('.') ? `.${line}` : line))
+    .join('\r\n');
+}
+
+function deliver({
+  host,
+  port = 1025,
+  from,
+  to,
+  subject,
+  text,
+  html,
+  timeoutMs = TIMEOUT_MS,
+}) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host, port });
+    const steps = [
+      { expect: [220], send: 'EHLO kosmos.local' },
+      { expect: [250], send: `MAIL FROM:<${addressOf(from)}>` },
+      { expect: [250], send: `RCPT TO:<${to}>` },
+      { expect: [250, 251], send: 'DATA' },
+      { expect: [354], send: `${dotStuff(buildMessage({ from, to, subject, text, html }))}.` },
+      { expect: [250], send: 'QUIT' },
+      { expect: [221] },
+    ];
+
+    let index = 0;
+    let buffer = '';
+    let lines = [];
+    let settled = false;
+
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      if (error) reject(error);
+      else resolve();
+    };
+
+    socket.setTimeout(timeoutMs, () => finish(new Error('SMTP timed out')));
+    socket.on('error', finish);
+    socket.on('close', () => finish(new Error('SMTP connection closed')));
+
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let newline;
+      while ((newline = buffer.indexOf('\r\n')) !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 2);
+        lines.push(line);
+        if (!/^\d{3} /.test(line)) continue;
+
+        const code = Number(line.slice(0, 3));
+        const reply = lines.join('\n');
+        lines = [];
+        const step = steps[index];
+        if (!step) {
+          finish(new Error(`SMTP: unexpected reply ${reply}`));
+          return;
+        }
+        if (!step.expect.includes(code)) {
+          finish(new Error(`SMTP: expected ${step.expect.join('/')} but got ${reply}`));
+          return;
+        }
+        index += 1;
+        if (step.send === undefined) {
+          finish();
+          return;
+        }
+        socket.write(`${step.send}\r\n`);
+      }
+    });
+  });
+}
+
+function createMailer({ host, port = 1025, from, timeoutMs } = {}) {
+  return async function send(to, message) {
+    if (!host) {
+      console.warn('[mail] no SMTP host configured; message not sent');
+      return false;
+    }
+    await deliver({ host, port, from, to, ...message, timeoutMs });
+    return true;
+  };
+}
+
+module.exports = { buildMessage, deliver, createMailer };

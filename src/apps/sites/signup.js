@@ -31,12 +31,20 @@ const RESERVED_HOSTS = new Set([
   'kosmos-admin',
 ]);
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL =
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 // The realm carries the same floor (realm-attributes.sh); the two must agree.
 const PASSWORD_MIN = 12;
 const PASSWORD_MAX = 200;
 const NAME_MAX = 80;
 const SUFFIX_LIMIT = 50;
+
+// One rule for every address that becomes a login, a header or an SMTP
+// envelope: ASCII only, no angle brackets or control characters in the path.
+function isEmail(value) {
+  const address = String(value || '');
+  return address.length <= 254 && EMAIL.test(address);
+}
 
 // The seed's rule for a hostname, so a group and an address meet on one string.
 function slug(value) {
@@ -120,7 +128,7 @@ function suggestEmail(name, domain, held) {
 // issues is the login, and mailing it would be mailing ourselves.
 function recoveryProblem(recovery, domain) {
   const address = String(recovery || '').trim().toLowerCase();
-  if (!EMAIL.test(address) || address.length > 254) return 'recovery';
+  if (!isEmail(address)) return 'recovery';
   if (address.endsWith(`@${domain}`)) return 'recovery';
   return '';
 }
@@ -143,7 +151,7 @@ function validateSignup(input, domain, taken = new Set()) {
   const password = String(input.password || '');
 
   if (!name || name.length > NAME_MAX) return { error: 'name' };
-  if (!EMAIL.test(email) || email.length > 254) return { error: 'email' };
+  if (!isEmail(email)) return { error: 'email' };
 
   if (recoveryProblem(recovery, domain)) return { error: 'recovery' };
 
@@ -300,6 +308,7 @@ function queueSignup(dir, key, values) {
 }
 
 module.exports = {
+  isEmail,
   validateSignup,
   recoveryProblem,
   suggestEmail,
