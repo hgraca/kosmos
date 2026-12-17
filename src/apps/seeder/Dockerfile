@@ -3,6 +3,7 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache bash ca-certificates curl git jq openssl procps \
+      zip unzip aws-cli \
  && curl -fsSLo /usr/local/bin/kubectl \
       https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl \
  && chmod +x /usr/local/bin/kubectl
@@ -16,6 +17,7 @@ COPY src/scripts/seed-platform.sh /app/seed-platform.sh
 COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 COPY src/scripts/template-secrets.sh /app/template-secrets.sh
 COPY src/scripts/app-applies.sh /app/src/scripts/app-applies.sh
+COPY src/scripts/export-accounts.sh /app/src/scripts/export-accounts.sh
 # The shared rule reads ENVIRONMENTS/DISABLED from the module directory; without
 # the marker every environment would believe the dev mail server runs.
 COPY src/apps/smtp4dev /app/src/apps/smtp4dev

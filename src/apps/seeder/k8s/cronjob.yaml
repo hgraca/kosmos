@@ -66,6 +66,12 @@ spec:
                       name: signup-key
                       key: key
                       optional: true
+                # The portal queues data export requests on the same volume; this
+                # job builds and expires the archives.
+                - name: EXPORT_DIR
+                  value: /data/export
+                - name: EXPORT_MAX_BYTES
+                  value: "1073741824"
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -92,7 +98,8 @@ spec:
               configMap:
                 name: mkcert-ca
             - name: tmp
-              emptyDir: {}
+              emptyDir:
+                sizeLimit: 3Gi
             - name: sites-data
               persistentVolumeClaim:
                 claimName: sites-data-pvc

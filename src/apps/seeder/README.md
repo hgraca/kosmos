@@ -22,6 +22,35 @@ then changed, so the same run provisions everything the account owns.
 The portal cannot do this itself: it holds no credential that can administer the
 realm, deliberately, because it is the pod that builds and serves tenant code.
 
+## Account data exports
+
+A member can ask the account page for a copy of their data. The portal writes a
+request to `/data/export/requests/<slug>.json` on the volume both pods mount;
+this CronJob takes a `queued` request, marks it `preparing`, builds
+`/data/export/archives/<slug>.zip` and marks it `ready`. The archive contains
+`manifest.json`, `account.json` (the Keycloak login, recovery address, groups and
+required actions — no credentials), `website.bundle` (the member's
+`<user>/site` repository), `nextcloud/` (`occ user:export` from `user_migration`),
+`mail/` (the Mail account read over IMAP and saved as raw `.eml` files) and
+`storage/` (every Garage bucket in the `user-<slug>` namespace, copied with a
+temporary read-only key that expires after an hour and is deleted on the success
+path). The portal streams the archive once and removes it; an archive left for
+24 hours; a build stuck in `preparing` for two minutes is reported failed so
+the member can retry. A failure leaves no partial archive and records the reason
+so the page can offer a retry. Staging happens in the seeder pod's size-limited `/tmp` emptyDir, and the
+Nextcloud pod's export temp is its own size-limited `/tmp` emptyDir; the staged
+and final archive sizes are bounded by `EXPORT_MAX_BYTES` (1 GiB by default), so
+a large bucket cannot fill the shared volume. In local the smtp4dev inbox is one
+shared catch-all, so the exporter filters those messages by the member's
+address; a real IMAP server isolates each mailbox and is exported whole.
+
+Why here and not in the portal: the seeder already holds the credentials and
+`kubectl exec` access to every service, while the portal deliberately holds none
+and is the pod that serves tenant code. The mail export is IMAP, using the
+server configured in the member's Nextcloud Mail account (`smtp4dev:1143` in
+local, a real mail server elsewhere), so no code path depends on smtp4dev's own
+API or database.
+
 ## How it runs
 
 | Piece       | File                     | What it does                                                                                    |
@@ -33,8 +62,10 @@ realm, deliberately, because it is the pod that builds and serves tenant code.
 
 The seed is safe to re-run: it changes nothing when the realm and the cluster
 already agree, and it restarts `sites` only when the accounts it serves have
-changed. `make seed` on the workstation and this CronJob are the same script and
-may run at the same time — `concurrencyPolicy` only serialises the CronJob.
+changed. `make seed` on the workstation and this CronJob are the same script,
+and the `platform-lock` Lease serialises them: a workstation run waits for it and
+the CronJob skips a pass it cannot take, so export cleanup, temporary keys and
+archive staging are never shared by concurrent runs.
 
 ## Why the cluster is trusted with this
 
