@@ -278,6 +278,20 @@ function sessionFor(req) {
   return { value, session: session || null };
 }
 
+// Dev-only apps exist per instance: the session
+// answer says whether this one has them.
+function sessionAnswer(session, env) {
+  if (!session) return { signedIn: false };
+  const slug = slugFor(session.login);
+  return {
+    signedIn: true,
+    user: session.login,
+    email: session.email || '',
+    slug: SITE_HOST_OK(slug) ? slug : '',
+    dev: env === 'local',
+  };
+}
+
 function sendJSON(res, status, body, headers = {}) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
   res.end(JSON.stringify(body));
@@ -1369,17 +1383,7 @@ const server = http.createServer(async (req, res) => {
     // `sessionFor` already answers null for one past its token's life, so the
     // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    if (!session) {
-      sendJSON(res, 200, { signedIn: false });
-      return;
-    }
-    const slug = slugFor(session.login);
-    sendJSON(res, 200, {
-      signedIn: true,
-      user: session.login,
-      email: session.email || '',
-      slug: SITE_HOST_OK(slug) ? slug : '',
-    });
+    sendJSON(res, 200, sessionAnswer(session, process.env.KOSMOS_ENV));
     return;
   }
 
@@ -1807,4 +1811,5 @@ module.exports = {
   isAdminApiRoute,
   ADMIN_API_ROUTES,
   sameSecret,
+  sessionAnswer,
 };

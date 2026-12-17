@@ -51,7 +51,7 @@ browser never holds one. The routes serve the platform's hosts only (`frontDoor`
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                              |
 | `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie |
-| `GET /login/session`  | `{signedIn, user, email, slug}` for the header (its site tile uses `slug`), `/account` and `/storage`                                                                                                                                        |
+| `GET /login/session`  | `{signedIn, user, email, slug, dev}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`), `/account` and `/storage`                                                                               |
 | `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                               |
 
 The session is **identity only**: what it may edit is decided per host, by
@@ -220,8 +220,9 @@ flow token to `/account/second-factor/cancel` to release its hold. If the popup 
 blocked, the same flow navigates in the page and returns to
 `/account?second-factor=…`, where the page shows the outcome.
 
-The page asks `GET /login/session` for `{signedIn, user, email, slug}` and renders
-nothing until the answer arrives; the header uses `slug` as the site editor's host.
+The page asks `GET /login/session` for `{signedIn, user, email, slug, dev}` and
+renders nothing until the answer arrives; the header uses `slug` as the site
+editor's host and reveals the dev-only apps when `dev` is true (local alone).
 `user` is the realm **username**,
 which is the address Kosmos issued; `email` is the person's own recovery address —
 two different attributes, shown as two rows, and the page never derives one from

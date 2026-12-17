@@ -300,6 +300,14 @@ if ! grep -Fq 'name: KOSMOS_ENV' src/apps/sites/k8s/sites.yaml ||
   fail "the sites Deployment must learn its environment"
 fi
 
+echo "      - checking the session answers the environment"
+if ! grep -Fq 'dev: env === ' "$SERVER"; then
+  fail "the session answer must carry the environment's dev flag"
+fi
+if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV)' "$SERVER"; then
+  fail "the session route must read the instance's environment"
+fi
+
 echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then
   fail "the session cookie's domain must be derived from the request host"
