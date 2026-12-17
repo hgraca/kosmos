@@ -67,6 +67,9 @@ grep -q "value: ${SLUG}.kosmos.local,www.${SLUG}.kosmos.local$" "$work/sites.yam
 echo "      - checking the server knows which instance it is"
 grep -A1 'name: PLATFORM_REF' "$work/sites.yaml" | grep -q "value: ${NS}$" ||
     fail "the sites Deployment must carry the ref, or the preview reads as shared"
+KOSMOS_ENV=local envsubst '$KOSMOS_ENV' <"$work/sites.yaml" |
+    grep -A1 'name: KOSMOS_ENV' | grep -q 'value: local$' ||
+    fail "the sites Deployment must learn its environment, or the menu hides dev apps"
 grep -A1 'name: PLATFORM_REF' "$work/sync.yaml" | grep -q "value: ${NS}$" ||
     fail "the sync must follow the same ref the server serves"
 
@@ -84,6 +87,9 @@ KOSMOS_ISSUER=https://auth.kosmos.local/realms/kosmos envsubst '$KOSMOS_ISSUER' 
 # apps, which a branch never renders.
 if ! grep -Fq '$KOSMOS_ISSUER' src/scripts/qa-branch.sh; then
     fail "the branch apply must pass KOSMOS_ISSUER to envsubst"
+fi
+if ! grep -Fq '$KOSMOS_ENV' src/scripts/qa-branch.sh; then
+    fail "the branch apply must pass KOSMOS_ENV to envsubst"
 fi
 
 echo "      - checking a slug is a DNS label or nothing"
