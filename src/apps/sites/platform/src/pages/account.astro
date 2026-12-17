@@ -118,6 +118,17 @@ import { PasswordField } from '@design-system/components/molecules/PasswordField
           </dd>
           <dd class="mt-2"><Notice tone="info" data-second-factor-note hidden></Notice></dd>
         </div>
+        <div class="border-t border-border pt-3" data-export-section hidden>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Download your data</dt>
+          <dd class="mt-2 flex flex-wrap items-center gap-2">
+            <p class="text-sm text-foreground-muted">Your account data, website, drive, mailbox and storage as one compressed archive.</p>
+            <Button type="button" variant="small" data-export-button>Download your data</Button>
+          </dd>
+          <dd class="mt-2"><Notice tone="info" data-export-note hidden></Notice></dd>
+          <dd class="mt-2" data-export-ready hidden>
+            <Button href="/account/export/download" variant="small" data-export-download>Download archive</Button>
+          </dd>
+        </div>
       </Card>
 
     </div>
@@ -135,6 +146,98 @@ import { PasswordField } from '@design-system/components/molecules/PasswordField
 
     const anonymous = q('[data-anonymous]') as HTMLElement | null;
     const panel = q('[data-account-panel]') as HTMLElement | null;
+
+    type ExportState = { status?: string; error?: string; filename?: string; token?: string };
+    const exportSection = q('[data-export-section]') as HTMLElement | null;
+    const exportNote = q('[data-export-note]') as HTMLElement | null;
+    const exportReady = q('[data-export-ready]') as HTMLElement | null;
+    const exportButton = q('[data-export-button]') as HTMLButtonElement | null;
+    const exportDownload = q('[data-export-download]') as HTMLAnchorElement | null;
+
+    const sayExport = (message: string | null) => {
+      if (!exportNote) return;
+      exportNote.textContent = message || '';
+      exportNote.hidden = !message;
+    };
+    const showExportReady = (visible: boolean) => {
+      if (exportReady) exportReady.hidden = !visible;
+    };
+    const showExportSection = (visible: boolean) => {
+      if (exportSection) exportSection.hidden = !visible;
+    };
+
+    let exportPoll: number | null = null;
+    let exportBusy = false;
+    let downloading = false;
+    let exportGeneration = 0;
+    let exportSignedIn = false;
+    let exportToken = '';
+    const stopExportPoll = () => {
+      if (exportPoll === null) return;
+      window.clearInterval(exportPoll);
+      exportPoll = null;
+    };
+    const clearExport = () => {
+      stopExportPoll();
+      downloading = false;
+      exportToken = '';
+      exportDownload?.setAttribute('href', '/account/export/download');
+      showExportReady(false);
+      sayExport(null);
+    };
+    const startExportPoll = () => {
+      if (exportPoll === null) exportPoll = window.setInterval(() => void refreshExport(), 2000);
+    };
+
+    const applyExport = (state: ExportState) => {
+      if (state.status === 'preparing') {
+        showExportReady(false);
+        sayExport('Preparing your archive. This can take a minute.');
+        return;
+      }
+      if (state.status === 'ready') {
+        if (state.token) {
+          exportToken = state.token;
+          exportDownload?.setAttribute(
+            'href',
+            `/account/export/download?token=${encodeURIComponent(exportToken)}`,
+          );
+        }
+        const readyLink = Boolean(exportToken);
+        showExportReady(!downloading && readyLink);
+        sayExport(downloading ? 'Your download is starting.' : 'Your archive is ready.');
+        return;
+      }
+      if (state.status === 'failed') {
+        stopExportPoll();
+        downloading = false;
+        showExportReady(false);
+        sayExport(state.error || 'Your archive could not be prepared. Try again.');
+        return;
+      }
+      clearExport();
+    };
+
+    const refreshExport = async () => {
+      if (!exportSignedIn) return;
+      const generation = exportGeneration;
+      try {
+        const response = await fetch('/account/export', { headers: { accept: 'application/json' } });
+        if (generation !== exportGeneration) return;
+        if (!response.ok) {
+          clearExport();
+          return;
+        }
+        const state = (await response.json()) as ExportState;
+        if (generation !== exportGeneration) return;
+        applyExport(state);
+        if (state.status === 'preparing') startExportPoll();
+        else stopExportPoll();
+      } catch {
+        if (generation !== exportGeneration) return;
+        clearExport();
+      }
+    };
 
     // Two addresses, two attributes: the realm's username is the address Kosmos
     // issued and the login; `email` is the person's own, where a reset mail goes.
@@ -155,17 +258,25 @@ import { PasswordField } from '@design-system/components/molecules/PasswordField
       panel.hidden = Boolean(message);
     };
 
-    const show = (session: { user?: string; email?: string } | null) => {
+    const show = (session: { user?: string; email?: string; export?: boolean } | null) => {
       // The address is what the person signed in with and what the realm holds as
       // their email; the login is the account's own name, which is not an
       // address when the realm named the account after its local part.
+      exportGeneration += 1;
       const login = (session && session.user) || '';
+      exportSignedIn = Boolean(login);
       if (!login) {
+        clearExport();
+        showExportSection(false);
         offer('Sign in to see your account.');
         return;
       }
+      const exportOn = session !== null && session.export === true;
+      showExportSection(exportOn);
+      if (!exportOn) clearExport();
       fill(login, (session && session.email) || '');
       offer(null);
+      if (exportOn) void refreshExport();
     };
 
     // Signing in or out repaints the page through the shared session watcher.
@@ -256,6 +367,47 @@ import { PasswordField } from '@design-system/components/molecules/PasswordField
         changing = false;
         if (passwordSubmit) passwordSubmit.disabled = false;
       }
+    });
+
+    exportButton?.addEventListener('click', async () => {
+      if (exportBusy) return;
+      const generation = exportGeneration;
+      exportBusy = true;
+      exportButton.disabled = true;
+      downloading = false;
+      try {
+        const response = await fetch('/account/export', {
+          method: 'POST',
+          headers: { accept: 'application/json' },
+        });
+        const body = (await response.json().catch(() => ({}))) as ExportState;
+        if (generation !== exportGeneration) return;
+        if (!response.ok) {
+          sayExport(body.error || 'Your archive could not be started. Try again.');
+          return;
+        }
+        applyExport(body);
+        if (body.status === 'preparing') startExportPoll();
+        else stopExportPoll();
+      } catch {
+        if (generation === exportGeneration)
+          sayExport('Your account could not be reached just now. Try again.');
+      } finally {
+        exportBusy = false;
+        exportButton.disabled = false;
+      }
+    });
+
+    exportDownload?.addEventListener('click', () => {
+      downloading = true;
+      showExportReady(false);
+      sayExport('Your download has started.');
+      startExportPoll();
+      window.setTimeout(() => {
+        if (!downloading) return;
+        downloading = false;
+        void refreshExport();
+      }, 60000);
     });
 
     const secondNote = q('[data-second-factor-note]') as HTMLElement | null;

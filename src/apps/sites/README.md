@@ -224,6 +224,17 @@ where smtp4dev runs.
 | `GET /account`        | the account's own details: both addresses and the second factor                         |
 | `POST /account/email` | sets the recovery address, through the session service; never the address Kosmos issued |
 
+**Download your data.** The bottom of the account page queues an export for the
+signed-in member: `POST /account/export` writes a request onto the shared volume
+under the member's own slug and `GET /account/export` reports `none`, `preparing`,
+`ready` or `failed`. The seeder CronJob builds the archive; `GET
+/account/export/download` streams it once to its owner and then removes it, and
+any archive left untouched expires after 24 hours. The seeder holds the
+privileged credentials and builds the archive; the portal uses none of its own
+scoped tokens for the export and only streams the finished archive to its owner.
+The routes and the control are off on a branch preview (`PLATFORM_REF`), where
+no seeder drains the volume.
+
 `/account` is a static page of the platform site, so whoever owns the session is
 who the page describes. The one attribute it may write is the person's own
 address: the page posts here, this server asks [the session service](#signing-out)

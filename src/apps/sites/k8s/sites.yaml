@@ -158,6 +158,9 @@ spec:
                   name: signup-key
                   key: key
                   optional: true
+            # The export request is written here for the seeder to drain.
+            - name: EXPORT_DIR
+              value: /data/export
             # The exchange calls the forge over https, which is signed by the
             # platform CA. Node reads this variable, not SSL_CERT_FILE.
             - name: NODE_EXTRA_CA_CERTS

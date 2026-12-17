@@ -31,3 +31,8 @@ test('a signed-in answer still carries the site slug', () => {
   assert.equal(answer.user, 'aaaa.dddd@kosmos.local');
   assert.equal(answer.slug, 'aaaa-dddd');
 });
+
+test('the export is offered only where the seeder serves it', () => {
+  assert.equal(sessionAnswer(member, 'local', true).export, true);
+  assert.equal(sessionAnswer(member, 'local', false).export, false);
+});
