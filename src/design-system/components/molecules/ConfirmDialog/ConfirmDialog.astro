@@ -1,0 +1,89 @@
+---
+// One modal confirmation: a heading, what is at stake, and — for a destructive
+// action — a phrase the member must type before the confirm button enables.
+import { Button } from '../../atoms/Button';
+import { TextField } from '../../atoms/TextField';
+
+interface Props {
+  id: string;
+  title: string;
+  phrase?: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  [key: string]: unknown;
+}
+
+const {
+  id,
+  title,
+  phrase = '',
+  confirmLabel,
+  cancelLabel = 'Cancel',
+  ...rest
+} = Astro.props;
+const titleId = `${id}-title`;
+const classes =
+  'm-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-auto rounded-lg bg-surface-raised p-0 text-foreground shadow-raised backdrop:bg-background/80';
+---
+
+<dialog
+  id={id}
+  data-confirm-dialog
+  data-phrase={phrase || undefined}
+  aria-labelledby={titleId}
+  class={classes}
+  {...rest}
+>
+  <form data-confirm-form method="dialog" class="grid gap-4 p-5">
+    <div>
+      <h2 id={titleId} class="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+      <div class="mt-2 text-sm text-foreground-muted"><slot /></div>
+    </div>
+    {phrase && (
+      <TextField
+        id={`${id}-phrase`}
+        name="phrase"
+        label={`Type “${phrase}” to confirm`}
+        autocomplete="off"
+        autofocus
+        required
+        data-confirm-phrase
+      />
+    )}
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <Button type="button" variant="small" data-confirm-cancel>{cancelLabel}</Button>
+      <Button type="submit" variant="danger" data-confirm-submit disabled={Boolean(phrase)}>
+        {confirmLabel}
+      </Button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  const dialogs = document.querySelectorAll<HTMLDialogElement>('[data-confirm-dialog]');
+  for (const dialog of dialogs) {
+    const form = dialog.querySelector<HTMLFormElement>('[data-confirm-form]');
+    const input = dialog.querySelector<HTMLInputElement>('[data-confirm-phrase]');
+    const submit = dialog.querySelector<HTMLButtonElement>('[data-confirm-submit]');
+    const cancel = dialog.querySelector<HTMLButtonElement>('[data-confirm-cancel]');
+    const phrase = dialog.dataset.phrase || '';
+    const check = () => {
+      if (!submit) return;
+      submit.disabled = Boolean(phrase) && (input?.value.trim() ?? '') !== phrase;
+    };
+    input?.addEventListener('input', check);
+    cancel?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      form?.reset();
+      check();
+    });
+    form?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (phrase && (input?.value.trim() ?? '') !== phrase) return;
+      dialog.dispatchEvent(
+        new CustomEvent('confirm-dialog', { bubbles: true, detail: { id: dialog.id } }),
+      );
+    });
+    check();
+  }
+</script>

@@ -4,7 +4,7 @@
 interface Props {
   href?: string;
   type?: 'button' | 'submit' | 'reset';
-  variant?: 'primary' | 'secondary' | 'small' | 'quiet';
+  variant?: 'primary' | 'secondary' | 'small' | 'quiet' | 'danger';
   [key: string]: unknown;
 }
 
@@ -18,6 +18,8 @@ const classes = {
   small:
     'inline-flex items-center rounded-md bg-surface-raised px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border transition-colors hover:ring-border-strong',
   quiet: 'text-sm text-foreground-muted transition-colors hover:text-foreground',
+  danger:
+    'inline-flex items-center rounded-md bg-danger px-4 py-2 text-sm font-medium text-danger-foreground transition-opacity hover:opacity-90 disabled:opacity-50',
 }[variant];
 ---
 
