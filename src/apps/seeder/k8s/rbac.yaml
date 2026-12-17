@@ -23,13 +23,13 @@ rules:
   # list without `watch` leaves the seed blocked on its first command.
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list", "watch", "delete"]
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "list", "create", "update", "patch"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list"]
@@ -50,6 +50,11 @@ rules:
   - apiGroups: ["apps"]
     resources: ["statefulsets"]
     verbs: ["get", "list", "watch"]
+  # Site builds are Jobs labelled by owner; account removal drains them before
+  # deleting that owner's site data.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "delete"]
   # One host rule per account, generated from the realm.
   - apiGroups: ["networking.k8s.io"]
     resources: ["ingresses"]

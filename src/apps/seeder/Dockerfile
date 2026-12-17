@@ -2,8 +2,8 @@
 # becomes a forge account, a site and a bucket without a workstation.
 FROM alpine:3.20
 
-RUN apk add --no-cache bash ca-certificates curl git jq openssl procps \
-      zip unzip aws-cli \
+RUN apk add --no-cache aws-cli bash ca-certificates curl git jq openssl procps \
+      zip unzip \
  && curl -fsSLo /usr/local/bin/kubectl \
       https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl \
  && chmod +x /usr/local/bin/kubectl

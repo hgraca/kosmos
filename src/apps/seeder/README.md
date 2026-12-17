@@ -51,6 +51,52 @@ server configured in the member's Nextcloud Mail account (`smtp4dev:1143` in
 local, a real mail server elsewhere), so no code path depends on smtp4dev's own
 API or database.
 
+## Account removal
+
+The portal writes a removal request (`/data/deletions/<slug>.json`) after a
+member types `delete my account` on `/account`; it carries a `dueAt` 24 hours
+out. On the first run after that time this CronJob removes the account and all
+its data, idempotently and in this order: the Nextcloud account and its external
+mount (comments tables first, then `occ user:delete`), the Forgejo account
+(`--purge`, including repositories and organisations), every Garage bucket in
+the `user-<slug>` namespace (emptied with `aws-cli`, then deleted together with
+its keys and `garage-s3-<slug>` Secret), the site data and git cache, the
+sign-up reservation, and finally the Keycloak user. The pass stops at the first
+step that fails, leaving the request pending for the next run; no later
+destructive step runs until it succeeds, and the realm user is removed last.
+
+Garage cleanup proves ownership before touching anything: the default bucket
+needs the seeded key's grant, other namespace buckets need the unique ownership
+marker's grant, and only keys that are unique by id and confined to those owned
+buckets are deleted. An unproven namespace bucket leaves the removal incomplete
+without deleting anything, preserving the ownership evidence for manual
+resolution; credential keys are removed before their bucket so a failed bucket
+delete cannot orphan them. Sign-in is disabled at the identity provider first, while the identity stays
+disabled for retries, so the member cannot sign back in and re-provision the
+Nextcloud account after it is deleted; Nextcloud absence is verified again
+before the realm user is removed. A single-user Nextcloud mount is deleted
+rather than made global, and a shared mount only loses the departing user's
+applicability; a missing Nextcloud deployment keeps the request pending because
+its retained volume may still hold data. Garage cleanup persists verified key ids in `.garage-<slug>.json` across
+retries, revalidates buckets before and after removing evidence, and deletes
+keys only by their proven id rather than by name. Before deleting site data the seeder pauses `sites-sync`, drains the
+owner's build Jobs, removes the owner tree and cache, and verifies they stay
+absent; sync resumes after the user list is updated. `deletions` and
+`signup` are reserved slugs so no account directory shadows a control directory.
+The platform administrator login and every account that owns a cached seeder
+token are refused by both the portal and the seeder (the seeder resolves the
+owners through Forgejo and publishes them in `.token-owner`), because purging
+one would remove the Forgejo admin whose cached tokens the seed reuses and the
+platform organisation it owns.
+
+The request file is then marked `status: "deleted"` rather than removed: the
+seeder checks that tombstone before recreating a user declared in the realm
+template, so a deleted fixture does not return a minute later. `make seed` reads
+the same directory at `<project>/storage/sites/deletions` and cleans the sign-up
+reservation from the sibling `signup` directory. A later removal confirmation
+from a new account with the same address replaces the tombstone; sign-up itself
+does not.
+
 ## How it runs
 
 | Piece       | File                     | What it does                                                                                    |

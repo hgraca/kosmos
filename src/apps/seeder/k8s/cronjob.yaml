@@ -72,6 +72,10 @@ spec:
                   value: /data/export
                 - name: EXPORT_MAX_BYTES
                   value: "1073741824"
+                # The portal writes account removal requests here; this run
+                # carries out the ones whose 24-hour grace period has passed.
+                - name: DELETION_DIR
+                  value: /data/deletions
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
