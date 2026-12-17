@@ -97,7 +97,7 @@ echo "      - checking the senders can reach the mail server"
 # Each sender's own egress policy admits only its dependencies, so a realm or
 # a mailer pointed at this server needs an allowance here: without it the message
 # is silently dropped and the app still promises it was sent.
-for sender in keycloak forgejo nextcloud; do
+for sender in keycloak forgejo nextcloud sites; do
   name="smtp4dev-allow-${sender}-smtp-egress"
   if [ "$sender" = nextcloud ]; then name="smtp4dev-allow-nextcloud-mail-egress"; fi
   if ! grep -Fq "$name" "$POLICY"; then

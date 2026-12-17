@@ -25,6 +25,7 @@ not offer.
 | Keycloak  | realm `smtpServer` → `smtp4dev:1025`, no TLS  | `scripts/realm-attributes.sh`                        |
 | Forgejo   | `[mailer]` → `smtp4dev:1025`, no TLS or auth  | `config/mailer.ini`                                  |
 | Nextcloud | `smtp-host` → `smtp4dev:1025`, no TLS         | chart `mail.smtp` + the Secret                       |
+| Sites     | `MAIL_HOST` → `smtp4dev:1025`, no TLS         | `sites-mail` Secret + `sites.yaml`                   |
 | Mail app  | IMAP `smtp4dev:1143` and SMTP `smtp4dev:1025` | provisioned account from `nextcloud/scripts/seed.sh` |
 
 The senders render the transport only where the apply loop deploys this app —

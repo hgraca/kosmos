@@ -114,6 +114,39 @@ spec:
                   name: decap-oauth
                   key: cookie-secret
                   optional: true
+            # Tester sign-ups live in the shared PostgreSQL's kosmos-core
+            # database; the portal reads the credentials only it holds.
+            - name: CORE_DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sites-core-db
+                  key: host
+            - name: CORE_DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: sites-core-db
+                  key: database
+            - name: CORE_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sites-core-db
+                  key: username
+            - name: CORE_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sites-core-db
+                  key: password
+            # The tester confirmation mail goes through smtp4dev where it runs;
+            # an empty host keeps the sign-up and sends nothing.
+            - name: MAIL_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: host
+            - name: MAIL_PORT
+              value: "1025"
+            - name: MAIL_FROM
+              value: "Kosmos <no-reply@kosmos.local>"
             # Signing up writes a request onto the volume the seeder also mounts;
             # this key seals the password on its way there. No identity-provider
             # credential lives in this pod.
