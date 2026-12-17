@@ -14,7 +14,7 @@ const {
 } = require('../tester');
 const { buildMessage, deliver, createMailer } = require('../mail');
 
-function fakePool({ inserted = 1 } = {}) {
+function fakePool({ inserted = 1, notifiedAt = new Date().toISOString(), markFails = false } = {}) {
   const calls = [];
   return {
     calls,
@@ -23,7 +23,14 @@ function fakePool({ inserted = 1 } = {}) {
       if (sql.startsWith('INSERT')) {
         return { rowCount: inserted, rows: inserted ? [{ email: params[0] }] : [] };
       }
-      return { rowCount: 0, rows: [] };
+      if (sql.startsWith('UPDATE tester_signups SET claimed_at = now()')) {
+        return { rowCount: notifiedAt === null ? 1 : 0, rows: [] };
+      }
+      if (sql.startsWith('UPDATE tester_signups SET notified_at')) {
+        if (markFails) throw new Error('update failed');
+        return { rowCount: 1, rows: [] };
+      }
+      return { rowCount: 1, rows: [] };
     },
   };
 }
@@ -87,6 +94,9 @@ test('an empty or malformed address is refused', () => {
     'a@b',
     'a b@example.com',
     'a>b@example.com',
+    '.person@example.com',
+    'person.@example.com',
+    'per..son@example.com',
     'a@example.com\r\nBcc: x@y.z',
     'tést@example.com',
   ]) {
@@ -102,6 +112,8 @@ test('the schema names the table and keeps a creation date', async () => {
   assert.match(SCHEMA, /CREATE TABLE IF NOT EXISTS tester_signups/);
   assert.match(SCHEMA, /email text PRIMARY KEY/);
   assert.match(SCHEMA, /created_at timestamptz NOT NULL DEFAULT now\(\)/);
+  assert.match(SCHEMA, /notified_at timestamptz/);
+  assert.match(SCHEMA, /claimed_at timestamptz/);
   const pool = fakePool();
   await ensureSchema(pool);
   assert.deepEqual(pool.calls, [[SCHEMA, undefined]]);
@@ -112,8 +124,12 @@ test('a new address is stored once and answered with the mail', async () => {
   const sent = [];
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'joined' });
-  assert.equal(pool.calls[0][0].startsWith('INSERT INTO tester_signups'), true);
+  assert.match(pool.calls[0][0], /^INSERT INTO tester_signups \(email, claimed_at\)/);
   assert.deepEqual(pool.calls[0][1], ['tester@example.com']);
+  assert.match(
+    pool.calls[1][0],
+    /^UPDATE tester_signups SET notified_at = now\(\), claimed_at = NULL WHERE email = \$1$/,
+  );
   assert.equal(sent.length, 1);
   assert.equal(sent[0].subject, testerEmail().subject);
 });
@@ -124,7 +140,38 @@ test('a repeat address sends no second mail', async () => {
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'already' });
   assert.equal(sent.length, 0);
-  assert.equal(pool.calls.length, 1);
+  assert.equal(pool.calls.length, 2);
+});
+
+test('a pending row left by a crash is claimed atomically and retried', async () => {
+  const pool = fakePool({ inserted: 0, notifiedAt: null });
+  const sent = [];
+  const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
+  assert.deepEqual(result, { status: 'joined' });
+  assert.equal(sent.length, 1);
+  assert.match(pool.calls[1][0], /^UPDATE tester_signups SET claimed_at = now\(\)/);
+  assert.match(pool.calls[2][0], /^UPDATE tester_signups SET notified_at/);
+});
+
+test('a second concurrent submission cannot claim the row again', async () => {
+  let claims = 0;
+  const sent = [];
+  const pool = {
+    async query(sql) {
+      if (sql.startsWith('INSERT')) return { rowCount: 0, rows: [] };
+      if (sql.startsWith('UPDATE tester_signups SET claimed_at = now()')) {
+        claims += 1;
+        return { rowCount: claims === 1 ? 1 : 0, rows: [] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+  };
+  const send = async (message) => sent.push(message);
+  const first = await recordTesterSignup(pool, send, 'tester@example.com');
+  const second = await recordTesterSignup(pool, send, 'tester@example.com');
+  assert.deepEqual(first, { status: 'joined' });
+  assert.deepEqual(second, { status: 'already' });
+  assert.equal(sent.length, 1);
 });
 
 test('a failed mail takes the new row back', async () => {
@@ -142,6 +189,35 @@ test('a failed mail takes the new row back', async () => {
   assert.equal(pool.calls.length, 2);
   assert.match(pool.calls[1][0], /^DELETE FROM tester_signups WHERE email = \$1$/);
   assert.deepEqual(pool.calls[1][1], ['tester@example.com']);
+});
+
+test('a mailer that reports no transport takes the new row back', async () => {
+  const pool = fakePool({ inserted: 1 });
+  await assert.rejects(
+    recordTesterSignup(pool, async () => false, 'tester@example.com'),
+    /no mail transport configured/,
+  );
+  assert.match(pool.calls[1][0], /^DELETE FROM tester_signups WHERE email = \$1$/);
+});
+
+test('a failed mail on a pending row releases the claim for a retry', async () => {
+  const pool = fakePool({ inserted: 0, notifiedAt: null });
+  await assert.rejects(
+    recordTesterSignup(pool, async () => {
+      throw new Error('smtp down');
+    }, 'tester@example.com'),
+    /smtp down/,
+  );
+  assert.match(pool.calls.at(-1)[0], /^UPDATE tester_signups SET claimed_at = NULL WHERE email = \$1$/);
+});
+
+test('a failed notified update is surfaced instead of treated as complete', async () => {
+  const pool = fakePool({ inserted: 1, markFails: true });
+  await assert.rejects(
+    recordTesterSignup(pool, async () => true, 'tester@example.com'),
+    /could not mark the sign-up notified/,
+  );
+  assert.equal(pool.calls.some(([sql]) => sql.startsWith('DELETE')), false);
 });
 
 // ── the message ──────────────────────────────────────────────────────────────

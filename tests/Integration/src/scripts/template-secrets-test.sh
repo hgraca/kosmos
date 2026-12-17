@@ -139,6 +139,14 @@ check_app_refuses() {
   check_app_refuses src/apps/euro-office/scripts/set-secrets.sh "euro-office" EURO_OFFICE_POSTGRESQL_PASSWORD
 ) || exit 1
 
+(
+  export KOSMOS_CORE_POSTGRESQL_DATABASE=kosmos-core
+  export KOSMOS_CORE_POSTGRESQL_USERNAME=kosmos_core
+  export KOSMOS_CORE_POSTGRESQL_PASSWORD=CHANGE_ME_KOSMOS_CORE_POSTGRESQL_PASSWORD
+  export KOSMOS_ENV=staging
+  check_app_refuses src/apps/sites/scripts/set-secrets.sh "sites" KOSMOS_CORE_POSTGRESQL_PASSWORD
+) || exit 1
+
 echo "      - checking the bootstrap refuses every consumer's placeholder, not a sample"
 # Every consumer the template declares, so one dropped from the bootstrap's list
 # fails here rather than provisioning a role with a public password.
