@@ -19,6 +19,7 @@ const { listBucket, s3Credentials } = require('../helpers/s3');
 test('a member reaches their own surfaces and is refused the admin ones', async ({ page }) => {
   const member = credentials('user');
   const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
+  const local = (process.env.KOSMOS_ENV || 'local') === 'local';
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);
@@ -34,6 +35,18 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.getByRole('link', { name: 'Git', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+  // Local only: the session reveals the dev inbox.
+  if (local) {
+    await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toHaveAttribute(
+      'href',
+      'https://smtp4dev.kosmos.local/',
+    );
+    await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+  }
   // The site tile opens the member's own editor on their own host.
   await expect(page.getByRole('link', { name: 'Site', exact: true })).toHaveAttribute(
     'href',
@@ -43,8 +56,8 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     'target',
     '_blank',
   );
-  // One tile size in a three-column grid: Account and Storage on the top row
-  // (third slot empty), Site, Cloud and Git in the second row.
+  // One size, three columns: dev inbox on the top
+  // row; Site, Cloud and Git below.
   const tileBox = async (name) => {
     const box = await page.getByRole('link', { name, exact: true }).boundingBox();
     expect(box, name).not.toBeNull();
@@ -57,11 +70,16 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     tileBox('Cloud'),
     tileBox('Git'),
   ]);
-  for (const box of [storageBox, siteBox, cloudBox, gitBox]) {
+  const inboxBox = local ? await tileBox('Dev inbox') : null;
+  for (const box of [storageBox, inboxBox, siteBox, cloudBox, gitBox].filter(Boolean)) {
     expect(Math.round(box.width)).toBe(Math.round(accountBox.width));
     expect(Math.round(box.height)).toBe(Math.round(accountBox.height));
   }
   expect(Math.round(storageBox.y)).toBe(Math.round(accountBox.y));
+  if (inboxBox) {
+    expect(Math.round(inboxBox.y)).toBe(Math.round(accountBox.y));
+    expect(Math.round(inboxBox.x)).toBeGreaterThan(Math.round(storageBox.x));
+  }
   for (const box of [siteBox, cloudBox, gitBox]) {
     expect(Math.round(box.y)).toBe(Math.round(siteBox.y));
     expect(Math.round(box.y)).toBeGreaterThan(Math.round(accountBox.y));
@@ -70,6 +88,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(Math.round(siteBox.x)).toBe(Math.round(accountBox.x));
   expect(Math.round(cloudBox.x)).toBe(Math.round(storageBox.x));
   expect(Math.round(gitBox.x)).toBeGreaterThan(Math.round(cloudBox.x));
+  if (inboxBox) expect(Math.round(gitBox.x)).toBe(Math.round(inboxBox.x));
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(page).toHaveURL(/kosmos\.local\/account$/);
   // The header names the app the person is on inside the menu trigger button.
@@ -246,6 +265,38 @@ test('the site tile hides when the session reports no usable slug', async ({ pag
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
   await expect(page.locator('[data-app="site"]')).toHaveCount(1);
   await expect(page.locator('[data-app="site"]')).toBeHidden();
+});
+
+// Dev-only apps: the tile is in the static build,
+// the session answer decides whether it shows.
+test('the dev inbox tile follows the session dev flag', async ({ page }) => {
+  const member = credentials('user');
+  const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
+  await signInAtPortal(page, member);
+  const answer = (dev) =>
+    page.route('**/login/session', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ signedIn: true, user: member.username, email: '', slug, dev }),
+      }),
+    );
+  await answer(false);
+  await page.goto('https://kosmos.local/account');
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await openAccountMenu(page);
+  await expect(page.locator('[data-app="inbox"]')).toHaveCount(1);
+  await expect(page.locator('[data-app="inbox"]')).toBeHidden();
+  await page.unroute('**/login/session');
+  await answer(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await openAccountMenu(page);
+  await expect(page.locator('[data-app="inbox"]')).toBeVisible();
 });
 
 // The storage the storage page hands out: a bucket the member names, a credential

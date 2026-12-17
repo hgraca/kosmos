@@ -11,13 +11,15 @@ import { ThemePicker } from '../ThemePicker';
 // The apps a signed-in member reaches, in the order the menu shows them: the
 // platform's own pages stay here, the separate applications open in a new tab.
 const apps = [
-  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1 },
-  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1 },
+  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1, dev: false },
+  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1, dev: false },
+  // Dev-only: the session reveals these in local.
+  { label: 'Dev inbox', href: 'https://smtp4dev.kosmos.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true },
   // The site editor lives on the member's own host:
   // the session fills in its href.
-  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2 },
-  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2 },
-  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2 },
+  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2, dev: false },
+  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false },
+  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false },
 ] as const;
 const appTile =
   'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
@@ -104,6 +106,8 @@ const currentApp = apps.find((app) => {
                   <a
                     href={app.href || undefined}
                     data-app={app.app}
+                    data-dev={app.dev ? '' : undefined}
+                    hidden={app.dev}
                     target={app.external ? '_blank' : undefined}
                     rel={app.external ? 'noopener' : undefined}
                     class={`${appTile} ${app.row === 2 ? 'row-start-2' : 'row-start-1'}`}
@@ -149,6 +153,8 @@ const currentApp = apps.find((app) => {
     const menu = auth.querySelector<HTMLElement>('[data-account-menu]');
     const menuToggle = auth.querySelector<HTMLButtonElement>('[data-account-menu-toggle]');
     const siteTile = menu?.querySelector<HTMLAnchorElement>('a[data-app="site"]');
+    // Dev tiles wait for the session to say local.
+    const devTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-dev]') ?? [];
 
     const setMenu = (open: boolean) => {
       if (!menu || !menuToggle) return;
@@ -181,8 +187,10 @@ const currentApp = apps.find((app) => {
     });
 
     let siteSlug = '';
-    const show = (signedIn: boolean, slug = siteSlug) => {
+    let dev = false;
+    const show = (signedIn: boolean, slug = siteSlug, local = dev) => {
       siteSlug = slug;
+      dev = local;
       for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
         control.hidden = signedIn;
       }
@@ -191,6 +199,7 @@ const currentApp = apps.find((app) => {
         siteTile.hidden = !slug;
         if (slug) siteTile.href = `https://${slug}.kosmos.local/admin/`;
       }
+      for (const tile of devTiles) tile.hidden = !(signedIn && local);
       if (!signedIn) setMenu(false);
     };
 
@@ -198,7 +207,7 @@ const currentApp = apps.find((app) => {
       try {
         const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
         const session = await response.json();
-        show(Boolean(session.signedIn), session.slug || '');
+        show(Boolean(session.signedIn), session.slug || '', Boolean(session.dev));
       } catch {
         show(false);
       }

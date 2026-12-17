@@ -181,15 +181,15 @@ for href in "href: '/account'" "href: 'https://git.kosmos.local/'" "href: 'https
     fail "the member menu must link to $href"
   fi
 done
-# The tiles share one size in a three-column grid. Account and Storage fill the
-# first two slots of the top row; Site, Cloud and Git make the second row.
+# The tiles share one size in a three-column grid. Account, Storage and the dev
+# inbox fill the top row; Site, Cloud and Git make the second row.
 if ! grep -Fq 'grid-cols-3' "$HEADER"; then
   fail "the app grid must carry three equal columns"
 fi
 if grep -Fq 'col-span-' "$HEADER"; then
   fail "the app tiles must share one size, without column spans"
 fi
-for tile in "app: 'account'|row: 1" "app: 'storage'|row: 1" \
+for tile in "app: 'account'|row: 1" "app: 'storage'|row: 1" "app: 'inbox'|row: 1" \
   "app: 'site'|row: 2" "app: 'cloud'|row: 2" "app: 'git'|row: 2"; do
   app="${tile%%|*}"
   row="${tile##*|}"
@@ -200,7 +200,8 @@ for tile in "app: 'account'|row: 1" "app: 'storage'|row: 1" \
   esac
 done
 # The external apps open in another tab; the in-portal pages stay here.
-for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/'; do
+for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/' \
+  'https://smtp4dev.kosmos.local/'; do
   entry="$(grep -F "href: '$url'" "$HEADER" || true)"
   case "$entry" in
     *'external: true'*) ;;
@@ -306,6 +307,25 @@ if ! grep -Fq 'dev: env === ' "$SERVER"; then
 fi
 if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV)' "$SERVER"; then
   fail "the session route must read the instance's environment"
+fi
+
+echo "      - checking the dev-only apps follow the session"
+inbox_entry="$(grep -F "href: 'https://smtp4dev.kosmos.local/'" "$HEADER" || true)"
+if [ -z "$inbox_entry" ]; then
+  fail "the member menu must carry the dev inbox tile"
+fi
+case "$inbox_entry" in
+  *'dev: true'*) ;;
+  *) fail "the dev inbox tile must be flagged dev-only" ;;
+esac
+if ! grep -Fq "inbox: [" "$ICON"; then
+  fail "the icon set must draw the dev inbox's icon"
+fi
+if ! grep -Fq 'hidden={app.dev}' <<<"$flat" || ! grep -Fq 'data-dev=' <<<"$flat"; then
+  fail "a dev-only tile must start hidden and be marked for the session"
+fi
+if ! grep -Fq 'devTiles' "$HEADER" || ! grep -Fq 'Boolean(session.dev)' "$HEADER"; then
+  fail "the header must reveal the dev tiles from the session's answer"
 fi
 
 echo "      - checking one sign-in reaches both portal hosts"
