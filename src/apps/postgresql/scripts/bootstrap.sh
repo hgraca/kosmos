@@ -8,7 +8,7 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # One list: the variables a consumer needs, the template refusal and the
 # provisioning all read it, so a new consumer is declared in one place.
-consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE)
+consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE KOSMOS_CORE)
 
 for consumer in "${consumers[@]}"; do
     for suffix in DATABASE USERNAME PASSWORD; do
@@ -48,6 +48,17 @@ sql_identifier() {
     printf '%s' "$1"
 }
 
+# Database names may carry a hyphen (`kosmos-core`); %I quotes them in SQL.
+sql_database() {
+    case "$1" in
+        '' | *[!A-Za-z0-9_-]*)
+            echo "invalid SQL identifier: '$1'" >&2
+            exit 1
+            ;;
+    esac
+    printf '%s' "$1"
+}
+
 # Doubling the quote is the whole escaping rule for a SQL string literal.
 sql_literal() {
     printf "%s" "$1" | sed "s/'/''/g"
@@ -55,7 +66,7 @@ sql_literal() {
 
 provision() {
     local database user password
-    database="$(sql_identifier "$1")"
+    database="$(sql_database "$1")"
     user="$(sql_identifier "$2")"
     password="$(sql_literal "$3")"
 

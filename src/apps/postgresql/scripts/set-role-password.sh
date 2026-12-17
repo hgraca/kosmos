@@ -30,12 +30,23 @@ sql_identifier() {
     printf '%s' "$1"
 }
 
+# Database names may carry a hyphen (`kosmos-core`); they are quoted below.
+sql_database() {
+    case "$1" in
+        '' | *[!A-Za-z0-9_-]*)
+            echo "invalid SQL identifier: '$1'" >&2
+            exit 1
+            ;;
+    esac
+    printf '%s' "$1"
+}
+
 # Doubling the quote is the whole escaping rule for a SQL string literal.
 sql_literal() {
     printf "%s" "$1" | sed "s/'/''/g"
 }
 
-database="$(sql_identifier "$database")"
+database="$(sql_database "$database")"
 user="$(sql_identifier "$user")"
 
 # The guard lives here too, not only in the consumer that calls this: the helper
@@ -62,7 +73,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', '${database}', '${user}')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${database}')\gexec
 -- A database that already existed keeps its old owner, and the new role cannot
 -- create its schema in a database it does not own.
-ALTER DATABASE ${database} OWNER TO ${user};
+ALTER DATABASE "${database}" OWNER TO ${user};
 SQL
 
 echo "Set the password for role ${user}"

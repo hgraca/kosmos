@@ -9,12 +9,13 @@ Image: `postgres:17.12` (PostgreSQL licence)
 One instance, one database and one role per consumer. It is the platform's only
 relational database now that the per-app PostgreSQL and MariaDB are gone.
 
-| Consumer    | Database   | Role       |
-| ----------- | ---------- | ---------- |
-| Keycloak    | keycloak   | keycloak   |
-| Forgejo     | forgejo    | forgejo    |
-| Nextcloud   | nextcloud  | nextcloud  |
-| Euro-Office | eurooffice | eurooffice |
+| Consumer    | Database    | Role        |
+| ----------- | ----------- | ----------- |
+| Keycloak    | keycloak    | keycloak    |
+| Forgejo     | forgejo     | forgejo     |
+| Nextcloud   | nextcloud   | nextcloud   |
+| Euro-Office | eurooffice  | eurooffice  |
+| Kosmos Core | kosmos-core | kosmos_core |
 
 `bootstrap.sh` creates those databases and roles idempotently after the
 StatefulSet is ready. An existing role keeps its password — rotating it is a
@@ -32,11 +33,12 @@ together.
 | `FORGEJO_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Forgejo         |
 | `NEXTCLOUD_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Nextcloud     |
 | `EURO_OFFICE_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Euro-Office |
+| `KOSMOS_CORE_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Kosmos Core |
 
 The superuser password reaches the pod through the `postgresql-credentials`
 secret. Nothing is exposed outside the cluster: the Service is ClusterIP and the
-NetworkPolicy admits only `keycloak`, `forgejo`, `nextcloud` and `euro-office`
-pods on port 5432.
+NetworkPolicy admits only `keycloak`, `forgejo`, `nextcloud`, `euro-office` and
+`sites` pods on port 5432.
 
 ## Storage
 
@@ -45,8 +47,9 @@ A single `manual`-class hostPath volume at
 
 ## The connection is not encrypted, and that is a recorded risk
 
-Keycloak, Forgejo, Nextcloud and Euro-Office all reach this server over plain TCP
-on the cluster's pod network, and Forgejo carries `SSL_MODE = disable` for it.
+Keycloak, Forgejo, Nextcloud, Euro-Office and Kosmos Core (through the `sites`
+pod) all reach this server over plain TCP on the cluster's pod network, and
+Forgejo carries `SSL_MODE = disable` for it.
 The only boundary protecting the traffic is `k8s/network-policy.yaml`, which
 admits port 5432 from those workloads and nothing else.
 
