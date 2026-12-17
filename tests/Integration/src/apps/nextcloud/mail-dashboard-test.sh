@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # script variables are matched literally
 
 set -euo pipefail
 
@@ -35,27 +36,76 @@ echo "      - checking the dashboard default is Upcoming events then Mail"
 grep -Fq 'occ config:app:set dashboard layout --value=calendar,mail' "$SEED" ||
   fail "the dashboard default must be calendar,mail (events left, mail right)"
 
-echo "      - checking the dev inbox backs a member's Mail account"
+echo "      - checking the Kosmos account is provisioned, not editable"
+grep -Fq 'occ config:app:set mail allow_new_mail_accounts --type=boolean --value=true' "$SEED" ||
+  fail "the seed must keep members free to add their own mail accounts"
+grep -Fq '. src/scripts/app-applies.sh' "$SEED" ||
+  fail "the seed must use the shared app-applies rule to know when smtp4dev runs"
+grep -Fq 'smtp4dev_available' "$SEED" ||
+  fail "the Kosmos mail provisioning belongs to the environments with smtp4dev"
+grep -Fq 'mail:provisioning:list --json' "$SEED" ||
+  fail "the seed must read the existing provisioning configuration"
+grep -Fq 'mail:provisioning:create' "$SEED" ||
+  fail "the seed must create the Kosmos mail provisioning configuration"
+grep -Fq 'mail:provisioning:update' "$SEED" ||
+  fail "the seed must converge an existing provisioning configuration"
+grep -Fq -- "--provisioning-domain='*'" "$SEED" ||
+  fail "the provisioning config must match every member"
+grep -Fq -- "--email-template='%USERID%'" "$SEED" ||
+  fail "the provisioned email must be the member's issued Kosmos address"
+grep -Fq -- "--imap-user='%USERID%'" "$SEED" ||
+  fail "the provisioned IMAP login must be the issued Kosmos address"
+grep -Fq -- '--imap-host=smtp4dev' "$SEED" ||
+  fail "the provisioned account must read smtp4dev's IMAP host"
+grep -Fq -- '--imap-port=1143' "$SEED" ||
+  fail "the provisioned account must read smtp4dev's IMAP port"
+grep -Fq -- '--imap-ssl-mode=none' "$SEED" ||
+  fail "the provisioned account must read smtp4dev's IMAP without TLS"
+grep -Fq -- "--smtp-user='%USERID%'" "$SEED" ||
+  fail "the provisioned SMTP login must be the issued Kosmos address"
+grep -Fq -- '--smtp-host=smtp4dev' "$SEED" ||
+  fail "the provisioned account must send through smtp4dev's SMTP host"
+grep -Fq -- '--smtp-port=1025' "$SEED" ||
+  fail "the provisioned account must send through smtp4dev's SMTP port"
+grep -Fq -- '--smtp-ssl-mode=none' "$SEED" ||
+  fail "the provisioned account must send through smtp4dev's SMTP without TLS"
+grep -Fq -- '--master-password' "$SEED" ||
+  fail "the provisioned account needs a master password: OIDC users have no login password"
+grep -Fq -- "--master-user=''" "$SEED" ||
+  fail "the provisioning config must pin the empty master user"
+grep -Fq -- '--no-ldap-aliases' "$SEED" ||
+  fail "the provisioning config must keep LDAP alias provisioning off"
+grep -Fq '.masterPasswordEnabled == true and .masterPassword != null' "$SEED" ||
+  fail "the seed must not treat an empty master password as converged"
+grep -Fq 'multiple wildcard mail provisioning configurations exist; refusing to pick one' "$SEED" ||
+  fail "the seed must refuse an ambiguous wildcard provisioning config"
+
+echo "      - checking the seeder applies provisioning and leaves accounts alone"
 grep -Fq '. src/scripts/app-applies.sh' "$PLATFORM_SEED" ||
   fail "the seeder must use the shared app-applies rule to know when smtp4dev runs"
 grep -Fq 'smtp4dev_available' "$PLATFORM_SEED" ||
-  fail "mail accounts belong to the environments that run smtp4dev"
-grep -Fq 'mail:account:create-imap' "$PLATFORM_SEED" ||
-  fail "the seeder must create the member's Mail account"
-grep -Fq 'smtp4dev 1143 none' "$PLATFORM_SEED" ||
-  fail "the Mail account must read smtp4dev's IMAP port without TLS"
-grep -Fq 'smtp4dev 1025 none' "$PLATFORM_SEED" ||
-  fail "the Mail account must send through smtp4dev's SMTP port without TLS"
-grep -Fq 'already has an account' "$PLATFORM_SEED" ||
-  fail "the seeder must recognise an existing Mail account as converged"
-grep -Fq 'SELECT DISTINCT user_id FROM {$prefix}mail_accounts' "$PLATFORM_SEED" ||
-  fail "the seeder must list existing mail accounts in one query, not per member"
-grep -Fq 'nextcloud_mail_account_users' "$PLATFORM_SEED" ||
-  fail "existing mail accounts must be read once per reconcile"
-grep -Fq 'grep -Fxq "${nc_user}" <<<"${nextcloud_mail_users}"' "$PLATFORM_SEED" ||
-  fail "the seeder must skip members who already have a Mail account"
-grep -Fq 'nc_address="${nc_user}@${KOSMOS_DOMAIN}"' "$PLATFORM_SEED" ||
-  fail "the Mail account must use the issued Kosmos address, not the recovery address"
+  fail "mail provisioning belongs to the environments that run smtp4dev"
+grep -Fq 'mail:provisioning:apply' "$PLATFORM_SEED" ||
+  fail "the seeder must provision every member's Mail account"
+grep -Fq 'nextcloud_apply_mail_passwords' "$PLATFORM_SEED" ||
+  fail "the seeder must store the master password on provisioned accounts"
+grep -Fq 'Provisioning\Manager::class' "$PLATFORM_SEED" ||
+  fail "the seeder must set the password through Mail's provisioning manager"
+grep -Fq 'updatePassword($user, null, $configs)' "$PLATFORM_SEED" ||
+  fail "the seeder must apply the master password without login input"
+grep -Fq 'no usable master password configured' "$PLATFORM_SEED" ||
+  fail "the seeder must refuse to apply passwords with no master password"
+grep -Fq 'multiple wildcard mail provisioning configurations' "$PLATFORM_SEED" ||
+  fail "the seeder must refuse an ambiguous wildcard provisioning config"
+if grep -Fq 'mail:account:delete' "$PLATFORM_SEED"; then
+  fail "the seeder must never delete a Mail account"
+fi
+if grep -Fq 'mail:account:create-imap' "$PLATFORM_SEED"; then
+  fail "the seeder must not create an editable Mail account directly"
+fi
+if grep -Fq 'mail_accounts SET provisioning_id' "$PLATFORM_SEED"; then
+  fail "the seeder must not rewrite an existing Mail account"
+fi
 grep -Fq 'app-applies.sh /app/src/scripts/app-applies.sh' "$SEEDER_DOCKERFILE" ||
   fail "the seeder image must carry the shared app-applies rule"
 

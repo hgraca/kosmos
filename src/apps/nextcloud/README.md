@@ -424,9 +424,22 @@ smtp4dev app's `ENVIRONMENTS` names, and an empty host elsewhere, which is what
 makes the image's `smtp.config.php` write no transport at all. Development never
 delivers mail; a shared instance has no mail server yet (see the roadmap).
 
-Where smtp4dev runs, the seeder (`src/scripts/seed-platform.sh` §14) gives every
-member a Mail account backed by smtp4dev's IMAP (`smtp4dev:1143`, no TLS) and
-SMTP (`smtp4dev:1025`, no TLS). The dev inbox accepts any credentials and serves
+Where smtp4dev runs, `scripts/seed.sh` configures Nextcloud Mail's account
+provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev's
+IMAP (`smtp4dev:1143`, no TLS) and SMTP (`smtp4dev:1025`, no TLS), with the
+issued Kosmos address as the account email and login. It uses the provisioning
+master-password option because `user_oidc` members have no Nextcloud login
+password. A provisioned account hides its server settings and delete action in
+Mail and is recreated on the next Mail request if removed, while
+`allow_new_mail_accounts` stays true so a member can add their own IMAP
+accounts. The seeder (`src/scripts/seed-platform.sh` §14) applies the
+configuration to every member; it never edits or deletes an existing account,
+so member-added accounts are untouched. A local cluster upgraded from the
+earlier direct seeding keeps that account beside the provisioned one; a fresh
+cluster has only the provisioned one. Because an OIDC login stores no password,
+Mail's own middleware never stores one for an account it creates, so the seeder
+also sets the master password on every provisioned account through Mail's
+provisioning manager, letting every account sync and send. The dev inbox serves
 one shared mailbox, which is what a development catch-all is for.
 
 The dashboard's system layout is pinned to `calendar,mail`: Upcoming events on

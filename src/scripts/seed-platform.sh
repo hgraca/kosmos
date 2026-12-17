@@ -1332,39 +1332,35 @@ nextcloud_occ() {
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 
-# Gives a member the Mail app account that reads the development inbox. The
-# issued Kosmos address is the login, never the recovery address. smtp4dev
-# accepts any credentials and serves one mailbox.
-nextcloud_ensure_mail_account() { # <uid> <address>
-    local uid="$1" address="$2" out
-    [ -n "${address}" ] || return 0
-    if out="$(nextcloud_occ mail:account:create-imap "${uid}" "Kosmos" "${address}" \
-        smtp4dev 1143 none "${address}" kosmos \
-        smtp4dev 1025 none "${address}" kosmos 2>&1)"; then
-        echo "    mail    ${uid} -> ${address}"
-        return 0
-    fi
-    case "${out}" in
-        *"already has an account"*) return 0 ;;
-        *)
-            echo "WARN: Nextcloud could not configure mail for ${uid}: ${out}" >&2
-            return 1
-            ;;
-    esac
-}
-
-# One query instead of an occ call per member on every minute's pass. The Mail
-# app's table is read through Nextcloud's own connection, so the prefix follows
-# the instance rather than assuming `oc_`.
-nextcloud_mail_account_users() {
+# OIDC logins store no password; set the master
+# one so provisioned accounts can sync and send.
+nextcloud_apply_mail_passwords() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r '
 require "/var/www/html/lib/base.php";
-$prefix = \OC::$server->get(\OCP\IConfig::class)->getSystemValueString("dbtableprefix", "oc_");
-$db = \OC::$server->get(\OCP\IDBConnection::class);
-foreach ($db->executeQuery("SELECT DISTINCT user_id FROM {$prefix}mail_accounts")->fetchAll() as $row) {
-    echo $row["user_id"], "\n";
-}'
+$manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
+$configs = $manager->getConfigs();
+$wildcards = 0;
+$usable = false;
+foreach ($configs as $config) {
+    if ($config->getProvisioningDomain() === "*") {
+        $wildcards++;
+    }
+    if ($config->getMasterPasswordEnabled() === true && ($config->getMasterPassword() ?? "") !== "") {
+        $usable = true;
+    }
+}
+if ($wildcards > 1) {
+    fwrite(STDERR, "multiple wildcard mail provisioning configurations\n");
+    exit(1);
+}
+if (!$usable) {
+    fwrite(STDERR, "no usable master password configured\n");
+    exit(1);
+}
+\OCP\Server::get(\OCP\IUserManager::class)->callForAllUsers(function (\OCP\IUser $user) use ($manager, $configs) {
+    $manager->updatePassword($user, null, $configs);
+});'
 }
 
 # Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
@@ -1623,12 +1619,6 @@ else
         ! jq -e 'type == "array"' <<<"${NEXTCLOUD_MOUNTS}" >/dev/null 2>&1; then
         echo "WARN: could not read Nextcloud's external mounts; will retry next run" >&2
     else
-        smtp4dev_runs=no
-        nextcloud_mail_users=""
-        if smtp4dev_available; then
-            smtp4dev_runs=yes
-            nextcloud_mail_users="$(nextcloud_mail_account_users 2>/dev/null || true)"
-        fi
         nextcloud_clear_mount_temps
         while IFS=$'\t' read -r nc_user nc_email nc_display; do
             [ -n "${nc_user}" ] || continue
@@ -1685,17 +1675,14 @@ else
                 fi
             fi
             echo "    drive   ${nc_user} -> ${bucket}"
-            nc_address="${nc_user}"
-            case "${nc_user}" in
-                *@*) ;;
-                *) nc_address="${nc_user}@${KOSMOS_DOMAIN}" ;;
-            esac
-            if [ "${smtp4dev_runs}" = yes ] &&
-                ! grep -Fxq "${nc_user}" <<<"${nextcloud_mail_users}" &&
-                ! nextcloud_ensure_mail_account "${nc_user}" "${nc_address}"; then
-                echo "WARN: Nextcloud mail account for ${nc_user} will retry next run" >&2
-            fi
         done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" "))] | @tsv' <<<"${users_json}")
+        if smtp4dev_available; then
+            if ! nextcloud_occ mail:provisioning:apply >/dev/null; then
+                echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2
+            elif ! nextcloud_apply_mail_passwords; then
+                echo "WARN: Nextcloud could not store the mail master password; will retry next run" >&2
+            fi
+        fi
     fi
 fi
 

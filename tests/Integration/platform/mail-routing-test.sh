@@ -29,13 +29,14 @@ realm_hosts="$(scan '"host"[[:space:]]*:[[:space:]]*"[^"]*"' src/apps/keycloak/s
 for host in $realm_hosts; do
   [ "$host" = "smtp4dev" ] || fail "the realm's mail transport points at $host, not smtp4dev"
 done
-# The seeder writes the Mail app accounts outside src/apps, so its hosts are
-# checked here too: both the IMAP and the SMTP leg must name the dev inbox.
-if grep -Fq 'mail:account:create-imap' src/scripts/seed-platform.sh; then
-  grep -Fq 'smtp4dev 1143 none' src/scripts/seed-platform.sh ||
-    fail "the seeded Mail account's IMAP host is not smtp4dev"
-  grep -Fq 'smtp4dev 1025 none' src/scripts/seed-platform.sh ||
-    fail "the seeded Mail account's SMTP host is not smtp4dev"
+# The Nextcloud seed writes the Mail app's provisioning config outside src/apps,
+# so its hosts are checked here too: both the IMAP and the SMTP leg must name the
+# dev inbox.
+if grep -Fq 'mail:provisioning:create' src/apps/nextcloud/scripts/seed.sh; then
+  grep -Fq -- '--imap-host=smtp4dev' src/apps/nextcloud/scripts/seed.sh ||
+    fail "the provisioned Mail account's IMAP host is not smtp4dev"
+  grep -Fq -- '--smtp-host=smtp4dev' src/apps/nextcloud/scripts/seed.sh ||
+    fail "the provisioned Mail account's SMTP host is not smtp4dev"
 fi
 
 echo "      - finding the apps that can send mail"

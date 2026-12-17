@@ -249,6 +249,51 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
   await expect(page).toHaveURL(/\/apps\/mail\/box\/(priority|\d+)/, { timeout: 30_000 });
   await expect(page.locator('body')).toContainText('Inbox', { timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText('Connect your mail account');
+
+  // The Kosmos account is the platform's: provisioning hides its server
+  // settings and delete action and restores it if it disappears.
+  const token = await page.evaluate(() => document.head.dataset.requesttoken);
+  const response = await page.request.get('https://cloud.kosmos.local/apps/mail/api/accounts', {
+    headers: { requesttoken: token },
+  });
+  expect(response.ok(), 'the Mail account list must answer').toBe(true);
+  const accounts = await response.json();
+  const kosmos = accounts.find(
+    (account) => account.emailAddress === member.username && account.provisioningId !== null,
+  );
+  expect(kosmos, 'the member must have the Kosmos mail account').toBeTruthy();
+
+  // ── the account's server settings and delete action are unavailable ───────
+  const caption = page.locator('.app-navigation-caption', { hasText: member.username });
+  await expect(caption).toBeVisible({ timeout: 30_000 });
+  await caption.locator('button[aria-label="Actions"]').click();
+  await expect(page.getByText('Account settings', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('Remove account', { exact: true })).toHaveCount(0);
+  await page.getByText('Account settings', { exact: true }).click();
+  await expect(page.locator('#app-settings-dialog')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#settings-section_mail-server')).toHaveCount(0);
+  await expect(page.locator('#settings-section_sieve-settings')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // ── removing the account leaves the next load to provision it again ───────
+  const deleted = await page.request.delete(
+    `https://cloud.kosmos.local/apps/mail/api/accounts/${kosmos.accountId}`,
+    { headers: { requesttoken: token } },
+  );
+  expect(deleted.ok(), 'the Mail API must accept the account removal').toBe(true);
+  // Mail's middleware re-provisions on this GET,
+  // so no seeder pass is needed.
+  const restoredResponse = await page.request.get('https://cloud.kosmos.local/apps/mail/api/accounts', {
+    headers: { requesttoken: token },
+  });
+  expect(restoredResponse.ok(), 'the Mail account list must answer again').toBe(true);
+  const restored = (await restoredResponse.json()).find(
+    (account) =>
+      account.emailAddress === member.username &&
+      account.provisioningId !== null &&
+      account.accountId !== kosmos.accountId,
+  );
+  expect(restored, 'the Kosmos mail account must be recreated on the next request').toBeTruthy();
   await context.clearCookies();
 });
 

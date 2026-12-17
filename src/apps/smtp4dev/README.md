@@ -20,12 +20,12 @@ not offer.
 
 ## Who sends to it
 
-| App       | Transport                                     | Rendered in                          |
-| --------- | --------------------------------------------- | ------------------------------------ |
-| Keycloak  | realm `smtpServer` → `smtp4dev:1025`, no TLS  | `scripts/realm-attributes.sh`        |
-| Forgejo   | `[mailer]` → `smtp4dev:1025`, no TLS or auth  | `config/mailer.ini`                  |
-| Nextcloud | `smtp-host` → `smtp4dev:1025`, no TLS         | chart `mail.smtp` + the Secret       |
-| Mail app  | IMAP `smtp4dev:1143` and SMTP `smtp4dev:1025` | seeded account in `seed-platform.sh` |
+| App       | Transport                                     | Rendered in                                          |
+| --------- | --------------------------------------------- | ---------------------------------------------------- |
+| Keycloak  | realm `smtpServer` → `smtp4dev:1025`, no TLS  | `scripts/realm-attributes.sh`                        |
+| Forgejo   | `[mailer]` → `smtp4dev:1025`, no TLS or auth  | `config/mailer.ini`                                  |
+| Nextcloud | `smtp-host` → `smtp4dev:1025`, no TLS         | chart `mail.smtp` + the Secret                       |
+| Mail app  | IMAP `smtp4dev:1143` and SMTP `smtp4dev:1025` | provisioned account from `nextcloud/scripts/seed.sh` |
 
 The senders render the transport only where the apply loop deploys this app —
 its `ENVIRONMENTS`/`DISABLED` rule, which `make apply APP=<app>` enforces too.
