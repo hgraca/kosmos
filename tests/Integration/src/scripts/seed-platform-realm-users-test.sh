@@ -82,8 +82,8 @@ case "$out" in
 esac
 # The guard has to run before the first cluster call, or a bad issuer leaves
 # partial mutations behind.
-guard_line="$(grep -n 'must name the realm kosmos' "$SEED" | cut -d: -f1 | head -1)"
-first_call="$(grep -nF '"${KUBECTL[@]}"' "$SEED" | head -1 | cut -d: -f1)"
+guard_line="$(grep -n 'must name the realm kosmos' "$SEED" | cut -d: -f1 | sed -n '1p')"
+first_call="$(grep -nF '"${KUBECTL[@]}"' "$SEED" | cut -d: -f1 | sed -n '1p')"
 if [ -z "$guard_line" ] || [ -z "$first_call" ] || [ "$guard_line" -ge "$first_call" ]; then
   fail "the issuer guard must precede the first cluster call"
 fi
