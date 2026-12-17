@@ -484,6 +484,29 @@ menus and the app's own cards take a 4px radius, overriding the radii
 `kosmos_theme` maps from the tokens. The theme's dashboard panel keeps the
 container radius, which its own rule sets from the token directly.
 
+## Account deletion
+
+The app-store **User account deletion** (`drop_account`) app is deliberately not
+installed. It offers a delete button in Nextcloud's personal settings, confirms
+the password, disables the account and delays its purge (24 hours by default)
+before a background job deletes it — but it deletes only the Nextcloud account,
+and it refuses backends that are not local database users, which excludes every
+member provisioned through `user_oidc`. Accounting for an account's whole life
+needs the realm, Forgejo, the site, the Garage buckets and the Nextcloud user
+together, so removal is orchestrated by the portal and the seeder
+(`src/scripts/seed-platform.sh`): it takes `drop_account`'s delay-then-purge
+idea, and deletes the Nextcloud user (plus its external mount) with `occ
+user:delete` on the same schedule as everything else.
+
+Following Nextcloud's "Responding to data subject requests" procedure, the
+seeder deletes the account's rows from `oc_comments` (file comments and Talk
+messages) and `oc_comments_read_markers` before running `occ user:delete`.
+Nextcloud documents what `user:delete` still does not erase: the system audit
+log, backups, files shared with other users until a recipient or administrator
+removes them, federated shares held on remote instances, and some Talk
+conversation records retained in conversation history. Those remain as known
+Nextcloud limitations, not as rows the seeder deletes.
+
 ## Credentials
 
 | Secret                         | Holds                                                   |

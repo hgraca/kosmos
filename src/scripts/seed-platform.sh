@@ -84,6 +84,21 @@ forgejo() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
 }
 
+garage() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
+}
+
+nextcloud_occ() {
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php /var/www/html/occ "$@"
+}
+
+# my-username: the login a person chose is the hostname they get. Letters, digits
+# and dashes, lowercased; an organisation's hostname comes from its group name.
+slugify_name() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
+}
+
 secret_exists_in_cluster() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
@@ -91,6 +106,10 @@ secret_exists_in_cluster() {
 restart_workload() {
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$1" >/dev/null
+    # Paused for account removal: it is scaled back up after the user list moves.
+    if [ "$1" = sites-sync ] && [ "${sites_sync_paused:-no}" = yes ]; then
+        return 0
+    fi
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$1" --timeout=180s >/dev/null
 }
 
@@ -101,6 +120,17 @@ secret_value() {
 
 api() {
     curl -sS -H "Authorization: token ${TOKEN}" -H 'Content-Type: application/json' "$@"
+}
+
+# Who a Forgejo token actually belongs to; a cached token may belong to an
+# earlier administrator than the one this pass would mint a fresh token as.
+forgejo_token_owner() { # <token>
+    local token="$1" login
+    [ -n "${token}" ] || return 1
+    login="$(curl -sS --max-time 15 -H "Authorization: token ${token}" \
+        "${FORGEJO_URL}/api/v1/user" 2>/dev/null | jq -r '.login // empty' 2>/dev/null)" || return 1
+    [ -n "${login}" ] || return 1
+    printf '%s\n' "${login}"
 }
 
 
@@ -151,6 +181,10 @@ lease_lock_init
 # assigns its temporary directory here instead of trapping it again.
 SEED_WORK=""
 seed_cleanup() {
+    if [ "${sites_sync_paused:-no}" = yes ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+            -p '{"spec":{"replicas":1}}' >/dev/null 2>&1 || true
+    fi
     if [ -n "${SEED_WORK}" ]; then rm -rf "${SEED_WORK}"; fi
     lease_lock_cleanup
 }
@@ -199,7 +233,7 @@ TOKEN=""
 # Three roles, three tokens: seeding writes, the controller reads refs, and the
 # server publishes what the CMS edits. A scheme marker keeps an older secret — one
 # token for everything — from being reused after an upgrade.
-TOKEN_SCHEME="2"
+TOKEN_SCHEME="3"
 token_store="$(secret_value sites-sync token-scheme)"
 mint_token() { # <secret key> <scopes> <name>
     if [ "${token_store}" = "${TOKEN_SCHEME}" ]; then
@@ -216,11 +250,24 @@ mint_token() { # <secret key> <scopes> <name>
         --token-name "$3-$(date +%s)" --scopes "$2" --raw 2>/dev/null
 }
 TOKEN="$(mint_token seed-token all seed)" || TOKEN=""
-READ_TOKEN="$(mint_token token read:repository sites-read)" || READ_TOKEN=""
-FORGE_TOKEN="$(mint_token forge-token write:repository,read:organization sites-forge)" || FORGE_TOKEN=""
+READ_TOKEN="$(mint_token token read:repository,read:user sites-read)" || READ_TOKEN=""
+FORGE_TOKEN="$(mint_token forge-token write:repository,read:organization,read:user sites-forge)" || FORGE_TOKEN=""
 [ -n "${TOKEN}" ] || fail "could not mint an API token"
 [ -n "${READ_TOKEN}" ] || fail "could not mint the sites read token"
 [ -n "${FORGE_TOKEN}" ] || fail "could not mint the sites forge token"
+
+# Resolve the account that actually owns each cached token before protecting
+# anyone from removal; a reused token can outlive the administrator selection.
+cached_token_owners=""
+for token_value in "${TOKEN}" "${READ_TOKEN}" "${FORGE_TOKEN}"; do
+    if ! token_owner="$(forgejo_token_owner "${token_value}")"; then
+        fail "could not resolve the owner of a cached Forgejo token; refusing to continue"
+    fi
+    cached_token_owners="${cached_token_owners}"$'\n'"${token_owner}"
+done
+cached_token_owners="$(printf '%s\n' "${cached_token_owners}" | sed '/^$/d' | sort -u)"
+[ -n "${cached_token_owners}" ] ||
+    fail "could not resolve the cached seeder token owners; refusing to continue"
 
 
 # --- 2b. sign-up requests ----------------------------------------------------
@@ -313,6 +360,735 @@ EOS
     done
 fi
 
+# --- 2c. account removal requests -------------------------------------------
+#
+# A member confirming removal on the portal leaves a request on the volume both
+# pods mount, due 24 hours later. This is where an account is actually removed:
+# the portal administers nothing, and the CronJob runs this script every minute.
+# Every step tolerates an earlier partial pass, so a failure is retried on the
+# next run; the realm user is deleted last, once every other piece is gone.
+deletion_dir="${DELETION_DIR:-}"
+deletion_dir="${deletion_dir%/}"
+# The host's make seed points only at the deletion directory, so the signup
+# reservation is next to it; never use that path to process signup requests.
+signup_cleanup_dir="${signup_dir:-}"
+if [ -z "${signup_cleanup_dir}" ] && [ -n "${deletion_dir}" ]; then
+    signup_cleanup_dir="$(dirname "${deletion_dir}")/signup"
+fi
+# Tell the portal which accounts own the cached seeder tokens, so it refuses a
+# removal the seeder would only fail later.
+if [ -n "${deletion_dir}" ]; then
+    mkdir -p "${deletion_dir}" 2>/dev/null || true
+    printf '%s\n' "${cached_token_owners}" > "${deletion_dir}/.token-owner" 2>/dev/null || true
+fi
+
+deletion_due() { # <file>
+    local due now
+    due="$(jq -r '.dueAt // empty' "$1" 2>/dev/null)" || return 1
+    [[ "${due}" =~ ^[0-9]+$ ]] || return 1
+    now="$(date +%s)"
+    [ "${due}" -le "${now}" ]
+}
+
+mark_deletion_done() { # <file>
+    local now
+    now="$(date +%s)"
+    jq --argjson at "${now}" '.status = "deleted" | .deletedAt = $at' "$1" > "${1}.tmp" &&
+        mv "${1}.tmp" "$1" && chmod 600 "$1"
+}
+
+nextcloud_remove_mounts() { # <uid>
+    local uid="$1" mounts rows id point type users groups
+    mounts="$(nextcloud_occ files_external:list --output=json --all 2>/dev/null)" || return 1
+    if ! jq -e 'type == "array"' <<<"${mounts}" >/dev/null 2>&1; then
+        return 1
+    fi
+    rows="$(jq -r --arg uid "${uid}" '
+        .[]
+        | select(((.applicable_users // []) | index($uid)) != null)
+        | [.mount_id,
+           (((.applicable_users // []) | length) | tostring),
+           (((.applicable_groups // []) | length) | tostring)] | @tsv
+    ' <<<"${mounts}" 2>/dev/null)" || return 1
+    while IFS=$'\t' read -r id users groups; do
+        [ -n "${id}" ] || continue
+        if [ "${users}" = "1" ] && [ "${groups}" = "0" ]; then
+            # Deleting the last applicable user would leave the mount global.
+            nextcloud_occ files_external:delete "${id}" --yes >/dev/null || return 1
+        else
+            # A shared or group mount keeps its other members; only this user's
+            # applicability goes.
+            nextcloud_occ files_external:applicable --remove-user "${uid}" --no-interaction "${id}" >/dev/null || return 1
+        fi
+    done <<<"${rows}"
+}
+
+# Nextcloud's own erasure procedure: user:delete leaves rows attributed to the
+# departed account in the comments tables, so they go first (idempotently).
+nextcloud_purge_comments() { # <uid>
+    local uid="$1"
+    printf '%s' "${uid}" | "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r '
+$uid = trim((string)stream_get_contents(STDIN));
+require "/var/www/html/lib/base.php";
+$db = \OC::$server->get(\OCP\IDBConnection::class);
+$prefix = \OC::$server->get(\OCP\IConfig::class)->getSystemValueString("dbtableprefix", "oc_");
+$db->executeStatement("DELETE FROM {$prefix}comments WHERE actor_type = ? AND actor_id = ?", ["users", $uid]);
+$db->executeStatement("DELETE FROM {$prefix}comments_read_markers WHERE user_id = ?", [$uid]);'
+}
+
+nextcloud_delete_user() { # <uid>
+    local uid="$1" deployed users
+    if ! deployed="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
+        case "${deployed}" in
+            *NotFound*)
+                echo "WARN: Nextcloud is not deployed; cannot verify ${uid}'s data is gone" >&2
+                return 1
+                ;;
+            *)
+                echo "WARN: could not read the Nextcloud deployment: ${deployed}" >&2
+                return 1
+                ;;
+        esac
+    fi
+    nextcloud_remove_mounts "${uid}" || {
+        echo "WARN: Nextcloud could not remove the drive mount for ${uid}" >&2
+        return 1
+    }
+    users="$(nextcloud_occ user:list --output=json --limit=0 2>/dev/null)" || {
+        echo "WARN: Nextcloud could not list users for ${uid}" >&2
+        return 1
+    }
+    if ! jq -e 'type == "object"' <<<"${users}" >/dev/null 2>&1; then
+        echo "WARN: Nextcloud returned an unreadable user list" >&2
+        return 1
+    fi
+    nextcloud_purge_comments "${uid}" >/dev/null || {
+        echo "WARN: Nextcloud could not remove comments for ${uid}" >&2
+        return 1
+    }
+    if ! jq -e --arg uid "${uid}" 'has($uid)' <<<"${users}" >/dev/null 2>&1; then
+        return 0
+    fi
+    nextcloud_occ user:delete --no-interaction "${uid}" >/dev/null || {
+        echo "WARN: Nextcloud could not delete ${uid}" >&2
+        return 1
+    }
+    echo "    nextcloud ${uid}"
+}
+
+nextcloud_verify_absent() { # <uid>
+    local uid="$1" deployed users
+    if ! deployed="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
+        echo "WARN: Nextcloud is not deployed; cannot verify ${uid} is gone" >&2
+        return 1
+    fi
+    users="$(nextcloud_occ user:list --output=json --limit=0 2>/dev/null)" || {
+        echo "WARN: Nextcloud could not verify ${uid} is gone" >&2
+        return 1
+    }
+    if ! jq -e 'type == "object"' <<<"${users}" >/dev/null 2>&1; then
+        echo "WARN: Nextcloud returned an unreadable user list" >&2
+        return 1
+    fi
+    if jq -e --arg uid "${uid}" 'has($uid)' <<<"${users}" >/dev/null 2>&1; then
+        echo "WARN: Nextcloud recreated ${uid} during removal" >&2
+        return 1
+    fi
+}
+
+forgejo_delete_user() { # <username>
+    local forge_user="$1" code
+    code="$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/users/${forge_user}")"
+    case "${code}" in
+        200) ;;
+        404) return 0 ;;
+        *)
+            echo "WARN: Forgejo answered ${code} reading ${forge_user}" >&2
+            return 1
+            ;;
+    esac
+    forgejo admin user delete --username "${forge_user}" --purge >/dev/null 2>&1 || {
+        echo "WARN: Forgejo could not purge ${forge_user}" >&2
+        return 1
+    }
+    echo "    forgejo ${forge_user}"
+}
+
+garage_release_key() { # <access-key-id>
+    [ -n "$1" ] || return 0
+    garage json-api DeleteKey "$(jq -nc --arg id "$1" '{id: $id}')" >/dev/null 2>&1 || true
+}
+
+garage_list() { # <endpoint> <id-field>
+    local endpoint="$1" id_field="$2" offset="" page count all="[]" payload
+    while :; do
+        payload="$(jq -nc --arg offset "${offset}" \
+            '{limit: 500} + (if $offset == "" then {} else {offset: $offset} end)')" || return 1
+        page="$(garage json-api "${endpoint}" "${payload}" 2>/dev/null)" || return 1
+        if ! jq -e 'type == "array"' <<<"${page}" >/dev/null 2>&1; then
+            return 1
+        fi
+        count="$(jq 'length' <<<"${page}")" || return 1
+        all="$(jq -c --argjson page "${page}" '. + $page' <<<"${all}")" || return 1
+        [ "${count}" -lt 500 ] && break
+        offset="$(jq -r --arg field "${id_field}" '.[-1][$field] // empty' <<<"${page}")" || return 1
+        [ -n "${offset}" ] || break
+    done
+    printf '%s\n' "${all}"
+}
+
+garage_list_buckets() {
+    garage_list ListBuckets id
+}
+
+garage_list_keys() {
+    garage_list ListKeysInfo accessKeyId
+}
+
+# A key belongs to this account only when it is unique by id and every bucket
+# it is granted on is one we proved owned; shared or ambiguous keys stay.
+garage_key_owned() { # <keys-json> <owned-bucket-ids> <access-key-id> [require-grant]
+    jq -e --arg id "$3" --argjson owned "$2" --arg require "${4:-no}" '
+        [.[] | select(.accessKeyId == $id)] as $key
+        | ($key | length) == 1
+          and (($key[0].buckets // [])
+            | if $require == "yes" then length > 0 else true end)
+          and (($key[0].buckets // [])
+            | all(.id as $bucket | ($owned | index($bucket)) != null))
+    ' <<<"$1" >/dev/null 2>&1
+}
+
+# Verified key ids for one account, persisted across retries so a credential
+# whose bucket is already gone can still be deleted by id, never by name.
+garage_state_file() {
+    printf '%s/.garage-%s.json' "${deletion_dir}" "$1"
+}
+
+garage_state_load() { # <slug>
+    local file
+    file="$(garage_state_file "$1")"
+    [ -f "${file}" ] || return 0
+    jq -r 'if type == "array" then .[] else error("bad") end' "${file}" 2>/dev/null || return 1
+}
+
+garage_state_save() { # <slug> <newline-ids>
+    local file tmp
+    file="$(garage_state_file "$1")"
+    tmp="${file}.${$}.tmp"
+    if ! jq -Rn '[inputs | select(. != "")] | unique' <<<"$2" > "${tmp}"; then
+        rm -f "${tmp}"
+        return 1
+    fi
+    mv "${tmp}" "${file}" && chmod 600 "${file}"
+}
+
+garage_delete_account() { # <slug>
+    local slug="$1" buckets bucket_list="" keys_json
+    local id bucket info kid temp_json temp_access temp_secret config
+    local owner_id="" marker_id="" owner_from_secret=no owner_candidates marker_candidates
+    local owner_count marker_count id_in_state require_grant
+    local owned_buckets="" candidate_ids="" owned_bucket_ids key_ids="" state_ids=""
+    local credential_ids ambiguous=no
+    local after_buckets leftover_buckets
+    local -a aws_env
+    buckets="$(garage_list_buckets)" || {
+        echo "WARN: Garage could not list buckets for ${slug}" >&2
+        return 1
+    }
+    keys_json="$(garage_list_keys)" || {
+        echo "WARN: Garage could not list keys for ${slug}" >&2
+        return 1
+    }
+    state_ids="$(garage_state_load "${slug}")" || {
+        echo "WARN: Garage key state for ${slug} is unreadable" >&2
+        return 1
+    }
+    owner_id="$(secret_value "garage-s3-${slug}" access-key-id)"
+    if [ -n "${owner_id}" ]; then
+        if jq -e --arg id "${owner_id}" --arg name "user-${slug}" \
+            'any(.[]; .accessKeyId == $id and .name == $name)' <<<"${keys_json}" >/dev/null 2>&1; then
+            owner_from_secret=yes
+        else
+            echo "WARN: garage-s3-${slug} names no live key of this account; ignoring it" >&2
+            owner_id=""
+        fi
+    fi
+    if [ -z "${owner_id}" ]; then
+        owner_candidates="$(jq -r --arg name "user-${slug}" \
+            '[.[] | select(.name == $name) | .accessKeyId] | .[]' <<<"${keys_json}")" || return 1
+        owner_count="$(printf '%s\n' "${owner_candidates}" | grep -c . || true)"
+        if [ "${owner_count}" -eq 1 ]; then owner_id="${owner_candidates}"; fi
+    fi
+    marker_candidates="$(jq -r --arg name "owner-user-${slug}" \
+        '[.[] | select(.name == $name) | .accessKeyId] | .[]' <<<"${keys_json}")" || return 1
+    marker_count="$(printf '%s\n' "${marker_candidates}" | grep -c . || true)"
+    if [ "${marker_count}" -eq 1 ]; then
+        marker_id="${marker_candidates}"
+    elif [ "${marker_count}" -gt 1 ]; then
+        echo "WARN: multiple ownership markers for ${slug}; refusing to pick one" >&2
+    fi
+
+    bucket_list="$(jq -r --arg ns "user-${slug}" '
+        .[] | . as $b
+        | ($b.globalAliases | map(select(. == $ns or startswith($ns + "--"))) | .[0]) as $alias
+        | select($alias != null) | [$b.id, $alias] | @tsv
+    ' <<<"${buckets}" 2>/dev/null)" || {
+        echo "WARN: Garage returned an unreadable bucket list" >&2
+        return 1
+    }
+    while IFS=$'\t' read -r id bucket; do
+        [ -n "${id}" ] && [ -n "${bucket}" ] || continue
+        info="$(garage json-api GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
+            echo "WARN: Garage could not read bucket ${bucket}" >&2
+            return 1
+        }
+        if [ "${bucket}" = "user-${slug}" ]; then
+            if [ -z "${owner_id}" ] || ! jq -e --arg id "${owner_id}" \
+                'any(.keys[]?; .accessKeyId == $id)' <<<"${info}" >/dev/null 2>&1; then
+                echo "WARN: leaving ${bucket} untouched: no seeded key grant proves ownership" >&2
+                ambiguous=yes
+                continue
+            fi
+        elif [ -z "${marker_id}" ] || ! jq -e --arg id "${marker_id}" \
+            'any(.keys[]?; .accessKeyId == $id)' <<<"${info}" >/dev/null 2>&1; then
+            echo "WARN: leaving ${bucket} untouched: no ownership marker proves it" >&2
+            ambiguous=yes
+            continue
+        fi
+        owned_buckets="${owned_buckets}${id}"$'\t'"${bucket}"$'\n'
+    done <<<"${bucket_list}"
+    if [ "${ambiguous}" = yes ]; then
+        echo "WARN: Garage removal for ${slug} is incomplete: unproven namespace buckets remain" >&2
+        return 1
+    fi
+
+    owned_bucket_ids="$(printf '%s\n' "${owned_buckets}" | cut -f1 | grep . | jq -Rnc '[inputs]' || echo '[]')"
+    candidate_ids="${state_ids}"$'\n'"${owner_id}"$'\n'"${marker_id}"$'\n'
+    while IFS= read -r kid; do
+        [ -n "${kid}" ] || continue
+        if ! jq -e --arg id "${kid}" 'any(.[]; .accessKeyId == $id)' <<<"${keys_json}" >/dev/null 2>&1; then
+            continue
+        fi
+        id_in_state=no
+        case $'\n'"${state_ids}"$'\n' in
+            *$'\n'"${kid}"$'\n'*) id_in_state=yes ;;
+        esac
+        require_grant=yes
+        if [ "${id_in_state}" = yes ] ||
+            { [ "${kid}" = "${owner_id}" ] && [ "${owner_from_secret}" = yes ]; }; then
+            require_grant=no
+        fi
+        if garage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" "${require_grant}"; then
+            key_ids="${key_ids}"$'\n'"${kid}"
+        else
+            echo "WARN: key ${kid} is unverified, shared or ambiguous for ${slug}; leaving it" >&2
+        fi
+    done <<<"$(printf '%s\n' "${candidate_ids}" | sort -u)"
+    state_ids="${key_ids}"
+    garage_state_save "${slug}" "${state_ids}" || {
+        echo "WARN: could not record Garage key state for ${slug}" >&2
+        return 1
+    }
+
+    if [ -n "${owned_buckets}" ]; then
+        temp_json="$(garage json-api CreateKey "$(jq -nc --arg n "delete-${slug}-$(date +%s)" \
+            '{name: $n, neverExpires: true}')" 2>/dev/null)" || {
+            echo "WARN: Garage could not mint a temporary key for ${slug}" >&2
+            return 1
+        }
+        temp_access="$(jq -r '.accessKeyId // empty' <<<"${temp_json}" 2>/dev/null || true)"
+        temp_secret="$(jq -r '.secretAccessKey // empty' <<<"${temp_json}" 2>/dev/null || true)"
+        if [ -z "${temp_access}" ]; then
+            echo "WARN: Garage returned no temporary key for ${slug}" >&2
+            return 1
+        fi
+        if [ -z "${temp_secret}" ]; then
+            garage_release_key "${temp_access}"
+            echo "WARN: Garage returned no secret for its temporary key" >&2
+            return 1
+        fi
+        key_ids="${key_ids}"$'\n'"${temp_access}"
+        state_ids="${state_ids}"$'\n'"${temp_access}"
+        if ! garage_state_save "${slug}" "${state_ids}"; then
+            garage_release_key "${temp_access}"
+            echo "WARN: could not record temporary key state for ${slug}" >&2
+            return 1
+        fi
+        config="$(mktemp)"
+        printf '[default]\ns3 =\n    addressing_style = path\n' > "${config}"
+        aws_env=(
+            "AWS_ACCESS_KEY_ID=${temp_access}"
+            "AWS_SECRET_ACCESS_KEY=${temp_secret}"
+            "AWS_DEFAULT_REGION=garage"
+            "AWS_CONFIG_FILE=${config}"
+        )
+        for candidate in /etc/ssl/certs/mkcert-rootCA.pem "${SSL_CERT_FILE:-}" \
+            "${HOME:-}/.local/share/mkcert/rootCA.pem"; do
+            if [ -n "${candidate}" ] && [ -f "${candidate}" ]; then
+                aws_env+=("AWS_CA_BUNDLE=${candidate}")
+                break
+            fi
+        done
+        while IFS=$'\t' read -r id bucket; do
+            [ -n "${id}" ] && [ -n "${bucket}" ] || continue
+            info="$(garage json-api GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
+                rm -f "${config}"
+                garage_release_key "${temp_access}"
+                echo "WARN: Garage could not read bucket ${bucket}" >&2
+                return 1
+            }
+            # Credential keys go before their bucket, so a failed bucket delete
+            # cannot leave them undiscoverable on the next pass.
+            credential_ids="$(jq -r --arg alias "${bucket}" --arg ns "user-${slug}" \
+                --arg slug "${slug}" '
+                .keys[]?
+                | . as $k
+                | (if $alias == $ns then $slug else ($alias | ltrimstr($ns + "--")) end) as $label
+                | select(($k.name | startswith($alias + "."))
+                    and (($k.bucketLocalAliases // $k.localAliases // []) | index($label) != null))
+                | $k.accessKeyId
+            ' <<<"${info}" 2>/dev/null)" || {
+                rm -f "${config}"
+                garage_release_key "${temp_access}"
+                echo "WARN: Garage returned unreadable grants for ${bucket}" >&2
+                return 1
+            }
+            while IFS= read -r kid; do
+                [ -n "${kid}" ] || continue
+                if ! garage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" yes; then
+                    echo "WARN: credential key ${kid} on ${bucket} is shared; leaving it" >&2
+                    continue
+                fi
+                state_ids="${state_ids}"$'\n'"${kid}"
+                if ! garage_state_save "${slug}" "${state_ids}"; then
+                    rm -f "${config}"
+                    garage_release_key "${temp_access}"
+                    echo "WARN: could not record credential key ${kid}" >&2
+                    return 1
+                fi
+                if ! garage json-api DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
+                    rm -f "${config}"
+                    garage_release_key "${temp_access}"
+                    echo "WARN: Garage could not delete credential key ${kid}" >&2
+                    return 1
+                fi
+                state_ids="$(printf '%s\n' "${state_ids}" | grep -Fvx -- "${kid}" || true)"
+                if ! garage_state_save "${slug}" "${state_ids}"; then
+                    rm -f "${config}"
+                    garage_release_key "${temp_access}"
+                    echo "WARN: could not update credential key state for ${slug}" >&2
+                    return 1
+                fi
+            done <<<"$(printf '%s\n' "${credential_ids}" | sort -u)"
+            if ! garage json-api AllowBucketKey "$(jq -nc --arg b "${id}" --arg k "${temp_access}" \
+                '{bucketId: $b, accessKeyId: $k, permissions: {read: true, write: true}}')" >/dev/null 2>&1; then
+                rm -f "${config}"
+                garage_release_key "${temp_access}"
+                echo "WARN: Garage could not grant the temporary key on ${bucket}" >&2
+                return 1
+            fi
+            if ! env "${aws_env[@]}" aws --endpoint-url https://s3.kosmos.local \
+                s3 rm "s3://${bucket}" --recursive --only-show-errors >/dev/null; then
+                rm -f "${config}"
+                garage_release_key "${temp_access}"
+                echo "WARN: could not empty ${bucket} for ${slug}" >&2
+                return 1
+            fi
+            if ! garage json-api DeleteBucket "$(jq -nc --arg id "${id}" '{id: $id}')" >/dev/null 2>&1; then
+                rm -f "${config}"
+                garage_release_key "${temp_access}"
+                echo "WARN: Garage could not delete ${bucket}" >&2
+                return 1
+            fi
+        done <<<"${owned_buckets}"
+        rm -f "${config}"
+    fi
+
+    # A storage request in flight can land after the snapshot; revalidate before
+    # removing the evidence or secret, so a leftover bucket stays resolvable.
+    after_buckets="$(garage_list_buckets)" || {
+        echo "WARN: Garage could not revalidate buckets for ${slug}" >&2
+        return 1
+    }
+    leftover_buckets="$(jq -r --arg ns "user-${slug}" '
+        .[] | select(.globalAliases | any(. == $ns or startswith($ns + "--")))
+        | (.globalAliases[0] // .id)
+    ' <<<"${after_buckets}" 2>/dev/null)" || return 1
+    if [ -n "${leftover_buckets}" ]; then
+        echo "WARN: Garage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
+        garage_release_key "${temp_access:-}"
+        return 1
+    fi
+
+    while IFS= read -r kid; do
+        [ -n "${kid}" ] || continue
+        state_ids="${state_ids}"$'\n'"${kid}"
+        if ! garage_state_save "${slug}" "${state_ids}"; then
+            echo "WARN: could not record key state for ${kid}" >&2
+            return 1
+        fi
+        if ! garage json-api DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
+            echo "WARN: Garage could not delete key ${kid}" >&2
+            return 1
+        fi
+        state_ids="$(printf '%s\n' "${state_ids}" | grep -Fvx -- "${kid}" || true)"
+        if ! garage_state_save "${slug}" "${state_ids}"; then
+            echo "WARN: could not update key state for ${kid}" >&2
+            return 1
+        fi
+    done <<<"$(printf '%s\n' "${key_ids}" | sort -u)"
+    if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete secret "garage-s3-${slug}" --ignore-not-found >/dev/null 2>&1; then
+        echo "WARN: could not delete secret garage-s3-${slug}" >&2
+        return 1
+    fi
+    # Revalidate buckets after the secret is gone; a leftover bucket must never
+    # be reported gone, even if a concurrent request landed after the first scan.
+    after_buckets="$(garage_list_buckets)" || {
+        echo "WARN: Garage could not revalidate buckets for ${slug}" >&2
+        return 1
+    }
+    leftover_buckets="$(jq -r --arg ns "user-${slug}" '
+        .[] | select(.globalAliases | any(. == $ns or startswith($ns + "--")))
+        | (.globalAliases[0] // .id)
+    ' <<<"${after_buckets}" 2>/dev/null)" || return 1
+    if [ -n "${leftover_buckets}" ]; then
+        echo "WARN: Garage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
+        return 1
+    fi
+    if [ -n "$(printf '%s\n' "${state_ids}" | grep . || true)" ]; then
+        echo "WARN: Garage still holds tracked keys for ${slug}" >&2
+        return 1
+    fi
+    rm -f "$(garage_state_file "${slug}")" || return 1
+    echo "    garage  user-${slug}"
+}
+
+sites_sync_paused=no
+sites_pause_sync() {
+    local probe pods
+    if ! probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
+        case "${probe}" in
+            *NotFound*) return 0 ;;
+            *)
+                echo "WARN: could not read the sites-sync deployment: ${probe}" >&2
+                return 1
+                ;;
+        esac
+    fi
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+        -p '{"spec":{"replicas":0}}' >/dev/null || return 1
+    sites_sync_paused=yes
+    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l app.kubernetes.io/name=sites-sync -o name)" || {
+        echo "WARN: could not list sites-sync pods" >&2
+        return 1
+    }
+    if [ -n "${pods}" ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+            -l app.kubernetes.io/name=sites-sync --timeout=60s >/dev/null || return 1
+    fi
+}
+
+sites_resume_sync() {
+    [ "${sites_sync_paused}" = yes ] || return 0
+    local probe
+    if ! probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
+        case "${probe}" in
+            *NotFound*)
+                sites_sync_paused=no
+                return 0
+                ;;
+            *)
+                echo "WARN: could not read the sites-sync deployment to resume: ${probe}" >&2
+                return 1
+                ;;
+        esac
+    fi
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+        -p '{"spec":{"replicas":1}}' >/dev/null || return 1
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites-sync --timeout=180s >/dev/null || return 1
+    sites_sync_paused=no
+}
+
+sites_drain_owner() { # <owner>
+    local owner="$1" selector jobs pods
+    selector="kosmos.local/owner=${owner}"
+    jobs="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get jobs -l "${selector}" -o name)" || {
+        echo "WARN: could not list site build jobs for ${owner}" >&2
+        return 1
+    }
+    if [ -n "${jobs}" ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete jobs -l "${selector}" \
+            --wait=false --ignore-not-found >/dev/null || return 1
+    fi
+    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l "${selector}" -o name)" || {
+        echo "WARN: could not list site build pods for ${owner}" >&2
+        return 1
+    }
+    if [ -n "${pods}" ]; then
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pods -l "${selector}" \
+            --wait=true --timeout=60s >/dev/null || return 1
+    fi
+    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l "${selector}" -o name)" || {
+        echo "WARN: could not verify site build pods for ${owner} drained" >&2
+        return 1
+    }
+    if [ -n "${pods}" ]; then
+        echo "WARN: site build pods for ${owner} did not drain" >&2
+        return 1
+    fi
+}
+
+sites_delete_data() { # <owner>
+    local owner="$1" data_root target
+    [[ "${owner}" =~ ^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$ ]] || return 1
+    case "${owner}" in
+        deletions|signup)
+            echo "WARN: refusing to delete control directory ${owner}" >&2
+            return 1
+            ;;
+    esac
+    data_root="$(dirname "${deletion_dir}")"
+    case "${data_root}" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    [ "${data_root}" != "/" ] || return 1
+    rm -rf -- "${data_root:?}/${owner}" "${data_root:?}/.scm/${owner}" "${data_root:?}/.scm/${owner}.tar"
+    for target in "${data_root:?}/${owner}" "${data_root:?}/.scm/${owner}" "${data_root:?}/.scm/${owner}.tar"; do
+        if [ -e "${target}" ]; then
+            echo "WARN: ${target} still exists after removal" >&2
+            return 1
+        fi
+    done
+}
+
+cleanup_signup_request() { # <login> <slug>
+    local login="$1" slug="$2" requests
+    [ -n "${signup_cleanup_dir}" ] || return 0
+    requests="${signup_cleanup_dir}/requests"
+    [ -d "${requests}" ] || return 0
+    rm -f -- "${requests}/${login}.json"
+    if [ -f "${requests}/.slug-${slug}" ] && [ "$(cat "${requests}/.slug-${slug}")" = "${login}" ]; then
+        rm -f -- "${requests}/.slug-${slug}"
+    fi
+}
+
+keycloak_disable_user() { # <login>
+    local result
+    result="$(keycloak_script SEED_USER="$1" <<'EOS'
+if ! uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
+    exit 1
+fi
+if [ -z "$uid" ]; then
+    echo absent
+    exit 0
+fi
+$K update "users/$uid" -r kosmos -s enabled=false >/dev/null || exit 1
+echo disabled
+EOS
+)" || return 1
+    case "$(printf '%s\n' "${result}" | grep -E '^(disabled|absent)$' | tail -n1)" in
+        disabled) echo "    keycloak disabled $1" ;;
+        absent) ;;
+        *) return 1 ;;
+    esac
+}
+
+keycloak_delete_user() { # <login>
+    local result
+    result="$(keycloak_script SEED_USER="$1" <<'EOS'
+if ! uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
+    exit 1
+fi
+if [ -z "$uid" ]; then
+    echo absent
+    exit 0
+fi
+$K delete "users/$uid" -r kosmos >/dev/null || exit 1
+echo deleted
+EOS
+)" || return 1
+    case "$(printf '%s\n' "${result}" | grep -E '^(deleted|absent)$' | tail -n1)" in
+        deleted) echo "    keycloak $1" ;;
+        absent) ;;
+        *) return 1 ;;
+    esac
+}
+
+deletion_blocked=""
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    echo "==> Account removal requests"
+    for deletion_file in "${deletion_dir}"/*.json; do
+        [ -e "${deletion_file}" ] || continue
+        [ "$(jq -r '.status // "pending"' "${deletion_file}" 2>/dev/null || echo invalid)" = "pending" ] || continue
+        deletion_due "${deletion_file}" || continue
+        deletion_login="$(jq -r '.login // empty' "${deletion_file}" 2>/dev/null)"
+        deletion_slug="$(jq -r '.slug // empty' "${deletion_file}" 2>/dev/null)"
+        deletion_owner="$(forge_login "${deletion_login}")"
+        if ! [[ "${deletion_slug}" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]] ||
+            ! [[ "${deletion_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] ||
+            ! [[ "${deletion_owner}" =~ ^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$ ]]; then
+            echo "WARN: ignoring malformed removal request ${deletion_file}" >&2
+            continue
+        fi
+        # The platform administrator owns the platform organisation, and a cached
+        # token owner owns the seeder credentials; purging either breaks seeding.
+        token_owner_hit=no
+        case $'\n'"${cached_token_owners}"$'\n' in
+            *$'\n'"${deletion_owner}"$'\n'*) token_owner_hit=yes ;;
+        esac
+        if [ "${deletion_login}" = "${KEYCLOAK_REALM_ADMIN_USERNAME:-}" ] ||
+            [ "${token_owner_hit}" = yes ]; then
+            echo "WARN: refusing to remove the platform administrator ${deletion_login}" >&2
+            jq '.status = "failed" | .reason = "platform-admin"' "${deletion_file}" > "${deletion_file}.tmp" &&
+                mv "${deletion_file}.tmp" "${deletion_file}" && chmod 600 "${deletion_file}" || true
+            continue
+        fi
+        echo "    removing ${deletion_login}"
+        deletion_ok=yes
+        if [ "${deletion_ok}" = yes ]; then
+            keycloak_disable_user "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            nextcloud_delete_user "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            forgejo_delete_user "${deletion_owner}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            garage_delete_account "${deletion_slug}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            sites_pause_sync || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            sites_drain_owner "${deletion_owner}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            sites_delete_data "${deletion_owner}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            nextcloud_verify_absent "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            keycloak_delete_user "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            cleanup_signup_request "${deletion_login}" "${deletion_slug}"
+            if mark_deletion_done "${deletion_file}"; then
+                echo "    removed ${deletion_login}"
+            else
+                deletion_ok=no
+            fi
+        fi
+        if [ "${deletion_ok}" = no ]; then
+            deletion_blocked="${deletion_blocked}${deletion_login}"$'\n'
+            echo "WARN: account removal for ${deletion_login} is incomplete; retrying next run" >&2
+        fi
+    done
+fi
+
 # --- 3. the realm's declared users exist in the live realm ------------------
 #
 # The realm JSON is only imported when the realm is created, so a user added to
@@ -336,9 +1112,25 @@ while IFS= read -r declared; do
     d_groups="$(jq -r '.groups | join(" ")' <<<"${declared}")"
     [ -n "${d_user}" ] && [ "${d_user}" != "null" ] || continue
 
+    d_slug="$(slugify_name "${d_user%@*}")"
+    d_tombstone=no
+    if [ -n "${deletion_dir}" ] && [ -f "${deletion_dir}/${d_slug}.json" ] &&
+        [ "$(jq -r '.status // ""' "${deletion_dir}/${d_slug}.json" 2>/dev/null)" = "deleted" ]; then
+        d_tombstone=yes
+    fi
+    if [ "${d_tombstone}" = no ]; then
+        case $'\n'"${deletion_blocked}" in
+            *$'\n'"${d_user}"$'\n'*) d_tombstone=yes ;;
+        esac
+    fi
     raw="$(keycloak_script SEED_USER="${d_user}" SEED_EMAIL="${d_email}" \
-        SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" <<'EOS'
+        SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" \
+        SEED_TOMBSTONE="${d_tombstone}" <<'EOS'
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
+if [ -z "$uid" ] && [ "${SEED_TOMBSTONE:-no}" = "yes" ]; then
+    echo skipped
+    exit 0
+fi
 if [ -z "$uid" ]; then
     $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=true -s emailVerified=true \
@@ -365,10 +1157,11 @@ done
 EOS
 )" || fail "could not reconcile the realm user ${d_user}"
 
-    result="$(printf '%s\n' "${raw}" | grep -E '^(created|exists)$' | tail -n1)"
+    result="$(printf '%s\n' "${raw}" | grep -E '^(created|exists|skipped)$' | tail -n1)"
     case "${result}" in
         created) echo "    created ${d_user}" ;;
         exists) echo "    exists  ${d_user}" ;;
+        skipped) echo "    removed ${d_user}" ;;
         *) fail "unexpected result reconciling ${d_user}: ${raw}" ;;
     esac
 done <<<"${declared_users}"
@@ -402,11 +1195,15 @@ if [ "${dropped}" -gt 0 ]; then
 fi
 users_json="${valid_users}"
 
-# my-username: the login a person chose is the hostname they get. Letters, digits
-# and dashes, lowercased; an organisation's hostname comes from its group name.
-slugify_name() {
-    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\+/-/g' -e 's/^-//' -e 's/-$//'
-}
+# A due removal that failed midway is retried by the next pass; until then the
+# account must not be provisioned back into the services it was just removed
+# from.
+if [ -n "${deletion_blocked}" ]; then
+    users_json="$(jq -c --arg blocked "${deletion_blocked}" '
+        ($blocked | split("\n") | map(select(. != ""))) as $b
+        | [.[] | select((.username as $u | ($b | index($u))) == null)]
+    ' <<<"${users_json}")" || fail "could not exclude accounts being removed"
+fi
 
 # Organisations declared in the realm: a `<name>-admins` group defines one. The
 # platform's own organisation is left out — kosmos.local is served by the
@@ -1092,9 +1889,6 @@ quota_max_objects="$(jq -r '.default.maxObjects // "none"' "${quotas_file}")"
 if ! [[ "${quota_bytes}" =~ ^[0-9]+$ ]] || [ "${quota_bytes}" -le 0 ]; then
     fail "the bucket quota policy has no positive default.maxSize"
 fi
-garage() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
-}
 
 # The scope Garage actually holds for an administration token, sorted so it can be
 # compared as a set. `admin-token list` truncates it (`ListBuckets, ... (11)`) and
@@ -1323,11 +2117,6 @@ done
 # on the mount so a member's edit or deletion is never overwritten. Every step
 # is idempotent; a failure is logged and retried by the next run.
 echo "==> Nextcloud accounts and drive mounts"
-
-nextcloud_occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
-        runuser -u www-data -- php /var/www/html/occ "$@"
-}
 
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
@@ -1684,6 +2473,10 @@ else
             fi
         fi
     fi
+fi
+
+if ! sites_resume_sync; then
+    fail "could not resume sites-sync after account removal"
 fi
 
 # --- 15. the member's data exports -----------------------------------------

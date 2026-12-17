@@ -107,7 +107,7 @@ grep -Fq "sets the credential URL" "$SYNC" >/dev/null 2>&1 || true
 
 echo "      - checking the two tokens are separate"
 grep -Fq 'mint_token token read:repository' "$SEED" || fail "the build token must be read-only"
-grep -Fq 'mint_token forge-token write:repository,read:organization' "$SEED" ||
+grep -Fq 'mint_token forge-token write:repository,read:organization,read:user' "$SEED" ||
     fail "the publishing token must be able to write"
 if grep -Fq 'from-literal=token="${TOKEN}"' "$SEED"; then
     fail "the sites secret must not take the seeding token"
