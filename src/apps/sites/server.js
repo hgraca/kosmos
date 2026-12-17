@@ -150,6 +150,18 @@ const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
 // Export requests share the volume with the seeder, which builds the archive.
 const EXPORT_DIR = process.env.EXPORT_DIR || '';
 const EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === 'HEAD';
+// Account removal requests live on the same volume the seeder mounts.
+const DELETION_DIR = process.env.DELETION_DIR || '';
+const {
+  confirmationAccepted,
+  requestDeletion,
+  deletionStatus,
+  deletionTokenOwners,
+  validSlug: validDeletionSlug,
+} = require('./deletion');
+// The platform administrator owns the seeder tokens and the platform org; a
+// preview has no seeder watching its volume, so neither may schedule removal.
+const PLATFORM_ADMIN_LOGIN = process.env.PLATFORM_ADMIN_LOGIN || '';
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // A branch instance has no seeder reading its volume: a queued signup there
@@ -221,6 +233,9 @@ const sendMail = createMailer({
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
 const sessions = new Map();
+// Storage mutations in flight per namespace, so a removal request is not
+// scheduled while a bucket or credential write is still completing.
+const storageWrites = new Map();
 
 // Walk down from the mount root, refusing any symlink: a build controls this
 // tree, and a link here would otherwise read the server's own files.
@@ -370,6 +385,36 @@ function sessionAnswer(session, env, exportOn = false) {
     dev: env === 'local',
     export: Boolean(exportOn),
   };
+}
+
+// Who may schedule account removal, and why not when they may not.
+function deletionPolicy(session, dir) {
+  if (PREVIEW) {
+    return {
+      removable: false,
+      reason: 'preview',
+      error: 'Account removal is not available on a preview instance.',
+    };
+  }
+  if (PLATFORM_ADMIN_LOGIN && session.login === PLATFORM_ADMIN_LOGIN) {
+    return {
+      removable: false,
+      reason: 'platform-admin',
+      error: 'The platform administrator account cannot be removed.',
+    };
+  }
+  const owners = deletionTokenOwners(dir);
+  const local = session.login.includes('@')
+    ? session.login.slice(0, session.login.indexOf('@'))
+    : session.login;
+  if (owners.includes(local)) {
+    return {
+      removable: false,
+      reason: 'token-owner',
+      error: 'This account owns the platform service tokens and cannot be removed.',
+    };
+  }
+  return { removable: true, reason: '', error: '' };
 }
 
 function sendJSON(res, status, body, headers = {}) {
@@ -1574,6 +1619,94 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── removing the account ───────────────────────────────────────────────────
+  // The portal records the request; the seeder's CronJob removes the account
+  // after the 24-hour grace period. Nothing is deleted here.
+  if (frontDoor && url.pathname === '/account/deletion') {
+    if (req.method === 'GET') {
+      const { session } = sessionFor(req);
+      if (!session) {
+        sendJSON(res, 401, { error: 'not signed in' });
+        return;
+      }
+      const policy = deletionPolicy(session, DELETION_DIR);
+      const slug = slugFor(session.login);
+      if (!validDeletionSlug(slug)) {
+        sendJSON(res, 200, {
+          dueAt: null,
+          removable: false,
+          reason: 'invalid',
+          failed: false,
+          failure: '',
+        });
+        return;
+      }
+      const status = DELETION_DIR ? deletionStatus(DELETION_DIR, slug) : null;
+      const failed = Boolean(status && status.status === 'failed');
+      sendJSON(res, 200, {
+        dueAt: status && status.status === 'pending' ? status.dueAt : null,
+        removable: policy.removable,
+        reason: policy.reason,
+        failed,
+        failure: failed ? status.reason : '',
+      });
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use GET or POST' }, { allow: 'GET, POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const policy = deletionPolicy(session, DELETION_DIR);
+    if (!policy.removable) {
+      sendJSON(res, 403, { error: policy.error });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validDeletionSlug(slug)) {
+      sendJSON(res, 400, { error: 'this account has no namespace' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    if (!confirmationAccepted(form && form.get('confirm'))) {
+      sendJSON(res, 400, { error: 'Type "delete my account" to confirm.' });
+      return;
+    }
+    if (!DELETION_DIR) {
+      sendJSON(res, 503, { error: 'account removal is not configured' });
+      return;
+    }
+    if ((storageWrites.get(slug) || 0) > 0) {
+      sendJSON(res, 409, { error: 'A storage change is still finishing. Try again in a moment.' });
+      return;
+    }
+    const result = requestDeletion(DELETION_DIR, { login: session.login, slug });
+    if (result.error === 'invalid') {
+      sendJSON(res, 400, { error: 'this account cannot be removed' });
+      return;
+    }
+    if (result.error) {
+      sendJSON(res, 502, { error: 'the removal could not be scheduled' });
+      return;
+    }
+    sendJSON(res, 202, { dueAt: result.dueAt, created: result.created });
+    return;
+  }
+
   // The session proves who is asking; the session service holds the credential
   // that writes it. The address Kosmos issued is the username and is never set
   // here, so a member can change where a reset reaches them and nothing else.
@@ -1881,34 +2014,51 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 400, { error: 'this account has no namespace' });
       return;
     }
+    if (req.method !== 'GET' && DELETION_DIR) {
+      const removal = deletionStatus(DELETION_DIR, slug);
+      if (removal && removal.status === 'pending') {
+        sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+        return;
+      }
+    }
     if (!STORAGE_URL || !STORAGE_TOKEN) {
       sendJSON(res, 503, { error: 'storage is not configured' });
       return;
     }
-    const rest = url.pathname.slice('/account/storage'.length);
-    let payload;
-    if (req.method !== 'GET' && req.method !== 'DELETE') {
-      const read = await readBody(req, STORAGE_MAX_BODY);
-      if (!read.ok) {
-        sendJSON(res, read.status, { error: 'the request was not read' });
+    const write = req.method !== 'GET';
+    if (write) storageWrites.set(slug, (storageWrites.get(slug) || 0) + 1);
+    try {
+      const rest = url.pathname.slice('/account/storage'.length);
+      let payload;
+      if (req.method !== 'GET' && req.method !== 'DELETE') {
+        const read = await readBody(req, STORAGE_MAX_BODY);
+        if (!read.ok) {
+          sendJSON(res, read.status, { error: 'the request was not read' });
+          return;
+        }
+        payload = read.body.toString('utf8');
+      }
+      const answer = await fetch(`${STORAGE_URL}/accounts/${encodeURIComponent(slug)}${rest}`, {
+        method: req.method,
+        headers: {
+          authorization: `Bearer ${STORAGE_TOKEN}`,
+          ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        body: payload,
+      }).catch(() => null);
+      if (!answer) {
+        sendJSON(res, 502, { error: 'storage is unreachable' });
         return;
       }
-      payload = read.body.toString('utf8');
+      const body = answer.status === 204 ? null : await answer.json().catch(() => null);
+      sendJSON(res, answer.status, body, { 'cache-control': 'no-store' });
+    } finally {
+      if (write) {
+        const left = (storageWrites.get(slug) || 1) - 1;
+        if (left > 0) storageWrites.set(slug, left);
+        else storageWrites.delete(slug);
+      }
     }
-    const answer = await fetch(`${STORAGE_URL}/accounts/${encodeURIComponent(slug)}${rest}`, {
-      method: req.method,
-      headers: {
-        authorization: `Bearer ${STORAGE_TOKEN}`,
-        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: payload,
-    }).catch(() => null);
-    if (!answer) {
-      sendJSON(res, 502, { error: 'storage is unreachable' });
-      return;
-    }
-    const body = answer.status === 204 ? null : await answer.json().catch(() => null);
-    sendJSON(res, answer.status, body, { 'cache-control': 'no-store' });
     return;
   }
 

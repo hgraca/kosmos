@@ -161,6 +161,14 @@ spec:
             # The export request is written here for the seeder to drain.
             - name: EXPORT_DIR
               value: /data/export
+            # Account removal requests are written here for the seeder to carry
+            # out once the 24-hour grace period has passed.
+            - name: DELETION_DIR
+              value: /data/deletions
+            # The platform administrator owns the seeder tokens and the platform
+            # organisation, so the account page refuses its removal.
+            - name: PLATFORM_ADMIN_LOGIN
+              value: ${KEYCLOAK_REALM_ADMIN_USERNAME}
             # The exchange calls the forge over https, which is signed by the
             # platform CA. Node reads this variable, not SSL_CERT_FILE.
             - name: NODE_EXTRA_CA_CERTS

@@ -300,7 +300,8 @@ render_and_apply() {
             KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
             KOSMOS_ISSUER="${ISSUER}" \
             KOSMOS_ENV="${KOSMOS_ENV:-local}" \
-            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV' >"$out" ||
+            KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin@kosmos.local}" \
+            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then

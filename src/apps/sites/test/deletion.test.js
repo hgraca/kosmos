@@ -1,0 +1,140 @@
+// The portal's side of an account removal: the confirmation phrase, the request
+// it leaves on the volume shared with the seeder, and the state it reports back.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  DELETION_PHRASE,
+  DELETION_DELAY_SECONDS,
+  confirmationAccepted,
+  requestDeletion,
+  deletionStatus,
+  deletionTokenOwners,
+} = require('../deletion');
+
+function scratch() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-deletion-'));
+}
+
+const NOW = 1_700_000_000_000;
+
+test('the confirmation is the exact phrase, trimmed', () => {
+  assert.equal(DELETION_PHRASE, 'delete my account');
+  assert.equal(confirmationAccepted('delete my account'), true);
+  assert.equal(confirmationAccepted('  delete my account\n'), true);
+  assert.equal(confirmationAccepted('Delete my account'), false);
+  assert.equal(confirmationAccepted('delete my account please'), false);
+  assert.equal(confirmationAccepted(''), false);
+  assert.equal(confirmationAccepted(undefined), false);
+});
+
+test('a deletion request is due 24 hours after it is made', () => {
+  const dir = scratch();
+  const result = requestDeletion(
+    dir,
+    { login: 'ada.lovelace@kosmos.local', slug: 'ada-lovelace' },
+    NOW,
+  );
+  const due = Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS;
+  assert.equal(DELETION_DELAY_SECONDS, 24 * 60 * 60);
+  assert.deepEqual(result, { dueAt: due, created: true });
+  const record = JSON.parse(fs.readFileSync(path.join(dir, 'ada-lovelace.json'), 'utf8'));
+  assert.equal(record.login, 'ada.lovelace@kosmos.local');
+  assert.equal(record.slug, 'ada-lovelace');
+  assert.equal(record.status, 'pending');
+  assert.equal(record.dueAt, due);
+  assert.equal(record.requestedAt, Math.floor(NOW / 1000));
+});
+
+test('a second request keeps the first schedule rather than extending the wait', () => {
+  const dir = scratch();
+  const first = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  const second = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 60_000);
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  assert.equal(second.dueAt, first.dueAt);
+});
+
+test('a published request leaves no temporary file behind', () => {
+  const dir = scratch();
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  assert.deepEqual(fs.readdirSync(dir), ['ada.json']);
+});
+
+test('a deleted tombstone can be replaced by a new request', () => {
+  const dir = scratch();
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  const file = path.join(dir, 'ada.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.status = 'deleted';
+  fs.writeFileSync(file, JSON.stringify(record));
+  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 86_400_000);
+  assert.equal(again.created, true);
+  assert.equal(again.dueAt, Math.floor((NOW + 86_400_000) / 1000) + DELETION_DELAY_SECONDS);
+});
+
+test('the status reports a pending request and a refused one', () => {
+  const dir = scratch();
+  assert.equal(deletionStatus(dir, 'ada'), null);
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  assert.deepEqual(deletionStatus(dir, 'ada'), {
+    status: 'pending',
+    dueAt: Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS,
+  });
+  const file = path.join(dir, 'ada.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.status = 'failed';
+  record.reason = 'token-owner';
+  fs.writeFileSync(file, JSON.stringify(record));
+  assert.deepEqual(deletionStatus(dir, 'ada'), { status: 'failed', reason: 'token-owner' });
+  record.status = 'deleted';
+  fs.writeFileSync(file, JSON.stringify(record));
+  assert.equal(deletionStatus(dir, 'ada'), null);
+  fs.writeFileSync(file, 'not json');
+  assert.equal(deletionStatus(dir, 'ada'), null);
+});
+
+test('a failed request can be replaced by a new one', () => {
+  const dir = scratch();
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  const file = path.join(dir, 'ada.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  record.status = 'failed';
+  record.reason = 'token-owner';
+  fs.writeFileSync(file, JSON.stringify(record));
+  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 60_000);
+  assert.equal(again.created, true);
+  assert.equal(again.dueAt, Math.floor((NOW + 60_000) / 1000) + DELETION_DELAY_SECONDS);
+});
+
+test('the seeder publishes the cached token owners next to the requests', () => {
+  const dir = scratch();
+  assert.deepEqual(deletionTokenOwners(dir), []);
+  fs.writeFileSync(path.join(dir, '.token-owner'), 'kosmos-admin\nold-admin\n');
+  assert.deepEqual(deletionTokenOwners(dir), ['kosmos-admin', 'old-admin']);
+  fs.writeFileSync(path.join(dir, '.token-owner'), '../bad\nkosmos-admin\n');
+  assert.deepEqual(deletionTokenOwners(dir), ['kosmos-admin']);
+});
+
+test('a malformed account is refused, never turned into a path', () => {
+  const dir = scratch();
+  for (const slug of [
+    '',
+    '../escape',
+    'Upper',
+    'a--b',
+    'a_b',
+    'deletions',
+    'signup',
+    'a'.repeat(59),
+  ]) {
+    assert.deepEqual(requestDeletion(dir, { login: 'ada@kosmos.local', slug }, NOW), {
+      error: 'invalid',
+    });
+  }
+  assert.deepEqual(requestDeletion(dir, { login: '', slug: 'ada' }, NOW), { error: 'invalid' });
+  assert.equal(deletionStatus(dir, '../escape'), null);
+});
