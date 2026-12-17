@@ -1,0 +1,12 @@
+{
+  "name": "kosmos-sites",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Serves the Kosmos sites and the portal's own routes.",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

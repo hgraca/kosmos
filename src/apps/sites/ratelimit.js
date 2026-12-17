@@ -73,6 +73,7 @@ function clientAddress(req) {
 }
 
 const SIGNUP_LIMIT = createLimiter({ windowMs: 60_000, max: 5 });
+const TESTER_LIMIT = createLimiter({ windowMs: 60_000, max: 10 });
 const START_LIMIT = createLimiter({ windowMs: 60_000, max: 20 });
 
-module.exports = { createLimiter, clientAddress, SIGNUP_LIMIT, START_LIMIT };
+module.exports = { createLimiter, clientAddress, SIGNUP_LIMIT, TESTER_LIMIT, START_LIMIT };
