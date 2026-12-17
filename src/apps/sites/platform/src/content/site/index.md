@@ -34,6 +34,16 @@ stats:
     label: apps at launch
   - value: "0"
     label: foreign jurisdiction
+tester:
+  label: Tester sign-up
+  heading: Sign up as a tester to use Kosmos for free while testing
+  intro: Leave your email address and we will let you know as soon as the
+    testing phase opens.
+  fieldLabel: Your email address
+  button: Sign up as a tester
+  success: Thanks — you are on the tester list. We will notify you when the testing phase starts.
+  invalid: That does not look like an email address. Try again.
+  unavailable: We could not save your sign-up just now. Try again in a moment.
 suite:
   label: The Kosmos suite
   heading: Your European cloud

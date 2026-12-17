@@ -56,6 +56,18 @@ collections:
             fields:
               - { name: value, label: Value, widget: string }
               - { name: label, label: Caption, widget: string }
+          - name: tester
+            label: Tester sign-up
+            widget: object
+            fields:
+              - { name: label, label: Eyebrow, widget: string }
+              - { name: heading, label: Heading, widget: string }
+              - { name: intro, label: Introduction, widget: text }
+              - { name: fieldLabel, label: Email field label, widget: string }
+              - { name: button, label: Button label, widget: string }
+              - { name: success, label: Success message, widget: string }
+              - { name: invalid, label: Invalid email message, widget: string }
+              - { name: unavailable, label: Failure message, widget: string }
           - name: suite
             label: The suite
             widget: object
