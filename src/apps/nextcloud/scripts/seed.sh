@@ -25,6 +25,8 @@ fail() {
 # shellcheck source=src/scripts/template-secrets.sh
 . src/scripts/template-secrets.sh
 refuse_template_secret NEXTCLOUD_OIDC_CLIENT_SECRET || exit 1
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
 
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
     fail "nextcloud did not become ready"
@@ -125,6 +127,55 @@ echo "==> Setting the dashboard layout"
 # Upcoming events on the left and Important mail on the right: two columns.
 occ config:app:set dashboard layout --value=calendar,mail >/dev/null ||
     fail "could not set the dashboard layout"
+
+echo "==> Provisioning every member's Kosmos mail account"
+# Members may add their own IMAP accounts;
+# the Kosmos account is the platform's.
+occ config:app:set mail allow_new_mail_accounts --type=boolean --value=true >/dev/null ||
+    fail "could not allow members to add their own mail accounts"
+if smtp4dev_available; then
+    provisioning_args=(
+        --provisioning-domain='*'
+        --email-template='%USERID%'
+        --imap-user='%USERID%'
+        --imap-host=smtp4dev
+        --imap-port=1143
+        --imap-ssl-mode=none
+        --smtp-user='%USERID%'
+        --smtp-host=smtp4dev
+        --smtp-port=1025
+        --smtp-ssl-mode=none
+        --no-sieve
+        --master-password
+        --master-user=''
+        --no-ldap-aliases
+    )
+    provisionings="$(occ mail:provisioning:list --json 2>/dev/null)" ||
+        fail "could not read the mail provisioning configuration"
+    wildcard_count="$(jq '[.[] | select(.provisioningDomain == "*")] | length' <<<"$provisionings")" ||
+        fail "could not inspect the mail provisioning configuration"
+    if [ "$wildcard_count" -gt 1 ]; then
+        fail "multiple wildcard mail provisioning configurations exist; refusing to pick one"
+    fi
+    provisioning_id="$(jq -r 'map(select(.provisioningDomain == "*")) | .[0].id // empty' <<<"$provisionings")"
+    if [ -z "$provisioning_id" ]; then
+        printf '%s\n' kosmos | occ mail:provisioning:create "${provisioning_args[@]}" >/dev/null ||
+            fail "could not create the Kosmos mail provisioning configuration"
+        echo "    configured the Kosmos mail provisioning"
+    elif ! jq -e '
+        map(select(.provisioningDomain == "*")) | .[0] |
+        .emailTemplate == "%USERID%" and .imapUser == "%USERID%" and .smtpUser == "%USERID%" and
+        .imapHost == "smtp4dev" and .imapPort == 1143 and .imapSslMode == "none" and
+        .smtpHost == "smtp4dev" and .smtpPort == 1025 and .smtpSslMode == "none" and
+        .masterPasswordEnabled == true and .masterPassword != null and
+        .sieveEnabled == false and (.masterUser // "") == "" and
+        .ldapAliasesProvisioning == false' \
+        <<<"$provisionings" >/dev/null 2>&1; then
+        printf '%s\n' kosmos | occ mail:provisioning:update "$provisioning_id" "${provisioning_args[@]}" >/dev/null ||
+            fail "could not update the Kosmos mail provisioning configuration"
+        echo "    updated the Kosmos mail provisioning"
+    fi
+fi
 
 echo "==> Setting what a new account starts from"
 # One value: the bucket quota policy, which the seed and storage service apply to
