@@ -58,7 +58,7 @@ app_enabled() {
 }
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
-for app in user_oidc files_external calendar contacts mail "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
+for app in user_oidc files_external calendar contacts mail user_migration "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
     if app_enabled "$app"; then
         echo "    current ${app}"
     else

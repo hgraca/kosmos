@@ -232,6 +232,7 @@ unit:
 	@printf "\n==> Running unit tests\n"
 	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
 	@node --test src/apps/sites/test/*.test.js src/design-system/test/*.test.js tests/e2e/helpers/totp.test.js
+	@PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s src/apps/nextcloud/app/export -p 'test_*.py'
 
 .cluster-health-check:
 	bash "tests/Integration/cluster-services-valid-state.sh"

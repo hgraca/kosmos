@@ -43,7 +43,7 @@ if grep -E '^[[:space:]]*[a-z0-9_]+\) url=' "$DOCKERFILE" | grep -Fvq '${version
 fi
 
 echo "      - checking the app-only tier is exactly the expected set"
-extensions="$(comm -23 <(printf '%s\n' "$pins_names") <(printf '%s\n' calendar contacts eurooffice mail user_oidc groupfolders files_accesscontrol previewgenerator maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed | csort))"
+extensions="$(comm -23 <(printf '%s\n' "$pins_names") <(printf '%s\n' calendar contacts eurooffice mail user_oidc user_migration groupfolders files_accesscontrol previewgenerator maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed | csort))"
 [ "$extensions" = "$EXPECTED_EXTENSIONS_LINES" ] ||
   fail "the app-only extension set changed: expected $(tr '\n' ' ' <<<"$EXPECTED_EXTENSIONS_LINES"), found $(tr '\n' ' ' <<<"$extensions")"
 

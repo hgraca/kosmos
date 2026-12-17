@@ -37,6 +37,8 @@ them, and `kosmos_theme` is ours.
   meant to come with.
 - **`eurooffice`** v11.0.7, the connector for the office suite.
 - **`mail`** v5.13.7, the mail client whose inbox is the dev server.
+- **`user_migration`** v10.5.0, the exporter behind `occ user:export` (see
+  [User data export](#user-data-export)).
 - **the extensions**, listed under [Extensions](#extensions).
 - **the runtime tools**, `ffmpeg`, `libimage-exiftool-perl`, `poppler-utils`
   and `catdoc`, plus LibreSign's pinned helper binaries under
@@ -445,6 +447,35 @@ one shared mailbox, which is what a development catch-all is for.
 The dashboard's system layout is pinned to `calendar,mail`: Upcoming events on
 the left, Important mail on the right, in two columns. A member who reorders
 their own dashboard keeps that choice; the default is the platform's.
+
+## User data export
+
+The account page's export assembles a ZIP containing the member's account record,
+website repository, Nextcloud data, Garage buckets and Kosmos mailbox. The
+Nextcloud slice is `occ user:export` from `user_migration` v10.5.0, pinned and
+baked into the image like every other app and enabled by `scripts/seed.sh`: it
+exports the profile, settings, files, calendars, contacts and whatever migrators
+installed apps register (Forms, Cospend). The seeder requests the migrators
+explicitly: `tables` is left out because its migrator fails on an empty `WHERE`,
+and `mail_account` is left out because the IMAP exporter replaces it. The drive
+is an external S3 mount, which the Files migrator leaves out; the seeder's
+`storage/` slice carries every bucket object, so the drive's files still travel
+in the archive. Tables data is therefore not included until the upstream
+migrator is fixed; every app with a working migrator is.
+
+Nextcloud's **Data Request** (`data_request`) app is deliberately not installed.
+It adds two Personal Settings buttons that email every administrator — "Request
+data export" and "Request account deletion" — and performs no export or deletion
+itself; the platform's seeder does the work.
+
+The mailbox slice is read over IMAP by `app/export/mail_export.py`, fed by
+`app/export/mail_config.php` with the member's Nextcloud Mail account (host,
+port, TLS mode, user and decrypted password from the instance's own key). It
+writes every folder's messages as raw RFC 822 `.eml` files under
+`mail/<address>/` and connects to whatever IMAP server the Mail account names —
+`smtp4dev:1143` in local, a real mail server elsewhere — never to smtp4dev's own
+API. Both exports stage under `/tmp`, a size-limited `emptyDir` on the pod, so a
+large mailbox cannot fill its writable layer.
 
 ## Unrounded corners
 
