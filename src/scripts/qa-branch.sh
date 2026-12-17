@@ -299,7 +299,8 @@ render_and_apply() {
             KOSMOS_NODE_CIDR="${KOSMOS_NODE_CIDR:-172.31.0.0/16}" \
             KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
             KOSMOS_ISSUER="${ISSUER}" \
-            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER' >"$out" ||
+            KOSMOS_ENV="${KOSMOS_ENV:-local}" \
+            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then

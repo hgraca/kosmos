@@ -291,6 +291,15 @@ if ! grep -Fq "show(true)" "$HEADER"; then
   fail "a refusal must leave the sign-out control visible"
 fi
 
+echo "      - checking the sites Deployment learns its environment"
+if ! grep -Fq '$$KOSMOS_ENV' Makefile; then
+  fail "the apply envsubst list must carry KOSMOS_ENV"
+fi
+if ! grep -Fq 'name: KOSMOS_ENV' src/apps/sites/k8s/sites.yaml ||
+    ! grep -Fq 'value: ${KOSMOS_ENV}' src/apps/sites/k8s/sites.yaml; then
+  fail "the sites Deployment must learn its environment"
+fi
+
 echo "      - checking one sign-in reaches both portal hosts"
 if ! grep -Fq 'function cookieScope' "$SERVER"; then
   fail "the session cookie's domain must be derived from the request host"

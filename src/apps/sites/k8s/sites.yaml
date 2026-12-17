@@ -62,6 +62,10 @@ spec:
               value: https://git.kosmos.local
             - name: DATA_DIR
               value: /data
+            # This instance's environment: the signed-in menu
+            # offers dev-only apps in local alone.
+            - name: KOSMOS_ENV
+              value: ${KOSMOS_ENV}
             - name: SESSIONS_URL
               value: http://sites-sessions:8090
             - name: SESSIONS_TOKEN
