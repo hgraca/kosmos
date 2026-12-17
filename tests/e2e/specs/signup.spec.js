@@ -97,4 +97,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   await expect(
     page.locator('[data-cy-files-list]').getByText('Welcome.md', { exact: true }),
   ).toBeVisible({ timeout: 30_000 });
+
+  // ── and no onboarding splash: the wizard is disabled for every member ────
+  await expect(page.locator('#firstrunwizard')).toHaveCount(0);
 });

@@ -410,6 +410,10 @@ before writing each missing file rather than relying on a storage-level
 create-if-absent; a concurrent direct-S3 write of the same name in that instant is
 subject to Garage's last-writer-wins semantics.
 
+The first-run wizard (`firstrunwizard`) is disabled by the seed: a member meets
+the drive, not Nextcloud's onboarding splash or its app-recommendation
+notifications.
+
 ## Mail
 
 The Mail app (`mail` v5.13.7) is baked into the image like the other apps the
