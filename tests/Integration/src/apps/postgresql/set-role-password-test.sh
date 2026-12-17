@@ -53,7 +53,13 @@ grep -Fq "CREATE ROLE eurooffice LOGIN PASSWORD 'new''password'" "$TESTDIR/sql" 
   fail "a missing role must still be created"
 grep -Fq "format('CREATE DATABASE %I OWNER %I', 'eurooffice', 'eurooffice')" "$TESTDIR/sql" ||
   fail "a database that does not exist yet is created beside the role"
-grep -Fq 'ALTER DATABASE eurooffice OWNER TO eurooffice' "$TESTDIR/sql" ||
+grep -Fq 'ALTER DATABASE "eurooffice" OWNER TO eurooffice' "$TESTDIR/sql" ||
   fail "a database that already existed must change hands with the role"
+
+echo "      - checking a hyphenated database name is quoted"
+run_rotate kosmos-core kosmos_core secret || fail "kosmos-core must be a valid database"
+grep -Fq 'ALTER DATABASE "kosmos-core" OWNER TO kosmos_core' "$TESTDIR/sql" ||
+  fail "a hyphenated database name must reach ALTER DATABASE quoted"
+run_rotate kosmos-core 'kosmos-core' secret && fail "a hyphenated role is still refused" || true
 
 echo "    - the role rotation helper is valid"

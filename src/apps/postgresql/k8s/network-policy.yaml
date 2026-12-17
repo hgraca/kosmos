@@ -37,6 +37,7 @@ spec:
                   - forgejo
                   - nextcloud
                   - euro-office
+                  - sites
       ports:
         - port: 5432
           protocol: TCP
