@@ -11,6 +11,112 @@ COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/de
 BASE="${KOSMOS_PROJECT_ROOT:-${COMMON:+$(dirname "$COMMON")}}"
 mkdir -p "${BASE:-$ROOT}/storage/sites-sessions"
 
+# Tester sign-ups keep their address in the platform's own database. The
+# consumer credentials are required wherever the portal runs.
+for var in KOSMOS_CORE_POSTGRESQL_DATABASE KOSMOS_CORE_POSTGRESQL_USERNAME KOSMOS_CORE_POSTGRESQL_PASSWORD; do
+    if [ -z "${!var:-}" ]; then
+        echo "${var} must be set in .env" >&2
+        exit 1
+    fi
+done
+# shellcheck source=src/scripts/template-secrets.sh
+. src/scripts/template-secrets.sh
+refuse_template_secret KOSMOS_CORE_POSTGRESQL_PASSWORD || exit 1
+
+stored() {
+    local raw decoded
+    raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-core-db \
+        --ignore-not-found -o jsonpath="{.data.$1}")" || {
+        echo "ERROR: could not read sites-core-db" >&2
+        return 2
+    }
+    [ -n "$raw" ] || return 1
+    decoded="$(printf '%s' "$raw" | base64 -d 2>/dev/null)" || {
+        echo "ERROR: could not decode sites-core-db key $1" >&2
+        return 2
+    }
+    printf '%s' "$decoded"
+}
+
+had_secret=0
+previous_password=""
+previous_database=""
+previous_username=""
+for key in password database username; do
+    value=""
+    if value="$(stored "$key")"; then
+        had_secret=1
+    else
+        status=$?
+        [ "$status" -eq 1 ] || exit "$status"
+        value=""
+    fi
+    case "$key" in
+        password) previous_password="$value" ;;
+        database) previous_database="$value" ;;
+        username) previous_username="$value" ;;
+    esac
+done
+if [ "$had_secret" -eq 1 ]; then
+    for value in "$previous_password" "$previous_database" "$previous_username"; do
+        if [ -z "$value" ]; then
+            echo "ERROR: sites-core-db is incomplete; refusing to rotate" >&2
+            exit 1
+        fi
+    done
+fi
+
+# Rotation: the database app never changes an existing role on its own, so a
+# changed credential is applied here before the pod restarts to read the Secret.
+db_changed=0
+if [ "$had_secret" -eq 1 ] &&
+    { [ "$previous_password" != "${KOSMOS_CORE_POSTGRESQL_PASSWORD}" ] ||
+        [ "$previous_database" != "${KOSMOS_CORE_POSTGRESQL_DATABASE}" ] ||
+        [ "$previous_username" != "${KOSMOS_CORE_POSTGRESQL_USERNAME}" ]; }; then
+    db_changed=1
+    src/apps/postgresql/scripts/set-role-password.sh \
+        "${KOSMOS_CORE_POSTGRESQL_DATABASE}" "${KOSMOS_CORE_POSTGRESQL_USERNAME}" "${KOSMOS_CORE_POSTGRESQL_PASSWORD}" >/dev/null ||
+        { echo "ERROR: could not set the password for role ${KOSMOS_CORE_POSTGRESQL_USERNAME}" >&2; exit 1; }
+fi
+
+# smtp4dev is a development inbox, and only where it runs. An empty host leaves
+# the transport off: the sign-up is kept, and the confirmation mail is not sent.
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
+mail_host=""
+if smtp4dev_available; then
+    mail_host="smtp4dev"
+fi
+
+mail_changed=0
+mail_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-mail \
+    --ignore-not-found -o name)" || { echo "ERROR: could not read sites-mail" >&2; exit 1; }
+if [ -n "$mail_secret" ]; then
+    raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.host}')" || { echo "ERROR: could not read sites-mail" >&2; exit 1; }
+    previous_mail_host="$(printf '%s' "$raw" | base64 -d 2>/dev/null)" ||
+        { echo "ERROR: could not decode sites-mail host" >&2; exit 1; }
+    if [ "$previous_mail_host" != "$mail_host" ]; then mail_changed=1; fi
+fi
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-core-db \
+    --from-literal=host="postgresql" \
+    --from-literal=database="${KOSMOS_CORE_POSTGRESQL_DATABASE}" \
+    --from-literal=username="${KOSMOS_CORE_POSTGRESQL_USERNAME}" \
+    --from-literal=password="${KOSMOS_CORE_POSTGRESQL_PASSWORD}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-mail \
+    --from-literal=host="${mail_host}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+
+if { [ "$db_changed" -eq 1 ] || [ "$mail_changed" -eq 1 ]; } &&
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
+fi
+
+echo "Added the Kosmos Core database and mail transport secrets"
+
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.
 signup_enabled="${SIGNUP_ENABLED:-}"
