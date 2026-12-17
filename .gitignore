@@ -69,3 +69,6 @@ src/apps/nextcloud/build/
 src/apps/smtp4dev/build/
 # Shared design-system cookie reader, copied into apps at image build time.
 src/apps/nextcloud/app/kosmos_theme/js/kosmos-theme.js
+# Python bytecode from the exporter tests.
+__pycache__/
+*.pyc

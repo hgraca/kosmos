@@ -157,3 +157,59 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nextcloud-allow-imap-egress
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: nextcloud
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  policyTypes:
+    - Egress
+  egress:
+    # The local inbox runs beside the drive; no tunnel to it.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: smtp4dev
+      ports:
+        - port: 1143
+          protocol: TCP
+    # External mail servers only: private and link-local ranges stay shut.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - ${KOSMOS_CLUSTER_CIDR}
+              - ${KOSMOS_SERVICE_CIDR}
+              - ${KOSMOS_NODE_CIDR}
+              - ${KOSMOS_EDGE_CIDR}
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.168.0.0/16
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+        - ipBlock:
+            cidr: "::/0"
+            except:
+              - "::1/128"
+              - "fc00::/7"
+              - "fe80::/10"
+      ports:
+        - port: 143
+          protocol: TCP
+        - port: 993
+          protocol: TCP

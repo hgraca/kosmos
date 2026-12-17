@@ -16,9 +16,10 @@ FROM nextcloud:35-apache
 # so those are the exact pinned releases, installed under /usr/share.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends curl ca-certificates procps unzip \
+    apt-get install -y --no-install-recommends curl ca-certificates procps unzip python3 \
         ffmpeg libimage-exiftool-perl poppler-utils catdoc; \
     for app in user_oidc-v8.13.0 calendar-v6.6.7 contacts-v8.10.1 eurooffice-v11.0.7 mail-v5.13.7 \
+        user_migration-v10.5.0 \
         external-v10.0.1 announcementcenter-v7.5.2 notes-v6.1.2 deck-v1.19.0 forms-v5.5.0 \
         polls-v9.3.0 tables-v2.5.0 groupfolders-v23.0.3 files_accesscontrol-v6.0.2 \
         previewgenerator-v5.15.0 maps-v1.8.0 spreed-v25.0.9 whiteboard-v2.1.3 \
@@ -30,6 +31,7 @@ RUN set -eux; \
     contacts) sha=50f693902411ca8aa4484b5a9abd33b636da0e1cb6784c4faa37a6b5fb065fc2 ;; \
     eurooffice) sha=309e8cd1f0b6040a87a7957ea972757cc67ba6d4f92f16e8f6d7919c56fb336d ;; \
     mail) sha=8d00702cc3de11adbf7bb52df674cb3f19d68f95d16fb2b6a6e22c480d948e34 ;; \
+    user_migration) sha=bb06784c5c9aa5117382df61109e15b4b7d5d8c401fc741cfca258ff7c57137a ;; \
     external) sha=bb5649210cc0782e7b43ef38665dd68f83dc8103fcef3d133ddd78457e7cd313 ;; \
     announcementcenter) sha=fe46f39eab5a41b7d3d0e7c7a819369286a16e835c9f8034e534f38f5d85808d ;; \
     notes) sha=f5ecc32c73f2f2ec9fff9e6246aea23a1b426dbd6436d22955d38e849a40ba59 ;; \
@@ -102,6 +104,9 @@ COPY app/kosmos_theme /usr/src/nextcloud/custom_apps/kosmos_theme
 # What a new account finds in its drive. `skeletondirectory` points here; it is
 # read once, when the instance initialises a person's files.
 COPY app/skeleton /usr/share/kosmos/skeleton
+
+# The account export helpers: the mail account reader and its IMAP exporter.
+COPY app/export/mail_config.php app/export/mail_export.py /usr/share/kosmos/export/
 
 # The platform's own CA, copied in by scripts/build-image.sh from the mkcert
 # root. `user_oidc` reaches the issuer over TLS through Traefik, and that

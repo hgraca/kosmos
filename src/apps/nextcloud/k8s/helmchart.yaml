@@ -69,7 +69,7 @@ spec:
           set -eu
           # The entrypoint syncs the image into the instance on install or
           # upgrade only, so an app added to the image later would never arrive.
-          for app in user_oidc calendar contacts eurooffice mail external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
+          for app in user_oidc calendar contacts eurooffice mail user_migration external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done
@@ -95,6 +95,13 @@ spec:
             secretKeyRef:
               name: nextcloud-valkey-credentials
               key: password
+      extraVolumes:
+        - name: export-tmp
+          emptyDir:
+            sizeLimit: 3Gi
+      extraVolumeMounts:
+        - name: export-tmp
+          mountPath: /tmp
       extraInitContainers:
         # The claim is a hostPath PV, so kubelet applies no fsGroup to it and the
         # directories it creates for the subPath mounts belong to root. The
@@ -102,7 +109,7 @@ spec:
         - name: fix-permissions
           image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
-          command: ["sh", "-c", "mkdir -p /www/root /www/html /www/data /www/config /www/custom_apps /www/tmp /www/themes && chown -R 33:33 /www"]
+          command: ["sh", "-c", "mkdir -p /www/root /www/html /www/data /www/config /www/custom_apps /www/tmp /www/themes && chown -R 33:33 /www && chmod 1777 /export-tmp"]
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -116,6 +123,8 @@ spec:
           volumeMounts:
             - name: nextcloud-main
               mountPath: /www
+            - name: export-tmp
+              mountPath: /export-tmp
       # Instance policy that names no environment: the language and the locale
       # the platform speaks, and the fallback region a phone number without a
       # prefix is parsed as. The rest is what a new account starts from, which
