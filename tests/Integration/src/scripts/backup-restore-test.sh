@@ -446,6 +446,36 @@ grep -Fq '(.metadata.namespace == $ns)' "$RESTORE" ||
 grep -Fq 'deployment/sites-storage deployment/garage-webui' "$RESTORE" ||
   fail "Garage's credential consumers must restart on the restored secrets"
 
+echo "      - checking the portal audit trail travels with the backup"
+grep -Fq 'sites-audit.tar' "$BACKUP" ||
+  fail "the backup must archive the portal audit trail"
+grep -Fq 'sites-audit: the portal audit trail (/data/audit) from sites-data-pvc' "$BACKUP" ||
+  fail "the MANIFEST must name the audit trail it took"
+grep -Fq 'sites-audit.tar' "$RESTORE" ||
+  fail "the restore must read sites-audit.tar"
+grep -Fq "grep -Fq 'sites-audit' \"\$SOURCE/MANIFEST\"" "$RESTORE" ||
+  fail "the restore must key the archive check off the manifest marker"
+grep -Fq 'sites-audit.tar is missing or empty but the manifest says it was taken' "$RESTORE" ||
+  fail "a manifest that names the audit archive must require it"
+grep -Fq 'sites-audit.tar is empty: the backup is damaged, not old' "$RESTORE" ||
+  fail "an empty audit archive must refuse the restore"
+grep -Fq 'tar tzf /tmp/sites-audit.tar > /tmp/sites-audit.list' "$RESTORE" ||
+  fail "the restore must list the audit archive before extracting"
+grep -Fq 'the audit archive has an entry outside audit/' "$RESTORE" ||
+  fail "the restore must reject entries outside audit/"
+grep -Fq 'the audit archive has a parent traversal' "$RESTORE" ||
+  fail "the restore must reject parent traversal entries"
+grep -Fq 'the audit archive has a non-regular entry' "$RESTORE" ||
+  fail "the restore must reject symlinks and other non-regular entries"
+grep -Fq 'the audit archive top-level audit entry is not a directory' "$RESTORE" ||
+  fail "the restore must reject a non-directory top-level audit entry"
+grep -Fq 'chmod 600 "$snap/audit/audit.jsonl"' "$BACKUP" ||
+  fail "the audit snapshot file must be 0600 regardless of the pod umask"
+grep -Fq 'chmod 700 /data/audit' "$RESTORE" ||
+  fail "the restored audit directory must be 0700"
+grep -Fq 'sites-data-pvc' "$RESTORE" ||
+  fail "the audit restore must mount the sites volume"
+
 echo "      - checking a real backup round trips"
 # Slow and worth it: this is the only assertion in the suite that proves the two
 # volumes can be taken and read back.
@@ -526,6 +556,13 @@ lease_now="$(date -u +%Y-%m-%dT%H:%M:%S.000000Z)"
   -p "{\"spec\":{\"holderIdentity\":\"${holder}\",\"leaseDurationSeconds\":300,\"renewTime\":\"${lease_now}\"}}" >/dev/null ||
   fail "could not take the backup lock back for the test"
 
+echo "      - seeding an audit entry for the backup round trip"
+audit_marker="{\"at\":\"2020-01-01T00:00:00.000Z\",\"actor\":\"backup-test-${holder}\",\"subject\":\"\",\"action\":\"export.request\",\"outcome\":\"requested\"}"
+"${KUBECTL[@]}" -n "$NS" exec deployment/sites -- sh -ec \
+  'mkdir -p /data/audit && chmod 700 /data/audit && printf "%s\n" "$1" >> /data/audit/audit.jsonl && chmod 600 /data/audit/audit.jsonl' \
+  _ "$audit_marker" >/dev/null ||
+  fail "could not seed an audit entry before the backup"
+
 echo "      - checking two copies at once: one waits, the fence comes back"
 # Both start under the held lock; releasing it makes them compete for the lease,
 # so exactly one runs at a time and the other waits for it.
@@ -550,9 +587,18 @@ done
 wait "$first" || fail "the first backup failed after the lock was released"
 wait "$second" || fail "the second backup failed after the lock was released"
 for run in a b; do
-  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar garage-data.tar garage-secrets.json MANIFEST; do
+  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar sites-audit.tar garage-data.tar garage-secrets.json MANIFEST; do
     [ -s "$scratch/$run/$artifact" ] || fail "the $run backup is missing a non-empty $artifact"
   done
+done
+for run in a b; do
+  tar xzf "$scratch/$run/sites-audit.tar" -C "$scratch/$run"
+  grep -Fq "$audit_marker" "$scratch/$run/audit/audit.jsonl" ||
+    fail "the $run audit archive must preserve the seeded JSON line"
+  [ "$(stat -c '%a' "$scratch/$run/audit")" = 700 ] ||
+    fail "the $run audit archive directory must be 0700"
+  [ "$(stat -c '%a' "$scratch/$run/audit/audit.jsonl")" = 600 ] ||
+    fail "the $run audit archive file must be 0600"
 done
 "${KUBECTL[@]}" -n "$NS" rollout status statefulset/garage --timeout=120s >/dev/null ||
   fail "a backup must leave Garage running again"
@@ -572,6 +618,9 @@ crontab_after="$(drive_crontab | sha256sum)"
 
 if ! grep -Fq 'nextcloud: the nextcloud-data-pvc volume' "$scratch/a/MANIFEST"; then
   fail "the drive's volume is data a rebuild cannot recreate; the MANIFEST must name it"
+fi
+if ! grep -Fq 'sites-audit: the portal audit trail (/data/audit) from sites-data-pvc' "$scratch/a/MANIFEST"; then
+  fail "the MANIFEST must name the audit trail it archived"
 fi
 if ! grep -Fq 'garage: the garage-meta-pvc and garage-data-pvc volumes' "$scratch/a/MANIFEST"; then
   fail "Garage holds the drive's files now; the MANIFEST must name its volumes"
