@@ -35,7 +35,10 @@ const currentApp = apps.find((app) => {
   if (!app.href) return false;
   const url = new URL(app.href, Astro.url);
   const appPath = url.pathname.replace(/\/+$/, '') || '/';
-  return url.origin === Astro.url.origin && appPath === currentPath;
+  return (
+    url.origin === Astro.url.origin &&
+    (appPath === currentPath || currentPath.startsWith(`${appPath}/`))
+  );
 });
 ---
 
