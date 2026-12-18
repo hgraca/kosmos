@@ -36,3 +36,14 @@ test('the export is offered only where the seeder serves it', () => {
   assert.equal(sessionAnswer(member, 'local', true).export, true);
   assert.equal(sessionAnswer(member, 'local', false).export, false);
 });
+
+test('the backoffice is offered only to a member of kosmos-admins', () => {
+  assert.equal(sessionAnswer(member, 'local').admin, false);
+  assert.equal(sessionAnswer({ ...member, groups: [] }, 'local').admin, false);
+  assert.equal(sessionAnswer({ ...member, groups: ['kosmos-users'] }, 'local').admin, false);
+  assert.equal(sessionAnswer({ ...member, groups: ['kosmos-admins'] }, 'local').admin, true);
+  assert.equal(
+    sessionAnswer({ ...member, groups: ['kosmos-users', 'kosmos-admins'] }, 'staging').admin,
+    true,
+  );
+});
