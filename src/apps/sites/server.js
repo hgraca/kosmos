@@ -162,6 +162,7 @@ const {
 // The platform administrator owns the seeder tokens and the platform org; a
 // preview has no seeder watching its volume, so neither may schedule removal.
 const PLATFORM_ADMIN_LOGIN = process.env.PLATFORM_ADMIN_LOGIN || '';
+const ADMIN_GROUP = 'kosmos-admins';
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // A branch instance has no seeder reading its volume: a queued signup there
@@ -372,6 +373,12 @@ function sessionFor(req) {
   return { value, session: session || null };
 }
 
+function isAdmin(session) {
+  return Boolean(
+    session && Array.isArray(session.groups) && session.groups.includes(ADMIN_GROUP),
+  );
+}
+
 // Dev-only apps exist per instance: the session
 // answer says whether this one has them.
 function sessionAnswer(session, env, exportOn = false) {
@@ -384,6 +391,7 @@ function sessionAnswer(session, env, exportOn = false) {
     slug: SITE_HOST_OK(slug) ? slug : '',
     dev: env === 'local',
     export: Boolean(exportOn),
+    admin: isAdmin(session),
   };
 }
 
@@ -947,6 +955,9 @@ async function verifyIdToken(idToken) {
     email: payload.email || '',
     sub: payload.sub,
     sid: payload.sid,
+    groups: Array.isArray(payload.groups)
+      ? payload.groups.filter((group) => typeof group === 'string')
+      : [],
   };
 }
 
@@ -1285,6 +1296,7 @@ const server = http.createServer(async (req, res) => {
       email,
       sub: claims.sub,
       sid: claims.sid,
+      groups: claims.groups,
       owner,
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
@@ -1540,6 +1552,7 @@ const server = http.createServer(async (req, res) => {
       email: claims.email || '',
       sub: claims.sub,
       sid: claims.sid,
+      groups: claims.groups,
       owner: (previous && previous.owner) || null,
       idToken: exchanged.body.id_token,
       obtained: Date.now(),
@@ -2260,4 +2273,5 @@ module.exports = {
   ADMIN_API_ROUTES,
   sameSecret,
   sessionAnswer,
+  isAdmin,
 };

@@ -309,6 +309,20 @@ if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON)' "$SERV
   fail "the session route must read the instance's environment"
 fi
 
+echo "      - checking the admin group reaches the session"
+if ! grep -Fq "const ADMIN_GROUP = 'kosmos-admins'" "$SERVER"; then
+  fail "the admin group must be named once in the server"
+fi
+if ! grep -Fq 'groups: Array.isArray(payload.groups)' "$SERVER"; then
+  fail "the verified ID token must carry its groups claim into the session"
+fi
+if ! grep -Fq 'groups: claims.groups' "$SERVER"; then
+  fail "a signed-in session must keep the groups the token named"
+fi
+if ! grep -Fq 'admin: isAdmin(session)' "$SERVER"; then
+  fail "the session answer must say whether this member administers the platform"
+fi
+
 echo "      - checking the dev-only apps follow the session"
 inbox_entry="$(grep -F "href: 'https://smtp4dev.kosmos.local/'" "$HEADER" || true)"
 if [ -z "$inbox_entry" ]; then
