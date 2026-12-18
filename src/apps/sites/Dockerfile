@@ -7,6 +7,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server.js session-guard.js signup.js social.js tester.js vouchers.js uuidv7.js compliance.js usage.js usage-collector.js feedback.js feedback-mail.js mail.js s3.js export.js deletion.js builder.js sync.js sessions.js storage.js hosts.js ratelimit.js ./
+COPY platform/src/legal ./legal/
 ENV NODE_ENV=production
 EXPOSE 8080
 CMD ["node", "server.js"]

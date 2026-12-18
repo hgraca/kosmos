@@ -1,0 +1,53 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { COOKIES, COOKIE_STATEMENT } from '../legal/cookies.mjs';
+---
+
+<BaseLayoutWithHeader
+  title="Cookie policy — Kosmos"
+  description="The cookies Kosmos sets, why they exist and how long they last."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-4xl">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Cookie policy</h1>
+      <p class="mt-2 max-w-prose text-foreground-muted">{COOKIE_STATEMENT}</p>
+
+      <Notice class="mt-6" tone="info" hidden={false}>
+        This policy is pending operator confirmation and legal review.
+      </Notice>
+
+      <div class="mt-8 overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <caption class="sr-only">Cookies set by Kosmos</caption>
+          <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+            <tr>
+              <th class="pb-2 pr-3 font-normal">Cookie</th>
+              <th class="pb-2 pr-3 font-normal">Provider</th>
+              <th class="pb-2 pr-3 font-normal">Purpose</th>
+              <th class="pb-2 pr-3 font-normal">Lifetime</th>
+              <th class="pb-2 pr-3 font-normal">Category</th>
+              <th class="pb-2 font-normal">Consent required</th>
+            </tr>
+          </thead>
+          <tbody class="border-t border-border">
+            {
+              COOKIES.map((cookie) => (
+                <tr class="border-t border-border align-top">
+                  <td class="py-2 pr-3 font-mono text-xs">{cookie.name}</td>
+                  <td class="py-2 pr-3">{cookie.provider}</td>
+                  <td class="py-2 pr-3">{cookie.purpose}</td>
+                  <td class="py-2 pr-3">{cookie.lifetime}</td>
+                  <td class="py-2 pr-3">{cookie.category}</td>
+                  <td class="py-2">{cookie.consent}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </Container>
+</BaseLayoutWithHeader>

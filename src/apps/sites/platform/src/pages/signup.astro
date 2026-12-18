@@ -10,6 +10,7 @@ import { PasswordField } from '@design-system/components/molecules/PasswordField
 import { Checkbox } from '@design-system/components/atoms/Checkbox';
 import { Link } from '@design-system/components/atoms/Link';
 import { Dialog } from '@design-system/components/molecules/Dialog';
+import { TERMS_VERSION, TERMS_LAST_UPDATED, TERMS_SECTIONS } from '../legal/terms.mjs';
 
 // The form is static; the portal decides. Everything here is a courtesy so the
 // person rarely meets the server's own refusal.
@@ -97,7 +98,8 @@ const suffix =
           href="#terms-dialog"
           data-dialog-open="terms-dialog"
           aria-haspopup="dialog"
-        >Terms of Service</Link>.
+        >Terms of Service</Link>{' '}
+        and the <Link variant="inline" href="/privacy">Privacy Notice</Link>.
       </Checkbox>
 
       <div class="flex flex-wrap items-center gap-4">
@@ -108,63 +110,19 @@ const suffix =
     </form>
 
     <Dialog id="terms-dialog" title="Terms of Service">
-      <p>Last updated: 18 December 2026</p>
+      <p>Version {TERMS_VERSION} · last updated {TERMS_LAST_UPDATED}</p>
       <p class="mt-2">
         These terms govern your use of Kosmos. By creating an account you accept them for
         yourself and, where you use Kosmos for an organisation, on its behalf.
       </p>
-
-      <h3 class="mt-4 font-medium text-foreground">1. Your account</h3>
-      <p class="mt-1">
-        You must give accurate details, be old enough to consent to online services in your
-        country, and keep your password confidential. You are responsible for activity under
-        your account.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">2. Your content</h3>
-      <p class="mt-1">
-        You own the content you store in Kosmos. You grant us the limited permission needed to
-        host, process, transmit and display it solely to provide and maintain the service and
-        to comply with the law. You must have the rights needed to upload it.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">3. Acceptable use</h3>
-      <p class="mt-1">
-        Do not break the law, infringe the rights of others, send spam, attempt to gain
-        unauthorised access, interfere with the service or other users, or misuse storage and
-        computing resources.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">4. Privacy and data</h3>
-      <p class="mt-1">
-        Your data is stored and processed in the European Economic Area under European law.
-        You can export your data at any time, and removing your account deletes your data as
-        described on your account page.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">5. Availability and changes</h3>
-      <p class="mt-1">
-        Kosmos is in development. The service may change, be interrupted or be withdrawn, and
-        pre-release features are provided as they are.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">6. Ending your use</h3>
-      <p class="mt-1">
-        You may stop using Kosmos or remove your account at any time. We may suspend or remove
-        an account that breaches these terms or puts the platform or its users at risk.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">7. Liability</h3>
-      <p class="mt-1">
-        The service is provided as it is to the extent permitted by law. Nothing in these
-        terms limits rights you have as a consumer under European law.
-      </p>
-
-      <h3 class="mt-4 font-medium text-foreground">8. Changes to these terms</h3>
-      <p class="mt-1">
-        We may update these terms and will publish the current version here. Continued use
-        after an update means you accept the revised terms.
-      </p>
+      {
+        TERMS_SECTIONS.map((section) => (
+          <Fragment>
+            <h3 class="mt-4 font-medium text-foreground">{section.heading}</h3>
+            <p class="mt-1">{section.body}</p>
+          </Fragment>
+        ))
+      }
     </Dialog>
     </div>
   </Container>

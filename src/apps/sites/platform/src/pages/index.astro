@@ -10,6 +10,15 @@ import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
 import { frontmatter } from '../content/site/index.md';
 
+// Plain content strings name the legal pages as paths; render those paths as
+// real links instead of leaving them as literal text.
+const legalLink = /^\/(privacy|terms|cookies|imprint)$/;
+const legalParts = (text) =>
+  String(text)
+    .split(/(\/(?:privacy|terms|cookies|imprint)\b)/g)
+    .filter(Boolean)
+    .map((part) => (legalLink.test(part) ? { href: part, label: part } : { text: part }));
+
 // The headline is one editable string; the dash is its line break.
 const [headlineLead, ...headlineRest] = frontmatter.headline.split(' — ');
 const headlineSub = headlineRest.join(' — ');
@@ -287,7 +296,11 @@ const section = 'py-10 sm:py-14';
             {frontmatter.commitments.points.map((point) => (
               <li class="flex gap-3 border-t border-border pt-3 text-foreground">
                 <span aria-hidden="true" class="mt-1.5 inline-block size-1.5 shrink-0 rounded-full bg-primary"></span>
-                <span class="text-pretty">{point.text}</span>
+                <span class="text-pretty">
+                  {legalParts(point.text).map((part) =>
+                    part.href ? <Link variant="inline" href={part.href}>{part.label}</Link> : part.text,
+                  )}
+                </span>
               </li>
             ))}
           </ul>
@@ -312,7 +325,11 @@ const section = 'py-10 sm:py-14';
                   +
                 </span>
               </summary>
-              <p class="max-w-[36rem] pb-4 text-pretty text-foreground-muted">{item.answer}</p>
+              <p class="max-w-[36rem] pb-4 text-pretty text-foreground-muted">
+                {legalParts(item.answer).map((part) =>
+                  part.href ? <Link variant="inline" href={part.href}>{part.label}</Link> : part.text,
+                )}
+              </p>
             </details>
           ))}
         </div>
