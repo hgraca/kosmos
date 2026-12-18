@@ -33,6 +33,7 @@ const {
   saveProfile: writeComplianceProfile,
   ensureSchema: ensureComplianceSchema,
 } = require('./compliance');
+const { record: auditRecord } = require('./audit');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -45,6 +46,7 @@ const {
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
+const AUDIT_DIR = process.env.AUDIT_DIR || path.join(DATA_DIR, 'audit');
 // The CMS publishes through this server, so it keeps a write token of its own;
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
@@ -637,6 +639,14 @@ async function readUpstream(upstream, limit) {
 // stop it and only the Origin tells the two apart.
 function trustedWriteOrigin(req, host) {
   return req.headers.origin === `https://${host}`;
+}
+
+// A sensitive action is never reported as done when its audit entry could not
+// be written: the request fails instead of leaving an accountability gap.
+function audited(res, entry, message = 'the action could not be recorded') {
+  if (auditRecord(AUDIT_DIR, entry)) return true;
+  sendJSON(res, 503, { error: message });
+  return false;
 }
 
 // A refused request is answered before anything is read or written: the point of
@@ -1920,6 +1930,22 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 409, { error: 'A storage change is still finishing. Try again in a moment.' });
       return;
     }
+    // The record comes first: a deletion whose audit write failed is not
+    // scheduled at all, so no sensitive action can go unrecorded.
+    if (
+      !audited(
+        res,
+        {
+          actor: session.login,
+          subject: session.sub || session.login,
+          action: 'deletion.request',
+          outcome: 'pending',
+        },
+        'the removal could not be recorded; nothing was scheduled',
+      )
+    ) {
+      return;
+    }
     const result = requestDeletion(DELETION_DIR, { login: session.login, slug });
     if (result.error === 'invalid') {
       sendJSON(res, 400, { error: 'this account cannot be removed' });
@@ -1964,6 +1990,22 @@ const server = http.createServer(async (req, res) => {
     }
     if (!SESSIONS_URL || !SESSIONS_TOKEN) {
       sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    // Recorded before the provider is called: without the record the address
+    // is not changed at all.
+    if (
+      !audited(
+        res,
+        {
+          actor: session.login,
+          subject: session.sub || session.login,
+          action: 'rectification.email',
+          outcome: 'requested',
+        },
+        'the change could not be recorded; the address was not changed',
+      )
+    ) {
       return;
     }
     const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`, {
@@ -2024,6 +2066,22 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 503, { error: 'the provider is not configured' });
       return;
     }
+    // Recorded before the provider is called: without the record the password
+    // is not changed at all.
+    if (
+      !audited(
+        res,
+        {
+          actor: session.login,
+          subject: session.sub || session.login,
+          action: 'rectification.password',
+          outcome: 'requested',
+        },
+        'the change could not be recorded; the password was not changed',
+      )
+    ) {
+      return;
+    }
     const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/password`, {
       method: 'POST',
       headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, 'content-type': 'application/json' },
@@ -2075,6 +2133,21 @@ const server = http.createServer(async (req, res) => {
     const slug = slugFor(session.login);
     if (!validExportSlug(slug) || !validExportLogin(session.login)) {
       sendJSON(res, 400, { error: 'this account has no export name' });
+      return;
+    }
+    // Recorded before queueing: without the record the export is not queued.
+    if (
+      !audited(
+        res,
+        {
+          actor: session.login,
+          subject: session.sub || session.login,
+          action: 'export.request',
+          outcome: 'requested',
+        },
+        'the export could not be recorded; nothing was queued',
+      )
+    ) {
       return;
     }
     let answer;
