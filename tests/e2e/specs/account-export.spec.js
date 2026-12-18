@@ -86,6 +86,25 @@ test('a member downloads their data archive from the account page', async ({ pag
     await page.goto('https://kosmos.local/account');
     const panel = page.locator('[data-account-panel]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
+    // Record an acceptance so the archive carries real terms proof, and in
+    // local put the member on the tester list so testerSignups carries a row.
+    const accepted = await page.evaluate(async () => {
+      const response = await fetch('/account/terms', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ terms: 'on' }).toString(),
+      });
+      return response.ok ? await response.json() : null;
+    });
+    expect(accepted && accepted.terms && accepted.terms.accepted).toBe(true);
+    if (isLocal) {
+      const signup = await request.post('https://kosmos.local/tester-signups', {
+        headers: { origin: 'https://kosmos.local' },
+        form: { email: String(member.username).toLowerCase(), consent: 'on' },
+        maxRedirects: 0,
+      });
+      expect([200, 303]).toContain(signup.status());
+    }
     await discardReadyExport(page);
     await page.reload();
     await expect(panel).toBeVisible({ timeout: 15_000 });
@@ -151,12 +170,27 @@ test('a member downloads their data archive from the account page', async ({ pag
       'groups',
       'lastName',
       'requiredActions',
+      'termsAcceptedAt',
+      'termsVersion',
+      'testerSignups',
       'username',
     ]);
     expect(account.username).toBe(member.username);
     expect(account.email).toBe(process.env.KEYCLOAK_USER_EMAIL || 'user1@example.com');
     expect(account.enabled).toBe(true);
     expect(account.groups).toContain('kosmos-users');
+    expect(typeof account.termsVersion).toBe('string');
+    expect(account.termsVersion.length).toBeGreaterThan(0);
+    expect(account.termsAcceptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(Array.isArray(account.testerSignups)).toBe(true);
+    if (isLocal) {
+      const testerRow = account.testerSignups.find(
+        (row) => row.email === String(member.username).toLowerCase(),
+      );
+      expect(testerRow, 'the export must carry the tester sign-up row').toBeTruthy();
+      expect(testerRow.consent_version).toBeTruthy();
+      expect(testerRow.consent_at).toBeTruthy();
+    }
     expect(JSON.stringify(account).toLowerCase()).not.toMatch(/password|secret|totp/);
 
     const bundle = path.join(extracted, 'website.bundle');
