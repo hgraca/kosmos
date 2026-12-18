@@ -42,6 +42,20 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
           <dd><Code data-recovery>—</Code></dd>
         </div>
         <div class="border-t border-border pt-3">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your name</dt>
+          <dd class="mt-2">
+            <form method="post" action="/account/name" class="flex flex-wrap items-end gap-2">
+              <div class="w-full max-w-[14rem]">
+                <TextField id="name-first" name="firstName" label="First name" hideLabel required maxlength={80} />
+              </div>
+              <div class="w-full max-w-[14rem]">
+                <TextField id="name-last" name="lastName" label="Last name" hideLabel maxlength={80} />
+              </div>
+              <Button type="submit" variant="small">Save name</Button>
+            </form>
+          </dd>
+        </div>
+        <div class="border-t border-border pt-3">
           <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Change your recovery address</dt>
           <dd class="mt-2">
             <form
