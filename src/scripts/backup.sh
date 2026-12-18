@@ -20,6 +20,7 @@
 # One run at a time: a Lease is taken before the first cluster read, so a second
 # backup (or a restore) waits for this one instead of trampling its fence.
 set -euo pipefail
+umask 077
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
@@ -135,6 +136,7 @@ if [ -n "$(ls -A "${DEST}" 2>/dev/null)" ]; then
     fail "the destination already holds files: ${DEST}"
 fi
 mkdir -p "$DEST"
+chmod 700 "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
 printf '==> Quiescing the drive\n'
@@ -263,3 +265,4 @@ lease_lock_cleanup
 trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
 cat "$DEST/MANIFEST"
+chmod 600 "$DEST"/*
