@@ -4,6 +4,7 @@
 import { Icon } from '../../atoms/Icon';
 import type { IconName } from '../../atoms/Icon';
 import { SiteHeader } from '../../molecules/SiteHeader';
+import { SiteFooter } from '../../molecules/SiteFooter';
 import { BaseLayout } from '../BaseLayout';
 
 interface Item {
@@ -55,4 +56,5 @@ const { title, description, section, items } = Astro.props;
       <slot />
     </div>
   </div>
+  <SiteFooter />
 </BaseLayout>
