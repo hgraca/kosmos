@@ -193,10 +193,10 @@ components until that classification is confirmed.
 - **Recipients / processors:** Forgejo holds the repository; the sites builder
   builds it in-cluster; hosting provider: external recipient, role/DPA
   `TODO(operator)` — see [processors-and-transfers.md](processors-and-transfers.md).
-  Decap CMS currently loads its script from `unpkg.com` (third-party request
-  carrying the visitor's IP); S8 removes it by vendoring the bundle.
-- **Third-country transfers:** `unpkg.com` is the one current third-party
-  request; S8 Tasks 1 and 4 remove it from platform and existing tenant sites.
+  Decap CMS is served from the site's own `/admin/decap-cms.js` (vendored
+  `decap-cms@3.17.3`, S8); no third-party request.
+- **Third-country transfers:** none (Decap CMS vendored locally, S8; hosting
+  provider confirmation pending as above).
 - **Retention:** while the account exists; account removal removes the owner's
   site tree, build jobs and caches (PR #60).
 - **Security measures:** per-owner site isolation and build Jobs; signed cookies;

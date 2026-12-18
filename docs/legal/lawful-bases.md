@@ -35,8 +35,8 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
   no evidence record exists yet.
 - **No cookie banner:** only first-party strictly necessary or functional
   preference cookies are used; no analytics, tracking, advertising or third-party
-  cookies (until the Decap `unpkg.com` request is removed in S8, it is a
-  third-party request, documented in [processors-and-transfers.md](processors-and-transfers.md)).
+  cookies or scripts (the Decap CMS bundle is vendored locally since S8), as
+  recorded in [processors-and-transfers.md](processors-and-transfers.md).
 
 ## Legitimate-interest assessment (Art. 6(1)(f))
 
