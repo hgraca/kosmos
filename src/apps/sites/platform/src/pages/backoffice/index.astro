@@ -11,7 +11,10 @@ import type { IconName } from '@design-system/components/atoms/Icon';
 
 type Item = { label: string; href: string; icon: IconName; current?: boolean };
 
-const items: Item[] = [{ label: 'Vouchers', href: '/backoffice', icon: 'admin', current: true }];
+const items: Item[] = [
+  { label: 'Vouchers', href: '/backoffice', icon: 'admin', current: true },
+  { label: 'Compliance', href: '/backoffice/compliance', icon: 'document' },
+];
 const states = [
   { value: 'all', label: 'All' },
   { value: 'unused', label: 'Not used' },

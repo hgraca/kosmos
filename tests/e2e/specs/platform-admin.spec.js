@@ -93,6 +93,69 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   expect(badFilter.status()).toBe(400);
   expect((await badFilter.json()).error).toContain('voucher id');
 
+  // ── the compliance profile: info callouts, round-trip and narrow reflow ────
+  await page.getByRole('link', { name: 'Compliance', exact: true }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/backoffice\/compliance$/);
+  await expect(page.getByRole('heading', { name: 'Compliance profile', exact: true })).toBeVisible();
+  await expect(page.locator('[data-current-app]')).toHaveText('Backoffice');
+  await expect(page.locator('[data-compliance-content]')).toBeVisible();
+
+  const controllerField = page.locator('#compliance-controller_identity');
+  await expect(controllerField).not.toHaveValue('');
+  await expect(page.locator('#compliance-privacy_contact')).not.toHaveValue('');
+
+  // Each input carries its own (i) control; clicking opens its explanation.
+  const infoButton = page.getByRole('button', {
+    name: 'More information about Controller identity',
+  });
+  const infoPanel = page.locator('#info-controller_identity');
+  await expect(infoPanel).toBeHidden();
+  await infoButton.click();
+  await expect(infoButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(infoPanel).toBeVisible();
+  await expect(infoPanel).toContainText('Legal name, registered address and contact email');
+  await page.keyboard.press('Escape');
+  await expect(infoPanel).toBeHidden();
+
+  // At a narrow viewport the callout is clamped inside the page.
+  await page.setViewportSize({ width: 390, height: 800 });
+  const narrowButton = page.getByRole('button', {
+    name: 'More information about EU establishment / representative',
+  });
+  const narrowPanel = page.locator('#info-eu_representative');
+  await narrowButton.click();
+  await expect(narrowPanel).toBeVisible();
+  const narrowBox = await narrowPanel.boundingBox();
+  expect(narrowBox).not.toBeNull();
+  if (narrowBox) {
+    expect(narrowBox.x).toBeGreaterThanOrEqual(0);
+    expect(narrowBox.x + narrowBox.width).toBeLessThanOrEqual(390);
+  }
+  await narrowButton.click();
+  await expect(narrowPanel).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Saving persists across a reload; the snapshot is restored and checked.
+  const snapshot = await controllerField.inputValue();
+  const edited = `Kosmos B.V. (e2e ${Date.now()})`;
+  await controllerField.fill(edited);
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.locator('[data-profile-note]')).toHaveText('Profile saved.');
+  await page.reload();
+  await expect(page.locator('#compliance-controller_identity')).toHaveValue(edited);
+  await page.locator('#compliance-controller_identity').fill(snapshot);
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.locator('[data-profile-note]')).toHaveText('Profile saved.');
+  await page.reload();
+  await expect(page.locator('#compliance-controller_identity')).toHaveValue(snapshot);
+  await expect(page.locator('[data-profile-updated]')).toContainText(admin.username);
+
+  // Back to the vouchers page for the sign-out wipe check.
+  await page.getByRole('link', { name: 'Vouchers', exact: true }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/backoffice$/);
+  await expect(page.getByRole('heading', { name: 'Vouchers', exact: true })).toBeVisible();
+  await expect(page.locator('[data-vouchers-content]')).toBeVisible();
+
   // Signing out wipes the page: no voucher rows or minted codes stay in the DOM.
   await signOutAtPortal(page);
   await expect(page.locator('[data-forbidden]')).toBeVisible();

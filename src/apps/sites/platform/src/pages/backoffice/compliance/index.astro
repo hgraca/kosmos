@@ -1,0 +1,268 @@
+---
+import '../../../styles/app.css';
+import { BackofficeLayout } from '@design-system/components/templates/BackofficeLayout';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Card } from '@design-system/components/atoms/Card';
+import { Button } from '@design-system/components/atoms/Button';
+import { TextField } from '@design-system/components/atoms/TextField';
+import { InfoCallout } from '@design-system/components/molecules/InfoCallout';
+import type { IconName } from '@design-system/components/atoms/Icon';
+
+type Item = { label: string; href: string; icon: IconName; current?: boolean };
+
+const items: Item[] = [
+  { label: 'Vouchers', href: '/backoffice', icon: 'admin' },
+  { label: 'Compliance', href: '/backoffice/compliance', icon: 'document', current: true },
+];
+
+// One input per compliance input from the operator checklist. The callout copy
+// is the explanation shown when the (i) beside the label is opened.
+const fields = [
+  {
+    name: 'controller_identity',
+    label: 'Controller identity',
+    info: 'Legal name, registered address and contact email of the controller (plus phone or postal address if your jurisdiction requires them). Used by the legal registers, the privacy notice, the imprint and the terms.',
+  },
+  {
+    name: 'supervisory_authority',
+    label: 'Supervisory authority',
+    info: 'The data-protection authority competent for the controller, with its contact details or website, for the right to lodge a complaint (Art. 13(2)(d)).',
+  },
+  {
+    name: 'eu_representative',
+    label: 'EU establishment / representative',
+    info: 'Whether the controller is established in the EU, or the name and address of its Art. 27 representative when it is not.',
+  },
+  {
+    name: 'jurisdiction_languages',
+    label: 'Jurisdiction + languages',
+    info: 'The country whose law applies, whether a German §5 DDG imprint is required, and the languages the legal pages are published in.',
+  },
+  {
+    name: 'imprint_fields',
+    label: 'Imprint fields',
+    info: 'Legal form, registration number, VAT ID and the person responsible, as the imprint requires for the chosen jurisdiction.',
+  },
+  {
+    name: 'dpo_decision',
+    label: 'DPO decision',
+    info: 'Whether a Data Protection Officer is required under Art. 37; when not, say so and give the privacy contact instead.',
+  },
+  {
+    name: 'retention_periods',
+    label: 'Retention periods',
+    info: 'The retention period for each data category — backups, tester list, deletion tombstones, Keycloak events, sign-up requests/exports and the portal audit record.',
+  },
+  {
+    name: 'privacy_contact',
+    label: 'Privacy/DSAR contact channel',
+    info: 'The mailbox or channel that receives privacy and data-subject requests, and who monitors it.',
+  },
+  {
+    name: 'legal_reviewer',
+    label: 'Legal reviewer + timing',
+    info: 'Who reviews the legal wording (privacy notice, terms, registers, procedures) and before which launch or event.',
+  },
+  {
+    name: 'lawful_basis_dpia_signoff',
+    label: 'Lawful-basis + DPIA sign-off',
+    info: 'Confirmation of the lawful basis for each processing activity and of the Art. 35 DPIA screening outcome.',
+  },
+  {
+    name: 'hosting_launch_scope',
+    label: 'Hosting location + launch scope',
+    info: 'Where production runs (the terms claim EEA processing) and which launch this compliance work targets.',
+  },
+];
+---
+
+<BackofficeLayout
+  title="Compliance — Kosmos backoffice"
+  description="Record the operator's legal identity and data-protection decisions."
+  section="Backoffice"
+  items={items}
+>
+  <div data-compliance-page>
+    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Compliance profile</h1>
+    <p class="mt-2 max-w-prose text-foreground-muted">
+      The operator's legal identity and data-protection decisions. These values feed the legal
+      registers and pages.
+    </p>
+
+    <Notice class="mt-6" tone="info" data-forbidden hidden></Notice>
+
+    <div data-compliance-content hidden>
+      <Card as="section" class="mt-8 p-5">
+        <form data-profile-form method="post" action="/backoffice/compliance/profile" class="grid gap-5">
+          {
+            fields.map((field) => (
+              <TextField
+                id={`compliance-${field.name}`}
+                name={field.name}
+                label={field.label}
+                maxlength={2000}
+                autocomplete="off"
+              >
+                <InfoCallout slot="label-info" panel={`info-${field.name}`} label={field.label}>
+                  {field.info}
+                </InfoCallout>
+              </TextField>
+            ))
+          }
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" data-profile-save>Save profile</Button>
+          </div>
+        </form>
+        <Notice class="mt-3" tone="danger" data-profile-error hidden></Notice>
+        <Notice class="mt-3" tone="info" data-profile-note hidden></Notice>
+        <p class="mt-3 text-xs text-foreground-muted" data-profile-updated hidden></p>
+      </Card>
+    </div>
+  </div>
+
+  <script>
+    import { watchSession } from '../../../lib/portal-session.mjs';
+
+    const page = document.querySelector('[data-compliance-page]');
+    const q = (selector: string) => (page ? page.querySelector(selector) : null);
+
+    const forbidden = q('[data-forbidden]') as HTMLElement | null;
+    const content = q('[data-compliance-content]') as HTMLElement | null;
+    const form = q('[data-profile-form]') as HTMLFormElement | null;
+    const saveButton = q('[data-profile-save]') as HTMLButtonElement | null;
+    const note = q('[data-profile-note]') as HTMLElement | null;
+    const error = q('[data-profile-error]') as HTMLElement | null;
+    const updated = q('[data-profile-updated]') as HTMLElement | null;
+    const inputs = form ? [...form.querySelectorAll<HTMLInputElement>('input[name]')] : [];
+
+    const say = (node: HTMLElement | null, message: string | null) => {
+      if (!node) return;
+      node.textContent = message || '';
+      node.hidden = !message;
+    };
+
+    let currentLogin = '';
+    let clearance = 0;
+    let ask = 0;
+
+    const writeProfile = (profile: Record<string, unknown> | null) => {
+      for (const input of inputs) {
+        const value = profile ? profile[input.name] : '';
+        input.value = typeof value === 'string' ? value : '';
+      }
+    };
+
+    const showUpdated = (profile: Record<string, unknown> | null) => {
+      if (!updated) return;
+      const at = profile && typeof profile.updated_at === 'string' ? profile.updated_at : '';
+      const by = profile && typeof profile.updated_by === 'string' ? profile.updated_by : '';
+      if (!at || !by) {
+        updated.hidden = true;
+        updated.textContent = '';
+        return;
+      }
+      const date = new Date(at);
+      const when = Number.isNaN(date.getTime()) ? at : date.toLocaleString();
+      updated.textContent = `Last saved ${when} by ${by}.`;
+      updated.hidden = false;
+    };
+
+    const clearProfile = () => {
+      clearance += 1;
+      ask += 1;
+      form?.reset();
+      writeProfile(null);
+      say(note, null);
+      say(error, null);
+      if (updated) {
+        updated.hidden = true;
+        updated.textContent = '';
+      }
+    };
+
+    const showForbidden = (message: string) => {
+      clearProfile();
+      currentLogin = '';
+      if (content) content.hidden = true;
+      say(forbidden, message);
+    };
+
+    const loadProfile = async () => {
+      const mine = ++ask;
+      say(error, null);
+      try {
+        const response = await fetch('/backoffice/compliance/profile', {
+          headers: { accept: 'application/json' },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (mine !== ask) return;
+        if (!response.ok) {
+          say(error, body.error || 'The compliance profile could not be read.');
+          return;
+        }
+        const profile = body.profile || null;
+        writeProfile(profile);
+        showUpdated(profile);
+      } catch {
+        if (mine !== ask) return;
+        say(error, 'The compliance profile could not be read.');
+      }
+    };
+
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const generation = clearance;
+      say(error, null);
+      say(note, null);
+      if (saveButton) saveButton.disabled = true;
+      try {
+        const params = new URLSearchParams();
+        for (const input of inputs) params.set(input.name, input.value);
+        const response = await fetch('/backoffice/compliance/profile', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            accept: 'application/json',
+          },
+          body: params,
+        });
+        const body = await response.json().catch(() => ({}));
+        if (generation !== clearance) return;
+        if (!response.ok) {
+          say(error, body.error || 'The compliance profile could not be saved.');
+          return;
+        }
+        const profile = body.profile || null;
+        writeProfile(profile);
+        showUpdated(profile);
+        say(note, 'Profile saved.');
+      } catch {
+        if (generation !== clearance) return;
+        say(error, 'The compliance profile could not be saved.');
+      } finally {
+        if (saveButton) saveButton.disabled = false;
+      }
+    });
+
+    const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
+      if (!session) {
+        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        return;
+      }
+      if (!session.admin) {
+        showForbidden('This page is only available to members of kosmos-admins.');
+        return;
+      }
+      const login = String(session.user || '');
+      if (login !== currentLogin) {
+        clearProfile();
+        currentLogin = login;
+      }
+      say(forbidden, null);
+      if (content) content.hidden = false;
+      void loadProfile();
+    };
+
+    watchSession(show, () => showForbidden('The session could not be read. Reload the page.'));
+  </script>
+</BackofficeLayout>
