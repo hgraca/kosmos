@@ -5,7 +5,7 @@
 interface Props {
   id: string;
   name: string;
-  label: string;
+  label?: string;
   checked?: boolean;
   hint?: string;
   [key: string]: unknown;
@@ -15,16 +15,16 @@ const { id, name, label, checked = false, hint, ...rest } = Astro.props;
 ---
 
 <div>
-  <label class="flex items-center gap-2 text-sm text-foreground" for={id}>
+  <label class="flex items-start gap-2 text-sm text-foreground" for={id}>
     <input
-      class="size-4 accent-primary"
+      class="mt-0.5 size-4 shrink-0 accent-primary"
       type="checkbox"
       id={id}
       name={name}
       checked={checked}
       {...rest}
     />
-    <span>{label}</span>
+    <span><slot>{label}</slot></span>
   </label>
   {hint && <p class="mt-1 text-xs text-foreground-muted">{hint}</p>}
 </div>

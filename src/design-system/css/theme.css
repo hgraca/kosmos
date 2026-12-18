@@ -136,6 +136,15 @@ body {
   line-height: 1.5;
 }
 
+/* Modal scroll does not chain out. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 /* Browser surfaces the palette owns. */
 ::selection {
   background: var(--primary-muted);
