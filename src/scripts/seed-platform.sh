@@ -280,7 +280,7 @@ signup_dir="${SIGNUP_DIR:-}"
 mark_request() {
     local file="$1" status="$2" reason="${3:-}"
     jq --arg s "$status" --arg r "$reason" \
-        '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret)' \
+        '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret, .name, .email, .recovery, .termsVersion, .termsAt)' \
         "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file"
 }
 
@@ -986,6 +986,21 @@ cleanup_signup_request() { # <login> <slug>
     fi
 }
 
+tester_delete_signups() { # <login>
+    local login="$1" email esc_login esc_email
+    esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
+    email="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d keycloak -tAc \
+        "SELECT email FROM user_entity WHERE username = '${esc_login}'" 2>/dev/null | head -n1 || true)"
+    esc_email="$(printf '%s' "${email}" | sed "s/'/''/g")"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d kosmos-core -v ON_ERROR_STOP=1 -c \
+        "DELETE FROM tester_signups WHERE email IN ('${esc_login}', '${esc_email}')" >/dev/null 2>&1 || {
+        echo "WARN: could not delete tester sign-up rows for ${login}" >&2
+        return 1
+    }
+}
+
 keycloak_disable_user() { # <login>
     local result
     result="$(keycloak_script SEED_USER="$1" <<'EOS'
@@ -1082,6 +1097,9 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         fi
         if [ "${deletion_ok}" = yes ]; then
             nextcloud_verify_absent "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            tester_delete_signups "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
             keycloak_delete_user "${deletion_login}" || deletion_ok=no

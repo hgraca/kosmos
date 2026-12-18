@@ -158,6 +158,23 @@ only on a developer's own machine, so no shared environment can send anything ye
 Before any deployment that is not a development cluster, verification and a captcha
 are still owed.
 
+## Operator deletion for protected accounts
+
+Self-service removal refuses the platform administrator and accounts owning
+cached Forgejo tokens; realm-declared accounts must also be handled by the
+operator. To erase a protected account safely:
+
+1. Remove the declaration from `.env` / the realm template so the reconciler
+   cannot recreate it.
+2. Revoke the account's cached Forgejo token (see `.token-owner`).
+3. Disable the Keycloak identity, delete the Nextcloud account and mount, the
+   Forgejo user (`--purge`), the Garage buckets/keys/Secret and the sites data,
+   then delete the Keycloak user last.
+4. Delete any `tester_signups` rows for the account's login and recovery email.
+
+Backups keep deleted data until the 30-day prune (S6 Task 1); restoring a backup
+reintroduces it and the account must be re-erased.
+
 ## Updating existing tenant sites
 
 Seeding copies the shared design system and the vendored Decap CMS bundle into a
