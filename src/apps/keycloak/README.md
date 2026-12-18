@@ -134,9 +134,10 @@ their type, so neither forks a template and an upstream upgrade keeps working.
 
 `theme/login/` makes the sign-in pages look like the rest of Kosmos — the same
 palette, the same mono labels, the same quiet card. It **inherits** the upstream
-`keycloak.v2` theme and replaces no template: every class the upstream templates
-render comes from a `kc*Class` property in `theme.properties`, so the only files
-here are that property file, one stylesheet and one script.
+`keycloak.v2` theme and replaces one template only: `footer.ftl` carries the
+platform legal links (an explicit minimal override, projected into the pod by
+`set-config.sh` and `k8s/keycloak.yaml`). Every other class the upstream templates
+render comes from a `kc*Class` property in `theme.properties`.
 
 ### The account console
 
