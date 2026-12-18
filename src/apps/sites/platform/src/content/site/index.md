@@ -22,7 +22,7 @@ stack:
   - name: Garage
 assurances:
   - text: Hosted in Europe
-  - text: GDPR by design
+  - text: Privacy by design
   - text: Open source, front to back
   - text: Auditable end to end
 stats:
@@ -175,7 +175,7 @@ commitments:
     around privacy, security and user sovereignty.
   points:
     - text: Your data stays in Europe.
-    - text: GDPR by design, not as an afterthought.
+    - text: Privacy and data protection by design — see the privacy notice at /privacy.
     - text: Every service is open source, and open to audit.
     - text: No vendor lock-in — export anything, any time.
     - text: No third-party tracking, no profiling, no adverts.
@@ -199,9 +199,10 @@ faq:
       answer: In Europe, under European law. Jurisdiction decides who can compel
         access to your data, which is why it is the first question we answer
         rather than the last.
-    - question: Is Kosmos GDPR-compliant?
-      answer: GDPR by design — data minimisation, export and deletion are part of how
-        the platform works, not a policy bolted on afterwards.
+    - question: How does Kosmos handle privacy and data protection?
+      answer: Privacy by design — data minimisation, export and deletion are part of
+        how the platform works. See the privacy notice at /privacy and the terms at
+        /terms; the compliance records are published as drafts pending legal review.
     - question: Can I use my own domain?
       answer: Not yet. Sites answer at your own kosmos.local address today; a domain
         of your own is planned for after launch.
