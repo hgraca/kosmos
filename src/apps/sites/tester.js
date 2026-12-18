@@ -18,6 +18,12 @@ ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_at timestamptz;
 ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_version text;
 ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_notice_at timestamptz;
 ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_notice_claimed_at timestamptz;
+-- Hashes of addresses being (or already) erased: tester inserts and claims for
+-- a guarded address cannot proceed, so no row can slip past the erasure purge.
+CREATE TABLE IF NOT EXISTS erasure_guard (
+  email_hash text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 -- Subscribers from before consent was recorded have no proof and no unsubscribe
 -- link; retire them so only consented sign-ups remain on the list.
 DELETE FROM tester_signups WHERE consent_at IS NULL OR consent_version IS NULL`;
@@ -64,9 +70,15 @@ async function releaseClaim(pool, email, created) {
 async function recordTesterSignup(pool, send, email, options = {}) {
   const consentAt = options.consentAt || new Date().toISOString();
   const consentVersion = options.consentVersion || 'unknown';
+  const guard = `NOT EXISTS (
+    SELECT 1 FROM erasure_guard
+    WHERE email_hash = encode(sha256(convert_to(lower($1), 'UTF8')), 'hex')
+  )`;
   const inserted = await pool.query(
     `INSERT INTO tester_signups (email, claimed_at, consent_at, consent_version)
-     VALUES ($1, now(), $2, $3) ON CONFLICT (email) DO NOTHING RETURNING email`,
+     SELECT $1, now(), $2, $3
+     WHERE ${guard}
+     ON CONFLICT (email) DO NOTHING RETURNING email`,
     [email, consentAt, consentVersion],
   );
   let created = Boolean(inserted && inserted.rowCount > 0);
@@ -81,7 +93,8 @@ async function recordTesterSignup(pool, send, email, options = {}) {
       `UPDATE tester_signups
        SET consent_at = coalesce(consent_at, $2),
            consent_version = coalesce(consent_version, $3)
-       WHERE email = $1`,
+       WHERE email = $1
+         AND ${guard}`,
       [email, consentAt, consentVersion],
     );
     // Claim the one-time unsubscribe notice atomically so concurrent
@@ -92,6 +105,7 @@ async function recordTesterSignup(pool, send, email, options = {}) {
        WHERE email = $1 AND notified_at IS NOT NULL AND consent_notice_at IS NULL
          AND (consent_notice_claimed_at IS NULL
               OR consent_notice_claimed_at < now() - interval '${CLAIM_LEASE_MINUTES} minutes')
+         AND ${guard}
        RETURNING email`,
       [email],
     );
@@ -124,6 +138,7 @@ async function recordTesterSignup(pool, send, email, options = {}) {
       `UPDATE tester_signups SET claimed_at = now()
        WHERE email = $1 AND notified_at IS NULL
          AND (claimed_at IS NULL OR claimed_at < now() - interval '${CLAIM_LEASE_MINUTES} minutes')
+         AND ${guard}
        RETURNING email`,
       [email],
     );

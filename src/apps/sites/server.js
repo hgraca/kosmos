@@ -83,6 +83,7 @@ const {
 } = require('./usage-collector');
 const { record: auditRecord } = require('./audit');
 const { record: recordAcceptance, read: readAcceptance } = require('./acceptance');
+const { record: recordEmailChange, read: readEmailHistory } = require('./emails');
 // The image copies platform/src/legal to ./legal; a source checkout keeps it
 // under platform/src/legal.
 function loadLegal(name) {
@@ -109,6 +110,7 @@ const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const AUDIT_DIR = process.env.AUDIT_DIR || path.join(DATA_DIR, 'audit');
 const ACCEPTANCE_DIR = process.env.ACCEPTANCE_DIR || path.join(DATA_DIR, 'acceptances');
+const EMAIL_HISTORY_DIR = process.env.EMAIL_HISTORY_DIR || path.join(DATA_DIR, 'emails');
 // The CMS publishes through this server, so it keeps a write token of its own;
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
@@ -610,6 +612,128 @@ const sessions = new Map();
 // Storage mutations in flight per namespace, so a removal request is not
 // scheduled while a bucket or credential write is still completing.
 const storageWrites = new Map();
+
+// One recovery-address change per account at a time, so two open sessions
+// cannot both decide which address was "previous". Deletion publication takes
+// the same lock, so an in-flight change cannot cross the purge boundary.
+const accountLocks = new Map();
+function withAccountLock(key, task) {
+  const previous = accountLocks.get(key) || Promise.resolve();
+  const result = previous.then(task, task);
+  const settled = result.catch(() => {});
+  accountLocks.set(key, settled);
+  return result.finally(() => {
+    if (accountLocks.get(key) === settled) accountLocks.delete(key);
+  });
+}
+
+// True when the address belongs to an account being (or already) erased: its
+// login or any address hashed onto the deletion request when it was scheduled.
+// The tombstone keeps those hashes, so a tester sign-up for an erased address
+// is refused without a cross-process lock.
+function addressBeingErased(email) {
+  if (!DELETION_DIR) return false;
+  let names = [];
+  try {
+    names = fs.readdirSync(DELETION_DIR).filter((name) => name.endsWith('.json'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  const address = String(email || '').trim().toLowerCase();
+  const hash = crypto.createHash('sha256').update(address).digest('hex');
+  for (const name of names) {
+    let record;
+    try {
+      record = JSON.parse(fs.readFileSync(path.join(DELETION_DIR, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!record || typeof record.login !== 'string') continue;
+    if (record.status !== 'pending' && record.status !== 'deleted') continue;
+    if (record.login.toLowerCase() === address) return true;
+    if (Array.isArray(record.emailHashes) && record.emailHashes.includes(hash)) return true;
+  }
+  return false;
+}
+
+function erasureHashes(emails) {
+  const hashes = [];
+  for (const value of emails) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const hash = crypto.createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
+    if (!hashes.includes(hash)) hashes.push(hash);
+  }
+  return hashes;
+}
+
+// Writes the hashed addresses onto the durable database gate in one
+// transaction, so a tester INSERT and a deletion purge cannot interleave for
+// those addresses and a partial write leaves nothing behind.
+async function recordErasureGuard(emails) {
+  if (!CORE_DB_ON) return true;
+  await ensureTesterSchema();
+  const pool = coreDatabase();
+  if (!pool) return false;
+  const hashes = erasureHashes(emails);
+  if (!hashes.length) return true;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const hash of hashes) {
+      await client.query(
+        'INSERT INTO erasure_guard (email_hash) VALUES ($1) ON CONFLICT DO NOTHING',
+        [hash],
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// Removes guard rows written for a request that could not be published, so a
+// failed schedule cannot block tester sign-ups indefinitely. A hash another
+// pending/deleted tombstone still carries (a shared recovery address) is kept.
+async function forgiveErasureGuard(emails) {
+  if (!CORE_DB_ON) return;
+  const pool = coreDatabase();
+  if (!pool) return;
+  const hashes = erasureHashes(emails);
+  if (!hashes.length) return;
+  let protectedHashes = [];
+  try {
+    for (const name of fs.readdirSync(DELETION_DIR).filter((entry) => entry.endsWith('.json'))) {
+      let record;
+      try {
+        record = JSON.parse(fs.readFileSync(path.join(DELETION_DIR, name), 'utf8'));
+      } catch {
+        continue;
+      }
+      if (!record) continue;
+      if (record.status !== 'pending' && record.status !== 'deleted') continue;
+      if (Array.isArray(record.emailHashes)) protectedHashes.push(...record.emailHashes);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      // Cannot verify no other tombstone needs these hashes: keep them.
+      console.error('[deletion] could not check active tombstones; keeping erasure guards');
+      return;
+    }
+  }
+  await pool
+    .query(
+      'DELETE FROM erasure_guard WHERE email_hash = ANY($1::text[]) AND NOT (email_hash = ANY($2::text[]))',
+      [hashes, protectedHashes],
+    )
+    .catch((error) => {
+      console.error('[deletion] could not remove unused erasure guards:', error.message);
+    });
+}
 
 // Walk down from the mount root, refusing any symlink: a build controls this
 // tree, and a link here would otherwise read the server's own files.
@@ -1988,6 +2112,16 @@ const server = http.createServer(async (req, res) => {
       `${origin}/tester-signups/unsubscribe?email=${encodeURIComponent(checked.email)}` +
       `&token=${token}`;
     try {
+      if (addressBeingErased(checked.email)) {
+        redirect(res, '/?tester=unavailable#tester', 303);
+        return;
+      }
+    } catch (error) {
+      console.error('[tester] the deletion guard could not be read:', error.message);
+      redirect(res, '/?tester=unavailable#tester', 303);
+      return;
+    }
+    try {
       await ensureTesterSchema();
       await recordTesterSignup(
         coreDatabase(),
@@ -3113,46 +3247,89 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 409, { error: 'A storage change is still finishing. Try again in a moment.' });
       return;
     }
-    // Erase the usage history first, keeping concurrent views anonymous; the
-    // removal is scheduled only once the erase has committed.
-    const pool = coreDatabase();
-    if (pool) {
-      erasingMembers.add(session.login);
+    // Erase the usage history first, keep concurrent views anonymous, snapshot
+    // the addresses, write the erasure guard and publish the request inside one
+    // account-lock critical section so no /account/email change can cross it.
+    const result = await withAccountLock(session.sub || session.login, async () => {
+      const pool = coreDatabase();
+      if (pool) {
+        erasingMembers.add(session.login);
+        try {
+          await ensureUsageSchemaReady();
+          const buffer = usageBuffer();
+          if (buffer) await buffer.drain();
+          await forgetMember(pool, session.login, USAGE_HASH_SECRET);
+        } catch (error) {
+          erasingMembers.delete(session.login);
+          console.error('[usage] the member history could not be erased:', error.message);
+          return { error: 'usage' };
+        }
+      }
       try {
-        await ensureUsageSchemaReady();
-        const buffer = usageBuffer();
-        if (buffer) await buffer.drain();
-        await forgetMember(pool, session.login, USAGE_HASH_SECRET);
-      } catch (error) {
+        const knownEmails = [session.login];
+        if (session.email) knownEmails.push(session.email);
+        if (SESSIONS_URL && SESSIONS_TOKEN && session.sub) {
+          const current = await fetch(
+            `${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`,
+            { headers: { authorization: `Bearer ${SESSIONS_TOKEN}` } },
+          ).catch(() => null);
+          const profile = current && current.ok ? await current.json().catch(() => null) : null;
+          if (!profile || typeof profile.email !== 'string') return { error: 'record' };
+          if (profile.email) knownEmails.push(profile.email);
+        }
+        try {
+          knownEmails.push(...readEmailHistory(EMAIL_HISTORY_DIR, session.login));
+        } catch {
+          return { error: 'record' };
+        }
+        // The audit record comes first: a deletion whose audit write failed is
+        // not scheduled at all, so no sensitive action can go unrecorded.
+        if (
+          !audited(
+            res,
+            {
+              actor: session.login,
+              subject: session.sub || session.login,
+              action: 'deletion.request',
+              outcome: 'pending',
+            },
+            'the removal could not be recorded; nothing was scheduled',
+          )
+        ) {
+          return { replied: true };
+        }
+        try {
+          if (!(await recordErasureGuard(knownEmails))) return { error: 'record' };
+        } catch (error) {
+          console.error('[deletion] could not write the erasure guard:', error.message);
+          return { error: 'record' };
+        }
+        const published = requestDeletion(DELETION_DIR, { login: session.login, slug, sub: session.sub, emails: knownEmails });
+        if (published.error) {
+          let stillPending = false;
+          try {
+            const status = deletionStatus(DELETION_DIR, slug);
+            stillPending = Boolean(status && status.status === 'pending');
+          } catch {
+            stillPending = true;
+          }
+          if (!stillPending) await forgiveErasureGuard(knownEmails);
+        }
+        return published;
+      } finally {
         erasingMembers.delete(session.login);
-        console.error('[usage] the member history could not be erased:', error.message);
-        sendJSON(res, 502, {
-          error: 'the account removal could not erase its usage history; try again',
-        });
-        return;
       }
+    });
+    if (result.replied) return;
+    if (result.error === 'usage') {
+      sendJSON(res, 502, {
+        error: 'the account removal could not erase its usage history; try again',
+      });
+      return;
     }
-    let result;
-    try {
-      // The audit record comes first: a deletion whose audit write failed is not
-      // scheduled at all, so no sensitive action can go unrecorded.
-      if (
-        !audited(
-          res,
-          {
-            actor: session.login,
-            subject: session.sub || session.login,
-            action: 'deletion.request',
-            outcome: 'pending',
-          },
-          'the removal could not be recorded; nothing was scheduled',
-        )
-      ) {
-        return;
-      }
-      result = requestDeletion(DELETION_DIR, { login: session.login, slug, sub: session.sub });
-    } finally {
-      erasingMembers.delete(session.login);
+    if (result.error === 'record') {
+      sendJSON(res, 503, { error: 'the removal could not be recorded' });
+      return;
     }
     if (result.error === 'invalid') {
       sendJSON(res, 400, { error: 'this account cannot be removed' });
@@ -3215,12 +3392,66 @@ const server = http.createServer(async (req, res) => {
     ) {
       return;
     }
-    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
-    }).catch(() => null);
-    if (!answer || !answer.ok) {
+    // Serialized per account and reading the provider's current address: two
+    // open sessions cannot both treat the same stale address as "previous",
+    // and the address being replaced stays on record for erasure.
+    const result = await withAccountLock(session.sub || session.login, async () => {
+      // Once removal is scheduled, the address cannot move again: the seeder
+      // has already captured which addresses it will purge. Checked inside the
+      // lock shared with deletion publication.
+      if (DELETION_DIR) {
+        const pending = deletionStatus(DELETION_DIR, slugFor(session.login));
+        if (pending && pending.status === 'pending') return { error: 'pending' };
+      }
+      const current = await fetch(
+        `${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`,
+        { headers: { authorization: `Bearer ${SESSIONS_TOKEN}` } },
+      ).catch(() => null);
+      if (!current || !current.ok) return { error: 'provider' };
+      const profile = await current.json().catch(() => null);
+      if (!profile || typeof profile.email !== 'string') return { error: 'provider' };
+      const previous = profile.email.trim().toLowerCase();
+      if (previous && previous !== email) {
+        if (!recordEmailChange(EMAIL_HISTORY_DIR, session.login, previous)) {
+          return { error: 'record' };
+        }
+      }
+      if (
+        session.email &&
+        session.email.trim().toLowerCase() !== email &&
+        session.email.trim().toLowerCase() !== previous
+      ) {
+        if (!recordEmailChange(EMAIL_HISTORY_DIR, session.login, session.email)) {
+          return { error: 'record' };
+        }
+      }
+      const changed = await fetch(
+        `${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/email`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${SESSIONS_TOKEN}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ email }),
+        },
+      ).catch(() => null);
+      if (!changed || !changed.ok) return { error: 'provider' };
+      return { ok: true };
+    });
+    if (result.error === 'pending') {
+      sendJSON(res, 409, {
+        error: 'this account is scheduled for removal; its recovery address cannot be changed',
+      });
+      return;
+    }
+    if (result.error === 'record') {
+      sendJSON(res, 503, {
+        error: 'the change could not be recorded; the address was not changed',
+      });
+      return;
+    }
+    if (result.error) {
       sendJSON(res, 502, { error: 'the address could not be changed' });
       return;
     }
