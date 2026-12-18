@@ -237,6 +237,25 @@ table of the **`kosmos-core`** database (`id uuid PRIMARY KEY`,
 
 Codes are minted and queried only; nothing spends a voucher yet.
 
+## Compliance profile backoffice
+
+The same `/backoffice` left rail carries **Compliance** (`/backoffice/compliance`). The
+`compliance_profile` table in **`kosmos-core`** keeps one singleton row
+(`id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1)`) with the eleven operator inputs
+(`controller_identity`, `supervisory_authority`, `eu_representative`, `jurisdiction_languages`,
+`imprint_fields`, `dpo_decision`, `retention_periods`, `privacy_contact`, `legal_reviewer`,
+`lawful_basis_dpia_signoff`, `hosting_launch_scope`), `updated_at` and `updated_by`. The first
+schema ensure seeds the row with the Dutch example values; saving updates it in place and records
+the administrator's login.
+
+| Route                                 | Does                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /backoffice/compliance/profile`  | returns the singleton profile (`profile`) with its audit fields; answers `401`/`403` without the admin group, `405` on another method, `502` on a database failure and `503` when the database is not configured                                                                                                                 |
+| `POST /backoffice/compliance/profile` | validates all eleven fields as text of at most 2000 characters, trims them, and upserts the row; answers `200` with the saved profile, `400` on an invalid field (naming it), `401`/`403` without the admin group or off-origin, `405` on another method, `413` on an oversized body, `429` when throttled, `502`/`503` as above |
+
+Each field carries an (i) info callout in the page (`InfoCallout` molecule beside the `TextField`
+label) that explains what the input is for.
+
 ## The account page
 
 | Route                    | What it does                                                                            |
