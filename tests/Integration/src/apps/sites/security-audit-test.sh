@@ -36,9 +36,8 @@ grep -Fq 'eventsEnabled=true' "$BOOTSTRAP" ||
   fail "bootstrap must apply eventsEnabled to an existing realm"
 grep -Fq 'adminEventsEnabled=true' "$BOOTSTRAP" ||
   fail "bootstrap must apply adminEventsEnabled to an existing realm"
-if grep -Fq 'eventsExpiration' "$REALM"; then
-  fail "eventsExpiration belongs to S6 Task 2, not this story"
-fi
+grep -Fq '"eventsExpiration": 7776000' "$REALM" ||
+  fail "eventsExpiration must cap the Keycloak events at 90 days"
 
 echo "      - checking the portal audit trail"
 grep -Fq "require('./audit')" "$SERVER" || fail "server must load the audit module"
