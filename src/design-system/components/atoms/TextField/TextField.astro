@@ -44,7 +44,10 @@ const hintClass = 'mt-1 text-xs text-foreground-muted';
 ---
 
 <div>
-  <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
+  <div class="flex items-center gap-1.5">
+    <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
+    <slot name="label-info" />
+  </div>
   <div class="mt-1 flex items-stretch">
     <input
       class:list={['field mt-0', hasSuffix && 'rounded-r-none']}
