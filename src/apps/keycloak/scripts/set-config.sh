@@ -27,6 +27,7 @@ LOGIN_DIR="src/apps/keycloak/theme/login"
 ACCOUNT_DIR="src/apps/keycloak/theme/account"
 
 for var in "$LOGIN_DIR/theme.properties" \
+    "$LOGIN_DIR/footer.ftl" \
     "$LOGIN_DIR/resources/css/kosmos.css" \
     "$ACCOUNT_DIR/theme.properties" \
     "$ACCOUNT_DIR/resources/css/kosmos.css" \
@@ -51,6 +52,7 @@ kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keyc
     --from-file=tokens.css="$tokens_css" \
     --from-file=theme.js="$LOGIN_DIR/resources/js/kosmos-theme.js" \
     --from-file=login.properties="$LOGIN_DIR/theme.properties" \
+    --from-file=login-footer.ftl="$LOGIN_DIR/footer.ftl" \
     --from-file=login.css="$LOGIN_DIR/resources/css/kosmos.css" \
     --from-file=account.properties="$ACCOUNT_DIR/theme.properties" \
     --from-file=account.css="$ACCOUNT_DIR/resources/css/kosmos.css" \
