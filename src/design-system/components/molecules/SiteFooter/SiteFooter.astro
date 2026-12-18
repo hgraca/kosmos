@@ -1,0 +1,21 @@
+---
+// The legal links every portal page carries.
+import { Container } from '../../atoms/Container';
+import { Link } from '../../atoms/Link';
+
+const links = [
+  { label: 'Privacy', href: '/privacy' },
+  { label: 'Terms', href: '/terms' },
+  { label: 'Cookies', href: '/cookies' },
+  { label: 'Imprint', href: '/imprint' },
+];
+---
+
+<footer class="mt-12 border-t border-border bg-background">
+  <Container
+    class="flex flex-wrap items-center gap-x-6 gap-y-2 py-6 font-mono text-xs uppercase tracking-widest text-foreground-muted"
+  >
+    <span>&copy; Kosmos</span>
+    {links.map((link) => <Link href={link.href} variant="nav">{link.label}</Link>)}
+  </Container>
+</footer>
