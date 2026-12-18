@@ -65,9 +65,10 @@ exp_audit=$(grep -n "action: 'export.request'" "$SERVER" | head -1 | cut -d: -f1
 exp_queue=$(grep -n 'queueExport(EXPORT_DIR' "$SERVER" | head -1 | cut -d: -f1)
 [ "$exp_audit" -lt "$exp_queue" ] ||
   fail "export must be recorded before it is queued"
-email_audit=$(grep -n "action: 'rectification.email'" "$SERVER" | head -1 | cut -d: -f1)
-email_fetch=$(grep -n 'encodeURIComponent(session.sub)}/email' "$SERVER" | head -1 | cut -d: -f1)
-[ "$email_audit" -lt "$email_fetch" ] ||
+email_route=$(grep -n "url.pathname === '/account/email'" "$SERVER" | head -1 | cut -d: -f1)
+email_audit=$(awk -v r="$email_route" 'NR>r && /action: .rectification.email./{print NR; exit}' "$SERVER")
+email_fetch=$(awk -v r="$email_route" 'NR>r && /encodeURIComponent\(session.sub\)}\/email/{print NR; exit}' "$SERVER")
+[ -n "$email_audit" ] && [ -n "$email_fetch" ] && [ "$email_audit" -lt "$email_fetch" ] ||
   fail "email rectification must be recorded before the provider call"
 pw_audit=$(grep -n "action: 'rectification.password'" "$SERVER" | head -1 | cut -d: -f1)
 pw_fetch=$(grep -n 'encodeURIComponent(session.sub)}/password' "$SERVER" | head -1 | cut -d: -f1)
