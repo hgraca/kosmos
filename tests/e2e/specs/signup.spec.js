@@ -40,6 +40,37 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   // `email`, and a reset is sent there.
   await page.fill('#recovery', recovery);
   await page.fill('#password', password);
+
+  // ── the terms are a link away, and agreement is required ──────────────────
+  const termsCheckbox = page.getByRole('checkbox', {
+    name: /I have read and agree to the Terms of Service/,
+  });
+  await expect(termsCheckbox).not.toBeChecked();
+  // Without the tick the browser keeps the form on this page.
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/^https:\/\/kosmos\.local\/signup\/?$/);
+
+  const termsLink = page.getByRole('link', { name: 'Terms of Service' });
+  await termsLink.click();
+  const termsDialog = page.getByRole('dialog', { name: 'Terms of Service' });
+  await expect(termsDialog).toBeVisible();
+  await expect(termsDialog).toContainText('Your account');
+  await page.keyboard.press('Escape');
+  await expect(termsDialog).toBeHidden();
+  // Reading the terms does not tick the box for the person.
+  await expect(termsCheckbox).not.toBeChecked();
+  // A click on the backdrop dismisses it too.
+  await termsLink.click();
+  await expect(termsDialog).toBeVisible();
+  await page.mouse.click(10, 10);
+  await expect(termsDialog).toBeHidden();
+  await termsLink.click();
+  await expect(termsDialog).toBeVisible();
+  await termsDialog.getByRole('button', { name: 'Close' }).click();
+  await expect(termsDialog).toBeHidden();
+  await expect(termsCheckbox).not.toBeChecked();
+
+  await termsCheckbox.check();
   await page.getByRole('button', { name: 'Create account' }).click();
 
   // ── the waiting page names the address, then reports the outcome ───────────
