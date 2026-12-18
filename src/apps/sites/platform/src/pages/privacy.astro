@@ -1,0 +1,41 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Notice } from '@design-system/components/molecules/Notice';
+import {
+  PRIVACY_VERSION,
+  PRIVACY_LAST_UPDATED,
+  PRIVACY_SECTIONS,
+} from '../legal/privacy.mjs';
+---
+
+<BaseLayoutWithHeader
+  title="Privacy notice — Kosmos"
+  description="How Kosmos processes personal data, the lawful bases, recipients, retention and your rights."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-3xl">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Privacy notice</h1>
+      <p class="mt-2 text-sm text-foreground-muted">
+        Version {PRIVACY_VERSION} · last updated {PRIVACY_LAST_UPDATED}
+      </p>
+
+      <Notice class="mt-6" tone="info" hidden={false}>
+        The controller details quote the seeded example from the compliance profile and remain pending
+        operator confirmation and legal review.
+      </Notice>
+
+      {
+        PRIVACY_SECTIONS.map((section) => (
+          <section class="mt-8">
+            <h2 class="text-lg font-semibold tracking-[-0.01em]">{section.heading}</h2>
+            {section.paragraphs.map((paragraph) => (
+              <p class="mt-2 text-foreground-muted">{paragraph}</p>
+            ))}
+          </section>
+        ))
+      }
+    </div>
+  </Container>
+</BaseLayoutWithHeader>

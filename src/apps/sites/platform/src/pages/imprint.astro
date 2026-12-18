@@ -1,0 +1,39 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { IMPRINT } from '../legal/imprint.mjs';
+---
+
+<BaseLayoutWithHeader
+  title="Imprint — Kosmos"
+  description="The operator of Kosmos and its contact details."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-3xl">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Imprint</h1>
+
+      <Notice class="mt-6" tone="info" hidden={false}>{IMPRINT.pending}</Notice>
+
+      <dl class="mt-8 grid gap-3 text-sm sm:grid-cols-[10rem_1fr]">
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Operator</dt>
+        <dd>{IMPRINT.entity}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Address</dt>
+        <dd>{IMPRINT.address}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Registration</dt>
+        <dd>{IMPRINT.registration}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">VAT</dt>
+        <dd>{IMPRINT.vat}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Representative</dt>
+        <dd>{IMPRINT.representative}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Phone</dt>
+        <dd>{IMPRINT.phone}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Email</dt>
+        <dd>{IMPRINT.email}</dd>
+        <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Jurisdiction</dt>
+        <dd>{IMPRINT.jurisdiction}</dd>
+      </dl>
+    </div>
+  </Container>
+</BaseLayoutWithHeader>

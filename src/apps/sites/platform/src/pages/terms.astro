@@ -1,0 +1,34 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { TERMS_VERSION, TERMS_LAST_UPDATED, TERMS_SECTIONS } from '../legal/terms.mjs';
+---
+
+<BaseLayoutWithHeader
+  title="Terms of Service — Kosmos"
+  description="The terms that govern the use of Kosmos."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-3xl">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Terms of Service</h1>
+      <p class="mt-2 text-sm text-foreground-muted">
+        Version {TERMS_VERSION} · last updated {TERMS_LAST_UPDATED}
+      </p>
+
+      <Notice class="mt-6" tone="info" hidden={false}>
+        These terms are pending operator confirmation and legal review.
+      </Notice>
+
+      {
+        TERMS_SECTIONS.map((section) => (
+          <section class="mt-8">
+            <h2 class="text-lg font-semibold tracking-[-0.01em]">{section.heading}</h2>
+            <p class="mt-2 text-foreground-muted">{section.body}</p>
+          </section>
+        ))
+      }
+    </div>
+  </Container>
+</BaseLayoutWithHeader>
