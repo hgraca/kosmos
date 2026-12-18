@@ -13,4 +13,6 @@ export type IconName =
   | 'storage'
   | 'inbox'
   | 'logout'
-  | 'admin';
+  | 'admin'
+  | 'info'
+  | 'document';

@@ -1,0 +1,106 @@
+---
+// An (i) control beside a field's label: clicking it opens a callout that
+// explains the field. The panel closes on a second click, Escape or outside click.
+import { Icon } from '../../atoms/Icon';
+
+interface Props {
+  panel: string;
+  label: string;
+  class?: string;
+}
+
+const { panel, label, class: extra = '' } = Astro.props;
+const buttonClass =
+  'inline-flex size-5 items-center justify-center rounded-full text-foreground-muted transition-colors hover:bg-surface hover:text-foreground';
+---
+
+<div class:list={['relative inline-flex', extra]} data-info-callout>
+  <button
+    type="button"
+    class={buttonClass}
+    aria-label={`More information about ${label}`}
+    aria-expanded="false"
+    aria-controls={panel}
+    data-info-toggle
+  >
+    <Icon name="info" size="size-4" />
+  </button>
+  <div
+    id={panel}
+    role="note"
+    data-info-panel
+    hidden
+    class="absolute top-full z-30 mt-2 w-72 max-w-[calc(100vw-1rem)] rounded-md border border-border bg-surface-raised p-3 text-xs leading-relaxed text-foreground-muted shadow-raised"
+  >
+    <slot />
+  </div>
+</div>
+
+<script>
+  const toggles = document.querySelectorAll<HTMLButtonElement>('[data-info-toggle]');
+  const margin = 8;
+
+  const panelFor = (button: HTMLButtonElement) => {
+    const id = button.getAttribute('aria-controls');
+    return id ? document.getElementById(id) : null;
+  };
+
+  const place = (button: HTMLButtonElement, panel: HTMLElement) => {
+    panel.style.left = '0px';
+    const trigger = button.getBoundingClientRect();
+    const width = panel.getBoundingClientRect().width;
+    const viewport = document.documentElement.clientWidth;
+    const left = Math.min(
+      Math.max(trigger.left, margin),
+      Math.max(margin, viewport - margin - width),
+    );
+    panel.style.left = `${left - trigger.left}px`;
+  };
+
+  const close = (button: HTMLButtonElement, focus = false) => {
+    const panel = panelFor(button);
+    if (panel) {
+      panel.hidden = true;
+      panel.style.left = '';
+    }
+    button.setAttribute('aria-expanded', 'false');
+    if (focus) button.focus();
+  };
+
+  for (const button of toggles) {
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const panel = panelFor(button);
+      if (!panel) return;
+      const open = button.getAttribute('aria-expanded') === 'true';
+      for (const other of toggles) if (other !== button) close(other);
+      panel.hidden = open;
+      if (!open) place(button, panel);
+      button.setAttribute('aria-expanded', String(!open));
+    });
+  }
+
+  window.addEventListener('resize', () => {
+    for (const button of toggles) {
+      if (button.getAttribute('aria-expanded') === 'true') close(button);
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    const target = event.target as Node | null;
+    for (const button of toggles) {
+      if (button.getAttribute('aria-expanded') !== 'true') continue;
+      const panel = panelFor(button);
+      if (target && ((panel && panel.contains(target)) || button.contains(target))) continue;
+      close(button);
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const button of toggles) {
+      if (button.getAttribute('aria-expanded') === 'true') close(button, true);
+    }
+  });
+</script>
