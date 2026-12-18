@@ -184,6 +184,23 @@ only on a developer's own machine, so no shared environment can send anything ye
 Before any deployment that is not a development cluster, verification and a captcha
 are still owed.
 
+## Updating existing tenant sites
+
+Seeding copies the shared design system and the vendored Decap CMS bundle into a
+tenant repository once and then leaves it alone. A later change to either reaches
+existing repositories through `src/scripts/publish-tenant-sites.sh`:
+
+```sh
+# One owner/repo per tenant repository (<user>/site, <org>/website)
+src/scripts/publish-tenant-sites.sh publish kosmos-admin/site user1/site
+```
+
+The script clones each repository, copies `design-system/` and
+`public/admin/decap-cms.js` (with its licence notice) from this repository,
+commits when something changed and pushes `main`. The tenant's own `src/`,
+content and `public/admin/config.yml` are left untouched. `stage <dir>` performs
+the copy step alone, for tests.
+
 ## Troubleshooting
 
 ```sh
