@@ -1,6 +1,5 @@
 ---
-// A text link. The underline arrives on hover rather than sitting there, so a
-// page of reach does not read as a page of headings.
+// Hover underlines links; inline links keep theirs.
 interface Props {
   href: string;
   variant?: 'quiet' | 'nav' | 'inline';
@@ -13,8 +12,8 @@ const classes = {
   quiet:
     'border-b border-transparent pb-0.5 transition-colors hover:border-border-strong hover:text-foreground',
   nav: 'font-mono text-xs uppercase tracking-widest text-foreground-muted transition-colors hover:text-foreground',
-  // A link inside running text, where the paragraph decides the rest.
-  inline: 'text-primary underline-offset-4 hover:underline',
+  // Inline links keep the underline.
+  inline: 'text-primary underline underline-offset-4',
 }[variant];
 ---
 

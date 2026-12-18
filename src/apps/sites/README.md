@@ -166,8 +166,9 @@ session; it expires with `SESSION_LIFE_TIME` otherwise.
 
 The platform's header carries **Sign Up**, and it leads to `/signup` — a page of
 the platform site with a form. It asks for a name, the password, the address the
-platform gives that name — which is what the person signs in with — and the person's
-own address, where a password reset reaches them.
+platform gives that name — which is what the person signs in with — the person's
+own address, where a password reset reaches them, and acceptance of the Terms of
+Service, shown in a modal opened from a link in the checkbox label.
 
 **This app administers nothing.** It holds no identity-provider credential and
 never calls the provider's admin API: a compromised build or a tenant's code

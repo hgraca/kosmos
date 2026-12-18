@@ -26,6 +26,7 @@ function valid(overrides = {}) {
     email: 'ada.lovelace@kosmos.local',
     recovery: 'ada@example.com',
     password: 'analytic-engine',
+    terms: 'on',
     ...overrides,
   };
 }
@@ -147,6 +148,20 @@ test('a short password or a nameless form is refused', () => {
   assert.deepEqual(validateSignup(valid({ name: '   ' }), DOMAIN), { error: 'name' });
 });
 
+test('the terms of service must be accepted', () => {
+  assert.deepEqual(validateSignup(valid({ terms: undefined }), DOMAIN), { error: 'terms' });
+  assert.deepEqual(validateSignup(valid({ terms: '' }), DOMAIN), { error: 'terms' });
+  assert.deepEqual(validateSignup(valid({ terms: 'off' }), DOMAIN), { error: 'terms' });
+  assert.equal(
+    validateSignup(valid({ terms: 'on' }), DOMAIN).values.email,
+    'ada.lovelace@kosmos.local',
+  );
+  assert.equal(
+    validateSignup(valid({ terms: true }), DOMAIN).values.email,
+    'ada.lovelace@kosmos.local',
+  );
+});
+
 // ── the request the portal leaves ────────────────────────────────────────────
 
 test('the request reserves the address and hides the password', () => {
@@ -223,6 +238,7 @@ test('a name whose namespace is taken is refused', () => {
     email: `${local}@kosmos.local`,
     recovery: 'someone@example.com',
     password: 'a-long-enough-password',
+    terms: 'on',
   });
 
   // `a.b` and `a_b` both reduce to `a-b`, which is what makes this matter.

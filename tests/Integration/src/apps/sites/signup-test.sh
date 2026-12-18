@@ -33,7 +33,7 @@ if ! grep -Fq '<SiteHeader slot="header" />' "src/design-system/components/templ
 fi
 
 echo "      - checking the page is built from the design system"
-for component in Button TextField Notice PasswordField; do
+for component in Button TextField Notice PasswordField Checkbox Dialog Link; do
   if ! grep -Fq "from '@design-system/components/" "$PAGE" || ! grep -Fq "$component" "$PAGE"; then
     fail "the sign-up page must use the design system's $component"
   fi
@@ -45,15 +45,50 @@ if grep -Fq '<header' "$PAGE"; then
   fail "the page header is the design system's, not the page's"
 fi
 
-echo "      - checking the form asks for a name, an address, a recovery address\n         and a password"
+echo "      - checking the form asks for the required fields and terms agreement"
 if ! grep -Fq 'method="post" action="/signup"' "$PAGE"; then
   fail "the form must post to the portal"
 fi
-for field in name local recovery password; do
+for field in name local recovery password terms; do
   if ! grep -Fq "name=\"$field\"" "$PAGE"; then
     fail "the form must ask for the $field"
   fi
 done
+
+echo "      - checking the terms are a link away and must be accepted"
+if ! grep -Fq 'data-dialog-open="terms-dialog"' "$PAGE"; then
+  fail "the terms must be opened from a link on the sign-up page"
+fi
+if ! grep -Fq 'id="terms-dialog"' "$PAGE"; then
+  fail "the sign-up page must render the terms dialog"
+fi
+if ! grep -Fq 'I have read and agree to the' "$PAGE"; then
+  fail "the agreement checkbox must say what the person is agreeing to"
+fi
+DIALOG="src/design-system/components/molecules/Dialog/Dialog.astro"
+[ -f "$DIALOG" ] || fail "the design system must offer a dialog"
+if ! grep -Fq 'closedby="any"' "$DIALOG"; then
+  fail "the dialog must be dismissible with Esc and a click outside"
+fi
+if ! grep -Fq 'data-dialog-close' "$DIALOG"; then
+  fail "the dialog must carry a visible close control"
+fi
+if ! grep -Fq 'showModal()' "$DIALOG"; then
+  fail "the dialog must open as a modal"
+fi
+CHECKBOX="src/design-system/components/atoms/Checkbox/Checkbox.astro"
+if ! grep -Fq '<slot>{label}</slot>' "$CHECKBOX"; then
+  fail "a checkbox label must carry a link without losing its text"
+fi
+if ! grep -Fq "terms: fields.terms" "$SERVER"; then
+  fail "the sign-up request must pass the terms agreement to validation"
+fi
+if ! grep -Fq "error: 'terms'" "$SIGNUP"; then
+  fail "a sign-up without the terms agreement must be refused by the portal"
+fi
+if ! grep -Fq "terms: 'You must accept the Terms of Service" "$PAGE"; then
+  fail "the sign-up page must explain the terms refusal"
+fi
 if grep -Fq 'name="username"' "$PAGE"; then
   fail "the login is the address; there is no separate username"
 fi

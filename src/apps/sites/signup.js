@@ -139,7 +139,7 @@ function recoveryProblem(recovery, domain) {
  * and its local part must be something the platform can answer on; the recovery
  * address is theirs, and must not be one of this platform's.
  *
- * @param {{name?: string, email?: string, recovery?: string, password?: string}} input
+ * @param {{name?: string, email?: string, recovery?: string, password?: string, terms?: boolean | string}} input
  * @param {string} domain
  */
 // `taken` is the set of namespaces that already exist: the slug becomes the
@@ -171,6 +171,7 @@ function validateSignup(input, domain, taken = new Set()) {
   if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
     return { error: 'password' };
   }
+  if (input.terms !== true && input.terms !== 'on') return { error: 'terms' };
 
   return { values: { name, email, password, recovery } };
 }

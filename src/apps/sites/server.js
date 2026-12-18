@@ -1119,6 +1119,7 @@ const server = http.createServer(async (req, res) => {
             email: `${String(fields.local || '').trim().toLowerCase()}@${SIGNUP_DOMAIN}`,
             recovery: fields.recovery,
             password: fields.password,
+            terms: fields.terms,
           },
           SIGNUP_DOMAIN,
           // Every name the platform already serves, plus every request already
