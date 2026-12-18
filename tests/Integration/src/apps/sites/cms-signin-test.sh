@@ -76,7 +76,7 @@ fi
 
 echo "      - checking the page seeds Decap's session before it initialises"
 shim="$(grep -nm1 'admin/auth/session' "$ADMIN" | cut -d: -f1)"
-decap="$(grep -nm1 'script src="https://unpkg.com/decap-cms' "$ADMIN" | cut -d: -f1)"
+decap="$(grep -nm1 'script src="/admin/decap-cms.js"' "$ADMIN" | cut -d: -f1)"
 [ -n "$shim" ] && [ -n "$decap" ] || fail "the page must both call the session endpoint and load Decap"
 if [ "$shim" -ge "$decap" ]; then
   fail "the session must be seeded before decap-cms.js loads"
@@ -85,11 +85,18 @@ if ! grep -Fq "decap-cms-user" "$ADMIN"; then
   fail "the page must seed the key Decap restores its session from"
 fi
 # The CMS is allowed exactly the endpoints it calls, so it is pinned: a newer
-# bundle asks for a route the proxy refuses, and the editor loads nothing. One
-# shared document serves every site's /admin/, so the pin is asserted there once.
-if ! grep -Eq 'unpkg\.com/decap-cms@[0-9]+\.[0-9]+\.[0-9]+/' "$ADMIN"; then
-  fail "$ADMIN must pin Decap to an exact version, not a range"
-fi
+# bundle asks for a route the proxy refuses, and the editor loads nothing. Both
+# site trees vendor the pinned bundle and must match its digest.
+for bundle in \
+  src/apps/sites/platform/public/admin/decap-cms.js \
+  src/apps/sites/template/public/admin/decap-cms.js; do
+  [ -f "$bundle" ] || fail "missing vendored Decap bundle: $bundle"
+  [ -f "${bundle}.LICENSE.txt" ] || fail "missing Decap licence notice for $bundle"
+  if [ "$(sha256sum "$bundle" | awk '{print $1}')" != \
+    "b96249532ab219c5a78b57ed4ac05eb92e6446819ac217ced6f81318a0d98e70" ]; then
+    fail "$bundle does not match the pinned decap-cms@3.17.3 digest"
+  fi
+done
 
 echo "      - checking the deployment receives the values"
 for key in KC_CLIENT_ID KC_CLIENT_SECRET CMS_COOKIE_SECRET NODE_EXTRA_CA_CERTS; do

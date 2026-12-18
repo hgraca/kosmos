@@ -34,26 +34,30 @@ be put in place for their content.
 
 ## External recipients and processors
 
-| Recipient / processor            | Purpose                                                                                                   | Location                                   | Transfer mechanism                                                                                                                                                                         | DPA status                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| `unpkg.com` (Decap CMS bundle)   | serves `decap-cms@3.17.3` to CMS editors; receives the browser IP/user-agent — third-party request        | US CDN                                     | **none recorded — gap**: browser IP/user-agent sent to a US CDN with no transfer safeguard; assess and remove — S8 Tasks 1 and 4 vendor the bundle and publish it to existing tenant sites | **not in place — gap**: removal preferred over contracting (S8) |
-| Hosting provider                 | infrastructure hosting (`Leaseweb Amsterdam` per the seeded example)                                      | NL/EEA — **operator confirmation pending** | none if EEA                                                                                                                                                                                | `TODO(operator)` — confirm provider, role and DPA               |
-| Mail provider                    | none configured today; local smtp4dev only                                                                | —                                          | —                                                                                                                                                                                          | `TODO(operator)` before a production transport is introduced    |
-| Member-configured mail providers | external IMAP/SMTP accounts a member adds in Nextcloud Mail; sync and export connect to the chosen server | member-chosen — may be outside the EEA     | member's own arrangement with the provider; `TODO(operator/legal)` record the privacy-notice wording and transfer note                                                                     | not a Kosmos processor — chosen by the member                   |
+| Recipient / processor            | Purpose                                                                                                   | Location                                   | Transfer mechanism                                                                                                     | DPA status                                                   |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Hosting provider                 | infrastructure hosting (`Leaseweb Amsterdam` per the seeded example)                                      | NL/EEA — **operator confirmation pending** | none if EEA                                                                                                            | `TODO(operator)` — confirm provider, role and DPA            |
+| Mail provider                    | none configured today; local smtp4dev only                                                                | —                                          | —                                                                                                                      | `TODO(operator)` before a production transport is introduced |
+| Member-configured mail providers | external IMAP/SMTP accounts a member adds in Nextcloud Mail; sync and export connect to the chosen server | member-chosen — may be outside the EEA     | member's own arrangement with the provider; `TODO(operator/legal)` record the privacy-notice wording and transfer note | not a Kosmos processor — chosen by the member                |
+
+**Removed:** the `unpkg.com` Decap CMS bundle request is gone since S8 — the
+bundle is vendored and served from each site's own `/admin/decap-cms.js`. No
+external recipient or third-country transfer remains in the self-hosted stack
+(hosting provider confirmation above).
 
 ## Other recipients
 
 - Members' own recipients: sharing in Nextcloud (files/calendars), Git
   collaborators, site visitors — at the member's direction.
 - No analytics, tracking, advertising, tag manager, font CDN or third-party
-  cookies are used. After S8, no page loads any external origin.
+  cookies are used, and no page loads an external origin (the Decap bundle is
+  vendored locally since S8).
 
 ## Transfers (Art. 44–49)
 
-- Today `unpkg.com` receives CMS editors' browser IP/user-agent with **no
-  transfer safeguard recorded** — an open compliance gap removed in S8 Tasks 1
-  and 4.
-- All other processing is inside the hosting environment recorded as EEA
+- No third-party runtime request remains: the Decap CMS bundle is vendored and
+  served from each site's own `/admin/` since S8.
+- All processing is inside the hosting environment recorded as EEA
   (**operator confirmation pending**); confirm the provider's role, location and
   DPA before relying on the absence of a transfer.
 - Confirming the hosting location is in the EEA matches the statement in the
