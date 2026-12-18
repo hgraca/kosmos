@@ -67,7 +67,8 @@ fi
         -s bruteForceProtected="$1" \
         -s resetPasswordAllowed="$2" \
         -s passwordPolicy="$3" \
-        -s eventsEnabled=true -s adminEventsEnabled=true >/dev/null 2>&1 ||
+        -s eventsEnabled=true -s adminEventsEnabled=true \
+        -s eventsExpiration=7776000 >/dev/null 2>&1 ||
         { echo "cannot set the kosmos realm attributes" >&2; exit 1; }
     # Written even when there is no transport: an empty object clears the one a
     # realm already had, or a moved environment keeps sending to a dead host.

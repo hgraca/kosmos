@@ -244,3 +244,8 @@ trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
 cat "$DEST/MANIFEST"
 chmod 600 "$DEST"/*
+
+# Retention: keep the last 30 days of backups (BACKUP_RETENTION_DAYS to override).
+backup_retention_days="${BACKUP_RETENTION_DAYS:-30}"
+find "$(dirname "$DEST")" -mindepth 1 -maxdepth 1 -type d \
+    -mmin +"$((backup_retention_days * 1440))" -exec rm -r {} + 2>/dev/null || true
