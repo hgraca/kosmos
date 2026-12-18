@@ -151,6 +151,24 @@ every seeded site open `/admin/` through it, so there is no second copy of the
 sign-in plumbing to keep in step. It is built by Astro rather than served from
 `public/`, because only a build knows the hashed name of a stylesheet.
 
+### The vendored Decap bundle
+
+Decap CMS is served from the site's own assets, never a CDN. The pinned
+`decap-cms@3.17.3` bundle sits beside the admin config —
+`public/admin/decap-cms.js` and `public/admin/decap-cms.js.LICENSE.txt` in both
+`src/apps/sites/platform/public/admin/` and
+`src/apps/sites/template/public/admin/` — and `CmsAdmin.astro` loads it from
+`/admin/decap-cms.js` (same origin).
+
+- Version: `decap-cms@3.17.3`, MIT.
+- SHA-256 of `decap-cms.js`:
+  `b96249532ab219c5a78b57ed4ac05eb92e6446819ac217ced6f81318a0d98e70`.
+- Provenance: `https://unpkg.com/decap-cms@3.17.3/dist/decap-cms.js` and
+  `.../decap-cms.js.LICENSE.txt`, fetched 2026-12-18;
+  `tests/Integration/src/apps/sites/external-origins-test.sh` checks the digest.
+- Existing tenant repositories are updated by
+  `src/scripts/publish-tenant-sites.sh` (runbook in `src/apps/seeder/README.md`).
+
 What a site supplies itself is its preview: the seeded template hands Decap its
 own stylesheet as the preview style and registers a template for the `pages`
 collection that renders an entry the way the site does — title, tagline, body —
