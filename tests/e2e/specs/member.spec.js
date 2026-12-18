@@ -119,7 +119,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   // A click outside closes it too.
   await openAccountMenu(page);
-  await page.getByRole('heading', { name: 'Your account' }).click();
+  await page.getByRole('heading', { name: 'Your account', exact: true }).click();
   await expect(menu).toBeHidden();
   // Following an in-portal link closes it, so going back does not raise it again.
   await openAccountMenu(page);
