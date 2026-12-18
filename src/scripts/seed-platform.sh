@@ -575,6 +575,55 @@ EOS
     done
 fi
 
+# --- retention sweeps --------------------------------------------------------
+# Stale sign-up requests (24 h), expired deletion tombstones (30 days) and
+# tester sign-ups past 12 months are removed on every seeder pass.
+if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
+    # Expire request records and the namespace reservation matching each one,
+    # so an abandoned sign-up cannot hold its slug forever. A reservation that
+    # belongs to another address is left alone.
+    for stale_request in "${signup_dir}/requests"/*.json; do
+        [ -e "${stale_request}" ] || continue
+        [ -n "$(find "${stale_request}" -maxdepth 1 -mmin +$((24 * 60)) 2>/dev/null)" ] || continue
+        # A minimized failed/created record no longer carries .email; its file
+        # name is the address the request was queued for.
+        stale_email="$(jq -r '.email // empty' "${stale_request}" 2>/dev/null || true)"
+        stale_email="${stale_email:-$(basename "${stale_request}" .json)}"
+        stale_ns="$(printf '%s' "${stale_email%%@*}" | tr '[:upper:]' '[:lower:]' |
+            sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')"
+        reservation="${signup_dir}/requests/.slug-${stale_ns}"
+        reservation_ok=yes
+        if [ -f "${reservation}" ]; then
+            if ! reservation_holder="$(cat "${reservation}" 2>/dev/null)"; then
+                reservation_ok=no
+                echo "WARN: could not read stale namespace reservation ${reservation}" >&2
+            elif [ "${reservation_holder}" = "${stale_email}" ]; then
+                if ! rm -f -- "${reservation}"; then
+                    reservation_ok=no
+                    echo "WARN: could not remove stale namespace reservation ${reservation}" >&2
+                fi
+            fi
+        fi
+        # Keep the request when its reservation could not go, so the next pass
+        # retries instead of leaving the namespace orphaned.
+        if [ "${reservation_ok}" = yes ]; then
+            rm -f -- "${stale_request}" ||
+                echo "WARN: could not remove expired sign-up request ${stale_request}" >&2
+        fi
+    done
+fi
+core_db="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}"
+if ! tester_table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    psql -U postgres -d "${core_db}" -tAc \
+    "SELECT to_regclass('public.tester_signups') IS NOT NULL" 2>/dev/null)"; then
+    echo "WARN: could not inspect tester_signups for the retention sweep" >&2
+elif [ "${tester_table}" = "t" ]; then
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 \
+        -c "DELETE FROM tester_signups WHERE created_at < now() - interval '12 months'" \
+        >/dev/null 2>&1 || echo "WARN: the tester_signups retention sweep failed" >&2
+fi
+
 # --- 2c. account removal requests -------------------------------------------
 #
 # A member confirming removal on the portal leaves a request on the volume both
@@ -1298,9 +1347,9 @@ cleanup_signup_request() { # <login> <slug>
     [ -n "${signup_cleanup_dir}" ] || return 0
     requests="${signup_cleanup_dir}/requests"
     [ -d "${requests}" ] || return 0
-    rm -f -- "${requests}/${login}.json"
+    rm -f -- "${requests}/${login}.json" || return 1
     if [ -f "${requests}/.slug-${slug}" ] && [ "$(cat "${requests}/.slug-${slug}")" = "${login}" ]; then
-        rm -f -- "${requests}/.slug-${slug}"
+        rm -f -- "${requests}/.slug-${slug}" || return 1
     fi
 }
 
@@ -1492,7 +1541,10 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             tester_delete_signups "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
-            cleanup_signup_request "${deletion_login}" "${deletion_slug}"
+            if ! cleanup_signup_request "${deletion_login}" "${deletion_slug}"; then
+                echo "WARN: could not clean up the sign-up request for ${deletion_login}" >&2
+                deletion_ok=no
+            fi
         fi
         if [ "${deletion_ok}" = yes ]; then
             # Finalize the tombstone first: the history and acceptance files
@@ -1524,9 +1576,17 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         done_slug="$(jq -r '.slug // empty' "${done_file}" 2>/dev/null || true)"
         [ -n "${done_login}" ] || continue
         [[ "${done_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || continue
-        cleanup_signup_request "${done_login}" "${done_slug}" || true
-        rm -f "$(acceptance_file_path "${done_login}")" \
-            "$(emails_file_path "${done_login}")" 2>/dev/null || true
+        if ! cleanup_signup_request "${done_login}" "${done_slug}" ||
+            ! rm -f "$(acceptance_file_path "${done_login}")" \
+                "$(emails_file_path "${done_login}")"; then
+            echo "WARN: could not finish cleanup for ${done_login}; keeping the tombstone" >&2
+            continue
+        fi
+        # Only finalized tombstones whose cleanup succeeded age out after 30 days.
+        if [ -n "$(find "${done_file}" -maxdepth 0 -mmin +$((30 * 1440)) 2>/dev/null)" ]; then
+            rm -f -- "${done_file}" 2>/dev/null ||
+                echo "WARN: could not remove expired tombstone ${done_file}" >&2
+        fi
     done
 fi
 
