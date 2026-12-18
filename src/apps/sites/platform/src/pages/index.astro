@@ -369,7 +369,8 @@ const section = 'py-10 sm:py-14';
     const tester = document.querySelector('#tester');
     if (tester) {
       fetch('/tester-signups/availability', { headers: { accept: 'application/json' } })
-        .then((response) => {
+        .then(async (response) => {
+          await response.text();
           if (!response.ok) tester.hidden = true;
         })
         .catch(() => {});
