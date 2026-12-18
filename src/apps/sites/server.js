@@ -14,6 +14,7 @@ const {
   TESTER_LIMIT,
   START_LIMIT,
   VOUCHER_LIMIT,
+  PROFILE_LIMIT,
 } = require('./ratelimit');
 const { held: heldSignups, slug: slugifyAddress } = require('./signup');
 const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
@@ -23,6 +24,15 @@ const {
   listVouchers,
   ensureSchema: ensureVouchersSchema,
 } = require('./vouchers');
+const {
+  FIELDS: COMPLIANCE_FIELDS,
+  MAX_LENGTH: COMPLIANCE_MAX_LENGTH,
+  FORM_BODY_LIMIT: COMPLIANCE_FORM_BODY_LIMIT,
+  validateProfile: validateComplianceProfile,
+  getProfile: readComplianceProfile,
+  saveProfile: writeComplianceProfile,
+  ensureSchema: ensureComplianceSchema,
+} = require('./compliance');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -210,6 +220,7 @@ const TESTER_ON = CORE_DB_ON && Boolean(MAIL_HOST);
 let corePool = null;
 let coreSchema = null;
 let voucherSchema = null;
+let complianceSchema = null;
 
 function coreDatabase() {
   if (!CORE_DB_ON) return null;
@@ -255,6 +266,18 @@ function ensureVoucherSchema() {
     });
   }
   return voucherSchema;
+}
+
+function ensureComplianceSchemaReady() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!complianceSchema) {
+    complianceSchema = ensureComplianceSchema(pool).catch((error) => {
+      complianceSchema = null;
+      throw error;
+    });
+  }
+  return complianceSchema;
 }
 
 const sendMail = createMailer({
@@ -1687,6 +1710,81 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       console.error('[vouchers] the codes could not be created:', error.message);
       sendJSON(res, 502, { error: 'the voucher codes could not be created' });
+    }
+    return;
+  }
+
+  // ── the platform administrator's compliance profile ────────────────────────
+  // The same admin gate as the vouchers: the session's groups decide, and the
+  // route refuses before touching the database.
+  if (frontDoor && url.pathname === '/backoffice/compliance/profile') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (req.method === 'GET') {
+      const pool = coreDatabase();
+      if (!pool) {
+        sendJSON(res, 503, { error: 'the compliance store is not configured' });
+        return;
+      }
+      try {
+        await ensureComplianceSchemaReady();
+        const answer = await readComplianceProfile(pool);
+        sendJSON(res, 200, answer);
+      } catch (error) {
+        console.error('[compliance] the profile could not be read:', error.message);
+        sendJSON(res, 502, { error: 'the compliance profile could not be read' });
+      }
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use GET or POST' }, { allow: 'GET, POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the backoffice' });
+      return;
+    }
+    if (throttled(res, PROFILE_LIMIT, req, 'too many compliance profile requests from here')) return;
+    let form;
+    try {
+      form = await readForm(req, COMPLIANCE_FORM_BODY_LIMIT);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    if (!form) {
+      sendJSON(res, 413, { error: 'the request is too large' });
+      return;
+    }
+    const input = {};
+    for (const field of COMPLIANCE_FIELDS) input[field] = form.get(field);
+    const checked = validateComplianceProfile(input);
+    if (checked.error) {
+      sendJSON(res, 400, {
+        field: checked.error,
+        error: `the ${checked.error} field must be text of at most ${COMPLIANCE_MAX_LENGTH} characters`,
+      });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the compliance store is not configured' });
+      return;
+    }
+    try {
+      await ensureComplianceSchemaReady();
+      const answer = await writeComplianceProfile(pool, checked.values, session.login || '');
+      sendJSON(res, 200, answer);
+    } catch (error) {
+      console.error('[compliance] the profile could not be saved:', error.message);
+      sendJSON(res, 502, { error: 'the compliance profile could not be saved' });
     }
     return;
   }
