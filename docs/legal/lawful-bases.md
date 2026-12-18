@@ -38,9 +38,9 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
   preference cookies are used; no advertising, tracking or third-party cookies.
   Page-view statistics are first-party and cookieless (no client-side script, no
   IP stored, daily-rotated visitor hash), so no consent banner is needed; the
-  lawful basis is legitimate interest (activity 12). (Until the Decap `unpkg.com`
-  request is removed in S8, it is a third-party request, documented in
-  [processors-and-transfers.md](processors-and-transfers.md)).
+  lawful basis is legitimate interest (activity 12). No analytics scripts or
+  third-party requests remain: the Decap CMS bundle is vendored locally since
+  S8, as recorded in [processors-and-transfers.md](processors-and-transfers.md).
 
 ## Legitimate-interest assessment (Art. 6(1)(f))
 
