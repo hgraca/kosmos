@@ -163,6 +163,8 @@ spec:
             items:
               - key: login.properties
                 path: login/theme.properties
+              - key: login-footer.ftl
+                path: login/footer.ftl
               - key: login.css
                 path: login/resources/css/kosmos.css
               - key: account.properties
