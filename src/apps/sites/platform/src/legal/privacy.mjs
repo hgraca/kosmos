@@ -1,5 +1,7 @@
 // Privacy notice content (Art. 13). Values mirror docs/legal/ and the
 // compliance profile's seeded example; operator/legal confirmation is pending.
+import { PRIVACY_CONTACT, CONTROLLER_CONTACT } from './contact.mjs';
+
 export const PRIVACY_VERSION = '2026-12-18';
 export const PRIVACY_LAST_UPDATED = '18 December 2026';
 
@@ -7,7 +9,7 @@ export const PRIVACY_SECTIONS = [
   {
     heading: 'Who we are',
     paragraphs: [
-      'The controller is Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland (hallo@kosmos.nl). For privacy and data-subject requests contact privacy@kosmos.nl.',
+      `The controller is Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland (${CONTROLLER_CONTACT}). For privacy and data-subject requests contact ${PRIVACY_CONTACT}.`,
       'No Data Protection Officer is designated: Kosmos is not a public authority and does not carry out large-scale systematic monitoring or large-scale processing of special-category data. Privacy requests reach the contact above.',
     ],
   },
@@ -50,7 +52,7 @@ export const PRIVACY_SECTIONS = [
   {
     heading: 'Your rights',
     paragraphs: [
-      'You have the right to access your data, to rectify it, to erase it, to restrict or object to processing, and to data portability (Art. 15–22 GDPR). You can download your data at /account/export and remove your account at /account/deletion; for any right write to privacy@kosmos.nl.',
+      `You have the right to access your data, to rectify it, to erase it, to restrict or object to processing, and to data portability (Art. 15–22 GDPR). You can download your data at /account/export and remove your account at /account/deletion; for any right write to ${PRIVACY_CONTACT}.`,
       'You have the right to lodge a complaint with the supervisory authority: Autoriteit Persoonsgegevens, Postbus 93374, 2509 AJ Den Haag, https://www.autoriteitpersoonsgegevens.nl (Art. 13(2)(d), Art. 77).',
     ],
   },

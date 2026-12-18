@@ -125,6 +125,23 @@ function stampFor(owner) {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
 }
 
+// The stamp carries the contact configuration as well as the commit, so a
+// changed privacy/controller address rebuilds every published site.
+const CONTACT_TAG = crypto
+  .createHash('sha256')
+  .update(
+    JSON.stringify({
+      controller: process.env.PUBLIC_CONTROLLER_CONTACT || '',
+      privacy: process.env.PUBLIC_PRIVACY_CONTACT || '',
+    }),
+  )
+  .digest('hex')
+  .slice(0, 12);
+
+function wantedStamp(head) {
+  return `${head}#${CONTACT_TAG}`;
+}
+
 async function remoteHead(owner) {
   const out = (
     await run('git', ['ls-remote', cloneURL(owner), refspecFor(owner)], { timeout: 60_000 })
@@ -283,7 +300,7 @@ function jobFor(owner, head) {
       name: jobName(owner, head),
       namespace: NAMESPACE,
       labels,
-      annotations: { 'kosmos.local/commit': head },
+      annotations: { 'kosmos.local/commit': head, 'kosmos.local/contact': CONTACT_TAG },
     },
     spec: {
       backoffLimit: 1,
@@ -313,6 +330,8 @@ function jobFor(owner, head) {
                 { name: 'OWNER', value: owner.name },
                 { name: 'OWNER_KIND', value: owner.kind },
                 { name: 'BUILD_COMMIT', value: head },
+                { name: 'PUBLIC_CONTROLLER_CONTACT', value: process.env.PUBLIC_CONTROLLER_CONTACT || '' },
+                { name: 'PUBLIC_PRIVACY_CONTACT', value: process.env.PUBLIC_PRIVACY_CONTACT || '' },
               ],
               resources: {
                 requests: { cpu: '100m', memory: '256Mi' },
@@ -367,8 +386,12 @@ async function build(owner, head) {
     if (!ended(job)) continue;
     const commit = (job.metadata.annotations || {})['kosmos.local/commit'] || '';
     if (!failed(job) && commit) {
+      const contact = (job.metadata.annotations || {})['kosmos.local/contact'] || '';
       await promote(owner);
-      await fsp.writeFile(path.join(DATA_DIR, ownerKey(owner), 'built'), `${commit}\n`);
+      await fsp.writeFile(
+        path.join(DATA_DIR, ownerKey(owner), 'built'),
+        `${commit}#${contact}\n`,
+      );
       console.log(`[sites-sync] published ${ownerKey(owner)} at ${commit.slice(0, 8)}`);
     } else {
       // A broken commit is not retried every interval: the name is remembered
@@ -383,7 +406,7 @@ async function build(owner, head) {
     settled.add(job.metadata.name);
   }
 
-  if (head === stampFor(owner)) {
+  if (wantedStamp(head) === stampFor(owner)) {
     await ensurePublished(owner);
     return false;
   }
@@ -421,7 +444,7 @@ async function tick() {
         continue;
       }
       missing.delete(refspecFor(owner));
-      if (head === stampFor(owner)) {
+      if (wantedStamp(head) === stampFor(owner)) {
         await ensurePublished(owner);
         continue;
       }
