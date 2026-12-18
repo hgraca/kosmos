@@ -284,6 +284,78 @@ mark_request() {
         "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file"
 }
 
+# Where the portal and the seeder keep terms-acceptance proofs, on the same
+# volume as the signup and deletion folders.
+acceptances_dir() {
+    local base="${ACCEPTANCE_DIR:-}"
+    if [ -z "${base}" ]; then
+        if [ -n "${signup_dir:-}" ]; then
+            base="$(dirname "${signup_dir}")"
+        elif [ -n "${deletion_dir:-}" ]; then
+            base="$(dirname "${deletion_dir}")"
+        else
+            base="/data"
+        fi
+        base="${base%/}/acceptances"
+    fi
+    printf '%s' "${base%/}"
+}
+
+acceptance_key() { # <login>
+    printf '%s' "$1" | sha256sum | cut -d' ' -f1
+}
+
+acceptance_file_path() { # <login>
+    printf '%s/%s.json' "$(acceptances_dir)" "$(acceptance_key "$1")"
+}
+
+keycloak_enable_user() { # <login>; enables only after acceptance is durable
+    local result
+    result="$(keycloak_script SEED_USER="$1" <<'EOS'
+uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
+[ -n "$uid" ] || exit 1
+$K update "users/$uid" -r kosmos -s enabled=true >/dev/null || exit 1
+echo enabled
+EOS
+    )" || return 1
+    [ "$(printf '%s\n' "${result}" | grep -E '^enabled$' | tail -n1)" = enabled ]
+}
+
+
+
+# Writes the acceptance proof for a signup request. A later acceptance through
+# /account/terms is the newer proof and is never rolled back. Returns non-zero
+# so the caller can leave the request `creating` and retry on the next pass.
+persist_acceptance() { # <request-file> <login>
+    local request_file="$1" login="$2" terms_version terms_at accept_dir target tmp
+    terms_version="$(jq -r '.termsVersion // "unknown"' "${request_file}")" || return 1
+    terms_at="$(jq -r '.termsAt // .at // empty' "${request_file}")" || return 1
+    accept_dir="$(acceptances_dir)"
+    mkdir -p "${accept_dir}" || return 1
+    chmod 700 "${accept_dir}" || return 1
+    target="$(acceptance_file_path "${login}")"
+    if [ -f "${target}" ] && jq -e '.termsVersion | type == "string"' "${target}" >/dev/null 2>&1; then
+        return 0
+    fi
+    tmp="$(mktemp "$(dirname "${target}")/$(basename "${target}").tmp.XXXXXX")" || return 1
+    if ! jq -n --arg l "${login}" --arg v "${terms_version}" --arg a "${terms_at}" \
+        '{login: $l, termsVersion: $v, acceptedAt: $a}' > "${tmp}"; then
+        rm -f "${tmp}"
+        return 1
+    fi
+    chmod 600 "${tmp}" || { rm -f "${tmp}"; return 1; }
+    # Create-if-absent: a concurrent /account/terms write wins, never the
+    # older signup proof written over a newer one.
+    if ! ln "${tmp}" "${target}" 2>/dev/null; then
+        rm -f "${tmp}"
+        if jq -e '.termsVersion | type == "string"' "${target}" >/dev/null 2>&1; then
+            return 0
+        fi
+        return 1
+    fi
+    rm -f "${tmp}"
+}
+
 if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
     echo "==> Sign-up requests"
     for request_file in "${signup_dir}"/requests/*.json; do
@@ -334,43 +406,73 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
             fi
         fi
 
+        # The proof stored on the realm user ties a resumed half-provisioned
+        # account to this exact request; no other account can present it.
+        request_since="$(jq -r '.at // .termsAt // empty' "${request_file}" 2>/dev/null || true)"
+        if [ -z "${request_since}" ]; then
+            request_since="$(stat -c %Y "${request_file}" 2>/dev/null || true)"
+        fi
+        request_proof="$(printf '%s|%s' "${request_email}" "${request_since}" | sha256sum | cut -d' ' -f1)"
+
         result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_recovery}" \
             SEED_PASS="${request_pass}" SEED_NAME="${request_name}" \
-            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" \
+            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" SEED_PROOF="${request_proof}" \
             SEED_IDP_ALIAS="${request_idp}" SEED_IDP_SUB="${request_idp_sub}" <<'EOS'
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
-if [ -n "$uid" ]; then
-    # A retry after the account was made but the pass stopped before marking
-    # the request: the same subject already linked means the work is done.
-    if [ -n "${SEED_IDP_ALIAS:-}" ]; then
-        links="$($K get "users/$uid/federated-identity" -r kosmos \
-            --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
-        if printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}"; then
-            echo created
-            exit 0
-        fi
-    fi
-    echo taken
-    exit 0
-fi
-# The realm refuses a second user with one recovery address; catching it here
-# marks the request a failure instead of retrying it forever.
-if [ -n "$($K get users -r kosmos -q email="$SEED_EMAIL" -q exact=true --fields id --format csv --noquotes 2>/dev/null | tr -d '\r' | tail -n1)" ]; then
-    echo taken
-    exit 0
-fi
 # A form value may carry a newline as easily as a space; flatten every run of
 # whitespace first, so the words agree with the portal's own split.
 name="$(printf '%s' "$SEED_NAME" | tr -s '[:space:]' ' ')"
 read -r first rest <<< "$name"
+uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
+mode=created
+if [ -n "$uid" ]; then
+    attrs="$($K get "users/$uid" -r kosmos --fields attributes 2>/dev/null)" || exit 1
+    if printf '%s' "$attrs" | grep -qF "${SEED_PROOF}:ready"; then
+        # Provisioned on an earlier pass: leave the account's own later changes
+        # alone; the caller enables it once acceptance is durable.
+        echo resumed
+        exit 0
+    fi
+    if ! printf '%s' "$attrs" | grep -qF "${SEED_PROOF}"; then
+        # An account made before the proof attribute existed is ours only when
+        # the request's external identity is already linked to it.
+        if [ -n "${SEED_IDP_ALIAS:-}" ]; then
+            links="$($K get "users/$uid/federated-identity" -r kosmos \
+                --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
+            printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}" || {
+                echo taken
+                exit 0
+            }
+        else
+            echo taken
+            exit 0
+        fi
+        $K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+    fi
+    mode=resumed
+    # Stay disabled while this retry may still set the password, so nobody can
+    # sign in and change it between passes.
+    $K update "users/$uid" -r kosmos -s enabled=false >/dev/null || exit 1
+fi
 profile=(-s firstName="$first")
 if [ -n "$rest" ]; then
     profile+=(-s lastName="$rest")
 fi
-$K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
-    -s enabled=true -s emailVerified=true "${profile[@]}" >/dev/null || exit 1
+if [ "$mode" = created ]; then
+    # The realm refuses a second user with one recovery address; catching it
+    # here marks the request a failure instead of retrying it forever.
+    if [ -n "$($K get users -r kosmos -q email="$SEED_EMAIL" -q exact=true --fields id --format csv --noquotes 2>/dev/null | tr -d '\r' | tail -n1)" ]; then
+        echo taken
+        exit 0
+    fi
+    $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
+        -s enabled=false -s emailVerified=true \
+        -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
+    uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)" || exit 1
+    if ! $K get "users/$uid" -r kosmos --fields attributes 2>/dev/null | grep -qF "${SEED_PROOF}"; then
+        $K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+    fi
+fi
 $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)"
 for g in $SEED_GROUPS; do
     gid=""
     while IFS=, read -r cand cname; do
@@ -379,23 +481,62 @@ for g in $SEED_GROUPS; do
     [ -n "$gid" ] || exit 1
     $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
 done
+# Verify every required group is actually present: a swallowed update failure
+# must not let the ready marker hide a missing membership on retry.
+current_groups="$($K get "users/$uid/groups" -r kosmos --fields name --format csv --noquotes 2>/dev/null)" || exit 1
+for g in $SEED_GROUPS; do
+    printf '%s\n' "$current_groups" | grep -qx "$g" || exit 1
+done
 if [ -n "${SEED_IDP_ALIAS:-}" ]; then
-    if ! $K create "users/$uid/federated-identity/$SEED_IDP_ALIAS" -r kosmos \
-        -s identityProvider="$SEED_IDP_ALIAS" -s userId="$SEED_IDP_SUB" \
-        -s userName="$SEED_EMAIL" >/dev/null; then
-        # No half-made account: the next pass starts from a free username.
-        $K delete "users/$uid" -r kosmos >/dev/null 2>&1 || true
-        exit 1
+    links="$($K get "users/$uid/federated-identity" -r kosmos \
+        --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
+    if ! printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}"; then
+        if ! $K create "users/$uid/federated-identity/$SEED_IDP_ALIAS" -r kosmos \
+            -s identityProvider="$SEED_IDP_ALIAS" -s userId="$SEED_IDP_SUB" \
+            -s userName="$SEED_EMAIL" >/dev/null; then
+            if [ "$mode" = created ]; then
+                # No half-made account: the next pass starts from a free username.
+                $K delete "users/$uid" -r kosmos >/dev/null 2>&1 || true
+            fi
+            exit 1
+        fi
     fi
 fi
-echo created
+# The ready marker makes a later retry skip provisioning instead of resetting
+# credentials or details the member has changed since.
+$K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
+echo "$mode"
 EOS
         )" || result=""
-        result="$(printf '%s\n' "${result}" | grep -E '^(created|taken)$' | tail -n1)"
+        result="$(printf '%s\n' "${result}" | grep -E '^(created|resumed|taken)$' | tail -n1)"
 
         case "${result}" in
-            created) echo "    created ${request_email}"; mark_request "${request_file}" created ;;
-            taken) echo "    failed  ${request_email}: already registered"; mark_request "${request_file}" failed taken ;;
+            created|resumed)
+                # The request stays `creating` until the proof is written, so a
+                # later pass resumes the provisioning and finishes the request.
+                if ! persist_acceptance "${request_file}" "${request_email}"; then
+                    echo "    retry   ${request_email}: the acceptance record could not be written" >&2
+                    continue
+                fi
+                # Sign-in becomes possible only after the acceptance proof is
+                # durable on the volume.
+                if ! keycloak_enable_user "${request_email}"; then
+                    echo "    retry   ${request_email}: the account could not be enabled" >&2
+                    continue
+                fi
+                if [ "${result}" = created ]; then
+                    echo "    created ${request_email}"
+                else
+                    echo "    resumed ${request_email}"
+                fi
+                mark_request "${request_file}" created
+                ;;
+            taken)
+                # Never touch the acceptance record here: it may belong to the
+                # existing account through /account/terms, not to this request.
+                echo "    failed  ${request_email}: already registered"
+                mark_request "${request_file}" failed taken
+                ;;
             *) echo "    retry   ${request_email}: the realm did not answer" >&2 ;;
         esac
     done
@@ -1242,8 +1383,14 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         fi
         if [ "${deletion_ok}" = yes ]; then
             cleanup_signup_request "${deletion_login}" "${deletion_slug}"
-            if mark_deletion_done "${deletion_file}"; then
-                echo "    removed ${deletion_login}"
+            # The terms-acceptance proof is keyed by the login; it goes with
+            # the account or the erasure is incomplete.
+            if rm -f "$(acceptance_file_path "${deletion_login}")"; then
+                if mark_deletion_done "${deletion_file}"; then
+                    echo "    removed ${deletion_login}"
+                else
+                    deletion_ok=no
+                fi
             else
                 deletion_ok=no
             fi

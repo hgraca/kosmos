@@ -40,7 +40,9 @@ esac
 post_tester() {
     local email="$1"
     curl -sS -D - -o /dev/null --max-time 15 -X POST \
-        --data-urlencode "email=${email}" "$SITE/tester-signups" 2>/dev/null
+        -H "Origin: ${SITE}" \
+        --data-urlencode "email=${email}" \
+        --data-urlencode "consent=on" "$SITE/tester-signups" 2>/dev/null
 }
 
 echo "      - checking a valid address is stored with a creation date"
@@ -53,6 +55,9 @@ esac
 row="$(psql_core "SELECT email || '|' || (created_at IS NOT NULL)::text || '|' || (created_at > now() - interval '1 hour')::text FROM tester_signups WHERE email = '${EMAIL}';")"
 [ "$row" = "${EMAIL}|true|true" ] ||
     fail "the sign-up row must be in kosmos-core with its creation date, observed: ${row:-none}"
+consent="$(psql_core "SELECT (consent_at IS NOT NULL)::text || '|' || (consent_version IS NOT NULL AND consent_version <> '')::text FROM tester_signups WHERE email = '${EMAIL}';")"
+[ "$consent" = "true|true" ] ||
+    fail "the sign-up row must record its consent proof, observed: ${consent:-none}"
 
 echo "      - checking a repeat sign-up keeps one row"
 post_tester "$EMAIL" >/dev/null
