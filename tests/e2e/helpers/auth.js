@@ -88,13 +88,15 @@ async function signInAtPortal(page, user) {
   await page.goto('https://kosmos.local/');
 
   // The header asks the server whether a session exists; wait for that answer
-  // before deciding whether this browser needs the provider at all, so a persona
-  // spec can sign in here and again through `loginViaKeycloak` harmlessly.
-  await page.waitForLoadState('networkidle').catch(() => {});
-
+  // to paint one of the two header states before deciding whether this browser
+  // needs the provider at all, so a persona spec can sign in here and again
+  // through `loginViaKeycloak` harmlessly. Network-idle never fires on the
+  // homepage because the tester-signup check leaves its response body unread.
   const signIn = page.getByRole('button', { name: 'Sign In' });
   const signUp = page.getByRole('link', { name: 'Sign Up' });
-  if (await page.getByRole('button', { name: 'Account and apps' }).isVisible()) return;
+  const account = page.getByRole('button', { name: 'Account and apps' });
+  await signIn.or(account).first().waitFor({ timeout: 20_000 });
+  if (await account.isVisible()) return;
 
   await expect(signIn).toBeVisible();
   await expect(signUp).toBeVisible();
