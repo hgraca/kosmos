@@ -313,6 +313,8 @@ function jobFor(owner, head) {
                 { name: 'OWNER', value: owner.name },
                 { name: 'OWNER_KIND', value: owner.kind },
                 { name: 'BUILD_COMMIT', value: head },
+                { name: 'PUBLIC_CONTROLLER_CONTACT', value: process.env.PUBLIC_CONTROLLER_CONTACT || '' },
+                { name: 'PUBLIC_PRIVACY_CONTACT', value: process.env.PUBLIC_PRIVACY_CONTACT || '' },
               ],
               resources: {
                 requests: { cpu: '100m', memory: '256Mi' },
