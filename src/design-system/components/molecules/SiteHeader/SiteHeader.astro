@@ -11,15 +11,17 @@ import { ThemePicker } from '../ThemePicker';
 // The apps a signed-in member reaches, in the order the menu shows them: the
 // platform's own pages stay here, the separate applications open in a new tab.
 const apps = [
-  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1, dev: false },
-  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1, dev: false },
+  { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1, dev: false, admin: false },
+  { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1, dev: false, admin: false },
   // Dev-only: the session reveals these in local.
-  { label: 'Dev inbox', href: 'https://smtp4dev.kosmos.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true },
+  { label: 'Dev inbox', href: 'https://smtp4dev.kosmos.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true, admin: false },
   // The site editor lives on the member's own host:
   // the session fills in its href.
-  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2, dev: false },
-  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false },
-  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false },
+  { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2, dev: false, admin: false },
+  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false, admin: false },
+  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false, admin: false },
+  // Admin-only: the session reveals this to kosmos-admins.
+  { label: 'Backoffice', href: '/backoffice', app: 'backoffice', icon: 'admin', external: false, row: 3, dev: false, admin: true },
 ] as const;
 const appTile =
   'group flex flex-col items-center gap-1.5 rounded-md px-2 py-2 transition-colors hover:bg-surface aria-[current=page]:bg-surface aria-[current=page]:ring-1 aria-[current=page]:ring-border';
@@ -107,10 +109,11 @@ const currentApp = apps.find((app) => {
                     href={app.href || undefined}
                     data-app={app.app}
                     data-dev={app.dev ? '' : undefined}
-                    hidden={app.dev}
+                    data-admin={app.admin ? '' : undefined}
+                    hidden={app.dev || app.admin}
                     target={app.external ? '_blank' : undefined}
                     rel={app.external ? 'noopener' : undefined}
-                    class={`${appTile} ${app.row === 2 ? 'row-start-2' : 'row-start-1'}`}
+                    class={`${appTile} ${app.row === 3 ? 'row-start-3' : app.row === 2 ? 'row-start-2' : 'row-start-1'}`}
                   >
                     <span class={appTileIcon}>
                       <Icon name={app.icon} size="size-4.5" />
@@ -155,6 +158,8 @@ const currentApp = apps.find((app) => {
     const siteTile = menu?.querySelector<HTMLAnchorElement>('a[data-app="site"]');
     // Dev tiles wait for the session to say local.
     const devTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-dev]') ?? [];
+    // Admin tiles wait for the session to say the member is a kosmos-admin.
+    const adminTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-admin]') ?? [];
 
     const setMenu = (open: boolean) => {
       if (!menu || !menuToggle) return;
@@ -188,9 +193,11 @@ const currentApp = apps.find((app) => {
 
     let siteSlug = '';
     let dev = false;
-    const show = (signedIn: boolean, slug = siteSlug, local = dev) => {
+    let admin = false;
+    const show = (signedIn: boolean, slug = siteSlug, local = dev, adminSession = admin) => {
       siteSlug = slug;
       dev = local;
+      admin = adminSession;
       for (const control of auth.querySelectorAll<HTMLElement>('[data-signup], [data-signin]')) {
         control.hidden = signedIn;
       }
@@ -200,6 +207,7 @@ const currentApp = apps.find((app) => {
         if (slug) siteTile.href = `https://${slug}.kosmos.local/admin/`;
       }
       for (const tile of devTiles) tile.hidden = !(signedIn && local);
+      for (const tile of adminTiles) tile.hidden = !(signedIn && admin);
       if (!signedIn) setMenu(false);
     };
 
@@ -207,7 +215,12 @@ const currentApp = apps.find((app) => {
       try {
         const response = await fetch('/login/session', { headers: { accept: 'application/json' } });
         const session = await response.json();
-        show(Boolean(session.signedIn), session.slug || '', Boolean(session.dev));
+        show(
+          Boolean(session.signedIn),
+          session.slug || '',
+          Boolean(session.dev),
+          Boolean(session.admin),
+        );
       } catch {
         show(false);
       }

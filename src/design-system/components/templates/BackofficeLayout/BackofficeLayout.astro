@@ -1,0 +1,58 @@
+---
+// Administration pages: the portal's one header, a compact left rail for the
+// area's own sections, and the content the page supplies.
+import { Icon } from '../../atoms/Icon';
+import type { IconName } from '../../atoms/Icon';
+import { SiteHeader } from '../../molecules/SiteHeader';
+import { BaseLayout } from '../BaseLayout';
+
+interface Item {
+  label: string;
+  href: string;
+  icon: IconName;
+  current?: boolean;
+}
+
+interface Props {
+  title: string;
+  description: string;
+  section: string;
+  items: Item[];
+}
+
+const { title, description, section, items } = Astro.props;
+---
+
+<BaseLayout title={title} description={description}>
+  <SiteHeader slot="header" />
+  <slot slot="head" name="head" />
+  <div
+    class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-6 py-8 md:flex-row md:items-start md:gap-8 sm:py-10"
+  >
+    <aside class="md:sticky md:top-24 md:w-44 md:shrink-0">
+      <nav
+        aria-label={section}
+        class="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1.5 md:flex-col md:items-stretch"
+      >
+        <p
+          class="hidden px-2 pb-1 pt-1 font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted md:block"
+        >
+          {section}
+        </p>
+        {items.map((item) => (
+          <a
+            href={item.href}
+            aria-current={item.current ? 'page' : undefined}
+            class="flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-muted transition-colors hover:bg-surface-raised hover:text-foreground aria-[current=page]:bg-surface-raised aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border"
+          >
+            <Icon name={item.icon} size="size-4" />
+            <span>{item.label}</span>
+          </a>
+        ))}
+      </nav>
+    </aside>
+    <div class="min-w-0 flex-1">
+      <slot />
+    </div>
+  </div>
+</BaseLayout>

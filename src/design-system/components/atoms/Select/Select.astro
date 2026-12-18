@@ -1,0 +1,46 @@
+---
+// A labelled choice from a fixed list. The `field` utility carries the look, so
+// it matches every other form control in the platform.
+interface Option {
+  value: string;
+  label: string;
+}
+
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  options: Option[];
+  value?: string;
+  hint?: string;
+  hideLabel?: boolean;
+  [key: string]: unknown;
+}
+
+const {
+  id,
+  name,
+  label,
+  options,
+  value,
+  hint,
+  hideLabel = false,
+  ...rest
+} = Astro.props;
+
+const labelClass = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
+const hintClass = 'mt-1 text-xs text-foreground-muted';
+---
+
+<div>
+  <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
+  <select class="field mt-1" id={id} name={name} {...rest}>
+    {options.map((option) => (
+      <option value={option.value} selected={value !== undefined && option.value === value}>
+        {option.label}
+      </option>
+    ))}
+  </select>
+  {hint && <p class={hintClass}>{hint}</p>}
+  <slot />
+</div>
