@@ -70,7 +70,7 @@ grep -Fq 'return leave('"'"'/admin/auth/start'"'"');' "$ADMIN" ||
   fail "a sign-in redirect must not leave init running behind it"
 
 echo "      - checking the document keeps the order the editors rely on"
-decap="$(grep -nm1 'script src="https://unpkg.com/decap-cms' "$ADMIN" | cut -d: -f1)"
+decap="$(grep -nm1 'script src="/admin/decap-cms.js"' "$ADMIN" | cut -d: -f1)"
 shim="$(grep -nm1 'admin/auth/session' "$ADMIN" | cut -d: -f1)"
 slot="$(grep -nm1 '<slot />' "$ADMIN" | cut -d: -f1)"
 init="$(grep -nm1 'CMS.init()' "$ADMIN" | cut -d: -f1)"
