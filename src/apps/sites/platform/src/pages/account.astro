@@ -28,6 +28,16 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         Two addresses: the one you sign in with, and one where a password reset reaches you.
       </p>
 
+      <form method="post" action="/account/name" class="mt-6 flex flex-wrap items-end gap-2">
+        <div class="w-full max-w-[14rem]">
+          <TextField id="name-first" name="firstName" label="First name" required maxlength={80} />
+        </div>
+        <div class="w-full max-w-[14rem]">
+          <TextField id="name-last" name="lastName" label="Last name" maxlength={80} />
+        </div>
+        <Button type="submit" variant="small">Save name</Button>
+      </form>
+
       <Notice class="mt-6" tone="info" data-anonymous hidden></Notice>
 
       <Card as="dl" data-account-panel hidden class="mt-8 grid gap-3 p-5">

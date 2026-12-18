@@ -7,6 +7,7 @@ const ACTIONS = new Set([
   'deletion.request',
   'export.request',
   'rectification.email',
+  'rectification.name',
   'rectification.password',
 ]);
 

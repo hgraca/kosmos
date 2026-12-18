@@ -2067,6 +2067,51 @@ const server = http.createServer(async (req, res) => {
     sendJSON(res, 200, { email });
     return;
   }
+  if (frontDoor && url.pathname === '/account/name' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session || !session.sub) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!SESSIONS_URL || !SESSIONS_TOKEN) {
+      sendJSON(res, 503, { error: 'the provider is not configured' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const firstName = String((form && form.get('firstName')) || '').trim();
+    const lastName = String((form && form.get('lastName')) || '').trim();
+    if (!firstName || firstName.length > 80 || lastName.length > 80) {
+      sendJSON(res, 400, { error: 'a first name and surname of at most 80 characters are required' });
+      return;
+    }
+    const answer = await fetch(`${SESSIONS_URL}/accounts/${encodeURIComponent(session.sub)}/name`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${SESSIONS_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ firstName, lastName }),
+    }).catch(() => null);
+    if (!answer || !answer.ok) {
+      sendJSON(res, 502, { error: 'the name could not be changed' });
+      return;
+    }
+    auditRecord(AUDIT_DIR, {
+      actor: session.login,
+      subject: session.sub || session.login,
+      action: 'rectification.name',
+      outcome: 'changed',
+    });
+    redirect(res, '/account', 303);
+    return;
+  }
   if (frontDoor && url.pathname === '/account/terms' && req.method === 'POST') {
     if (!trustedWriteOrigin(req, host)) {
       sendJSON(res, 403, { error: 'this change must come from the account page' });

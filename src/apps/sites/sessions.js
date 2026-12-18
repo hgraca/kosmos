@@ -205,9 +205,10 @@ const server = http.createServer(async (req, res) => {
 
   const session = /^\/sessions\/([^/]+)$/.exec(url.pathname);
   const account = /^\/accounts\/([^/]+)\/email$/.exec(url.pathname);
+  const accountName = /^\/accounts\/([^/]+)\/name$/.exec(url.pathname);
   const accountPassword = /^\/accounts\/([^/]+)\/password$/.exec(url.pathname);
   const secondFactor = /^\/accounts\/([^/]+)\/second-factor$/.exec(url.pathname);
-  if (!session && !account && !accountPassword && !secondFactor) {
+  if (!session && !account && !accountName && !accountPassword && !secondFactor) {
     send(res, 404, { error: 'not found' });
     return;
   }
@@ -372,6 +373,48 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       send(res, 405, { error: 'use GET, POST or DELETE' });
+    } catch (error) {
+      console.error(`[sessions] ${error.message}`);
+      send(res, 502, { error: 'the provider is unreachable' });
+    }
+    return;
+  }
+
+  // ── the member's name ──────────────────────────────────────────────────────
+  if (accountName) {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    let body;
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    } catch {
+      send(res, 400, { error: 'the body is not json' });
+      return;
+    }
+    const firstName = String((body && body.firstName) || '').trim();
+    const lastName = String((body && body.lastName) || '').trim();
+    if (!firstName || firstName.length > 80 || lastName.length > 80) {
+      send(res, 400, { error: 'a name of at most 80 characters is required' });
+      return;
+    }
+    try {
+      const token = await adminToken();
+      const changed = await fetch(`${ADMIN}/users/${encodeURIComponent(accountName[1])}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ firstName, lastName }),
+      });
+      if (!changed.ok) {
+        console.error(`[sessions] the provider answered ${changed.status} for a name change`);
+        send(res, 502, { error: 'the provider refused' });
+        return;
+      }
+      console.log('[sessions] changed a member name');
+      send(res, 204);
     } catch (error) {
       console.error(`[sessions] ${error.message}`);
       send(res, 502, { error: 'the provider is unreachable' });

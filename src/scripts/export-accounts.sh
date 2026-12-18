@@ -187,8 +187,26 @@ export_account_json() { # <out> <login> <subject>
         export_fail "could not read the account from Keycloak"
     groups="$(kc "${KADMIN}/users/${id}/groups")" ||
         export_fail "could not read the account's groups"
+    local accept_dir accept_file accept_version accept_at tester_json account_email esc_login esc_email
+    accept_dir="${ACCEPTANCE_DIR:-$(dirname "${EXPORT_DIR:-/data/export}")/acceptances}"
+    accept_file="${accept_dir}/$(printf '%s' "${login}" | sha256sum | cut -d' ' -f1).json"
+    accept_version=""
+    accept_at=""
+    if [ -f "${accept_file}" ]; then
+        accept_version="$(jq -r '.termsVersion // empty' "${accept_file}" 2>/dev/null || true)"
+        accept_at="$(jq -r '.acceptedAt // empty' "${accept_file}" 2>/dev/null || true)"
+    fi
+    account_email="$(jq -r '.email // empty' <<<"${user}" 2>/dev/null || true)"
+    esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
+    esc_email="$(printf '%s' "${account_email}" | sed "s/'/''/g")"
+    tester_json="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i statefulset/postgresql -- \
+        psql -U postgres -d kosmos-core -tAc \
+        "SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT email, created_at, consent_at, consent_version FROM tester_signups WHERE email IN ('${esc_login}', '${esc_email}')) t" 2>/dev/null || true)"
+    [ -n "${tester_json}" ] || tester_json="[]"
     jq -n --argjson user "${user}" --argjson groups "${groups}" \
-        --argjson exportedAt "$(date +%s)" '
+        --argjson exportedAt "$(date +%s)" \
+        --arg termsVersion "${accept_version}" --arg termsAcceptedAt "${accept_at}" \
+        --argjson testerSignups "${tester_json}" '
         {
           exportedAt: $exportedAt,
           username: $user.username,
@@ -198,7 +216,10 @@ export_account_json() { # <out> <login> <subject>
           enabled: ($user.enabled // false),
           createdTimestamp: ($user.createdTimestamp // null),
           requiredActions: ($user.requiredActions // []),
-          groups: [($groups // [])[] | .name]
+          groups: [($groups // [])[] | .name],
+          termsVersion: $termsVersion,
+          termsAcceptedAt: $termsAcceptedAt,
+          testerSignups: $testerSignups
         }' > "${out}" || export_fail "could not write account.json"
 }
 
