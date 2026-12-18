@@ -8,7 +8,9 @@ const {
   credentials,
   loginViaKeycloak,
   loginToCms,
+  openAccountMenu,
   signInAtPortal,
+  signOutAtPortal,
   slugFor,
   localPart,
 } = require('../helpers/auth');
@@ -19,6 +21,84 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, admin);
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible();
+
+  // ── the backoffice: only kosmos-admins see the tile and its data ───────────
+  await openAccountMenu(page);
+  const backofficeTile = page.getByRole('link', { name: 'Backoffice', exact: true });
+  await expect(backofficeTile).toBeVisible();
+  await backofficeTile.click();
+  await expect(page).toHaveURL(/kosmos\.local\/backoffice$/);
+  await expect(page.getByRole('heading', { name: 'Vouchers', exact: true })).toBeVisible();
+  await expect(page.locator('[data-current-app]')).toHaveText('Backoffice');
+
+  // Mint 31 codes so the 30-row page can be exercised end to end.
+  await page.locator('#voucher-count').fill('31');
+  await page.getByRole('button', { name: 'Create vouchers' }).click();
+  await expect(page.locator('[data-create-note]')).toHaveText('Created 31 vouchers.');
+  const createdCodes = await page.locator('[data-created-list] [data-code]').allTextContents();
+  expect(createdCodes).toHaveLength(31);
+  expect(new Set(createdCodes).size).toBe(31);
+  for (const code of createdCodes) {
+    expect(code).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  }
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(30);
+  await expect(page.locator('[data-page-label]')).toContainText('Page 1 of');
+  await expect(page.locator('[data-prev]')).toBeDisabled();
+  await expect(page.locator('[data-next]')).toBeEnabled();
+
+  const sorted = [...createdCodes].sort((a, b) => (a < b ? 1 : -1));
+  const oldest = sorted[sorted.length - 1];
+  await page.locator('[data-next]').click();
+  await expect(page.locator('[data-page-label]')).toContainText('Page 2 of');
+  await expect(page.locator('[data-prev]')).toBeEnabled();
+  await expect(page.locator('[data-results-body] tr').first()).toContainText(oldest);
+
+  // Query by voucher id finds exactly that row.
+  await page.locator('#voucher-id').fill(sorted[0]);
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(1);
+  await expect(page.locator('[data-results-body]')).toContainText(sorted[0]);
+  await expect(page.locator('[data-results-body]')).toContainText('Not used');
+
+  // A user id with no voucher answers an empty result, not an error.
+  await page.locator('#voucher-id').fill('');
+  await page.locator('#voucher-user').fill('0193a5c4-7b1e-7c2a-8f00-abcdef123456');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.locator('[data-results-empty]')).toBeVisible();
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(0);
+
+  // Clear filters resets every field.
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('#voucher-id')).toHaveValue('');
+  await expect(page.locator('#voucher-user')).toHaveValue('');
+  await expect(page.locator('#voucher-state')).toHaveValue('all');
+
+  // The state filter narrows the row just minted, not the shared table.
+  await page.locator('#voucher-id').fill(sorted[0]);
+  await page.locator('#voucher-state').selectOption('used');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.locator('[data-results-empty]')).toBeVisible();
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(0);
+  await page.locator('#voucher-state').selectOption('unused');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(1);
+  await expect(page.locator('[data-results-body]')).toContainText(sorted[0]);
+
+  // An invalid filter answers 400 with a sentence, not a bare field key.
+  const badFilter = await page.request.get(
+    'https://kosmos.local/backoffice/vouchers?id=not-a-uuid',
+  );
+  expect(badFilter.status()).toBe(400);
+  expect((await badFilter.json()).error).toContain('voucher id');
+
+  // Signing out wipes the page: no voucher rows or minted codes stay in the DOM.
+  await signOutAtPortal(page);
+  await expect(page.locator('[data-forbidden]')).toBeVisible();
+  await expect(page.locator('[data-vouchers-content]')).toBeHidden();
+  await expect(page.locator('[data-results-body] tr')).toHaveCount(0);
+  await expect(page.locator('[data-created-list] li')).toHaveCount(0);
 
   // ── the forge: instance administrator and org owner ───────────────────────
   await loginViaKeycloak(page, admin);
