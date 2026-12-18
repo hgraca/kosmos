@@ -195,6 +195,31 @@ test('a second person asking for the same address is told it is taken', () => {
   });
 });
 
+test('a queued request preserves the accepted terms version and timestamp', () => {
+  const dir = scratch();
+  const checked = validateSignup(valid({ termsVersion: '2026-12-18' }), DOMAIN);
+  assert.equal(checked.error, undefined);
+  assert.equal(checked.values.termsVersion, '2026-12-18');
+  assert.match(checked.values.termsAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(queueSignup(dir, KEY, checked.values).ok, true);
+  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const queued = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(queued.termsVersion, '2026-12-18');
+  assert.equal(queued.termsAt, checked.values.termsAt);
+});
+
+test('a queued request without a terms version writes none', () => {
+  const dir = scratch();
+  const checked = validateSignup(valid(), DOMAIN);
+  assert.equal(checked.values.termsVersion, undefined);
+  assert.equal(checked.values.termsAt, undefined);
+  assert.equal(queueSignup(dir, KEY, checked.values).ok, true);
+  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const queued = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(queued.termsVersion, undefined);
+  assert.equal(queued.termsAt, undefined);
+});
+
 test('the outcome is readable, and a failure frees the address again', () => {
   const dir = scratch();
   const email = 'ada.lovelace@kosmos.local';

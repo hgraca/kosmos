@@ -42,6 +42,8 @@ tester:
   fieldLabel: Your email address
   button: Sign up as a tester
   success: Thanks — you are on the tester list. We will notify you when the testing phase starts.
+  unsubscribed: You have been removed from the tester list.
+  consent: Please agree to the Privacy Notice and to receiving the tester email.
   invalid: That does not look like an email address. Try again.
   unavailable: We could not save your sign-up just now. Try again in a moment.
 suite:
