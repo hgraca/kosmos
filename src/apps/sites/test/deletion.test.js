@@ -2,6 +2,7 @@
 // it leaves on the volume shared with the seeder, and the state it reports back.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -69,6 +70,26 @@ test('a request without a valid Keycloak subject is refused', () => {
     );
   }
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a deletion request records hashes of the addresses known when scheduled', () => {
+  const dir = scratch();
+  requestDeletion(
+    dir,
+    {
+      login: 'ada@kosmos.local',
+      slug: 'ada',
+      sub: SUB,
+      emails: ['Ada@Kosmos.local', 'recovery@example.com', 'recovery@example.com', ''],
+    },
+    NOW,
+  );
+  const record = JSON.parse(fs.readFileSync(path.join(dir, 'ada.json'), 'utf8'));
+  const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+  assert.deepEqual(record.emailHashes, [
+    hash('ada@kosmos.local'),
+    hash('recovery@example.com'),
+  ]);
 });
 
 test('a second request keeps the first schedule rather than extending the wait', () => {
