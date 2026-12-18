@@ -339,5 +339,6 @@
   },
   "eventsEnabled": true,
   "adminEventsEnabled": true,
+  "eventsExpiration": 7776000,
   "ssoSessionIdleTimeout": 1800
 }

@@ -117,7 +117,7 @@ export_cleanup() {
         status="$(jq -r '.status // empty' "${result_file}" 2>/dev/null || true)"
         changed="$(stat -c %Y "${request_file}" 2>/dev/null || echo "${now}")"
         if [ $((now - changed)) -ge "${ttl_s}" ]; then
-            rm -f "${archive}" "${result_file}"
+            rm -f "${archive}" "${result_file}" "${request_file}"
             continue
         fi
         if [ "${status}" = "ready" ]; then
@@ -126,7 +126,7 @@ export_cleanup() {
                 ready_at="$(( $(stat -c %Y "${archive}" 2>/dev/null || echo 0) * 1000 ))"
             fi
             if [ "${ready_at}" = "0" ] || [ $((now_ms - ready_at)) -ge "${ttl_ms}" ]; then
-                rm -f "${archive}" "${result_file}"
+                rm -f "${archive}" "${result_file}" "${request_file}" "${request_file}"
                 continue
             fi
         fi

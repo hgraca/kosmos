@@ -372,6 +372,21 @@ EOS
     done
 fi
 
+# --- retention sweeps --------------------------------------------------------
+# Stale sign-up requests (24 h), expired deletion tombstones (30 days) and
+# tester sign-ups past 12 months are removed on every seeder pass.
+if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
+    find "${signup_dir}/requests" -maxdepth 1 -type f -mmin +$((24 * 60)) -delete 2>/dev/null || true
+fi
+if [ -n "${DELETION_DIR:-}" ] && [ -d "${DELETION_DIR}" ]; then
+    find "${DELETION_DIR}" -maxdepth 1 -name '*.json' \
+        -mmin +$((30 * 1440)) -delete 2>/dev/null || true
+fi
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    psql -U postgres -d kosmos-core -v ON_ERROR_STOP=1 \
+    -c "DELETE FROM tester_signups WHERE created_at < now() - interval '12 months'" \
+    >/dev/null 2>&1 || true
+
 # --- 2c. account removal requests -------------------------------------------
 #
 # A member confirming removal on the portal leaves a request on the volume both
