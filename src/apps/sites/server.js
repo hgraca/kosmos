@@ -33,6 +33,7 @@ const {
   saveProfile: writeComplianceProfile,
   ensureSchema: ensureComplianceSchema,
 } = require('./compliance');
+const { record: auditRecord } = require('./audit');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -45,6 +46,7 @@ const {
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
+const AUDIT_DIR = process.env.AUDIT_DIR || path.join(DATA_DIR, 'audit');
 // The CMS publishes through this server, so it keeps a write token of its own;
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
@@ -1929,6 +1931,12 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 502, { error: 'the removal could not be scheduled' });
       return;
     }
+    auditRecord(AUDIT_DIR, {
+      actor: session.login,
+      subject: session.sub || session.login,
+      action: 'deletion.request',
+      outcome: 'pending',
+    });
     sendJSON(res, 202, { dueAt: result.dueAt, created: result.created });
     return;
   }
@@ -1978,6 +1986,12 @@ const server = http.createServer(async (req, res) => {
     // The portal's own copy is what every later answer reads, so it moves with
     // the realm: otherwise the next refresh paints the address just replaced.
     session.email = email;
+    auditRecord(AUDIT_DIR, {
+      actor: session.login,
+      subject: session.sub || session.login,
+      action: 'rectification.email',
+      outcome: 'changed',
+    });
     sendJSON(res, 200, { email });
     return;
   }
@@ -2052,6 +2066,12 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 502, { error: 'The password could not be changed just now. Try again.' });
       return;
     }
+    auditRecord(AUDIT_DIR, {
+      actor: session.login,
+      subject: session.sub || session.login,
+      action: 'rectification.password',
+      outcome: 'changed',
+    });
     sendJSON(res, 200, { ok: true });
     return;
   }
@@ -2093,6 +2113,12 @@ const server = http.createServer(async (req, res) => {
         answer.readyAt,
       );
     }
+    auditRecord(AUDIT_DIR, {
+      actor: session.login,
+      subject: session.sub || session.login,
+      action: 'export.request',
+      outcome: String(answer.status || 'queued'),
+    });
     sendJSON(res, answer.status === 'ready' ? 200 : 202, answer);
     return;
   }
