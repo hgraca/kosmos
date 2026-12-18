@@ -47,12 +47,12 @@ became random.
 when it reports back; the server does the code exchange with the secret, so the
 browser never holds one. The routes serve the platform's hosts only (`frontDoor`):
 
-| Route                 | Does                                                                                                                                                                                                                                         |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                              |
-| `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie |
-| `GET /login/session`  | `{signedIn, user, email, slug, dev}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`), `/account` and `/storage`                                                                               |
-| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                               |
+| Route                 | Does                                                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                                               |
+| `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie                  |
+| `GET /login/session`  | `{signedIn, user, email, slug, dev, export, admin}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`, its Backoffice tile uses `admin`: true only for `kosmos-admins`), `/account`, `/storage` and `/backoffice` |
+| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                                                |
 
 The session is **identity only**: what it may edit is decided per host, by
 `mayEdit`, when the CMS signs in, and the session records that host as its
@@ -217,6 +217,25 @@ database `kosmos-core`, role `kosmos_core`); the portal reads the credentials fr
 the `sites-core-db` secret. Its NetworkPolicy admits PostgreSQL 5432, and the
 smtp4dev app's policy carries the sites→smtp4dev 1025 edge so it exists only
 where smtp4dev runs.
+
+## Voucher backoffice
+
+Members of the `kosmos-admins` group reach `/backoffice`, a compact left-rail
+area for platform administration. The session keeps the ID token's `groups`
+claim, so `/login/session` answers `admin: true` for an administrator and the
+apps menu reveals the Backoffice tile only then; the routes refuse anyone else.
+
+The first page manages voucher codes: UUIDv7 identifiers kept in the `vouchers`
+table of the **`kosmos-core`** database (`id uuid PRIMARY KEY`,
+`created_at timestamptz NOT NULL DEFAULT now()`, `used_at timestamptz`,
+`used_by uuid`).
+
+| Route                       | Does                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /backoffice/vouchers`  | lists codes newest first, filtered by `id`, `userId` and `state` (`all`, `used`, `unused`), paged by `page` and `pageSize` (default 30, max 100); answers `400` with a sentence on an invalid filter, `401`/`403` without the admin group, `405` on another method, `429` when throttled, `502` on a database failure and `503` when the database is not configured |
+| `POST /backoffice/vouchers` | mints `count` UUIDv7 codes (1–1000) in one statement and answers `201` with them; answers `400` on an invalid count, `401`/`403` without the admin group or off-origin, `405` on another method, `429` when throttled, `502` on a database failure and `503` when the database is not configured                                                                    |
+
+Codes are minted and queried only; nothing spends a voucher yet.
 
 ## The account page
 

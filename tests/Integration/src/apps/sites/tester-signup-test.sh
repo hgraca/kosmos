@@ -51,9 +51,10 @@ grep -Fq "url.pathname === '/tester-signups'" "$SERVER" ||
     fail "the portal must answer the tester form's POST"
 grep -Fq "url.pathname === '/tester-signups/availability'" "$SERVER" ||
     fail "the page must be able to ask whether the sign-up can run"
-tester_gate="$(grep -A5 'const TESTER_ON =' "$SERVER")"
-grep -Fq "PLATFORM_REF === 'HEAD'" <<<"$tester_gate" ||
-    fail "a preview instance must not write the shared tester list"
+core_gate="$(grep -A3 'const CORE_DB_ON =' "$SERVER")"
+grep -Fq "PLATFORM_REF === 'HEAD'" <<<"$core_gate" ||
+    fail "a preview instance must not write the shared core database"
+tester_gate="$(grep -A1 'const TESTER_ON =' "$SERVER")"
 grep -Fq 'Boolean(MAIL_HOST)' <<<"$tester_gate" ||
     fail "without a mail host the sign-up must not offer itself"
 grep -Fq '/tester-signups/availability' "$PAGE" ||

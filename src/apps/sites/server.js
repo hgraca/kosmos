@@ -8,9 +8,21 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
-const { clientAddress, SIGNUP_LIMIT, TESTER_LIMIT, START_LIMIT } = require('./ratelimit');
+const {
+  clientAddress,
+  SIGNUP_LIMIT,
+  TESTER_LIMIT,
+  START_LIMIT,
+  VOUCHER_LIMIT,
+} = require('./ratelimit');
 const { held: heldSignups, slug: slugifyAddress } = require('./signup');
 const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
+const {
+  validateCount: validVoucherCount,
+  createVouchers,
+  listVouchers,
+  ensureSchema: ensureVouchersSchema,
+} = require('./vouchers');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -163,6 +175,13 @@ const {
 // preview has no seeder watching its volume, so neither may schedule removal.
 const PLATFORM_ADMIN_LOGIN = process.env.PLATFORM_ADMIN_LOGIN || '';
 const ADMIN_GROUP = 'kosmos-admins';
+const VOUCHER_FILTER_ERRORS = {
+  id: 'the voucher id must be a UUID',
+  userId: 'the user id must be a UUID',
+  state: 'the state must be all, used or unused',
+  page: 'the page must be a whole number from 1',
+  pageSize: 'the page size must be a whole number from 1 to 100',
+};
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // A branch instance has no seeder reading its volume: a queued signup there
@@ -181,18 +200,19 @@ const CORE_DB_PASSWORD = process.env.CORE_DB_PASSWORD || '';
 const MAIL_HOST = process.env.MAIL_HOST || '';
 const MAIL_PORT = Number(process.env.MAIL_PORT || 1025);
 const MAIL_FROM = process.env.MAIL_FROM || 'Kosmos <no-reply@kosmos.local>';
-// The sign-up needs both stores: a preview writes nothing, and without a mail
-// host the promised confirmation cannot be sent.
-const TESTER_ON =
+// A preview writes nothing to the shared database.
+const CORE_DB_ON =
   Boolean(CORE_DB_HOST && CORE_DB_NAME && CORE_DB_USER && CORE_DB_PASSWORD) &&
-  Boolean(MAIL_HOST) &&
   PLATFORM_REF === 'HEAD';
+// The tester sign-up needs the mail host as well as the database.
+const TESTER_ON = CORE_DB_ON && Boolean(MAIL_HOST);
 
 let corePool = null;
 let coreSchema = null;
+let voucherSchema = null;
 
 function coreDatabase() {
-  if (!TESTER_ON) return null;
+  if (!CORE_DB_ON) return null;
   if (!corePool) {
     // Loaded only where a database is configured: the unit tests import this
     // module without the pg dependency installed.
@@ -223,6 +243,18 @@ function ensureTesterSchema() {
     });
   }
   return coreSchema;
+}
+
+function ensureVoucherSchema() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!voucherSchema) {
+    voucherSchema = ensureVouchersSchema(pool).catch((error) => {
+      voucherSchema = null;
+      throw error;
+    });
+  }
+  return voucherSchema;
 }
 
 const sendMail = createMailer({
@@ -1577,6 +1609,88 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── the platform administrator's backoffice ────────────────────────────────
+  // The groups came from the verified ID token; the request cannot promote a
+  // member, and both routes refuse before touching the database.
+  if (frontDoor && url.pathname === '/backoffice/vouchers') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (req.method === 'GET') {
+      const pool = coreDatabase();
+      if (!pool) {
+        sendJSON(res, 503, { error: 'the voucher store is not configured' });
+        return;
+      }
+      try {
+        await ensureVoucherSchema();
+        const answer = await listVouchers(pool, {
+          id: url.searchParams.get('id') || '',
+          userId: url.searchParams.get('userId') || '',
+          state: url.searchParams.get('state') || 'all',
+          page: url.searchParams.get('page') || '',
+          pageSize: url.searchParams.get('pageSize') || '',
+        });
+        if (answer.error) {
+          sendJSON(res, 400, {
+            error: VOUCHER_FILTER_ERRORS[answer.error] || 'the filter is not valid',
+          });
+          return;
+        }
+        sendJSON(res, 200, answer);
+      } catch (error) {
+        console.error('[vouchers] the list could not be read:', error.message);
+        sendJSON(res, 502, { error: 'the voucher list could not be read' });
+      }
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use GET or POST' }, { allow: 'GET, POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the backoffice' });
+      return;
+    }
+    if (throttled(res, VOUCHER_LIMIT, req, 'too many voucher requests from here')) return;
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const checked = validVoucherCount(form && form.get('count'));
+    if (checked.error) {
+      sendJSON(res, 400, { error: 'the count must be a whole number from 1 to 1000' });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the voucher store is not configured' });
+      return;
+    }
+    try {
+      await ensureVoucherSchema();
+      const answer = await createVouchers(pool, checked.count);
+      if (answer.error) {
+        sendJSON(res, 400, { error: 'the count must be a whole number from 1 to 1000' });
+        return;
+      }
+      sendJSON(res, 201, answer);
+    } catch (error) {
+      console.error('[vouchers] the codes could not be created:', error.message);
+      sendJSON(res, 502, { error: 'the voucher codes could not be created' });
+    }
+    return;
+  }
+
   // ── the person's own address ───────────────────────────────────────────────
   // Flow token binds start/cancel to one subject.
   if (frontDoor && url.pathname === '/account/second-factor/start' && req.method === 'POST') {
@@ -2255,6 +2369,9 @@ server.keepAliveTimeout = 5_000;
 if (require.main === module) {
   ensureTesterSchema().catch((error) =>
     console.error('[tester] the schema could not be created:', error.message),
+  );
+  ensureVoucherSchema().catch((error) =>
+    console.error('[vouchers] the schema could not be created:', error.message),
   );
   server.listen(PORT, () => {
     const hosts = [
