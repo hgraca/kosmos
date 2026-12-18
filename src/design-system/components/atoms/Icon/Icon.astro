@@ -1,24 +1,10 @@
 ---
 // The few icons the platform needs, drawn here rather than fetched: an icon is a
 // control's name, so it ships with the control and paints with `currentColor`.
-type Name =
-  | 'eye'
-  | 'eye-off'
-  | 'generate'
-  | 'sun'
-  | 'moon'
-  | 'auto'
-  | 'account'
-  | 'apps'
-  | 'site'
-  | 'git'
-  | 'cloud'
-  | 'storage'
-  | 'inbox'
-  | 'logout';
+import type { IconName } from './types';
 
 interface Props {
-  name: Name;
+  name: IconName;
   size?: string;
   class?: string;
   [key: string]: unknown;
@@ -27,9 +13,9 @@ interface Props {
 const { name, size = 'size-5', class: extra = '', ...rest } = Astro.props;
 
 // Heavier stroke: the apps icon is dots, not lines.
-const strokes: Partial<Record<Name, number>> = { apps: 2.6 };
+const strokes: Partial<Record<IconName, number>> = { apps: 2.6 };
 
-const paths: Record<Name, string[]> = {
+const paths: Record<IconName, string[]> = {
   eye: [
     'M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z',
     'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
@@ -77,6 +63,7 @@ const paths: Record<Name, string[]> = {
     'M15.75 9V5.25a2.25 2.25 0 0 0-2.25-2.25h-6a2.25 2.25 0 0 0-2.25 2.25v13.5a2.25 2.25 0 0 0 2.25 2.25h6a2.25 2.25 0 0 0 2.25-2.25V15',
     'M9 12h11m0 0-3-3m3 3-3 3',
   ],
+  admin: ['M12 3 5 6v5c0 4.4 2.9 8.1 7 10 4.1-1.9 7-5.6 7-10V6l-7-3Z', 'm9 12 2 2 4-4'],
 };
 ---
 

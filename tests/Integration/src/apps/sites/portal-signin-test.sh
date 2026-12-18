@@ -335,11 +335,34 @@ esac
 if ! grep -Fq "inbox: [" "$ICON"; then
   fail "the icon set must draw the dev inbox's icon"
 fi
-if ! grep -Fq 'hidden={app.dev}' <<<"$flat" || ! grep -Fq 'data-dev=' <<<"$flat"; then
+if ! grep -Fq 'hidden={app.dev || app.admin}' <<<"$flat" || ! grep -Fq 'data-dev=' <<<"$flat"; then
   fail "a dev-only tile must start hidden and be marked for the session"
 fi
 if ! grep -Fq 'devTiles' "$HEADER" || ! grep -Fq 'Boolean(session.dev)' "$HEADER"; then
   fail "the header must reveal the dev tiles from the session's answer"
+fi
+
+echo "      - checking the backoffice follows the admin group"
+backoffice_entry="$(grep -F "app: 'backoffice'" "$HEADER" || true)"
+if [ -z "$backoffice_entry" ]; then
+  fail "the member menu must carry the admin backoffice tile"
+fi
+case "$backoffice_entry" in
+  *'admin: true'*) ;;
+  *) fail "the backoffice tile must be flagged admin-only" ;;
+esac
+case "$backoffice_entry" in
+  *'row: 3'*) ;;
+  *) fail "the backoffice tile must sit in its own row" ;;
+esac
+if ! grep -Fq 'data-admin=' "$HEADER"; then
+  fail "an admin-only tile must be marked for the session"
+fi
+if ! grep -Fq 'adminTiles' "$HEADER" || ! grep -Fq 'Boolean(session.admin)' "$HEADER"; then
+  fail "the header must reveal the admin tiles from the session's answer"
+fi
+if ! grep -Fq 'admin: [' "$ICON"; then
+  fail "the icon set must draw the backoffice's icon"
 fi
 
 echo "      - checking one sign-in reaches both portal hosts"

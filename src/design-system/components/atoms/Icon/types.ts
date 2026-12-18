@@ -1,0 +1,16 @@
+export type IconName =
+  | 'eye'
+  | 'eye-off'
+  | 'generate'
+  | 'sun'
+  | 'moon'
+  | 'auto'
+  | 'account'
+  | 'apps'
+  | 'site'
+  | 'git'
+  | 'cloud'
+  | 'storage'
+  | 'inbox'
+  | 'logout'
+  | 'admin';

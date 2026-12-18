@@ -17,11 +17,12 @@ echo "    - validating the portal frame on every page"
 PAGES_DIR="src/apps/sites/platform/src/pages"
 LAYOUT="src/design-system/components/templates/BaseLayout/BaseLayout.astro"
 WITH_HEADER="src/design-system/components/templates/BaseLayoutWithHeader/BaseLayoutWithHeader.astro"
+BACKOFFICE_LAYOUT="src/design-system/components/templates/BackofficeLayout/BackofficeLayout.astro"
 CONTAINER="src/design-system/components/atoms/Container/Container.astro"
 HEADER="src/design-system/components/molecules/SiteHeader/SiteHeader.astro"
 FRAME="max-w-7xl"
 
-for f in "$LAYOUT" "$WITH_HEADER" "$HEADER" "$CONTAINER"; do
+for f in "$LAYOUT" "$WITH_HEADER" "$BACKOFFICE_LAYOUT" "$HEADER" "$CONTAINER"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -57,9 +58,18 @@ for page in "${portal[@]}"; do
   done
 done
 
-echo "      - checking every page starts from the one layout"
+echo "      - checking every page starts from its layout"
 for page in "${portal[@]}"; do
   name="${page#"$PAGES_DIR"/}"
+  if [[ "$name" == backoffice/* ]]; then
+    if ! grep -Fq '<BackofficeLayout' "$page"; then
+      fail "$name does not render BackofficeLayout — a page supplies content only"
+    fi
+    if ! grep -Fq "from '@design-system/components/templates/BackofficeLayout'" "$page"; then
+      fail "$name must import the backoffice layout from the design system"
+    fi
+    continue
+  fi
   if ! grep -Fq '<BaseLayoutWithHeader' "$page"; then
     fail "$name does not render BaseLayoutWithHeader — a page supplies content only"
   fi
@@ -67,6 +77,17 @@ for page in "${portal[@]}"; do
     fail "$name must import the layout from the design system"
   fi
 done
+
+echo "      - checking the backoffice layout keeps the one header and frame"
+if ! grep -Fq '<SiteHeader slot="header" />' "$BACKOFFICE_LAYOUT"; then
+  fail "the backoffice layout must place the portal header"
+fi
+if ! grep -Fq '<BaseLayout' "$BACKOFFICE_LAYOUT"; then
+  fail "the backoffice layout must build from the base document"
+fi
+if ! grep -Fq "$FRAME" "$BACKOFFICE_LAYOUT"; then
+  fail "the backoffice layout must sit in the $FRAME frame"
+fi
 
 echo "      - checking the editor is the shared document, not a page of its own"
 [ -f "$ADMIN_PAGE" ] || fail "missing $ADMIN_PAGE"
@@ -89,6 +110,8 @@ fi
 
 for page in "${portal[@]}"; do
   name="${page#"$PAGES_DIR"/}"
+  # Backoffice pages take their frame from the backoffice layout.
+  [[ "$name" == backoffice/* ]] && continue
   # The frame may be the shared container or the same width inline; what matters
   # is that the page uses the one width, not where the class sits.
   if ! grep -Fq "$FRAME" "$page" && ! grep -Fq '<Container' "$page"; then
