@@ -5,7 +5,11 @@
 // spec reads the message a person would read, so it does — through the API, not
 // the UI.
 
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
 const SMTP4DEV = 'https://smtp4dev.kosmos.local';
+const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 
 // The provider renders the link into HTML, where a query separator arrives as
 // `&amp;`. Decode the few entities that can appear in a URL.
@@ -66,4 +70,48 @@ async function waitForResetLink(request, { to, since, timeoutMs = 60_000 }) {
   throw new Error(`no reset mail to ${to}: ${lastError}`);
 }
 
-module.exports = { messagesTo, waitForResetLink };
+/**
+ * Sends a message into the local smtp4dev inbox. The SMTP port is cluster-only,
+ * so the send runs inside the Nextcloud pod, which has both the egress rule to
+ * smtp4dev and Python's standard library.
+ *
+ * @param {{to: string, subject: string, body: string}} message
+ */
+function sendMail({ to, subject, body }) {
+  const script = [
+    'import smtplib, sys',
+    'to, subject, body = sys.argv[1:4]',
+    'from_addr = "e2e@kosmos.local"',
+    'msg = "From: %s\\r\\nTo: %s\\r\\nSubject: %s\\r\\n\\r\\n%s\\r\\n" % (from_addr, to, subject, body)',
+    'client = smtplib.SMTP("smtp4dev", 1025, timeout=10)',
+    'client.sendmail(from_addr, [to], msg)',
+    'client.quit()',
+  ].join('\n');
+  execFileSync(
+    'kubectl',
+    [
+      '--kubeconfig',
+      KUBECONFIG,
+      '-n',
+      'kosmos',
+      'exec',
+      '-i',
+      '-c',
+      'nextcloud',
+      'deployment/nextcloud',
+      '--',
+      'runuser',
+      '-u',
+      'www-data',
+      '--',
+      'python3',
+      '-',
+      to,
+      subject,
+      body,
+    ],
+    { input: script, encoding: 'utf8' },
+  );
+}
+
+module.exports = { messagesTo, waitForResetLink, sendMail };
