@@ -6,6 +6,7 @@ import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { Button } from '@design-system/components/atoms/Button';
 import { Card } from '@design-system/components/atoms/Card';
 import { Link } from '@design-system/components/atoms/Link';
+import { Checkbox } from '@design-system/components/atoms/Checkbox';
 import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
 import { frontmatter } from '../content/site/index.md';
@@ -107,10 +108,15 @@ const section = 'py-10 sm:py-14';
 
           <div class="lg:col-span-5">
             <Notice tone="info" class="mb-4" data-tester-success>{frontmatter.tester.success}</Notice>
+            <Notice tone="info" class="mb-4" data-tester-unsubscribed
+              >{frontmatter.tester.unsubscribed ?? 'You have been removed from the tester list.'}</Notice
+            >
             <Notice
               class="mb-4"
               data-tester-error
               data-invalid={frontmatter.tester.invalid}
+              data-consent={frontmatter.tester.consent ??
+                'Please agree to the Privacy Notice and to receiving the tester email.'}
               data-unavailable={frontmatter.tester.unavailable}
             ></Notice>
             <form method="post" action="/tester-signups" class="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -124,6 +130,14 @@ const section = 'py-10 sm:py-14';
                   required
                   maxlength={254}
                 />
+              </div>
+              <div class="flex w-full flex-col gap-1">
+                <Checkbox id="tester-consent" name="consent" required>
+                  I agree to the Privacy Notice and to receiving the tester email.
+                </Checkbox>
+                <p class="text-xs text-foreground-muted">
+                  Read our <Link variant="inline" href="/privacy">Privacy Notice</Link>.
+                </p>
               </div>
               <Button type="submit">{frontmatter.tester.button}</Button>
             </form>
@@ -388,11 +402,23 @@ const section = 'py-10 sm:py-14';
     // A preview instance has no shared list to write: the portal says so and the
     // section steps aside instead of offering a form that cannot work.
     const tester = document.querySelector('#tester');
+    const testerOutcome = new URLSearchParams(window.location.search).get('tester');
     if (tester) {
       fetch('/tester-signups/availability', { headers: { accept: 'application/json' } })
         .then(async (response) => {
-          await response.text();
-          if (!response.ok) tester.hidden = true;
+          if (!response.ok) {
+            await response.text();
+            const testerForm = tester.querySelector('form[action="/tester-signups"]');
+            if (testerForm) testerForm.hidden = true;
+            if (testerOutcome !== 'unsubscribed') tester.hidden = true;
+            return;
+          }
+          const body = await response.json().catch(() => ({}));
+          if (body && body.available === false) {
+            const testerForm = tester.querySelector('form[action="/tester-signups"]');
+            if (testerForm) testerForm.hidden = true;
+            if (testerOutcome !== 'unsubscribed') tester.hidden = true;
+          }
         })
         .catch(() => {});
     }
@@ -400,16 +426,24 @@ const section = 'py-10 sm:py-14';
     // The form posts and comes back with an outcome; the page reports it.
     const outcome = new URLSearchParams(window.location.search).get('tester');
     const success = document.querySelector('[data-tester-success]');
+    const unsubscribed = document.querySelector('[data-tester-unsubscribed]');
     const error = document.querySelector('[data-tester-error]');
     if (success && error && outcome) {
       if (outcome === 'joined') {
         success.hidden = false;
+      } else if (outcome === 'unsubscribed') {
+        if (unsubscribed) unsubscribed.hidden = false;
+      } else if (outcome === 'consent') {
+        error.textContent = error.dataset.consent || '';
+        error.hidden = false;
       } else if (outcome === 'invalid' || outcome === 'unavailable') {
         error.textContent =
           (outcome === 'invalid' ? error.dataset.invalid : error.dataset.unavailable) || '';
         error.hidden = false;
       }
-      success.scrollIntoView?.({ block: 'nearest' });
+      (outcome === 'unsubscribed' && unsubscribed ? unsubscribed : success).scrollIntoView?.({
+        block: 'nearest',
+      });
     }
   </script>
 
