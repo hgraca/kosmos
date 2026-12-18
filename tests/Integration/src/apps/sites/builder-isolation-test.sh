@@ -268,8 +268,10 @@ first="$(run_builder "$head" 2>&1)" || fail "the first build failed: $first"
 [ -f "$sandbox/data/scratch/repo/dist/index.html" ] || fail "the build did not produce dist"
 
 # The controller is what skips an unchanged commit; the build always builds.
-grep -Fq "head === stampFor(owner)" "$SYNC" ||
-    fail "the controller must skip a commit it already published"
+grep -Fq "wantedStamp(head) === stampFor(owner)" "$SYNC" ||
+    fail "the controller must skip only a commit and contact stamp it already published"
+grep -Fq "head}#\${CONTACT_TAG}" "$SYNC" ||
+    fail "the built stamp must carry the contact configuration tag"
 
 # Put a good tree back, so the failure case has something to preserve.
 rm -f "$sandbox/data/scratch/built"
