@@ -6,6 +6,7 @@ import { AudienceMock } from '@design-system/components/atoms/AudienceMock';
 import { Button } from '@design-system/components/atoms/Button';
 import { Card } from '@design-system/components/atoms/Card';
 import { Link } from '@design-system/components/atoms/Link';
+import { Checkbox } from '@design-system/components/atoms/Checkbox';
 import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
 import { frontmatter } from '../content/site/index.md';
@@ -116,6 +117,9 @@ const section = 'py-10 sm:py-14';
                   maxlength={254}
                 />
               </div>
+              <Checkbox id="tester-consent" name="consent" required>
+                I agree to the <Link variant="inline" href="/privacy">Privacy Notice</Link> and to receiving the tester email.
+              </Checkbox>
               <Button type="submit">{frontmatter.tester.button}</Button>
             </form>
           </div>

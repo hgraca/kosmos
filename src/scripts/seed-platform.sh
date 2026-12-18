@@ -353,7 +353,19 @@ EOS
         result="$(printf '%s\n' "${result}" | grep -E '^(created|taken)$' | tail -n1)"
 
         case "${result}" in
-            created) echo "    created ${request_email}"; mark_request "${request_file}" created ;;
+            created)
+                echo "    created ${request_email}"
+                terms_version="$(jq -r '.termsVersion // "unknown"' "${request_file}")"
+                terms_at="$(jq -r '.termsAt // .at // empty' "${request_file}")"
+                accept_key="$(printf '%s' "${request_email}" | sha256sum | cut -d' ' -f1)"
+                accept_dir="${ACCEPTANCE_DIR:-$(dirname "${signup_dir}")/acceptances}"
+                mkdir -p "${accept_dir}" && chmod 700 "${accept_dir}"
+                jq -n --arg l "${request_email}" --arg v "${terms_version}" --arg a "${terms_at}" \
+                    '{login: $l, termsVersion: $v, acceptedAt: $a}' \
+                    > "${accept_dir}/${accept_key}.json"
+                chmod 600 "${accept_dir}/${accept_key}.json"
+                mark_request "${request_file}" created
+                ;;
             taken) echo "    failed  ${request_email}: already registered"; mark_request "${request_file}" failed taken ;;
             *) echo "    retry   ${request_email}: the realm did not answer" >&2 ;;
         esac

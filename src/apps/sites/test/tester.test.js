@@ -124,8 +124,10 @@ test('a new address is stored once and answered with the mail', async () => {
   const sent = [];
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'joined' });
-  assert.match(pool.calls[0][0], /^INSERT INTO tester_signups \(email, claimed_at\)/);
-  assert.deepEqual(pool.calls[0][1], ['tester@example.com']);
+  assert.match(pool.calls[0][0], /^INSERT INTO tester_signups \(email, claimed_at, consent_at, consent_version\)/);
+  assert.equal(pool.calls[0][1][0], 'tester@example.com');
+  assert.match(pool.calls[0][1][1], /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(pool.calls[0][1][2], 'unknown');
   assert.match(
     pool.calls[1][0],
     /^UPDATE tester_signups SET notified_at = now\(\), claimed_at = NULL WHERE email = \$1$/,

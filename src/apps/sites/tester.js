@@ -6,10 +6,27 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS tester_signups (
   email text PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now(),
   notified_at timestamptz,
-  claimed_at timestamptz
+  claimed_at timestamptz,
+  consent_at timestamptz,
+  consent_version text
 );
 ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS notified_at timestamptz;
-ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS claimed_at timestamptz`;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_version text`;
+
+function validateTesterConsent(input) {
+  return input === true || input === 'on' || input === 'true'
+    ? { ok: true }
+    : { error: 'consent' };
+}
+
+async function removeTesterSignup(pool, email) {
+  const checked = validateTesterEmail(email);
+  if (checked.error) return checked;
+  await pool.query('DELETE FROM tester_signups WHERE email = $1', [checked.email]);
+  return { ok: true };
+}
 
 function validateTesterEmail(input) {
   const email = String(input || '').trim().toLowerCase();
@@ -39,8 +56,13 @@ async function releaseClaim(pool, email, created) {
  */
 async function recordTesterSignup(pool, send, email, options = {}) {
   const inserted = await pool.query(
-    'INSERT INTO tester_signups (email, claimed_at) VALUES ($1, now()) ON CONFLICT (email) DO NOTHING RETURNING email',
-    [email],
+    `INSERT INTO tester_signups (email, claimed_at, consent_at, consent_version)
+     VALUES ($1, now(), $2, $3) ON CONFLICT (email) DO NOTHING RETURNING email`,
+    [
+      email,
+      options.consentAt || new Date().toISOString(),
+      options.consentVersion || 'unknown',
+    ],
   );
   let created = Boolean(inserted && inserted.rowCount > 0);
   let claimed = created;
@@ -92,7 +114,7 @@ const SLATE = {
 const SANS = "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
-function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
+function testerEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } = {}) {
   const base = String(siteUrl).replace(/\/+$/, '');
   const subject = "You're on the tester list - Kosmos";
   const text = [
@@ -100,6 +122,8 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
     '',
     'Thanks for signing up as a tester to use Kosmos for free while testing.',
     'We will notify you when the testing phase starts.',
+    '',
+    `Unsubscribe: ${unsubscribeUrl || `${base}/`}`,
     '',
     `Visit ${base}/`,
     '',
@@ -129,7 +153,7 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
               <p style="margin:0 0 8px;font-family:${MONO};font-size:11px;line-height:1.4;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.primary};">Testing phase</p>
               <h1 style="margin:0 0 16px;font-size:24px;line-height:1.2;letter-spacing:-0.01em;color:${SLATE.foreground};">You are on the tester list</h1>
               <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">Thanks for signing up as a tester to use Kosmos for free while testing.</p>
-              <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts.</p>
+              <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts. <a href="${unsubscribeUrl || ''}" style="color:${SLATE.primary};">Unsubscribe</a></p>
               <a href="${base}/" style="display:inline-block;border-radius:6px;background:${SLATE.primary};padding:10px 16px;font-size:14px;font-weight:500;line-height:1.4;color:${SLATE.primaryForeground};text-decoration:none;">Visit Kosmos</a>
             </td>
           </tr>
@@ -147,6 +171,8 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
 }
 
 module.exports = {
+  validateTesterConsent,
+  removeTesterSignup,
   SCHEMA,
   SLATE,
   validateTesterEmail,

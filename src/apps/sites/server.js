@@ -17,7 +17,13 @@ const {
   PROFILE_LIMIT,
 } = require('./ratelimit');
 const { held: heldSignups, slug: slugifyAddress } = require('./signup');
-const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
+const {
+  validateTesterEmail,
+  validateTesterConsent,
+  removeTesterSignup,
+  ensureSchema,
+  recordTesterSignup,
+} = require('./tester');
 const {
   validateCount: validVoucherCount,
   createVouchers,
@@ -34,6 +40,19 @@ const {
   ensureSchema: ensureComplianceSchema,
 } = require('./compliance');
 const { record: auditRecord } = require('./audit');
+const { record: recordAcceptance, read: readAcceptance } = require('./acceptance');
+// The image copies platform/src/legal to ./legal; a source checkout keeps it
+// under platform/src/legal.
+function loadLegal(name) {
+  try {
+    return require(`./legal/${name}`);
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return require(`./platform/src/legal/${name}`);
+  }
+}
+const { TERMS_VERSION } = loadLegal('terms.mjs');
+const { PRIVACY_VERSION } = loadLegal('privacy.mjs');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -47,6 +66,7 @@ const {
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const AUDIT_DIR = process.env.AUDIT_DIR || path.join(DATA_DIR, 'audit');
+const ACCEPTANCE_DIR = process.env.ACCEPTANCE_DIR || path.join(DATA_DIR, 'acceptances');
 // The CMS publishes through this server, so it keeps a write token of its own;
 // the build Job holds none.
 const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
@@ -1188,6 +1208,7 @@ const server = http.createServer(async (req, res) => {
             recovery: fields.recovery,
             password: fields.password,
             terms: fields.terms,
+            termsVersion: TERMS_VERSION,
           },
           SIGNUP_DOMAIN,
           // Every name the platform already serves, plus every request already
@@ -1253,13 +1274,30 @@ const server = http.createServer(async (req, res) => {
       redirect(res, '/?tester=invalid#tester', 303);
       return;
     }
+    if (validateTesterConsent(fields && fields.consent).error) {
+      redirect(res, '/?tester=invalid#tester', 303);
+      return;
+    }
+    const token = crypto
+      .createHmac('sha256', SIGNUP_KEY || 'kosmos-tester')
+      .update(checked.email)
+      .digest('hex')
+      .slice(0, 32);
+    const unsubscribeUrl =
+      `${origin}/tester-signups/unsubscribe?email=${encodeURIComponent(checked.email)}` +
+      `&token=${token}`;
     try {
       await ensureTesterSchema();
       await recordTesterSignup(
         coreDatabase(),
         async (message) => sendMail(checked.email, message),
         checked.email,
-        { siteUrl: origin },
+        {
+          siteUrl: origin,
+          consentAt: new Date().toISOString(),
+          consentVersion: PRIVACY_VERSION,
+          unsubscribeUrl,
+        },
       );
     } catch (error) {
       console.error('[tester] the sign-up could not be recorded:', error.message);
@@ -1267,6 +1305,30 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     redirect(res, '/?tester=joined#tester', 303);
+    return;
+  }
+  if (frontDoor && url.pathname === '/tester-signups/unsubscribe' && req.method === 'GET') {
+    const email = String(url.searchParams.get('email') || '').trim().toLowerCase();
+    const token = String(url.searchParams.get('token') || '');
+    const checked = validateTesterEmail(email);
+    const expected = crypto
+      .createHmac('sha256', SIGNUP_KEY || 'kosmos-tester')
+      .update(email)
+      .digest('hex')
+      .slice(0, 32);
+    if (checked.error || token.length !== expected.length || token !== expected) {
+      redirect(res, '/?tester=invalid#tester', 303);
+      return;
+    }
+    try {
+      await ensureTesterSchema();
+      await removeTesterSignup(coreDatabase(), email);
+    } catch (error) {
+      console.error('[tester] the unsubscribe could not be recorded:', error.message);
+      redirect(res, '/?tester=unavailable#tester', 303);
+      return;
+    }
+    redirect(res, '/?tester=unsubscribed#tester', 303);
     return;
   }
 
@@ -1630,7 +1692,17 @@ const server = http.createServer(async (req, res) => {
     // `sessionFor` already answers null for one past its token's life, so the
     // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    sendJSON(res, 200, sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON));
+    const answer = sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON);
+    if (session) {
+      const acceptance = readAcceptance(ACCEPTANCE_DIR, session.login);
+      answer.terms = {
+        current: TERMS_VERSION,
+        acceptedVersion: acceptance ? acceptance.termsVersion : '',
+        acceptedAt: acceptance ? acceptance.acceptedAt : '',
+        accepted: Boolean(acceptance && acceptance.termsVersion === TERMS_VERSION),
+      };
+    }
+    sendJSON(res, 200, answer);
     return;
   }
 
@@ -1993,6 +2065,40 @@ const server = http.createServer(async (req, res) => {
       outcome: 'changed',
     });
     sendJSON(res, 200, { email });
+    return;
+  }
+  if (frontDoor && url.pathname === '/account/terms' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the account page' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const accepted = form && (form.get('terms') === 'on' || form.get('terms') === 'true');
+    if (!accepted) {
+      sendJSON(res, 400, { error: 'accept the Terms of Service to continue' });
+      return;
+    }
+    const acceptedAt = new Date().toISOString();
+    recordAcceptance(ACCEPTANCE_DIR, session.login, TERMS_VERSION, acceptedAt);
+    sendJSON(res, 200, {
+      terms: {
+        current: TERMS_VERSION,
+        acceptedVersion: TERMS_VERSION,
+        acceptedAt,
+        accepted: true,
+      },
+    });
     return;
   }
 
