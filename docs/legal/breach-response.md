@@ -31,6 +31,25 @@ the controller decides on notifications and signs the register entry.
 - Seeder CronJob failures and job logs; container/pod logs (S7 Task 5).
 - The platform administrator, members or external reports.
 
+## Detection hooks (S7 Task 5)
+
+- **Keycloak events** — login, login error and admin user events in the Keycloak
+  database once S7 Task 1 enables them (read the realm's event tables/view);
+  expiry is 90 days (S6 Task 2).
+- **Portal audit record** — `/data/audit/audit.jsonl` (`AUDIT_DIR`) holds one
+  JSON line per deletion request, export request and account-data rectification
+  (timestamp, actor, subject, action, outcome; no passwords or tokens); swept by
+  S6 Task 7.
+- **Seeder CronJob failures** — inspect the `seeder` jobs and pod logs in the
+  `kosmos` namespace; a failed seed leaves its pod behind for two runs.
+- **Container/pod logs** — startup and operational errors in the `sites`,
+  `keycloak`, `nextcloud` and `forgejo` pods.
+
+Start an investigation by preserving the relevant event rows, audit lines and
+job logs, recording when the suspicion was raised in the breach register, and
+then following the procedure below. There is no automated alerting or log
+collector today; review is manual.
+
 ## Procedure
 
 1. **Record and contain** — note when the breach was discovered (UTC) and what
