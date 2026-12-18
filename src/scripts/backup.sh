@@ -259,10 +259,24 @@ sizes:
 $(cd "$DEST" && du -h "${manifest_files[@]}" | sed 's/^/  /')
 EOF
 
-# The lock is held until the last file is written: a run that took it from here
-# would be reading a directory this one is still filling.
+chmod 600 "$DEST"/*
+
+# Retention: keep the last 30 days of backups (BACKUP_RETENTION_DAYS to
+# override). Pruning runs under the lock and only inside a backups/ directory,
+# removing only timestamp-named runs so a caller-supplied DEST cannot target
+# unrelated directories.
+backup_retention_days="${BACKUP_RETENTION_DAYS:-30}"
+if [ "$(basename "$(dirname "$DEST")")" = "backups" ]; then
+    find "$(dirname "$DEST")" -mindepth 1 -maxdepth 1 -type d \
+        -name '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+        ! -path "$DEST" \
+        -mmin +"$((backup_retention_days * 1440))" -exec rm -r -- {} + 2>/dev/null ||
+        echo "WARN: could not prune old backups in $(dirname "$DEST")" >&2
+fi
+
+# The lock is held until the last file is written and the old runs are pruned:
+# a run that took it from here could be reading a directory this one removes.
 lease_lock_cleanup
 trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
 cat "$DEST/MANIFEST"
-chmod 600 "$DEST"/*
