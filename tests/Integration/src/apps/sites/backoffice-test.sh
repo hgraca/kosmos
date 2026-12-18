@@ -17,8 +17,12 @@ UUID="src/apps/sites/uuidv7.js"
 DOCKER="src/apps/sites/Dockerfile"
 UNIT_UUID="src/apps/sites/test/uuidv7.test.js"
 UNIT_VOUCHERS="src/apps/sites/test/vouchers.test.js"
+PAGE="src/apps/sites/platform/src/pages/backoffice/index.astro"
+LAYOUT="src/design-system/components/templates/BackofficeLayout/BackofficeLayout.astro"
+SELECT="src/design-system/components/atoms/Select/Select.astro"
 
-for f in "$SERVER" "$VOUCHERS" "$UUID" "$DOCKER" "$UNIT_UUID" "$UNIT_VOUCHERS"; do
+for f in "$SERVER" "$VOUCHERS" "$UUID" "$DOCKER" "$UNIT_UUID" "$UNIT_VOUCHERS" \
+  "$PAGE" "$LAYOUT" "$SELECT"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -67,11 +71,48 @@ grep -Fq 'createVouchers(pool, checked.count)' "$SERVER" ||
   fail "the create route must go through the voucher store"
 grep -Fq 'listVouchers(pool,' "$SERVER" ||
   fail "the query route must go through the voucher store"
+grep -Fq 'VOUCHER_FILTER_ERRORS' "$SERVER" ||
+  fail "a bad filter must answer a sentence, not a bare key"
 grep -Fq 'const CORE_DB_ON =' "$SERVER" ||
   fail "the core database must be gated for previews"
 
 echo "      - checking the image ships the store"
 grep -Fq 'vouchers.js' "$DOCKER" || fail "the image must copy vouchers.js"
 grep -Fq 'uuidv7.js' "$DOCKER" || fail "the image must copy uuidv7.js"
+
+echo "      - checking the page has the left rail and the voucher controls"
+grep -Fq "from '@design-system/components/templates/BackofficeLayout'" "$PAGE" ||
+  fail "the backoffice page must use the backoffice layout"
+grep -Fq '<BackofficeLayout' "$PAGE" ||
+  fail "the backoffice page must render the backoffice layout"
+grep -Fq "label: 'Vouchers'" "$PAGE" ||
+  fail "the left rail must carry the Vouchers section"
+grep -Fq "href: '/backoffice'" "$PAGE" ||
+  fail "the left rail must link to the backoffice root"
+grep -Fq 'action="/backoffice/vouchers"' "$PAGE" ||
+  fail "the forms must target the voucher routes"
+for component in TextField Select Button Card Notice Code; do
+  grep -Fq "$component" "$PAGE" || fail "the page must use the design-system $component"
+done
+grep -Fq 'name="count"' "$PAGE" || fail "the create form must ask for a count"
+grep -Fq 'name="id"' "$PAGE" || fail "the query form must filter by voucher id"
+grep -Fq 'name="userId"' "$PAGE" || fail "the query form must filter by user id"
+grep -Fq 'name="state"' "$PAGE" || fail "the query form must filter by state"
+grep -Fq "value: 'used'" "$PAGE" ||
+  fail "the state filter must offer used"
+grep -Fq "value: 'unused'" "$PAGE" ||
+  fail "the state filter must offer not used"
+grep -Fq 'data-prev' "$PAGE" || fail "the results need a previous-page control"
+grep -Fq 'data-next' "$PAGE" || fail "the results need a next-page control"
+grep -Fq 'watchSession' "$PAGE" || fail "the page must follow the portal session"
+grep -Fq 'session.admin' "$PAGE" || fail "the page must refuse non-admins"
+grep -Fq 'clearVouchers()' "$PAGE" ||
+  fail "the page must wipe voucher data when the session changes or ends"
+grep -Fq 'currentLogin' "$PAGE" ||
+  fail "the page must notice when a different administrator signs in"
+grep -Fq 'generation !== clearance' "$PAGE" ||
+  fail "a create response must be discarded after the session changes"
+grep -Fq 'fetch(`/backoffice/vouchers' "$PAGE" ||
+  fail "the page must query the voucher route"
 
 echo "    backoffice voucher contract is valid"

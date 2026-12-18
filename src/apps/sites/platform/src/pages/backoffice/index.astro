@@ -1,0 +1,374 @@
+---
+import '../../styles/app.css';
+import { BackofficeLayout } from '@design-system/components/templates/BackofficeLayout';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Card } from '@design-system/components/atoms/Card';
+import { Code } from '@design-system/components/atoms/Code';
+import { Button } from '@design-system/components/atoms/Button';
+import { TextField } from '@design-system/components/atoms/TextField';
+import { Select } from '@design-system/components/atoms/Select';
+import type { IconName } from '@design-system/components/atoms/Icon';
+
+type Item = { label: string; href: string; icon: IconName; current?: boolean };
+
+const items: Item[] = [{ label: 'Vouchers', href: '/backoffice', icon: 'admin', current: true }];
+const states = [
+  { value: 'all', label: 'All' },
+  { value: 'unused', label: 'Not used' },
+  { value: 'used', label: 'Used' },
+];
+---
+
+<BackofficeLayout
+  title="Vouchers — Kosmos backoffice"
+  description="Mint and query voucher codes for Kosmos members."
+  section="Backoffice"
+  items={items}
+>
+  <div data-vouchers-page>
+    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Vouchers</h1>
+    <p class="mt-2 max-w-prose text-foreground-muted">
+      Create UUIDv7 voucher codes to hand out to users, and see whether each one has been used.
+    </p>
+
+    <Notice class="mt-6" tone="info" data-forbidden hidden></Notice>
+
+    <div data-vouchers-content hidden>
+      <Card as="section" class="mt-8 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Create vouchers</h2>
+        <p class="mt-1 max-w-prose text-sm text-foreground-muted">
+          Mint up to 1000 codes at once. Every code is a UUIDv7 kept in the core database.
+        </p>
+        <form
+          data-create-form
+          method="post"
+          action="/backoffice/vouchers"
+          class="mt-4 flex flex-wrap items-end gap-2"
+        >
+          <div class="w-full max-w-[12rem]">
+            <TextField
+              id="voucher-count"
+              name="count"
+              type="number"
+              label="Number of codes"
+              min={1}
+              max={1000}
+              value="1"
+              required
+              hint="Between 1 and 1000."
+            />
+          </div>
+          <Button type="submit" variant="small" data-create-submit>Create vouchers</Button>
+        </form>
+        <Notice class="mt-3" tone="danger" data-create-error hidden></Notice>
+        <Notice class="mt-3" tone="info" data-create-note hidden></Notice>
+        <div data-created hidden class="mt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">
+              New codes
+            </h3>
+            <Button type="button" variant="small" data-copy>Copy codes</Button>
+          </div>
+          <ul data-created-list class="mt-2 space-y-1"></ul>
+        </div>
+        <template data-created-item>
+          <li class="text-xs"><Code data-code></Code></li>
+        </template>
+      </Card>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Query vouchers</h2>
+        <form
+          data-query-form
+          method="get"
+          action="/backoffice/vouchers"
+          class="mt-4 grid gap-3 sm:grid-cols-3"
+        >
+          <TextField id="voucher-id" name="id" label="Voucher id" placeholder="UUIDv7 code" />
+          <TextField id="voucher-user" name="userId" label="User id" placeholder="Keycloak user id" />
+          <Select id="voucher-state" name="state" label="State" options={states} value="all" />
+          <div class="flex flex-wrap items-center gap-2 sm:col-span-3">
+            <Button type="submit" variant="small" data-query-submit>Search</Button>
+            <Button type="button" variant="quiet" data-clear>Clear filters</Button>
+          </div>
+        </form>
+        <Notice class="mt-3" tone="danger" data-query-error hidden></Notice>
+        <div data-results hidden class="mt-4 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">Voucher codes</caption>
+            <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+              <tr>
+                <th class="pb-2 pr-3 font-normal">Voucher id</th>
+                <th class="pb-2 pr-3 font-normal">Created</th>
+                <th class="pb-2 pr-3 font-normal">State</th>
+                <th class="pb-2 pr-3 font-normal">Used by</th>
+                <th class="pb-2 font-normal">Used at</th>
+              </tr>
+            </thead>
+            <tbody data-results-body class="border-t border-border"></tbody>
+          </table>
+          <p data-results-empty class="mt-3 text-sm text-foreground-muted" hidden>
+            No vouchers match these filters.
+          </p>
+        </div>
+        <div data-pager hidden class="mt-4 flex items-center justify-between gap-2">
+          <Button type="button" variant="small" data-prev>Previous</Button>
+          <p data-page-label class="text-xs text-foreground-muted"></p>
+          <Button type="button" variant="small" data-next>Next</Button>
+        </div>
+      </Card>
+    </div>
+  </div>
+
+  <script>
+    import { watchSession } from '../../lib/portal-session.mjs';
+
+    const page = document.querySelector('[data-vouchers-page]');
+    const q = (selector: string) => (page ? page.querySelector(selector) : null);
+
+    const forbidden = q('[data-forbidden]') as HTMLElement | null;
+    const content = q('[data-vouchers-content]') as HTMLElement | null;
+
+    const createForm = q('[data-create-form]') as HTMLFormElement | null;
+    const createSubmit = q('[data-create-submit]') as HTMLButtonElement | null;
+    const createError = q('[data-create-error]') as HTMLElement | null;
+    const createNote = q('[data-create-note]') as HTMLElement | null;
+    const created = q('[data-created]') as HTMLElement | null;
+    const createdList = q('[data-created-list]') as HTMLElement | null;
+    const createdItem = q('[data-created-item]') as HTMLTemplateElement | null;
+    const copyButton = q('[data-copy]') as HTMLButtonElement | null;
+
+    const queryForm = q('[data-query-form]') as HTMLFormElement | null;
+    const queryError = q('[data-query-error]') as HTMLElement | null;
+    const results = q('[data-results]') as HTMLElement | null;
+    const resultsBody = q('[data-results-body]') as HTMLElement | null;
+    const resultsEmpty = q('[data-results-empty]') as HTMLElement | null;
+    const pager = q('[data-pager]') as HTMLElement | null;
+    const pageLabel = q('[data-page-label]') as HTMLElement | null;
+    const prevButton = q('[data-prev]') as HTMLButtonElement | null;
+    const nextButton = q('[data-next]') as HTMLButtonElement | null;
+
+    const say = (node: HTMLElement | null, message: string | null) => {
+      if (!node) return;
+      node.textContent = message || '';
+      node.hidden = !message;
+    };
+
+    let createdIds: string[] = [];
+    let filters = { id: '', userId: '', state: 'all' };
+    let currentPage = 1;
+    let ask = 0;
+    let currentLogin = '';
+    let clearance = 0;
+
+    const clearVouchers = () => {
+      ask += 1;
+      clearance += 1;
+      createdIds = [];
+      filters = { id: '', userId: '', state: 'all' };
+      currentPage = 1;
+      createdList?.replaceChildren();
+      if (created) created.hidden = true;
+      say(createError, null);
+      say(createNote, null);
+      say(queryError, null);
+      resultsBody?.replaceChildren();
+      if (resultsEmpty) resultsEmpty.hidden = true;
+      if (results) results.hidden = true;
+      if (pager) pager.hidden = true;
+      if (pageLabel) pageLabel.textContent = '';
+      if (prevButton) prevButton.disabled = true;
+      if (nextButton) nextButton.disabled = true;
+      createForm?.reset();
+      queryForm?.reset();
+    };
+
+    const showForbidden = (message: string) => {
+      clearVouchers();
+      currentLogin = '';
+      if (content) content.hidden = true;
+      say(forbidden, message);
+    };
+
+    const formatDate = (value: string | null) => {
+      if (!value) return '—';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+    };
+
+    const cell = (text: string, className = '') => {
+      const td = document.createElement('td');
+      td.className = `border-t border-border py-2 pr-3 align-top ${className}`;
+      td.textContent = text;
+      return td;
+    };
+
+    const renderVouchers = (body: {
+      vouchers?: Array<{
+        id: string;
+        created_at: string;
+        used_at: string | null;
+        used_by: string | null;
+      }>;
+      total?: number;
+      page?: number;
+      pages?: number;
+    }) => {
+      const rows = Array.isArray(body.vouchers) ? body.vouchers : [];
+      if (resultsBody) resultsBody.replaceChildren();
+      for (const row of rows) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(row.id, 'font-mono text-xs'),
+          cell(formatDate(row.created_at)),
+          cell(row.used_at ? 'Used' : 'Not used'),
+          cell(row.used_by || '—', 'font-mono text-xs'),
+          cell(formatDate(row.used_at)),
+        );
+        resultsBody?.append(tr);
+      }
+      if (resultsEmpty) resultsEmpty.hidden = rows.length > 0;
+      if (results) results.hidden = false;
+      const total = Number(body.total || 0);
+      const pageNumber = Number(body.page || 1);
+      const pages = Math.max(1, Number(body.pages || 1));
+      currentPage = pageNumber;
+      if (pager) pager.hidden = false;
+      if (pageLabel) {
+        pageLabel.textContent = `Page ${pageNumber} of ${pages} · ${total} code${total === 1 ? '' : 's'}`;
+      }
+      if (prevButton) prevButton.disabled = pageNumber <= 1;
+      if (nextButton) nextButton.disabled = pageNumber >= pages;
+    };
+
+    const loadVouchers = async (pageNumber: number) => {
+      const mine = ++ask;
+      const params = new URLSearchParams();
+      if (filters.id) params.set('id', filters.id);
+      if (filters.userId) params.set('userId', filters.userId);
+      if (filters.state && filters.state !== 'all') params.set('state', filters.state);
+      params.set('page', String(pageNumber));
+      say(queryError, null);
+      try {
+        const response = await fetch(`/backoffice/vouchers?${params}`, {
+          headers: { accept: 'application/json' },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (mine !== ask) return;
+        if (!response.ok) {
+          say(queryError, body.error || 'The vouchers could not be read.');
+          return;
+        }
+        renderVouchers(body);
+      } catch {
+        if (mine !== ask) return;
+        say(queryError, 'The vouchers could not be read.');
+      }
+    };
+
+    createForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const count = String(new FormData(createForm).get('count') || '');
+      const generation = clearance;
+      say(createError, null);
+      say(createNote, null);
+      if (createSubmit) createSubmit.disabled = true;
+      try {
+        const response = await fetch('/backoffice/vouchers', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            accept: 'application/json',
+          },
+          body: new URLSearchParams({ count }),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (generation !== clearance) return;
+        if (!response.ok) {
+          say(createError, body.error || 'The vouchers could not be created.');
+          return;
+        }
+        createdIds = (Array.isArray(body.vouchers) ? body.vouchers : []).map(
+          (voucher: { id: string }) => voucher.id,
+        );
+        if (createdList) createdList.replaceChildren();
+        if (createdList && createdItem) {
+          for (const id of createdIds) {
+            const fragment = createdItem.content.cloneNode(true) as DocumentFragment;
+            const code = fragment.querySelector('[data-code]');
+            if (code) code.textContent = id;
+            createdList.append(fragment);
+          }
+        }
+        if (created) created.hidden = createdIds.length === 0;
+        say(createNote, `Created ${createdIds.length} voucher${createdIds.length === 1 ? '' : 's'}.`);
+        void loadVouchers(1);
+      } catch {
+        if (generation !== clearance) return;
+        say(createError, 'The vouchers could not be created.');
+      } finally {
+        if (createSubmit) createSubmit.disabled = false;
+      }
+    });
+
+    copyButton?.addEventListener('click', async () => {
+      if (createdIds.length === 0) return;
+      try {
+        await navigator.clipboard.writeText(createdIds.join('\n'));
+        say(createNote, `Copied ${createdIds.length} code${createdIds.length === 1 ? '' : 's'}.`);
+      } catch {
+        say(createNote, 'Select the codes and copy them by hand.');
+      }
+    });
+
+    const readFilters = () => {
+      const data = queryForm ? new FormData(queryForm) : null;
+      filters = {
+        id: String((data && data.get('id')) || '').trim(),
+        userId: String((data && data.get('userId')) || '').trim(),
+        state: String((data && data.get('state')) || 'all'),
+      };
+    };
+
+    queryForm?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      readFilters();
+      void loadVouchers(1);
+    });
+
+    q('[data-clear]')?.addEventListener('click', () => {
+      queryForm?.reset();
+      filters = { id: '', userId: '', state: 'all' };
+      void loadVouchers(1);
+    });
+
+    prevButton?.addEventListener('click', () => {
+      if (currentPage > 1) void loadVouchers(currentPage - 1);
+    });
+
+    nextButton?.addEventListener('click', () => {
+      void loadVouchers(currentPage + 1);
+    });
+
+    const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
+      if (!session) {
+        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        return;
+      }
+      if (!session.admin) {
+        showForbidden('This page is only available to members of kosmos-admins.');
+        return;
+      }
+      const login = String(session.user || '');
+      if (login !== currentLogin) {
+        clearVouchers();
+        currentLogin = login;
+      }
+      say(forbidden, null);
+      if (content) content.hidden = false;
+      void loadVouchers(currentPage);
+    };
+
+    watchSession(show, () => showForbidden('The session could not be read. Reload the page.'));
+  </script>
+</BackofficeLayout>
