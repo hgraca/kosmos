@@ -243,7 +243,7 @@ cleanup_restore_helpers() {
         fi
         printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
         held="$(drive_fence_held)"
-        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}"; do
+        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
             "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
             if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
                 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
@@ -259,7 +259,7 @@ cleanup_restore_helpers() {
     fi
     # The helpers hold ReadWriteOnce claims, and each run owns its own names: they
     # go whether or not this run still holds the lock.
-    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}"; do
+    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
         "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
         helper_pods=""
         if ! helper_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
@@ -411,6 +411,16 @@ fi
 if [ -e "$SOURCE/nextcloud-data.tar" ] && [ ! -s "$SOURCE/nextcloud-data.tar" ]; then
     fail "nextcloud-data.tar is empty: the backup is damaged, not old"
 fi
+# A backup taken before the audit trail existed has no archive and its manifest
+# does not mention it. One whose manifest says it was taken must carry it, or
+# the audit trail would be silently lost.
+if grep -Fq 'sites-audit' "$SOURCE/MANIFEST" 2>/dev/null; then
+    if [ ! -s "$SOURCE/sites-audit.tar" ]; then
+        fail "sites-audit.tar is missing or empty but the manifest says it was taken: the backup is incomplete"
+    fi
+elif [ -e "$SOURCE/sites-audit.tar" ] && [ ! -s "$SOURCE/sites-audit.tar" ]; then
+    fail "sites-audit.tar is empty: the backup is damaged, not old"
+fi
 garage_deployed=0
 if ! garage_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get statefulset/garage 2>&1 >/dev/null)"; then
     case "$garage_err" in
@@ -530,6 +540,42 @@ restore_written=1
     sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar xzf - -C /data' <"$SOURCE/forgejo-data.tar" ||
     fail "extracting the forge data failed"
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "forgejo-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+
+# Only when the backup carries it: one taken before the audit trail existed has
+# no archive. The rest of the sites volume is rebuilt, so only the audit trail
+# is restored, through a helper mounting the same claim.
+if [ -s "$SOURCE/sites-audit.tar" ]; then
+    printf '==> Portal audit trail\n'
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "sites-audit-restore-${HELPER_SUFFIX}" --restart=Never \
+        --image="$forgejo_busybox" \
+        --overrides="{\"spec\":{\"containers\":[{\"name\":\"sites-audit-restore\",\"image\":\"$forgejo_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"sites-data-pvc\"}}]}}" \
+        >/dev/null || fail "could not start the audit restore pod"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/sites-audit-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
+        fail "the audit restore pod never became ready"
+    restore_written=1
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$SOURCE/sites-audit.tar" \
+        "sites-audit-restore-${HELPER_SUFFIX}:/tmp/sites-audit.tar" >/dev/null ||
+        fail "could not copy the audit archive into the pod"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "sites-audit-restore-${HELPER_SUFFIX}" -- \
+        sh -ec 'umask 077
+            tar tzf /tmp/sites-audit.tar > /tmp/sites-audit.list || exit 1
+            if grep -Ev "^audit(/|$)" /tmp/sites-audit.list | grep -q .; then echo "the audit archive has an entry outside audit/" >&2; exit 1; fi
+            if grep -Eq "(^|/)\.\.(/|$)" /tmp/sites-audit.list; then echo "the audit archive has a parent traversal" >&2; exit 1; fi
+            work="$(mktemp -d)"
+            if [ -s /tmp/sites-audit.list ]; then
+                tar xzf /tmp/sites-audit.tar -C "$work" || exit 1
+                if [ -n "$(find "$work" ! -type d ! -type f)" ]; then echo "the audit archive has a non-regular entry" >&2; exit 1; fi
+                if [ ! -d "$work/audit" ]; then echo "the audit archive top-level audit entry is not a directory" >&2; exit 1; fi
+                rm -rf /data/audit
+                mv "$work/audit" /data/audit
+            else
+                rm -rf /data/audit
+            fi
+            rm -rf "$work"; rm -f /tmp/sites-audit.tar /tmp/sites-audit.list
+            if [ -d /data/audit ]; then chmod 700 /data/audit; find /data/audit -type f -exec chmod 600 {} +; fi' ||
+        fail "extracting the audit trail failed"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "sites-audit-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+fi
 
 # Only when the backup carries it: one taken before the drive existed has no
 # archive, and restoring an absent one is not an error.
