@@ -30,6 +30,9 @@ function fakePool({ inserted = 1, notifiedAt = new Date().toISOString(), markFai
         if (markFails) throw new Error('update failed');
         return { rowCount: 1, rows: [] };
       }
+      if (sql.startsWith('UPDATE tester_signups SET consent_notice_claimed_at = now()')) {
+        return { rowCount: 0, rows: [] };
+      }
       return { rowCount: 1, rows: [] };
     },
   };
@@ -114,6 +117,7 @@ test('the schema names the table and keeps a creation date', async () => {
   assert.match(SCHEMA, /created_at timestamptz NOT NULL DEFAULT now\(\)/);
   assert.match(SCHEMA, /notified_at timestamptz/);
   assert.match(SCHEMA, /claimed_at timestamptz/);
+  assert.match(SCHEMA, /DELETE FROM tester_signups WHERE consent_at IS NULL OR consent_version IS NULL/);
   const pool = fakePool();
   await ensureSchema(pool);
   assert.deepEqual(pool.calls, [[SCHEMA, undefined]]);
@@ -124,11 +128,13 @@ test('a new address is stored once and answered with the mail', async () => {
   const sent = [];
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'joined' });
-  assert.match(pool.calls[0][0], /^INSERT INTO tester_signups \(email, claimed_at\)/);
-  assert.deepEqual(pool.calls[0][1], ['tester@example.com']);
+  assert.match(pool.calls[0][0], /^INSERT INTO tester_signups \(email, claimed_at, consent_at, consent_version\)/);
+  assert.equal(pool.calls[0][1][0], 'tester@example.com');
+  assert.match(pool.calls[0][1][1], /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(pool.calls[0][1][2], 'unknown');
   assert.match(
     pool.calls[1][0],
-    /^UPDATE tester_signups SET notified_at = now\(\), claimed_at = NULL WHERE email = \$1$/,
+    /SET notified_at = now\(\), consent_notice_at = coalesce\(consent_notice_at, now\(\)\)/,
   );
   assert.equal(sent.length, 1);
   assert.equal(sent[0].subject, testerEmail().subject);
@@ -140,7 +146,148 @@ test('a repeat address sends no second mail', async () => {
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'already' });
   assert.equal(sent.length, 0);
-  assert.equal(pool.calls.length, 2);
+  assert.equal(pool.calls.length, 4);
+  assert.match(pool.calls[1][0], /SET consent_at = coalesce\(consent_at, \$2\)/);
+  assert.match(pool.calls[2][0], /SET consent_notice_claimed_at = now\(\)/);
+});
+
+test('a legacy row gains consent when its owner resubmits, keeping its state', async () => {
+  const pool = fakePool({ inserted: 0, notifiedAt: '2026-01-01T00:00:00.000Z' });
+  const sent = [];
+  const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com', {
+    consentAt: '2026-12-19T10:00:00.000Z',
+    consentVersion: '2026-12-18',
+  });
+  assert.deepEqual(result, { status: 'already' });
+  const consent = pool.calls.find(([sql]) => sql.includes('consent_at = coalesce'));
+  assert.ok(consent, 'the consent proof must be recorded for the existing row');
+  assert.deepEqual(consent[1], ['tester@example.com', '2026-12-19T10:00:00.000Z', '2026-12-18']);
+  assert.equal(
+    pool.calls.some(([sql]) => /SET notified_at = now\(\)/.test(sql)),
+    false,
+    'recording consent must not mark the row notified',
+  );
+});
+
+function noticePool({ consentNoticeAt = null } = {}) {
+  const state = {
+    notified_at: '2026-01-01T00:00:00.000Z',
+    consent_notice_at: consentNoticeAt,
+    consent_notice_claimed_at: null,
+  };
+  const calls = [];
+  return {
+    state,
+    calls,
+    async query(sql, params) {
+      calls.push([sql, params]);
+      if (sql.startsWith('INSERT')) return { rowCount: 0, rows: [] };
+      if (sql.includes('SET consent_at = coalesce')) return { rowCount: 1, rows: [] };
+      if (sql.includes('SET consent_notice_claimed_at = now()')) {
+        if (state.notified_at && !state.consent_notice_at && !state.consent_notice_claimed_at) {
+          state.consent_notice_claimed_at = 'claimed';
+          return { rowCount: 1, rows: [{ email: params[0] }] };
+        }
+        return { rowCount: 0, rows: [] };
+      }
+      if (sql.includes('SET consent_notice_claimed_at = NULL')) {
+        state.consent_notice_claimed_at = null;
+        return { rowCount: 1, rows: [] };
+      }
+      if (sql.includes('SET consent_notice_at = now()')) {
+        state.consent_notice_at = 'recorded';
+        state.consent_notice_claimed_at = null;
+        return { rowCount: 1, rows: [] };
+      }
+      if (sql.includes('SET claimed_at = now()')) {
+        return { rowCount: state.notified_at === null ? 1 : 0, rows: [] };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+  };
+}
+
+test('an already-notified legacy row receives one unsubscribe notice', async () => {
+  const pool = noticePool();
+  const sent = [];
+  const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com', {
+    siteUrl: 'https://kosmos.local',
+    unsubscribeUrl: 'https://kosmos.local/tester-signups/unsubscribe?email=tester%40example.com&token=abc',
+    consentVersion: '2026-12-18',
+  });
+  assert.deepEqual(result, { status: 'already' });
+  assert.equal(sent.length, 1);
+  assert.notEqual(sent[0].subject, testerEmail().subject);
+  assert.match(sent[0].text, /Unsubscribe: https:\/\/kosmos\.local\/tester-signups\/unsubscribe\?email=/);
+  assert.match(sent[0].html, /Unsubscribe/);
+  assert.equal(pool.state.consent_notice_at, 'recorded');
+});
+
+test('a legacy row with consent already recorded sends no notice', async () => {
+  const pool = noticePool({ consentNoticeAt: '2026-12-18T09:00:00.000Z' });
+  const sent = [];
+  const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
+  assert.deepEqual(result, { status: 'already' });
+  assert.equal(sent.length, 0);
+});
+
+test('a failed notice send is reported and retried on the next submission', async () => {
+  const pool = noticePool();
+  await assert.rejects(
+    recordTesterSignup(
+      pool,
+      async () => {
+        throw new Error('smtp down');
+      },
+      'tester@example.com',
+      { consentVersion: '2026-12-18' },
+    ),
+    /could not send the consent notice/,
+  );
+  assert.equal(pool.state.consent_notice_claimed_at, null);
+  assert.equal(pool.state.consent_notice_at, null);
+  const delivered = [];
+  const retried = await recordTesterSignup(pool, async (message) => delivered.push(message), 'tester@example.com', {
+    consentVersion: '2026-12-18',
+  });
+  assert.deepEqual(retried, { status: 'already' });
+  assert.equal(delivered.length, 1);
+  assert.equal(pool.state.consent_notice_at, 'recorded');
+});
+
+test('concurrent resubmissions send the notice once', async () => {
+  const pool = noticePool();
+  const sent = [];
+  let sending;
+  const started = new Promise((resolve) => {
+    sending = resolve;
+  });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const first = recordTesterSignup(
+    pool,
+    async (message) => {
+      sending();
+      await gate;
+      sent.push(message);
+    },
+    'tester@example.com',
+    { consentVersion: '2026-12-18' },
+  );
+  await started;
+  const second = await recordTesterSignup(
+    pool,
+    async (message) => sent.push(message),
+    'tester@example.com',
+    { consentVersion: '2026-12-18' },
+  );
+  assert.deepEqual(second, { status: 'already' });
+  assert.equal(sent.length, 0, 'the second submission must not send while the claim is held');
+  release();
+  assert.deepEqual(await first, { status: 'already' });
+  assert.equal(sent.length, 1);
 });
 
 test('a pending row left by a crash is claimed atomically and retried', async () => {
@@ -149,8 +296,8 @@ test('a pending row left by a crash is claimed atomically and retried', async ()
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com');
   assert.deepEqual(result, { status: 'joined' });
   assert.equal(sent.length, 1);
-  assert.match(pool.calls[1][0], /^UPDATE tester_signups SET claimed_at = now\(\)/);
-  assert.match(pool.calls[2][0], /^UPDATE tester_signups SET notified_at/);
+  assert.match(pool.calls[3][0], /^UPDATE tester_signups SET claimed_at = now\(\)/);
+  assert.match(pool.calls[4][0], /^UPDATE tester_signups SET notified_at/);
 });
 
 test('a second concurrent submission cannot claim the row again', async () => {
@@ -163,6 +310,7 @@ test('a second concurrent submission cannot claim the row again', async () => {
         claims += 1;
         return { rowCount: claims === 1 ? 1 : 0, rows: [] };
       }
+      if (sql.includes('consent_notice_claimed_at')) return { rowCount: 0, rows: [] };
       return { rowCount: 1, rows: [] };
     },
   };

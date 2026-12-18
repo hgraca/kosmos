@@ -7,6 +7,8 @@ import { Card } from '@design-system/components/atoms/Card';
 import { Code } from '@design-system/components/atoms/Code';
 import { Button } from '@design-system/components/atoms/Button';
 import { TextField } from '@design-system/components/atoms/TextField';
+import { Checkbox } from '@design-system/components/atoms/Checkbox';
+import { Link } from '@design-system/components/atoms/Link';
 import { PasswordField } from '@design-system/components/molecules/PasswordField';
 import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog';
 
@@ -132,6 +134,23 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         </div>
       </Card>
 
+      <Card as="section" data-terms-card hidden class="mt-8 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Updated terms</h2>
+        <p class="mt-1 max-w-prose text-sm text-foreground-muted">
+          The <Link variant="inline" href="/terms">Terms of Service</Link> have changed since you
+          last accepted them. Review and accept the current version to keep using your account.
+        </p>
+        <form method="post" action="/account/terms" data-terms-form class="mt-4 grid gap-3">
+          <Checkbox id="terms-accept" name="terms" required>
+            I accept the current Terms of Service.
+          </Checkbox>
+          <div>
+            <Button type="submit" variant="small">Accept terms</Button>
+          </div>
+        </form>
+        <Notice class="mt-3" tone="info" data-terms-note hidden></Notice>
+      </Card>
+
       <Card as="section" data-removal-card hidden class="mt-8 p-5">
         <h2 class="text-lg font-semibold tracking-[-0.01em]">Remove your account</h2>
         <p class="mt-1 max-w-prose text-sm text-foreground-muted">
@@ -173,6 +192,19 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
     const anonymous = q('[data-anonymous]') as HTMLElement | null;
     const panel = q('[data-account-panel]') as HTMLElement | null;
     const removalCard = q('[data-removal-card]') as HTMLElement | null;
+    type TermsState = { accepted?: boolean; current?: string; acceptedVersion?: string };
+    const termsCard = q('[data-terms-card]') as HTMLElement | null;
+    const termsForm = q('[data-terms-form]') as HTMLFormElement | null;
+    const termsNote = q('[data-terms-note]') as HTMLElement | null;
+    const sayTerms = (message: string | null) => {
+      if (!termsNote) return;
+      termsNote.textContent = message || '';
+      termsNote.hidden = !message;
+    };
+    const showTerms = (visible: boolean) => {
+      if (termsCard) termsCard.hidden = !visible;
+      if (!visible) sayTerms(null);
+    };
 
     type ExportState = { status?: string; error?: string; filename?: string; token?: string };
     const exportSection = q('[data-export-section]') as HTMLElement | null;
@@ -284,9 +316,14 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       anonymous.hidden = !message;
       panel.hidden = Boolean(message);
       if (removalCard) removalCard.hidden = Boolean(message);
+      if (message) showTerms(false);
     };
 
-    const show = (session: { user?: string; email?: string; export?: boolean } | null) => {
+    const show = (
+      session:
+        | { user?: string; email?: string; export?: boolean; terms?: TermsState }
+        | null,
+    ) => {
       // The address is what the person signed in with and what the realm holds as
       // their email; the login is the account's own name, which is not an
       // address when the realm named the account after its local part.
@@ -303,6 +340,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       if (!login) {
         clearExport();
         showExportSection(false);
+        showTerms(false);
         offer('Sign in to see your account.');
         return;
       }
@@ -311,6 +349,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       if (!exportOn) clearExport();
       fill(login, (session && session.email) || '');
       offer(null);
+      showTerms(Boolean(session && session.terms && session.terms.accepted === false));
       if (exportOn) void refreshExport();
       void loadDeletion(login);
     };
@@ -442,6 +481,30 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         await refresh();
       } catch {
         say('Your account could not be reached just now. Try again.');
+      }
+    });
+
+    termsForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!new FormData(termsForm).get('terms')) {
+        sayTerms('Accept the Terms of Service to continue.');
+        return;
+      }
+      try {
+        const response = await fetch('/account/terms', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ terms: 'on' }).toString(),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          sayTerms(body.error || 'The acceptance could not be saved. Try again.');
+          return;
+        }
+        showTerms(false);
+        await refresh();
+      } catch {
+        sayTerms('Your account could not be reached just now. Try again.');
       }
     });
 
