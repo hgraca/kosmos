@@ -220,6 +220,7 @@ const failFile = process.argv[5];
 const passwordFile = process.argv[6];
 const overlapFile = process.argv[7];
 const issueFile = process.argv[8];
+const nameFile = process.argv[9];
 const actions = new Map();
 let raced = false;
 let checking = false;
@@ -333,6 +334,11 @@ http
         return;
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      if (body.firstName !== undefined || body.lastName !== undefined) {
+        fs.appendFileSync(nameFile, `${user[1]}:${body.firstName || ''}:${body.lastName || ''}\n`);
+        res.writeHead(204).end();
+        return;
+      }
       let next = body.requiredActions || [];
       if (user[1] === 'racer' && !raced && next.includes('CONFIGURE_TOTP')) {
         raced = true;
@@ -354,7 +360,7 @@ http
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" "$sandbox/names" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
@@ -492,6 +498,40 @@ code="$(clear abc-123 flow-fail)"
 body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
 [ "$body" = '{"configured":true,"armed":false}' ] ||
     fail "the retried cleanup must remove the action, got ${body}"
+
+echo "      - changing a name writes the member's names to the provider"
+change_name() {
+    curl -s -o "$sandbox/name-body" -w '%{http_code}' -X POST \
+        -H 'Authorization: Bearer let-me-in' -H 'content-type: application/json' \
+        --data "{\"firstName\":\"$2\",\"lastName\":\"$3\"}" \
+        "http://127.0.0.1:18096/accounts/$1/name"
+}
+: >"$sandbox/names"
+code="$(change_name member Ada Lovelace)"
+[ "$code" = "204" ] || fail "a valid name change must answer 204, got ${code}: $(cat "$sandbox/name-body")"
+grep -qx 'member:Ada:Lovelace' "$sandbox/names" ||
+    fail "the name change must PUT firstName and lastName to the provider, got $(cat "$sandbox/names")"
+code="$(change_name member Ada '')"
+[ "$code" = "204" ] || fail "a member with one name must answer 204, got ${code}: $(cat "$sandbox/name-body")"
+grep -qx 'member:Ada:$' "$sandbox/names" ||
+    fail "an empty surname must be sent as an empty string, got $(cat "$sandbox/names")"
+code="$(change_name member '' Lovelace)"
+[ "$code" = "400" ] || fail "a missing first name must answer 400, got ${code}"
+code="$(change_name member "$(printf 'a%.0s' $(seq 1 81))" Lovelace)"
+[ "$code" = "400" ] || fail "a first name over 80 characters must answer 400, got ${code}"
+code="$(change_name member Ada "$(printf 'a%.0s' $(seq 1 81))")"
+[ "$code" = "400" ] || fail "a surname over 80 characters must answer 400, got ${code}"
+[ "$(wc -l <"$sandbox/names" | tr -d ' ')" = "2" ] ||
+    fail "a refused name change must not reach the provider, got $(cat "$sandbox/names")"
+: >"$sandbox/fail-write"
+code="$(change_name member Ada Lovelace)"
+rm -f "$sandbox/fail-write"
+[ "$code" = "502" ] || fail "a provider failure on a name change must answer 502, got ${code}"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Authorization: Bearer wrong' -H 'content-type: application/json' \
+    --data '{"firstName":"Ada","lastName":"Lovelace"}' \
+    "http://127.0.0.1:18096/accounts/member/name")"
+[ "$code" = "401" ] || fail "a wrong bearer must not change a name, got ${code}"
 
 echo "      - changing a password needs the current one and the provider's consent"
 change_password() {
