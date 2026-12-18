@@ -109,24 +109,34 @@ export_cleanup() {
         [ -e "${request_file}" ] || continue
         slug="$(jq -r '.slug // empty' "${request_file}" 2>/dev/null || true)"
         request_id="$(jq -r '.requestId // empty' "${request_file}" 2>/dev/null || true)"
+        changed="$(stat -c %Y "${request_file}" 2>/dev/null || echo "${now}")"
+        # TTL applies before validation so a malformed or partially written
+        # request cannot survive the retention bound forever.
+        if [ $((now - changed)) -ge "${ttl_s}" ]; then
+            if export_valid_slug "${slug}" && [[ "${request_id}" =~ ^[0-9a-f]{16,64}$ ]]; then
+                rm -f "${export_dir}/archives/${slug}-${request_id}.zip" \
+                    "${export_dir}/results/${request_id}.json" "${request_file}" ||
+                    echo "WARN: could not remove expired export files for ${request_id}" >&2
+            else
+                rm -f "${request_file}" ||
+                    echo "WARN: could not remove expired export request ${request_file}" >&2
+            fi
+            continue
+        fi
         if ! export_valid_slug "${slug}" || ! [[ "${request_id}" =~ ^[0-9a-f]{16,64}$ ]]; then
             continue
         fi
         archive="${export_dir}/archives/${slug}-${request_id}.zip"
         result_file="${export_dir}/results/${request_id}.json"
         status="$(jq -r '.status // empty' "${result_file}" 2>/dev/null || true)"
-        changed="$(stat -c %Y "${request_file}" 2>/dev/null || echo "${now}")"
-        if [ $((now - changed)) -ge "${ttl_s}" ]; then
-            rm -f "${archive}" "${result_file}"
-            continue
-        fi
         if [ "${status}" = "ready" ]; then
             ready_at="$(jq -r '.readyAt // empty' "${result_file}" 2>/dev/null || true)"
             if [ -z "${ready_at}" ]; then
                 ready_at="$(( $(stat -c %Y "${archive}" 2>/dev/null || echo 0) * 1000 ))"
             fi
             if [ "${ready_at}" = "0" ] || [ $((now_ms - ready_at)) -ge "${ttl_ms}" ]; then
-                rm -f "${archive}" "${result_file}"
+                rm -f "${archive}" "${result_file}" "${request_file}" ||
+                    echo "WARN: could not remove expired export files for ${request_id}" >&2
                 continue
             fi
         fi
