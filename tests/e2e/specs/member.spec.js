@@ -35,6 +35,9 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.getByRole('link', { name: 'Git', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+  // The admin backoffice is not offered to a member.
+  await expect(page.locator('[data-app="backoffice"]')).toHaveCount(1);
+  await expect(page.locator('[data-app="backoffice"]')).toBeHidden();
   // Local only: the session reveals the dev inbox.
   if (local) {
     await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toBeVisible();
@@ -241,6 +244,22 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // deployment that renames it is not asked for a bucket that does not exist.
   const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
   expect(other.status()).toBe(403);
+
+  // ── the backoffice: signed in, still refused ───────────────────────────────
+  const vouchers = await page.request.get('https://kosmos.local/backoffice/vouchers');
+  expect(vouchers.status()).toBe(403);
+  await page.goto('https://kosmos.local/backoffice');
+  await expect(page.locator('[data-forbidden]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-forbidden]')).toContainText(/kosmos-admins/i);
+  await expect(page.locator('[data-vouchers-content]')).toBeHidden();
+});
+
+// Without a session the backoffice answers 401, not the 403 a member sees.
+test('the backoffice refuses an unauthenticated request', async ({ request }) => {
+  const response = await request.get('https://kosmos.local/backoffice/vouchers', {
+    failOnStatusCode: false,
+  });
+  expect(response.status()).toBe(401);
 });
 
 // A member whose login reduces to no usable DNS label gets no site tile: the
