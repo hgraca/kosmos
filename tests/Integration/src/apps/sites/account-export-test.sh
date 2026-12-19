@@ -115,6 +115,15 @@ grep -Fq 'value: /data/export' "$SITES_MANIFEST" || fail "the sites Deployment m
 
 echo "      - checking the seeder builds every part of the archive"
 grep -Fq 'process_account_exports' "$SEED_PLATFORM" || fail "the seed must run the export queue"
+# The pass can run past the admin token's lifetime; the token is minted again
+# before the exports, or a 401 reads as a missing account in the realm.
+if ! grep -Fq 'kadmin_token() {' "$SEED_PLATFORM"; then
+  fail "the seed must mint the admin token through one function"
+fi
+renew_line="$(grep -n 'KADMIN_TOKEN="$(kadmin_token)"' "$SEED_PLATFORM" | sed -n '2p' | cut -d: -f1 || true)"
+exports_line="$(grep -n '^process_account_exports$' "$SEED_PLATFORM" | tail -1 | cut -d: -f1 || true)"
+[ -n "${renew_line}" ] && [ -n "${exports_line}" ] && [ "${renew_line}" -lt "${exports_line}" ] ||
+  fail "the seed must renew the admin token before the exports"
 grep -Fq 'export-accounts.sh' "$SEED_PLATFORM" || fail "the seed must source the export script"
 grep -Fq 'export-accounts.sh' "$SEEDER_DOCKERFILE" || fail "the seeder image must copy the export script"
 grep -Fq 'name: EXPORT_DIR' "$CRONJOB" || fail "the seeder CronJob must point at the export directory"
