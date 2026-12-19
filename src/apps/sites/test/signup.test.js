@@ -281,3 +281,68 @@ test('a queued sign-up holds its namespace, and a failed one gives it back', () 
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// A provider that verified the address is the proof of the recovery address:
+// the form's own field cannot stand in for it, and the request carries the link.
+test('an external identity pins the recovery address and travels with the request', () => {
+  const identity = {
+    provider: 'google',
+    sub: 'google-sub',
+    email: 'ada@example.com',
+    emailVerified: true,
+  };
+  assert.deepEqual(validateSignup(valid({ recovery: 'other@example.com', identity }), DOMAIN), {
+    error: 'recovery',
+  });
+  const accepted = validateSignup(valid({ identity }), DOMAIN);
+  assert.equal(accepted.values.recovery, 'ada@example.com');
+  assert.deepEqual(accepted.values.identity, {
+    provider: 'google',
+    sub: 'google-sub',
+    email: 'ada@example.com',
+  });
+
+  const dir = scratch();
+  queueSignup(dir, KEY, accepted.values);
+  const request = JSON.parse(
+    fs.readFileSync(path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json'), 'utf8'),
+  );
+  assert.deepEqual(request.identity, {
+    provider: 'google',
+    sub: 'google-sub',
+    email: 'ada@example.com',
+  });
+});
+
+test('an identity must be complete and its address verified', () => {
+  const base = {
+    provider: 'google',
+    sub: '1',
+    email: 'ada@example.com',
+    emailVerified: true,
+  };
+  assert.deepEqual(validateSignup(valid({ identity: { ...base, emailVerified: false } }), DOMAIN), {
+    error: 'provider_unverified',
+  });
+  assert.deepEqual(validateSignup(valid({ identity: { ...base, sub: '' } }), DOMAIN), {
+    error: 'provider',
+  });
+  assert.deepEqual(validateSignup(valid({ identity: { ...base, provider: '../google' } }), DOMAIN), {
+    error: 'provider',
+  });
+});
+
+test('an identity subject with regex characters is refused', () => {
+  const base = {
+    provider: 'google',
+    sub: 'abc.def-123_ok',
+    email: 'ada@example.com',
+    emailVerified: true,
+  };
+  assert.ok(validateSignup(valid({ identity: base }), DOMAIN).values);
+  for (const sub of ['a|b', 'a.*', '(x)', 'a+b?', 'a b', '']) {
+    assert.deepEqual(validateSignup(valid({ identity: { ...base, sub } }), DOMAIN), {
+      error: 'provider',
+    });
+  }
+});

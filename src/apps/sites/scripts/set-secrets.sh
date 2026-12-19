@@ -117,6 +117,41 @@ fi
 
 echo "Added the Kosmos Core database and mail transport secrets"
 
+# The external identity providers a sign-up may use. The portal exchanges a
+# sign-up with them and the seeder turns the same JSON into Keycloak identity
+# providers for sign-in. Local points every provider at the stub IdP, whose
+# client secret is kept across applies so a re-apply does not rotate it.
+previous_social="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-social \
+    -o jsonpath='{.data.providers}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+social_stub_secret=""
+if [ "${KOSMOS_ENV}" = "local" ]; then
+    social_stub_secret="$(printf '%s' "${previous_social}" |
+        jq -r '.stub.clientSecret // empty' 2>/dev/null || true)"
+    [ -n "${social_stub_secret}" ] || social_stub_secret="$(openssl rand -hex 32)"
+fi
+providers_json="$(KOSMOS_ENV="${KOSMOS_ENV}" STUB_SOCIAL_CLIENT_SECRET="${social_stub_secret}" node -e '
+    const { renderCatalog } = require("./src/apps/sites/social");
+    process.stdout.write(JSON.stringify(renderCatalog(process.env, process.env.STUB_SOCIAL_CLIENT_SECRET || "")));
+')"
+[ -n "${providers_json}" ] || {
+    echo "ERROR: could not render the social identity providers" >&2
+    exit 1
+}
+social_file="$(mktemp)"
+social_secret="$(mktemp)"
+trap 'rm -f "${social_file}" "${social_secret}"' EXIT
+printf '%s' "${providers_json}" > "${social_file}"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-social \
+    --from-file=providers="${social_file}" \
+    --dry-run=client -o yaml > "${social_secret}"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" apply -f "${social_secret}" >/dev/null
+rm -f "${social_file}" "${social_secret}"
+if [ "${previous_social}" != "${providers_json}" ] &&
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
+fi
+echo "Added the social identity provider configuration"
+
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.
 signup_enabled="${SIGNUP_ENABLED:-}"

@@ -158,6 +158,14 @@ spec:
                   name: signup-key
                   key: key
                   optional: true
+            # The external providers a sign-up may use: the same catalogue the
+            # seeder turns into Keycloak identity providers for sign-in.
+            - name: SOCIAL_PROVIDERS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-social
+                  key: providers
+                  optional: true
             # The export request is written here for the seeder to drain.
             - name: EXPORT_DIR
               value: /data/export
