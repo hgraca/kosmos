@@ -8,15 +8,54 @@
 # rather than project state.
 #
 #   sudo apt install dnsmasq      # once, or run SystemSetup's do_dnsmasq
-#   sudo bash scripts/install-host-dns.sh
+#   make host-dns                 # prints the sudo command with its env
 set -euo pipefail
 
-INGRESS_IP="${KOSMOS_INGRESS_IP:-127.0.0.2}"
+INGRESS_IP="${K3D_LAN_HOST:-${K3D_API_HOST:-127.0.0.2}}"
 DOMAIN="kosmos.local"
-RESOLVER="127.0.0.2"
+RESOLVER="${K3D_API_HOST:-127.0.0.2}"
+LISTEN_ADDRESS="${RESOLVER}"
+[ "${INGRESS_IP}" = "${RESOLVER}" ] || LISTEN_ADDRESS="${RESOLVER},${INGRESS_IP}"
+
+DNSMASQ_CONF="# Managed by Kosmos (scripts/install-host-dns.sh).
+# Every name under ${DOMAIN} answers at the k3d ingress: the wildcard /etc/hosts
+# cannot express. bind-dynamic keeps dnsmasq off systemd-resolved's stub and
+# follows an address that appears later, so a lease change cannot stop it.
+# no-hosts keeps the host's own loopback entries out of the answers; no-resolv
+# refuses every other name, so a LAN client gains no forwarding resolver.
+bind-dynamic
+no-hosts
+no-resolv
+listen-address=${LISTEN_ADDRESS}
+address=/.${DOMAIN}/${INGRESS_IP}"
+
+RESOLVED_CONF="# Managed by Kosmos (scripts/install-host-dns.sh).
+# Only ${DOMAIN} goes to dnsmasq; every other query is untouched.
+[Resolve]
+DNS=${RESOLVER}
+Domains=~${DOMAIN}"
+
+if [ "$#" -gt 1 ]; then
+    echo "ERROR: usage: bash scripts/install-host-dns.sh [--print]" >&2
+    exit 2
+fi
+
+case "${1:-}" in
+    "")
+        ;;
+    --print)
+        printf '%s\n' "==> /etc/dnsmasq.d/kosmos.conf" "${DNSMASQ_CONF}" \
+            "==> /etc/systemd/resolved.conf.d/kosmos.conf" "${RESOLVED_CONF}"
+        exit 0
+        ;;
+    *)
+        echo "ERROR: usage: bash scripts/install-host-dns.sh [--print]" >&2
+        exit 2
+        ;;
+esac
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: run me with sudo: sudo bash scripts/install-host-dns.sh" >&2
+    echo "ERROR: run me with sudo — see 'make host-dns' (prints the sudo command with its env)" >&2
     exit 1
 fi
 
@@ -36,28 +75,14 @@ if [ -f /etc/systemd/system/kosmos-dns.service ]; then
 fi
 
 echo "==> /etc/dnsmasq.d/kosmos.conf"
-cat > /etc/dnsmasq.d/kosmos.conf <<EOF
-# Managed by Kosmos (scripts/install-host-dns.sh).
-# Every name under ${DOMAIN} answers at the k3d ingress: the wildcard /etc/hosts
-# cannot express. bind-interfaces keeps dnsmasq on the ingress address only, so
-# it sits beside systemd-resolved's stub instead of fighting it for port 53.
-bind-interfaces
-listen-address=${RESOLVER}
-address=/.${DOMAIN}/${INGRESS_IP}
-EOF
+printf '%s\n' "${DNSMASQ_CONF}" > /etc/dnsmasq.d/kosmos.conf
 
 systemctl enable dnsmasq >/dev/null 2>&1 || true
 systemctl restart dnsmasq
 
 echo "==> split DNS in systemd-resolved"
 mkdir -p /etc/systemd/resolved.conf.d
-cat > /etc/systemd/resolved.conf.d/kosmos.conf <<EOF
-# Managed by Kosmos (scripts/install-host-dns.sh).
-# Only ${DOMAIN} goes to dnsmasq; every other query is untouched.
-[Resolve]
-DNS=${RESOLVER}
-Domains=~${DOMAIN}
-EOF
+printf '%s\n' "${RESOLVED_CONF}" > /etc/systemd/resolved.conf.d/kosmos.conf
 
 systemctl restart systemd-resolved
 resolvectl flush-caches 2>/dev/null || true

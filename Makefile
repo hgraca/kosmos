@@ -82,7 +82,12 @@ SITE_DEV_PORT ?= 4321
 # Traefik and CoreDNS all behave as they did under the old systemd install.
 K3D_CLUSTER ?= kosmos
 K3D_API_HOST ?= 127.0.0.2
+# Extra host address the ingress (80/443) is published on, for devices on the
+# LAN; empty publishes on the loopback alias alone. A host equal to the loopback
+# alias would map the same port twice, so it maps nothing.
+K3D_LAN_HOST ?=
 K3D_API_PORT ?= 6443
+K3D_LAN_PORT_MAPS := $(if $(filter-out $(K3D_API_HOST),$(K3D_LAN_HOST)),--port "$(K3D_LAN_HOST):80:80@loadbalancer" --port "$(K3D_LAN_HOST):443:443@loadbalancer")
 # The cluster's Docker network. Kept out of Docker's default 172.16/12 pool on
 # purpose: that is where most VPNs live, and a bridge landing on a VPN subnet
 # makes the VPN's hosts unreachable. 198.18.0.0/15 is reserved for benchmarking,
@@ -123,6 +128,15 @@ up:
 		k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_API_HOST):2222:22@loadbalancer" >/dev/null 2>&1 || true; \
 		# The Talk TURN listener and relay ports get the same backfill in one edit. \
 		k3d cluster edit "$(K3D_CLUSTER)" $(foreach mapping,$(TALK_TURN_PORT_MAPS),--port-add "$(K3D_API_HOST):$(mapping)") >/dev/null 2>&1 || true; \
+		# A configured LAN publish host gets the ingress mapped the same way, \
+		# skipped when the load balancer already publishes it; a refused edit \
+		# re-creates the proxy, and a real failure stops the run. \
+		if [ -n "$(K3D_LAN_HOST)" ] && [ "$(K3D_LAN_HOST)" != "$(K3D_API_HOST)" ]; then \
+			mapped="$$(docker port "k3d-$(K3D_CLUSTER)-serverlb" 2>/dev/null || true)"; \
+			if ! grep -Fq -- "-> $(K3D_LAN_HOST):80" <<<"$$mapped" || ! grep -Fq -- "-> $(K3D_LAN_HOST):443" <<<"$$mapped"; then \
+				k3d cluster edit "$(K3D_CLUSTER)" --port-add "$(K3D_LAN_HOST):80:80@loadbalancer" --port-add "$(K3D_LAN_HOST):443:443@loadbalancer"; \
+			fi; \
+		fi; \
 	else \
 		bash scripts/check-subnet.sh "$(K3D_SUBNET)" "$(K3D_CLUSTER)" || exit 1; \
 		k3d cluster create "$(K3D_CLUSTER)" \
@@ -130,6 +144,7 @@ up:
 			--api-port "$(K3D_API_HOST):$(K3D_API_PORT)" \
 			--port "$(K3D_API_HOST):80:80@loadbalancer" \
 			--port "$(K3D_API_HOST):443:443@loadbalancer" \
+			$(K3D_LAN_PORT_MAPS) \
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			$(foreach mapping,$(TALK_TURN_PORT_MAPS),--port "$(K3D_API_HOST):$(mapping)") \
 			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
@@ -336,7 +351,7 @@ endif
 
 host-dns:
 	@printf "Teaching the host to resolve *.kosmos.local needs root, so run:\n"
-	@printf "  sudo bash scripts/install-host-dns.sh\n"
+	@printf "  sudo K3D_API_HOST=%s%s bash scripts/install-host-dns.sh\n" "$(K3D_API_HOST)" "$(if $(K3D_LAN_HOST), K3D_LAN_HOST=$(K3D_LAN_HOST))"
 	@printf "\nCurrent state:\n"
 	@bash scripts/check-host-dns.sh || true
 
