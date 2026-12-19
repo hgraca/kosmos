@@ -8,12 +8,24 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { createS3Client } = require('./s3');
 
 const PORT = Number(process.env.PORT || 8091);
 const ADMIN_URL = process.env.GARAGE_ADMIN_URL || '';
 const ADMIN_TOKEN = process.env.GARAGE_ADMIN_TOKEN || '';
 const TOKEN = process.env.STORAGE_TOKEN || '';
 const QUOTAS_FILE = process.env.QUOTAS_FILE || '/etc/kosmos/bucket-quotas.json';
+// The S3 data path for the platform's own feedback screenshots. The bucket and
+// its single key are created here through the administration API; the objects
+// travel over this address, signed with that key.
+const S3_URL = process.env.GARAGE_S3_URL || '';
+const FEEDBACK_BUCKET = 'feedback-attachments';
+const FEEDBACK_KEY = 'sites-feedback';
+// The bucket's ownership record: a key never handed out, granted read alone,
+// and required on any bucket this service adopts.
+const FEEDBACK_MARKER = 'owner-feedback-attachments';
+const MAX_OBJECT_BYTES = 5 * 1024 * 1024;
+const OBJECT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)$/;
 
 if (!ADMIN_TOKEN) throw new Error('GARAGE_ADMIN_TOKEN must be set');
 if (!TOKEN) throw new Error('STORAGE_TOKEN must be set');
@@ -357,6 +369,214 @@ function fail(res, error) {
   send(res, 502, { error: 'the object store refused' });
 }
 
+function validObjectKey(value) {
+  return typeof value === 'string' && OBJECT_KEY.test(value);
+}
+
+let feedbackAccess = null;
+let feedbackProvisioning = null;
+
+// The feedback bucket and its key are the platform's own, made once and kept:
+// the key's secret is read back through the administration API whenever this
+// process needs it, so a restart does not need a secret of its own.
+async function provisionFeedback() {
+  const quotas = readQuotas();
+  const buckets = await listAll('ListBuckets');
+  const existing = buckets.find((each) => each.globalAliases.includes(FEEDBACK_BUCKET)) || null;
+  const keys = await listAll('ListKeysInfo');
+  // Names are not unique in Garage: two keys with one name cannot say which is
+  // ours, so the service fails closed rather than choosing one.
+  const soleNamed = (name) => {
+    const named = keys.filter((each) => each.name === name);
+    if (named.length > 1) {
+      throw new Error(`${named.length} keys are named ${name}; refusing to choose one`);
+    }
+    return named[0] || null;
+  };
+  let key = soleNamed(FEEDBACK_KEY);
+  let marker = soleNamed(FEEDBACK_MARKER);
+
+  let bucket = existing;
+  const grant = (bucketId, accessKeyId, permissions) =>
+    admin('AllowBucketKey', { method: 'POST', body: { bucketId, accessKeyId, permissions } });
+  if (bucket) {
+    // Never adopt a bucket: only one granted to our key and our ownership record
+    // alone is ours, since any other granted key could read screenshots direct.
+    const info = await admin('GetBucketInfo', { query: { id: bucket.id } });
+    const grants = Array.isArray(info && info.keys) ? info.keys : [];
+    const granted = new Set(grants.map((each) => each.accessKeyId));
+    if (
+      !key ||
+      !marker ||
+      grants.length !== 2 ||
+      !granted.has(key.accessKeyId) ||
+      !granted.has(marker.accessKeyId)
+    ) {
+      throw new Error(
+        `${FEEDBACK_BUCKET} exists without its ${FEEDBACK_KEY} and ${FEEDBACK_MARKER} grants; refusing to adopt it`,
+      );
+    }
+    // Re-apply the policy so a bucket left without its quota gets one before use.
+    await admin('UpdateBucket', { method: 'POST', query: { id: bucket.id }, body: { quotas } });
+    await grant(bucket.id, key.accessKeyId, { read: true, write: true });
+    await grant(bucket.id, marker.accessKeyId, { read: true });
+  } else {
+    if (key || marker) {
+      throw new Error(`${FEEDBACK_KEY} or ${FEEDBACK_MARKER} exists without ${FEEDBACK_BUCKET}; refusing to adopt it`);
+    }
+    let created = null;
+    try {
+      const createdMarker = await admin('CreateKey', {
+        method: 'POST',
+        body: { name: FEEDBACK_MARKER, neverExpires: true },
+      });
+      marker = { accessKeyId: createdMarker.accessKeyId };
+      const createdKey = await admin('CreateKey', {
+        method: 'POST',
+        body: { name: FEEDBACK_KEY, neverExpires: true },
+      });
+      key = { accessKeyId: createdKey.accessKeyId };
+      created = await admin('CreateBucket', { method: 'POST', body: { globalAlias: FEEDBACK_BUCKET } });
+      await admin('UpdateBucket', { method: 'POST', query: { id: created.id }, body: { quotas } });
+      await grant(created.id, key.accessKeyId, { read: true, write: true });
+      await grant(created.id, marker.accessKeyId, { read: true });
+    } catch (error) {
+      // A half-made set could not be adopted on the next try, so undo it now.
+      if (created) {
+        await admin('DeleteBucket', { method: 'POST', query: { id: created.id } }).catch(() => {});
+      }
+      if (key) await admin('DeleteKey', { method: 'POST', query: { id: key.accessKeyId } }).catch(() => {});
+      if (marker) await admin('DeleteKey', { method: 'POST', query: { id: marker.accessKeyId } }).catch(() => {});
+      throw error;
+    }
+    bucket = { id: created.id };
+    console.log(`[storage] created ${FEEDBACK_BUCKET}`);
+  }
+
+  const info = await admin('GetKeyInfo', { query: { id: key.accessKeyId, showSecretKey: true } });
+  if (!info || !info.secretAccessKey) {
+    throw new Error('the feedback attachment key has no secret to use');
+  }
+  return { accessKeyId: key.accessKeyId, secretAccessKey: info.secretAccessKey };
+}
+
+async function feedbackCredentials() {
+  if (feedbackAccess) return feedbackAccess;
+  if (!feedbackProvisioning) {
+    feedbackProvisioning = provisionFeedback()
+      .then((credentials) => {
+        feedbackAccess = credentials;
+        feedbackProvisioning = null;
+        return credentials;
+      })
+      .catch((error) => {
+        feedbackProvisioning = null;
+        throw error;
+      });
+  }
+  return feedbackProvisioning;
+}
+
+async function feedbackClient() {
+  if (!S3_URL) {
+    const error = new Error('the object store data path is not configured');
+    error.status = 503;
+    throw error;
+  }
+  const credentials = await feedbackCredentials();
+  return createS3Client({
+    endpoint: S3_URL,
+    bucket: FEEDBACK_BUCKET,
+    region: 'garage',
+    ...credentials,
+  });
+}
+
+async function putFeedbackObject(res, req, key) {
+  if (!validObjectKey(key)) {
+    send(res, 400, { error: 'that is not an object key' });
+    return;
+  }
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_OBJECT_BYTES) {
+    res.on('finish', () => req.destroy());
+    send(res, 413, { error: 'the screenshot is too large' });
+    return;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_OBJECT_BYTES) {
+      res.on('finish', () => req.destroy());
+      send(res, 413, { error: 'the screenshot is too large' });
+      return;
+    }
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks);
+  if (!body.length) {
+    send(res, 400, { error: 'the screenshot is empty' });
+    return;
+  }
+  const contentType = String(req.headers['content-type'] || 'application/octet-stream')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  const client = await feedbackClient();
+  const { answer } = await client.put(key, body, contentType);
+  if (!answer.ok) {
+    const detail = await answer.text().catch(() => '');
+    console.error(`[storage] feedback object refused: ${answer.status} ${detail.slice(0, 120)}`);
+    send(res, 502, { error: 'the object store refused' });
+    return;
+  }
+  send(res, 204);
+}
+
+async function getFeedbackObject(res, key) {
+  if (!validObjectKey(key)) {
+    send(res, 400, { error: 'that is not an object key' });
+    return;
+  }
+  const client = await feedbackClient();
+  const { answer } = await client.get(key);
+  if (answer.status === 404) {
+    send(res, 404, { error: 'no such object' });
+    return;
+  }
+  if (!answer.ok || !answer.body) {
+    send(res, 502, { error: 'the object store refused' });
+    return;
+  }
+  const type = String(answer.headers.get('content-type') || 'application/octet-stream')
+    .split(';')[0]
+    .trim();
+  const length = answer.headers.get('content-length');
+  res.writeHead(200, { 'content-type': type, ...(length ? { 'content-length': length } : {}) });
+  try {
+    for await (const chunk of answer.body) res.write(Buffer.from(chunk));
+    res.end();
+  } catch (error) {
+    console.error(`[storage] feedback object read failed: ${error.message}`);
+    res.destroy();
+  }
+}
+
+async function deleteFeedbackObject(res, key) {
+  if (!validObjectKey(key)) {
+    send(res, 400, { error: 'that is not an object key' });
+    return;
+  }
+  const client = await feedbackClient();
+  const { answer } = await client.delete(key);
+  if (!answer.ok && answer.status !== 404) {
+    send(res, 502, { error: 'the object store refused' });
+    return;
+  }
+  send(res, 204);
+}
+
 async function listBuckets(res, slug) {
   const { owner, buckets } = await memberBuckets(slug);
   if (!owner) {
@@ -611,7 +831,8 @@ const server = http.createServer(async (req, res) => {
   const oneBucket = /^\/accounts\/([^/]+)\/buckets\/([^/]+)$/.exec(url.pathname);
   const credentials = /^\/accounts\/([^/]+)\/credentials$/.exec(url.pathname);
   const oneCredential = /^\/accounts\/([^/]+)\/credentials\/([^/]+)$/.exec(url.pathname);
-  if (!buckets && !oneBucket && !credentials && !oneCredential) {
+  const feedbackObject = /^\/feedback\/objects\/([^/]+)$/.exec(url.pathname);
+  if (!buckets && !oneBucket && !credentials && !oneCredential && !feedbackObject) {
     send(res, 404, { error: 'not found' });
     return;
   }
@@ -621,6 +842,20 @@ const server = http.createServer(async (req, res) => {
       !crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(TOKEN))) {
     send(res, 401, { error: 'not allowed' });
     return;
+  }
+
+  if (feedbackObject) {
+    const key = decode(feedbackObject[1]);
+    try {
+      if (req.method === 'PUT') return await putFeedbackObject(res, req, key);
+      if (req.method === 'GET') return await getFeedbackObject(res, key);
+      if (req.method === 'DELETE') return await deleteFeedbackObject(res, key);
+      send(res, 405, { error: 'use GET, PUT or DELETE' });
+      return;
+    } catch (error) {
+      fail(res, error);
+      return;
+    }
   }
 
   const namespace = decode((buckets || oneBucket || credentials || oneCredential)[1]);
@@ -671,4 +906,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`[storage] listening on ${PORT}`));
 }
 
-module.exports = { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG };
+module.exports = { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES };

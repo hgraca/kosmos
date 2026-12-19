@@ -11,7 +11,7 @@ process.env.GARAGE_ADMIN_URL ??= 'http://garage:3903';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG } = require('../storage');
+const { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES } = require('../storage');
 
 test('a created bucket is led by the member slug', () => {
   assert.equal(bucketName('ann', 'photos'), 'user-ann--photos');
@@ -135,4 +135,29 @@ test('the quota policy has one default and refuses a missing one', () => {
   assert.throws(() => quotaFor({ default: { maxSize: 0 } }), /maxSize/);
   assert.throws(() => quotaFor({ default: { maxSize: 'lots' } }), /maxSize/);
   assert.throws(() => quotaFor({ default: { maxSize: 10, maxObjects: 0 } }), /maxObjects/);
+});
+
+// The platform's own feedback bucket is outside the member namespace: one
+// fixed name and one fixed key, and only UUID-shaped image keys are accepted.
+test('the feedback object keys are UUID images and nothing else', () => {
+  assert.equal(FEEDBACK_BUCKET, 'feedback-attachments');
+  assert.equal(FEEDBACK_KEY, 'sites-feedback');
+  assert.equal(FEEDBACK_MARKER, 'owner-feedback-attachments');
+  assert.equal(MAX_OBJECT_BYTES, 5 * 1024 * 1024);
+  const id = '0193a5c4-7b1e-7c2a-8f00-1234567890ab';
+  for (const ext of ['png', 'jpg', 'webp']) {
+    assert.equal(validObjectKey(`${id}.${ext}`), true, ext);
+  }
+  for (const bad of [
+    `${id}.gif`,
+    `${id}`,
+    `../${id}.png`,
+    `user-ann/${id}.png`,
+    `${id}.png/extra`,
+    `${id.toUpperCase()}.png`,
+    '',
+    null,
+  ]) {
+    assert.equal(validObjectKey(bad), false, String(bad));
+  }
 });
