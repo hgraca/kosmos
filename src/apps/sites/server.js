@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const {
   clientAddress,
@@ -58,6 +59,22 @@ const {
 } = require('./feedback');
 const { feedbackAdminEmail, feedbackAuthorEmail } = require('./feedback-mail');
 const { uuidv7 } = require('./uuidv7');
+const {
+  siteView,
+  createViewBuffer,
+  forgetMember,
+  queryUsage,
+  recordUsage,
+  finaliseUsage,
+  dayOf,
+  ensureSchema: ensureUsageSchema,
+} = require('./usage');
+const {
+  classifyLogBody,
+  decodeOtlpLogs,
+  sitesHostsFrom,
+  createAggregator,
+} = require('./usage-collector');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -173,6 +190,16 @@ const KC_CLIENT_SECRET = process.env.KC_CLIENT_SECRET || '';
 // The only action the account page may request.
 const LOGIN_ACTIONS = new Set(['CONFIGURE_TOTP']);
 const CMS_COOKIE_SECRET = process.env.CMS_COOKIE_SECRET || '';
+// Page views hash visitors with a secret of their own, never the session key.
+const USAGE_HASH_SECRET = process.env.USAGE_HASH_SECRET || '';
+// The internal port Traefik's OTLP access-log export is delivered to.
+const USAGE_INGEST_PORT = Number(process.env.USAGE_INGEST_PORT || 0);
+const USAGE_INGEST_MAX_BODY = Number(process.env.USAGE_INGEST_MAX_BODY || 8 * 1024 * 1024);
+const USAGE_FLUSH_MS = Number(process.env.USAGE_FLUSH_MS || 30_000);
+const USAGE_FINALISE_MS = Number(process.env.USAGE_FINALISE_MS || 60 * 60 * 1000);
+const USAGE_MAX_KEYS = Number(process.env.USAGE_MAX_KEYS || 5000);
+// Logins whose usage history is being erased: their views stay anonymous.
+const erasingMembers = new Set();
 // The realm idles a session out at 1800s; a portal cookie that outlives it
 // answers "signed in" for a session the provider has already ended.
 const TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -288,6 +315,7 @@ let coreSchema = null;
 let voucherSchema = null;
 let complianceSchema = null;
 let feedbackSchema = null;
+let usageSchema = null;
 
 function coreDatabase() {
   if (!CORE_DB_ON) return null;
@@ -357,6 +385,166 @@ function ensureFeedbackSchemaReady() {
     });
   }
   return feedbackSchema;
+}
+
+function ensureUsageSchemaReady() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!usageSchema) {
+    usageSchema = ensureUsageSchema(pool).catch((error) => {
+      usageSchema = null;
+      throw error;
+    });
+  }
+  return usageSchema;
+}
+
+let usageBufferInstance = null;
+function usageBuffer() {
+  const pool = coreDatabase();
+  if (!pool) return null;
+  if (!usageBufferInstance) {
+    usageBufferInstance = createViewBuffer({
+      pool,
+      ensureSchema: ensureUsageSchemaReady,
+      secret: USAGE_HASH_SECRET,
+      maxPending: Number(process.env.USAGE_MAX_PENDING || 1000),
+      onError: (error) => console.error('[usage] the views could not be recorded:', error.message),
+    });
+    const timer = setInterval(
+      () => void usageBufferInstance.flush(),
+      Number(process.env.USAGE_VIEW_FLUSH_MS || 5000),
+    );
+    if (typeof timer.unref === 'function') timer.unref();
+  }
+  return usageBufferInstance;
+}
+
+let edgeAggregator = null;
+function usageEdgeAggregator() {
+  if (!edgeAggregator) {
+    edgeAggregator = createAggregator({ secret: USAGE_HASH_SECRET, maxKeys: USAGE_MAX_KEYS });
+  }
+  return edgeAggregator;
+}
+
+let edgeFlushing = false;
+let edgeInFlight = Promise.resolve();
+let edgeWarned = false;
+let lastUsageFinalise = 0;
+function flushEdgeUsage() {
+  if (edgeFlushing) return edgeInFlight;
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  edgeFlushing = true;
+  edgeInFlight = (async () => {
+    try {
+      const batch = usageEdgeAggregator().take();
+      if (batch.daily.length || batch.visitors.length) {
+        try {
+          await recordUsage(pool, batch);
+          if (edgeWarned) {
+            console.log('[usage] edge flush recovered');
+            edgeWarned = false;
+          }
+        } catch (error) {
+          usageEdgeAggregator().merge(batch);
+          if (!edgeWarned) {
+            console.warn('[usage] edge flush failed:', error.message);
+            edgeWarned = true;
+          }
+          return;
+        }
+      }
+      const now = Date.now();
+      if (now - lastUsageFinalise >= USAGE_FINALISE_MS) {
+        try {
+          await finaliseUsage(pool, dayOf());
+          lastUsageFinalise = now;
+        } catch (error) {
+          if (!edgeWarned) {
+            console.warn('[usage] finalise failed:', error.message);
+            edgeWarned = true;
+          }
+        }
+      }
+    } finally {
+      edgeFlushing = false;
+    }
+  })();
+  return edgeInFlight;
+}
+
+// Traefik posts its OpenTelemetry access logs here over the cluster-internal
+// service; only the ingress controller reaches the port (see the NetworkPolicy).
+function startUsageIngest() {
+  if (!USAGE_INGEST_PORT || !CORE_DB_ON) return null;
+  const servedHosts = sitesHostsFrom({
+    platformHosts: process.env.PLATFORM_HOSTS || '',
+    users: process.env.USERS || '',
+    orgs: process.env.ORGS || '',
+    domain: process.env.KOSMOS_DOMAIN || 'kosmos.local',
+  });
+  const ingest = http.createServer(async (req, res) => {
+    const pathname = new URL(req.url, 'http://localhost').pathname;
+    if (req.method !== 'POST' || pathname !== '/v1/logs') {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
+    const body = await readBody(req, USAGE_INGEST_MAX_BODY);
+    if (!body.ok) {
+      refuseBody(res, req, body.status);
+      return;
+    }
+    let payload = body.body;
+    const gzipped =
+      String(req.headers['content-encoding'] || '').toLowerCase().includes('gzip') ||
+      (payload.length > 2 && payload[0] === 0x1f && payload[1] === 0x8b);
+    if (gzipped) {
+      try {
+        payload = zlib.gunzipSync(payload, { maxOutputLength: USAGE_INGEST_MAX_BODY });
+      } catch (error) {
+        console.error('[usage] the edge export could not be decompressed:', error.message);
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('bad gzip');
+        return;
+      }
+    }
+    let dropped = 0;
+    let stalled = false;
+    try {
+      for (const text of decodeOtlpLogs(payload)) {
+        // Never add while a batch is being written: its restore must fit.
+        if (edgeFlushing) await edgeInFlight;
+        const view = classifyLogBody(text, { servedHosts });
+        if (!view) continue;
+        // A full visitor set is flushed mid-batch instead of dropping a hash;
+        // a failing store leaves it full, so the rest of the batch is refused
+        // and reported rather than dropped in silence.
+        if (!stalled && usageEdgeAggregator().full) {
+          await flushEdgeUsage();
+          if (usageEdgeAggregator().full) stalled = true;
+        }
+        if (!stalled && usageEdgeAggregator().add(view)) continue;
+        dropped += 1;
+      }
+    } catch (error) {
+      console.error('[usage] the edge export could not be decoded:', error.message);
+      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('bad otlp');
+      return;
+    }
+    const partialSuccess = dropped
+      ? { rejectedLogRecords: dropped, errorMessage: 'page-view store unavailable' }
+      : {};
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ partialSuccess }));
+  });
+  ingest.listen(USAGE_INGEST_PORT, () =>
+    console.log(`[usage] listening for Traefik access logs on ${USAGE_INGEST_PORT}`),
+  );
+  return ingest;
 }
 
 const sendMail = createMailer({
@@ -967,9 +1155,34 @@ function platformOwner() {
   return PLATFORM_ORG ? { kind: 'org', name: PLATFORM_ORG, repo: 'website' } : null;
 }
 
+// A served page is one page view: fire and forget, so the response never waits
+// on the store and a store failure cannot fail the page.
+function recordSiteView(req) {
+  if (!CORE_DB_ON) return;
+  const buffer = usageBuffer();
+  if (!buffer) return;
+  const { session } = sessionFor(req);
+  let login = session ? session.login : '';
+  if (login && erasingMembers.has(login)) login = '';
+  if (login && DELETION_DIR) {
+    const removal = deletionStatus(DELETION_DIR, slugFor(login));
+    // Views after a removal request stay anonymous, so erasure is not undone.
+    if (removal && removal.status === 'pending') login = '';
+  }
+  const view = siteView({
+    host: req.headers.host || '',
+    path: new URL(req.url, 'http://localhost').pathname,
+    method: req.method,
+    status: 200,
+    login,
+    ip: clientAddress(req),
+  });
+  if (view) buffer.add(view);
+}
+
 // Serves one file out of an owner's published build: the host that names its
 // owner, and the identity host, whose 404 is the portal's page.
-function serveFromSite(res, owner, requestPath) {
+function serveFromSite(res, owner, requestPath, req) {
   if (!owner) {
     res.writeHead(404, { 'content-type': 'text/plain' });
     res.end('no such site');
@@ -1006,6 +1219,13 @@ function serveFromSite(res, owner, requestPath) {
     return;
   }
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream' });
+  if (req && path.extname(file) === '.html') {
+    try {
+      recordSiteView(req);
+    } catch (error) {
+      console.error('[usage] the view could not be recorded:', error.message);
+    }
+  }
   fs.createReadStream(null, { fd: handle }).pipe(res);
 }
 
@@ -1411,7 +1631,7 @@ const server = http.createServer(async (req, res) => {
   // it is built from answer here too; unserved they reach the provider, which has
   // neither, and the page arrives unstyled. Nothing else of a build is reachable.
   if (host === ISSUER_HOST && IDENTITY_ASSET.test(url.pathname)) {
-    serveFromSite(res, platformOwner(), url.pathname);
+    serveFromSite(res, platformOwner(), url.pathname, req);
     return;
   }
 
@@ -2694,11 +2914,31 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 409, { error: 'A storage change is still finishing. Try again in a moment.' });
       return;
     }
-    const result = requestDeletion(DELETION_DIR, {
-      login: session.login,
-      slug,
-      sub: session.sub,
-    });
+    // Erase the usage history first, keeping concurrent views anonymous; the
+    // removal is scheduled only once the erase has committed.
+    const pool = coreDatabase();
+    if (pool) {
+      erasingMembers.add(session.login);
+      try {
+        await ensureUsageSchemaReady();
+        const buffer = usageBuffer();
+        if (buffer) await buffer.drain();
+        await forgetMember(pool, session.login, USAGE_HASH_SECRET);
+      } catch (error) {
+        erasingMembers.delete(session.login);
+        console.error('[usage] the member history could not be erased:', error.message);
+        sendJSON(res, 502, {
+          error: 'the account removal could not erase its usage history; try again',
+        });
+        return;
+      }
+    }
+    let result;
+    try {
+      result = requestDeletion(DELETION_DIR, { login: session.login, slug, sub: session.sub });
+    } finally {
+      erasingMembers.delete(session.login);
+    }
     if (result.error === 'invalid') {
       sendJSON(res, 400, { error: 'this account cannot be removed' });
       return;
@@ -3230,7 +3470,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
 
   // <slug>.kosmos.local -> that user's build. The host is the site's identity;
   // the path is the file inside it.
-  serveFromSite(res, owner, url.pathname);
+  serveFromSite(res, owner, url.pathname, req);
 });
 
 // The time limits are a decision, not a Node default.
@@ -3249,6 +3489,12 @@ if (require.main === module) {
   ensureFeedbackSchemaReady().catch((error) =>
     console.error('[feedback] the schema could not be created:', error.message),
   );
+  ensureUsageSchemaReady().catch((error) =>
+    console.error('[usage] the schema could not be created:', error.message),
+  );
+  startUsageIngest();
+  const usageTimer = setInterval(() => void flushEdgeUsage(), USAGE_FLUSH_MS);
+  if (typeof usageTimer.unref === 'function') usageTimer.unref();
   server.listen(PORT, () => {
     const hosts = [
       ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),
