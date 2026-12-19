@@ -149,6 +149,22 @@ fi
 if ! grep -A14 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Fq 'User-Agent: keep'; then
   fail "User-Agent must survive the header filter — the traefik parser reads it"
 fi
+if ! grep -A14 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Fq 'Accept: keep'; then
+  fail "Accept must survive the header filter — the usage collector reads it"
+fi
+echo "      - checking the access logs are exported to the portal as OTLP"
+if ! grep -Fq 'otlpLogs: true' <<<"$file_content"; then
+  fail "experimental.otlpLogs must be enabled for the access-log export"
+fi
+if ! grep -A30 '^[[:space:]]*accessLog:' <<<"$file_content" | grep -Fq 'otlp:'; then
+  fail "accessLog.otlp must send the logs to the portal's ingest service"
+fi
+if ! grep -Fq 'dualOutput: true' <<<"$file_content"; then
+  fail "dualOutput must keep the stdio JSON log CrowdSec parses"
+fi
+if ! grep -Fq 'sites-usage-ingest.kosmos.svc.cluster.local:8092' <<<"$file_content"; then
+  fail "the OTLP endpoint must be the portal's internal ingest service"
+fi
 echo "      - checking the bouncer key is mounted, never inlined"
 if ! grep -A3 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'name: crowdsec-bouncer-key'; then
   fail "the Traefik pod must mount the crowdsec-bouncer-key secret"

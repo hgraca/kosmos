@@ -48,7 +48,10 @@ spec:
         allowCrossNamespace: true
     # Plugins are fetched from the Traefik plugin catalog when the pod starts;
     # the versions are pinned so a catalog update cannot change what runs.
+    # OTLP access logs ship to the portal's internal ingest service, while
+    # dualOutput keeps the stdio JSON log CrowdSec parses.
     experimental:
+      otlpLogs: true
       plugins:
         denyip:
           moduleName: github.com/kvncrw/denyip
@@ -65,17 +68,24 @@ spec:
       - name: crowdsec-bouncer-key
         mountPath: /etc/traefik/crowdsec
         type: secret
-    # CrowdSec parses the access logs; json keeps the fields the traefik parser
-    # reads, and only User-Agent survives the header filter — cookies and
-    # Authorization must never reach the log.
+    # CrowdSec and the usage collector parse the access logs; json keeps the
+    # fields they read, and only User-Agent and Accept survive the header
+    # filter — cookies and Authorization must never reach the log.
     accessLog:
       enabled: true
       format: json
+      dualOutput: true
       fields:
         headers:
           defaultMode: drop
           names:
             User-Agent: keep
+            Accept: keep
+      otlp:
+        enabled: true
+        http:
+          enabled: true
+          endpoint: http://sites-usage-ingest.kosmos.svc.cluster.local:8092/v1/logs
     ports:
       # Nothing routes on plain HTTP: port 80 exists only to answer the request
       # with a redirect to https.
