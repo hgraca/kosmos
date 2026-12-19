@@ -104,8 +104,24 @@ if [ "$MODE" = "--verify" ]; then
     printf '==> Restoring each database into a scratch copy\n'
     SCRATCH_DIR="$(mktemp -d)"
 
-    databases="$(grep -E '^\\connect ' "$SOURCE/postgres.dump" | awk '{print $2}' |
-        tr -d '"' | sort -u | grep -vx template1 || true)"
+    # pg_dumpall 17 names a database that needs quoting through a conninfo string:
+    # `\connect -reuse-previous=on "dbname='kosmos-core'"`. Only names this platform
+    # creates are parsed: quotes are stripped, not decoded.
+    CONNECT_DB_FN='
+        function connect_db(line,   rest) {
+            rest = line
+            sub(/^\\connect /, "", rest)
+            if (rest ~ /dbname=/) {
+                sub(/^.*dbname=/, "", rest)
+                gsub(/[\047"]/, "", rest)
+                return rest
+            }
+            gsub(/"/, "", rest)
+            return rest
+        }'
+    databases="$(awk "$CONNECT_DB_FN"'
+        /^\\connect / { print connect_db($0) }
+    ' "$SOURCE/postgres.dump" | sort -u | grep -vx template1 || true)"
     [ -n "$databases" ] || fail "the dump names no database to restore"
 
     restored=0
@@ -116,8 +132,8 @@ if [ "$MODE" = "--verify" ]; then
         # The per-database section is cut here, on the host: filtering inside
         # `kubectl exec` puts three levels of quoting between the pattern and awk,
         # and the first version of this silently matched nothing.
-        awk -v want="$db" '
-            /^\\connect / { cur = $2; gsub(/"/, "", cur); next }
+        awk -v want="$db" "$CONNECT_DB_FN"'
+            /^\\connect / { cur = connect_db($0); next }
             cur != want { next }
             /^(CREATE|DROP|ALTER) (DATABASE|ROLE)/ { next }
             { print }
