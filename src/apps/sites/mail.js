@@ -14,6 +14,27 @@ function base64Lines(value) {
   return Buffer.from(value, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n');
 }
 
+// A Subject header carries ASCII only: anything else becomes RFC 2047 UTF-8
+// encoded-words, folded so each stays within the header's 75-character limit.
+function encodeSubject(value) {
+  if (/^[\x20-\x7E]*$/.test(value)) return value;
+  const words = [];
+  let chunk = '';
+  let size = 0;
+  for (const char of value) {
+    const bytes = Buffer.byteLength(char, 'utf8');
+    if (size + bytes > 45) {
+      words.push(`=?UTF-8?B?${Buffer.from(chunk, 'utf8').toString('base64')}?=`);
+      chunk = '';
+      size = 0;
+    }
+    chunk += char;
+    size += bytes;
+  }
+  if (chunk) words.push(`=?UTF-8?B?${Buffer.from(chunk, 'utf8').toString('base64')}?=`);
+  return words.join('\r\n ');
+}
+
 function buildMessage({ from, to, subject, text, html }) {
   const boundary = `kosmos-${crypto.randomBytes(12).toString('hex')}`;
   const id = crypto.randomBytes(12).toString('hex');
@@ -21,7 +42,7 @@ function buildMessage({ from, to, subject, text, html }) {
   return [
     `From: ${from}`,
     `To: ${to}`,
-    `Subject: ${subject}`,
+    `Subject: ${encodeSubject(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${id}@${senderDomain}>`,
     'MIME-Version: 1.0',

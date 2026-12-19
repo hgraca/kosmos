@@ -15,8 +15,9 @@ const {
   START_LIMIT,
   VOUCHER_LIMIT,
   PROFILE_LIMIT,
+  CONTACT_LIMIT,
 } = require('./ratelimit');
-const { held: heldSignups, slug: slugifyAddress } = require('./signup');
+const { held: heldSignups, slug: slugifyAddress, isEmail } = require('./signup');
 const {
   validateTesterEmail,
   validateTesterConsent,
@@ -53,6 +54,7 @@ function loadLegal(name) {
 }
 const { TERMS_VERSION } = loadLegal('terms.mjs');
 const { PRIVACY_VERSION } = loadLegal('privacy.mjs');
+const { CONTROLLER_CONTACT } = loadLegal('contact.mjs');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -1237,6 +1239,55 @@ const server = http.createServer(async (req, res) => {
     }
     // The seeder creates the account within a minute; the page reports which.
     redirect(res, `/signup/done/?login=${encodeURIComponent(queued.email)}`, 303);
+    return;
+  }
+
+  // ── contact the company ────────────────────────────────────────────────────
+  if (frontDoor && url.pathname === '/contact' && req.method === 'POST') {
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the site' });
+      return;
+    }
+    if (throttled(res, CONTACT_LIMIT, req, 'too many contact messages from here')) return;
+    let form;
+    try {
+      // 4,000 code units of 3-byte UTF-8 percent-encoded reach 36,000 bytes;
+      // leave room for the other fields and the field names.
+      form = await readForm(req, 65536);
+    } catch {
+      redirect(res, '/about?contact=invalid', 303);
+      return;
+    }
+    const clean = (value, max) => {
+      const text = String(value == null ? '' : value).replace(/[\r\n]+/g, ' ').trim();
+      return text.length <= max ? text : '';
+    };
+    const name = clean(form && form.get('name'), 120);
+    const email = clean(form && form.get('email'), 254).toLowerCase();
+    const message = String((form && form.get('message')) || '').trim();
+    if (!name || !email || !isEmail(email) || !message || message.length > 4000) {
+      redirect(res, '/about?contact=invalid', 303);
+      return;
+    }
+    const escape = (value) =>
+      value.replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]);
+    const subject = `Kosmos contact from ${name}`;
+    const text = `Name: ${name}\nEmail: ${email}\n\n${message}\n`;
+    const html = `<p><strong>Name:</strong> ${escape(name)}</p><p><strong>Email:</strong> ${escape(email)}</p><p>${escape(message).replace(/\n/g, '<br>')}</p>`;
+    let sent = false;
+    try {
+      sent = await sendMail(CONTROLLER_CONTACT, { subject, text, html });
+    } catch (error) {
+      console.error('[contact] the message could not be sent:', error.message);
+      sent = false;
+    }
+    redirect(res, sent ? '/about?contact=sent' : '/about?contact=unavailable', 303);
     return;
   }
 
@@ -2658,6 +2709,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  server,
   readBody,
   readUpstream,
   readForm,
