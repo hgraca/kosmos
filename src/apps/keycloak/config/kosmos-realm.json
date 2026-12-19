@@ -337,5 +337,7 @@
       }
     }
   },
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
   "ssoSessionIdleTimeout": 1800
 }

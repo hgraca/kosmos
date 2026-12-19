@@ -22,6 +22,7 @@ it are published.
 | [dsar-procedure.md](dsar-procedure.md)                     | Data subject request procedure                                                                      | Art. 12, 15–22            |
 | [dsar-register.md](dsar-register.md)                       | Data subject request register template                                                              | Art. 12(3), 5(2)          |
 | [processors-and-transfers.md](processors-and-transfers.md) | Processors, recipients and transfers                                                                | Art. 28, 44–49            |
+| [security.md](security.md)                                 | Accepted risks, transport and backup protection                                                     | Art. 32                   |
 
 ## Status legend
 

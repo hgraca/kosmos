@@ -248,19 +248,19 @@ components until that classification is confirmed.
 
 - **Purpose:** security monitoring, accountability and breach detection.
 - **Data subjects:** members, administrators and visitors (technical log data).
-- **Personal data:** Keycloak authentication and admin events once enabled
-  (S7 Task 1); the portal audit record for deletion, export and rectification
+- **Personal data:** Keycloak authentication and admin events (enabled in S7
+  Task 1); the portal audit record for deletion, export and rectification
   requests — timestamp, actor, subject, action and outcome, no passwords or tokens
-  (S7 Task 2); seeder job logs; container/pod logs.
+  (implemented in S7 Task 2); seeder job logs; container/pod logs.
 - **Lawful basis:** Art. 6(1)(f) legitimate interest (security — see
   [lawful-bases.md](lawful-bases.md)).
 - **Recipients / processors:** logs stay in the cluster; no log collector
   (SigNoz) is deployed; hosting provider: external recipient, role/DPA
   `TODO(operator)` — see [processors-and-transfers.md](processors-and-transfers.md).
 - **Third-country transfers:** none.
-- **Retention:** Keycloak events 90 days once enabled (`eventsExpiration`,
-  S6 Task 2); portal audit record 12 months (proposed, S6 Task 7); pod logs per
-  cluster log rotation (S6 Task 6).
+- **Retention:** Keycloak events 90 days once the S6 Task 2 expiry is set
+  (`eventsExpiration`); portal audit record 12 months (proposed, swept by S6
+  Task 7); pod logs per cluster log rotation (S6 Task 6).
 - **Security measures:** access limited to platform operators/administrators;
   no analytics or tracking is collected.
 

@@ -12,6 +12,7 @@
 #   postgres.dump      — `pg_dumpall`, so roles and databases come back together
 #   forgejo-data.tar   — the forge's working tree, repositories and LFS
 #   nextcloud-data.tar — the drive's config, data state, apps and themes
+#   sites-audit.tar    — the portal audit trail (/data/audit)
 #   garage-data.tar    — Garage's metadata and object data volumes
 #   garage-secrets.json — Garage's credentials and per-user S3 key Secrets
 #   MANIFEST           — what was taken, from where, and when
@@ -19,6 +20,7 @@
 # One run at a time: a Lease is taken before the first cluster read, so a second
 # backup (or a restore) waits for this one instead of trampling its fence.
 set -euo pipefail
+umask 077
 
 KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
@@ -134,6 +136,7 @@ if [ -n "$(ls -A "${DEST}" 2>/dev/null)" ]; then
     fail "the destination already holds files: ${DEST}"
 fi
 mkdir -p "$DEST"
+chmod 700 "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
 printf '==> Quiescing the drive\n'
@@ -178,6 +181,26 @@ printf '==> Nextcloud data\n'
     fail "tar of the drive failed"
 [ -s "$DEST/nextcloud-data.tar" ] || fail "the drive archive is empty"
 
+printf '==> Portal audit trail\n'
+# The accountability evidence lives on the sites volume and nowhere else, so it
+# travels with the backup. A live append can leave a partial last line, so the
+# snapshot keeps the complete lines only before the archive is built from it.
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/sites -- \
+    sh -ec 'umask 077
+        if [ ! -d /data/audit ]; then tar czf - -T /dev/null; exit 0; fi
+        snap="$(mktemp -d)"
+        mkdir -p "$snap/audit"
+        chmod 700 "$snap" "$snap/audit"
+        if [ -f /data/audit/audit.jsonl ]; then
+            node -e "const fs=require(\"node:fs\");const out=fs.openSync(process.argv[1],\"w\",0o600);const fd=fs.openSync(\"/data/audit/audit.jsonl\",\"r\");const buf=Buffer.alloc(65536);let carry=Buffer.alloc(0);let n;while((n=fs.readSync(fd,buf,0,buf.length,null))>0){const chunk=carry.length?Buffer.concat([carry,buf.subarray(0,n)]):buf.subarray(0,n);const last=chunk.lastIndexOf(10);if(last===-1){carry=Buffer.from(chunk);continue;}fs.writeSync(out,chunk.subarray(0,last+1));carry=Buffer.from(chunk.subarray(last+1));}fs.closeSync(out);fs.closeSync(fd);" "$snap/audit/audit.jsonl"
+            chmod 600 "$snap/audit/audit.jsonl"
+        fi
+        tar czf - -C "$snap" audit
+        rm -rf "$snap"' \
+    >"$DEST/sites-audit.tar" ||
+    fail "tar of the portal audit trail failed"
+[ -s "$DEST/sites-audit.tar" ] || fail "the portal audit archive is empty"
+
 printf '==> Garage data\n'
 # The drive's files live in Garage now, and its claims are ReadWriteOnce: both
 # volumes are copied through a helper that mounts the same claims, then the
@@ -220,7 +243,7 @@ fi
 # a drive left answering 503, or a worker left fenced, is a failed backup.
 drive_fence_down fatal
 
-manifest_files=(postgres.dump forgejo-data.tar nextcloud-data.tar)
+manifest_files=(postgres.dump forgejo-data.tar nextcloud-data.tar sites-audit.tar)
 if [ -s "$DEST/garage-data.tar" ]; then manifest_files+=(garage-data.tar); fi
 if [ -s "$DEST/garage-secrets.json" ]; then manifest_files+=(garage-secrets.json); fi
 cat >"$DEST/MANIFEST" <<EOF
@@ -229,6 +252,7 @@ namespace: ${KOSMOS_NAMESPACE}
 postgres: pg_dumpall --clean --if-exists, all databases and roles
 forgejo: /data from deploy/forgejo
 nextcloud: the nextcloud-data-pvc volume
+sites-audit: the portal audit trail (/data/audit) from sites-data-pvc
 ${garage_manifest_line}
 ${garage_secrets_line}
 sizes:
@@ -241,3 +265,4 @@ lease_lock_cleanup
 trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
 cat "$DEST/MANIFEST"
+chmod 600 "$DEST"/*
