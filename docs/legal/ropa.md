@@ -262,7 +262,7 @@ components until that classification is confirmed.
   S6 Task 2); portal audit record 12 months (proposed, S6 Task 7); pod logs per
   cluster log rotation (S6 Task 6).
 - **Security measures:** access limited to platform operators/administrators;
-  no analytics or tracking is collected.
+  usage statistics are recorded separately (activity 12).
 
 ### 10. Deletion and export request queues — sites + seeder
 
@@ -305,3 +305,37 @@ components until that classification is confirmed.
 - **Retention:** while the platform operates; updated in place.
 - **Security measures:** admin-only backoffice with origin check, rate limit and
   parameterised SQL (PR #65).
+
+### 12. Page-view usage statistics — `kosmos-core` usage tables
+
+- **Purpose:** measure how the platform and its applications are used over time
+  (page views and distinct daily visitors per host and path) to operate, secure
+  and improve the service.
+- **Data subjects:** members (signed-in views attributed by login) and visitors
+  (anonymous aggregate).
+- **Personal data:** signed-in views carry the member login, host, path, day and
+  timestamp; signed-out views carry a daily-rotated HMAC of the client IP that
+  cannot be reversed and does not persist across days; no IP address is stored.
+  Raw views (`page_views`) and daily visitor hashes (`usage_visitors`) are kept
+  30 days; the daily rollups (`usage_daily`, `usage_visitor_days`) hold counts —
+  `usage_daily` also keeps the member login and per-member daily view counts for
+  the report; requesting account deletion erases the member's raw views,
+  per-member rollup rows and daily visitor hashes, and later views are recorded
+  anonymously.
+- **Lawful basis:** Art. 6(1)(f) legitimate interest (service operation and
+  improvement; see [lawful-bases.md](lawful-bases.md), assessment E).
+- **Recipients / processors:** stored in the in-cluster `kosmos-core` PostgreSQL;
+  readable only by members of `kosmos-admins` through `/backoffice/usage`. No
+  third-party analytics or tracking service is involved. Hosting provider:
+  external recipient, role/DPA `TODO(operator)` — see
+  [processors-and-transfers.md](processors-and-transfers.md).
+- **Third-country transfers:** none.
+- **Retention:** raw views and daily visitor hashes 30 days (pruned by the
+  portal's hourly finalise step); daily rollups (views, finalised visitor
+  counts and the per-member daily counts in `usage_daily`) kept for the report;
+  requesting account deletion erases the member's rows before scheduling the
+  removal, and later views stay anonymous.
+- **Security measures:** admin-only backoffice route behind the session gate;
+  first-party only, no cookies or tracking scripts; visitor hash keyed with the
+  dedicated usage-hash secret (`sites-usage`, not the session signing key) and
+  rotated by UTC day.
