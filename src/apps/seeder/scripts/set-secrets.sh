@@ -25,6 +25,7 @@ kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic
     --from-literal=KOSMOS_ENV="${KOSMOS_ENV}" \
     --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}" \
     --from-literal=KOSMOS_ISSUER="${KOSMOS_ISSUER}" \
+    --from-literal=KOSMOS_CORE_POSTGRESQL_DATABASE="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" \
     --from-literal=KEYCLOAK_ADMIN_USERNAME="${KEYCLOAK_ADMIN_USERNAME}" \
     --from-literal=KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" \
     --from-literal=KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME}" \
