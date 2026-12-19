@@ -69,9 +69,11 @@ async function openSignIn(page) {
     page.getByRole('button', { name: 'Sign In' }).click(),
   ]);
   // The popup starts blank and navigates to the provider, so wait for the form
-  // rather than for its first load.
+  // rather than for its first load: the login form is server-rendered, and
+  // waiting for every asset makes a slow load look like a failed sign-in.
   await popup.waitForURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
-    timeout: 20_000,
+    waitUntil: 'domcontentloaded',
+    timeout: 60_000,
   });
   return popup;
 }
