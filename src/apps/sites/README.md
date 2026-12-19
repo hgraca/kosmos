@@ -95,8 +95,12 @@ for them with the same bearer token:
 
 Object requests travel to Garage's S3 endpoint (`GARAGE_S3_URL`) signed with
 that key by `s3.js`. The bucket sits outside every member's namespace, so no
-member key can open it, and the service's NetworkPolicy allows the data path only
-for these objects.
+member key can open it; the service's NetworkPolicy admits Garage's data path
+for these objects, and the single key granted on `feedback-attachments` is what
+confines them to that bucket. The bucket is made with an `owner-feedback-attachments`
+ownership record (read only, never handed out); an existing bucket is used only when its
+grants are exactly that key and the record — a foreign or missing grant is refused rather
+than adopted.
 
 A credential's read and write are chosen when it is minted and cannot change
 afterwards: Garage's grant flags are per key per bucket, so tightening one means a
@@ -307,6 +311,40 @@ the administrator's login.
 Each field carries an (i) info callout in the page (`InfoCallout` molecule beside the `TextField`
 label) that explains what the input is for.
 
+## Feedback board
+
+Signed-in members reach `/feedback` (the **Feedback** tile in the apps menu) to send a
+**suggestion** or a **bug report** and read the whole board. Reports live in the `feedback`
+table of **`kosmos-core`** (`id uuid PRIMARY KEY`, `type` `suggestion`/`bug`, `author_sub`
+— the author's `session.sub` —, `author_login`, `title`, `description`, `status`
+`new`/`approved`/`rejected`/`done`, `severity` `blocker`/`major`/`minor` for a bug only,
+`created_at`, `updated_at`); comments in `feedback_comments` (`feedback_id`, `author_sub`,
+`author_login`, `author_admin`, `body`, `created_at`); screenshot metadata in
+`feedback_attachments` (`feedback_id`, `object_key`, `filename`, `content_type`, `size`).
+`feedback_erasures` records a subject whose account was removed: report and comment inserts
+carry a `WHERE NOT EXISTS` check against it, so a write that races the seeder cannot land
+after the purge marks the subject (the seeder writes the marker before it deletes).
+
+| Route                                                 | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /feedback/reports`                               | lists reports newest first, 30 per page, filtered by `type` (`suggestion`, `bug`, or empty for all) and paged by `page`; `400` with a sentence on a bad filter or page, `401` without a session, `405` on another method, `502` on a database failure and `503` when the database is not configured                                                                                                                                                                                                                                                            |
+| `POST /feedback/reports`                              | takes a multipart form — `type`, `title` (≤120), `description` (≤4000), `severity` for a bug, up to three `screenshot` files (≤5 MB each, PNG/JPEG/WebP by their bytes) — stores the screenshots in the `feedback-attachments` Garage bucket through `sites-storage`, writes the rows and mails the platform admin (`[SUGGESTION]` / `[BUG]` subject prefix); answers `201` with the report, `400` naming the field, `401`, `403` off-origin, `405`, `413` on an oversized body, `429` when throttled, `502`/`503` on a store failure or missing configuration |
+| `GET /feedback/reports/:id`                           | one report with its thread and attachment names, plus `mine` and `admin` for the page; `401`, `404` when unknown, `405` on another method                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `POST /feedback/reports/:id/comments`                 | adds a comment (`body` ≤2000) to the thread; only the report's author or a kosmos-admin may post (`403` otherwise); an admin reply mails the author, an author comment mails the admin; answers `201` with the comment, `400` on an invalid body, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                            |
+| `POST /feedback/reports/:id/status`                   | kosmos-admins only (`403` otherwise); sets `status` to `new`, `approved`, `rejected` or `done` and mails the author when it changed; answers `200` with the report, `400`, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                                                                                                   |
+| `GET /feedback/reports/:id/attachments/:attachmentId` | streams one screenshot to a signed-in member from the storage service; `401`, `404` when unknown, `405`, `503` without the attachment store                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+Both mails are Kosmos-styled, carry the report (title, author, type, status, severity,
+description, the new comment, screenshot names) and a button to
+`https://<platform host>/feedback?feedback=<id>`, which opens that report's modal. The
+author mail goes to the stored author login — the Kosmos-issued address — and carries no
+subject prefix (`Your suggestion has a new reply - Kosmos`, `… is now <status> - Kosmos`);
+the admin mail goes to the platform administrator login with a `[SUGGESTION]` or `[BUG]`
+prefix. Sending is best effort and skipped when no SMTP host is configured. A failed save
+removes the screenshots it uploaded, and a report and its attachment rows commit in one
+statement; an object left behind by a crash before that commit has no record and no sweep,
+and is bounded by the bucket's quota. A preview writes nothing (`CORE_DB_ON`).
+
 ## The account page
 
 | Route                    | What it does                                                                            |
@@ -384,8 +422,10 @@ after `dueAt` it removes the account everywhere — Nextcloud user and drive mou
 Forgejo user with repositories and organisations, every Garage bucket in
 `user-<slug>` whose grant proves it is the account's (emptied first, with only
 keys that are unique and confined to those buckets deleted), the account's
-Secret, the member's site data and git cache, the sign-up reservation, and finally
-the realm user. The seeder edits the request to `status: "deleted"`, leaving a
+Secret, the member's site data and git cache, the member's feedback reports,
+comments and screenshots (screenshots first, matched by the Keycloak subject the request
+records),
+the sign-up reservation, and finally the realm user. The seeder edits the request to `status: "deleted"`, leaving a
 tombstone so the realm's declared fixture users are not recreated on the next
 pass; a later removal confirmation from a new account with the same address
 replaces that tombstone (sign-up itself leaves it alone). A step that fails leaves
@@ -400,7 +440,8 @@ the seed reuses (the seeder resolves the token owners through Forgejo and
 publishes them as `.token-owner` beside the requests), and a refused request is
 shown to the member instead of hidden; the server refuses both with a visible
 reason. While a request is pending, storage-page writes are
-refused, and scheduling is refused while a storage write is still in flight, so
+refused, and so are feedback reports, comments and status changes, and scheduling
+is refused while a storage write is still in flight, so
 no bucket is created after the purge snapshot. `deletions` and
 `signup` are reserved slugs: an account with either name would collide with a
 control directory on the shared volume.

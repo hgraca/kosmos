@@ -398,6 +398,7 @@ test('reading one report returns its thread and attachment names', async () => {
   assert.equal(answer.feedback.id, ID);
   assert.equal(answer.feedback.author, 'user1');
   assert.equal(answer.authorSub, SUB);
+  assert.equal(answer.authorLogin, 'user1@kosmos.local');
   assert.equal(answer.feedback.author_sub, undefined, 'the subject is not part of the public view');
   assert.equal(answer.comments[0].author, 'kosmos-admin');
   assert.equal(answer.comments[0].admin, true);
@@ -497,6 +498,7 @@ test('setting a status updates the report and refuses a bad value', async () => 
   assert.equal(answer.changed, true);
   assert.equal(answer.feedback.status, 'approved');
   assert.equal(answer.feedback.author, 'user1');
+  assert.equal(answer.authorLogin, 'user1@kosmos.local');
   assert.deepEqual(await setStatus(pool, 'not-a-uuid', 'done'), { error: 'notFound' });
 });
 

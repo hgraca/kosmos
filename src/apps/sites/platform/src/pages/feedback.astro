@@ -1,0 +1,676 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Card } from '@design-system/components/atoms/Card';
+import { Button } from '@design-system/components/atoms/Button';
+import { TextField } from '@design-system/components/atoms/TextField';
+import { TextArea } from '@design-system/components/atoms/TextArea';
+import { Select } from '@design-system/components/atoms/Select';
+import { FileField } from '@design-system/components/atoms/FileField';
+import { Badge } from '@design-system/components/atoms/Badge';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Dialog } from '@design-system/components/molecules/Dialog';
+
+const types = [
+  { value: 'suggestion', label: 'Suggestion' },
+  { value: 'bug', label: 'Bug report' },
+];
+const severities = [
+  { value: 'blocker', label: 'Blocking — I cannot use the platform' },
+  { value: 'major', label: 'Major — a feature is broken, I have a workaround' },
+  { value: 'minor', label: 'Minor — cosmetic or small annoyance' },
+];
+const statuses = [
+  { value: 'new', label: 'New' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'done', label: 'Done' },
+];
+---
+
+<BaseLayoutWithHeader
+  title="Feedback — Kosmos"
+  description="Send a suggestion or a bug report and follow the thread."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-3xl" data-feedback-page>
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Feedback</h1>
+      <p class="mt-2 max-w-prose text-foreground-muted">
+        Suggest an improvement or report a bug. Signed-in members read every report and its thread.
+      </p>
+
+      <Notice class="mt-6" tone="info" data-feedback-forbidden hidden></Notice>
+
+      <div data-feedback-content hidden>
+        <Card as="section" class="mt-8 p-5">
+          <h2 class="text-lg font-semibold tracking-[-0.01em]">Send feedback</h2>
+          <form
+            data-feedback-form
+            method="post"
+            action="/feedback"
+            enctype="multipart/form-data"
+            class="mt-4 grid gap-3"
+          >
+            <Select id="feedback-type" name="type" label="Type" options={types} value="suggestion" />
+            <TextField
+              id="feedback-title"
+              name="title"
+              label="Title"
+              required
+              maxlength={120}
+            />
+            <TextArea
+              id="feedback-description"
+              name="description"
+              label="Description"
+              rows={5}
+              required
+              maxlength={4000}
+            />
+            <div data-bug-fields hidden class="grid gap-3">
+              <Select
+                id="feedback-severity"
+                name="severity"
+                label="Severity"
+                options={severities}
+                value="major"
+              />
+              <FileField
+                id="feedback-screenshots"
+                name="screenshot"
+                label="Screenshots"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                hint="Up to three PNG, JPEG or WebP images, at most 5 MB each."
+              />
+            </div>
+            <Notice tone="danger" data-feedback-error hidden></Notice>
+            <Notice tone="info" data-feedback-note hidden></Notice>
+            <div><Button type="submit" variant="small">Send feedback</Button></div>
+          </form>
+        </Card>
+
+        <Card as="section" class="mt-6 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-lg font-semibold tracking-[-0.01em]">Reports</h2>
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by type">
+              <Button type="button" variant="small" data-filter="all" aria-pressed="true">All</Button>
+              <Button type="button" variant="small" data-filter="suggestion" aria-pressed="false">
+                Suggestions
+              </Button>
+              <Button type="button" variant="small" data-filter="bug" aria-pressed="false">Bugs</Button>
+            </div>
+          </div>
+          <Notice class="mt-3" tone="danger" data-list-error hidden></Notice>
+          <p data-list-empty class="mt-4 text-sm text-foreground-muted" hidden>No reports yet.</p>
+          <ul data-feedback-list class="mt-4 space-y-2"></ul>
+          <template data-feedback-row>
+            <Card as="li" variant="quiet" class="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span data-row-badges class="flex flex-wrap items-center gap-1.5"></span>
+              <Button type="button" variant="quiet" data-row-open>
+                <span data-row-title>—</span>
+              </Button>
+              <span data-row-author class="ml-auto text-xs text-foreground-muted"></span>
+            </Card>
+          </template>
+          <div data-pager hidden class="mt-4 flex items-center justify-between gap-2">
+            <Button type="button" variant="small" data-prev>Previous</Button>
+            <p data-page-label class="text-xs text-foreground-muted"></p>
+            <Button type="button" variant="small" data-next>Next</Button>
+          </div>
+        </Card>
+      </div>
+
+      <template data-badge="type-suggestion"><Badge tone="primary">Suggestion</Badge></template>
+      <template data-badge="type-bug"><Badge tone="warning">Bug</Badge></template>
+      <template data-badge="status-new"><Badge tone="primary">New</Badge></template>
+      <template data-badge="status-approved"><Badge tone="success">Approved</Badge></template>
+      <template data-badge="status-rejected"><Badge tone="danger">Rejected</Badge></template>
+      <template data-badge="status-done"><Badge tone="neutral">Done</Badge></template>
+      <template data-badge="severity-blocker"><Badge tone="danger">Blocker</Badge></template>
+      <template data-badge="severity-major"><Badge tone="warning">Major</Badge></template>
+      <template data-badge="severity-minor"><Badge tone="neutral">Minor</Badge></template>
+      <template data-badge="admin"><Badge tone="primary">Admin</Badge></template>
+
+      <Dialog id="feedback-dialog" title="Feedback report" data-feedback-dialog>
+        <div data-dialog-body>
+          <div data-dialog-badges class="flex flex-wrap items-center gap-1.5"></div>
+          <h3
+            data-dialog-title
+            class="mt-2 text-lg font-semibold tracking-[-0.01em] text-foreground"
+          >
+            —
+          </h3>
+          <p data-dialog-meta class="mt-1 text-xs text-foreground-muted"></p>
+          <p
+            data-dialog-description
+            class="mt-3 whitespace-pre-wrap text-sm text-foreground"
+          ></p>
+          <div data-dialog-attachments hidden class="mt-4">
+            <p class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">
+              Screenshots
+            </p>
+            <ul data-dialog-attachment-list class="mt-2 flex flex-wrap gap-3"></ul>
+          </div>
+          <Notice class="mt-3" tone="danger" data-dialog-error hidden></Notice>
+          <Notice class="mt-3" tone="info" data-dialog-note hidden></Notice>
+          <div class="mt-5 border-t border-border pt-4">
+            <h4 class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">
+              Thread
+            </h4>
+            <ol data-dialog-thread class="mt-2 space-y-3"></ol>
+            <p data-thread-empty class="mt-2 text-sm text-foreground-muted" hidden>
+              No comments yet.
+            </p>
+          </div>
+          <template data-comment-item>
+            <li class="rounded-md bg-surface p-3">
+              <p class="flex flex-wrap items-center gap-2 text-xs text-foreground-muted">
+                <span data-comment-author class="font-medium text-foreground"></span>
+                <span data-comment-admin class="inline-flex"></span>
+                <span data-comment-date></span>
+              </p>
+              <p data-comment-body class="mt-1 whitespace-pre-wrap text-sm text-foreground"></p>
+            </li>
+          </template>
+          <form data-comment-form method="post" class="mt-4 grid gap-2" hidden>
+            <TextArea
+              id="feedback-comment"
+              name="body"
+              label="Add a comment"
+              rows={3}
+              maxlength={2000}
+              required
+            />
+            <div><Button type="submit" variant="small">Post comment</Button></div>
+          </form>
+          <Notice class="mt-3" tone="info" data-comment-hint hidden>
+            Only the author and Kosmos administrators can post in this thread.
+          </Notice>
+          <form data-status-form method="post" class="mt-4 border-t border-border pt-4" data-admin-area hidden>
+            <Select id="feedback-status" name="status" label="Status" options={statuses} value="new" />
+            <div class="mt-2"><Button type="submit" variant="small">Save status</Button></div>
+          </form>
+        </div>
+      </Dialog>
+    </div>
+  </Container>
+
+  <script>
+    import { watchSession } from '../lib/portal-session.mjs';
+
+    const page = document.querySelector('[data-feedback-page]');
+    const q = (selector: string) => (page ? page.querySelector(selector) : null);
+    const qa = (selector: string) => (page ? Array.from(page.querySelectorAll(selector)) : []);
+
+    const say = (node: HTMLElement | null, message: string | null) => {
+      if (!node) return;
+      node.textContent = message || '';
+      node.hidden = !message;
+    };
+
+    const forbidden = q('[data-feedback-forbidden]') as HTMLElement | null;
+    const content = q('[data-feedback-content]') as HTMLElement | null;
+    const form = q('[data-feedback-form]') as HTMLFormElement | null;
+    const typeSelect = q('#feedback-type') as HTMLSelectElement | null;
+    const bugFields = q('[data-bug-fields]') as HTMLElement | null;
+    const severitySelect = q('#feedback-severity') as HTMLSelectElement | null;
+    const screenshotsInput = q('#feedback-screenshots') as HTMLInputElement | null;
+    const formError = q('[data-feedback-error]') as HTMLElement | null;
+    const formNote = q('[data-feedback-note]') as HTMLElement | null;
+    const list = q('[data-feedback-list]') as HTMLElement | null;
+    const listError = q('[data-list-error]') as HTMLElement | null;
+    const listEmpty = q('[data-list-empty]') as HTMLElement | null;
+    const pager = q('[data-pager]') as HTMLElement | null;
+    const pageLabel = q('[data-page-label]') as HTMLElement | null;
+    const prevButton = q('[data-prev]') as HTMLButtonElement | null;
+    const nextButton = q('[data-next]') as HTMLButtonElement | null;
+    const rowTemplate = q('[data-feedback-row]') as HTMLTemplateElement | null;
+
+    const dialog = q('[data-feedback-dialog]') as HTMLDialogElement | null;
+    const dialogBadges = q('[data-dialog-badges]') as HTMLElement | null;
+    const dialogTitle = q('[data-dialog-title]') as HTMLElement | null;
+    const dialogMeta = q('[data-dialog-meta]') as HTMLElement | null;
+    const dialogDescription = q('[data-dialog-description]') as HTMLElement | null;
+    const dialogAttachments = q('[data-dialog-attachments]') as HTMLElement | null;
+    const dialogAttachmentList = q('[data-dialog-attachment-list]') as HTMLElement | null;
+    const dialogError = q('[data-dialog-error]') as HTMLElement | null;
+    const dialogNote = q('[data-dialog-note]') as HTMLElement | null;
+    const dialogThread = q('[data-dialog-thread]') as HTMLElement | null;
+    const threadEmpty = q('[data-thread-empty]') as HTMLElement | null;
+    const commentTemplate = q('[data-comment-item]') as HTMLTemplateElement | null;
+    const commentForm = q('[data-comment-form]') as HTMLFormElement | null;
+    const commentHint = q('[data-comment-hint]') as HTMLElement | null;
+    const statusForm = q('[data-status-form]') as HTMLFormElement | null;
+    const statusSelect = q('#feedback-status') as HTMLSelectElement | null;
+
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    let filters: 'all' | 'suggestion' | 'bug' = 'all';
+    let currentPage = 1;
+    let currentReportId = '';
+    let ask = 0;
+    let detailAsk = 0;
+    let clearance = 0;
+    let currentLogin = '';
+    let isAdmin = false;
+    let mine = false;
+    let openedLink = '';
+
+    const formatDate = (value: string | null) => {
+      if (!value) return '—';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+    };
+
+    const addBadge = (host: HTMLElement | null, name: string) => {
+      if (!host || !page) return;
+      const template = page.querySelector(`template[data-badge="${name}"]`) as HTMLTemplateElement | null;
+      const node = template && template.content.firstElementChild;
+      if (node) host.append(node.cloneNode(true));
+    };
+
+    const setLink = (id: string) => {
+      const url = new URL(window.location.href);
+      if (id) url.searchParams.set('feedback', id);
+      else url.searchParams.delete('feedback');
+      window.history.replaceState(null, '', url);
+    };
+
+    const linkedReport = () => {
+      const id = new URLSearchParams(window.location.search).get('feedback') || '';
+      return UUID.test(id) ? id : '';
+    };
+
+    const clearDialog = () => {
+      dialogBadges?.replaceChildren();
+      if (dialogTitle) dialogTitle.textContent = '—';
+      if (dialogMeta) dialogMeta.textContent = '';
+      if (dialogDescription) dialogDescription.textContent = '';
+      dialogAttachmentList?.replaceChildren();
+      if (dialogAttachments) dialogAttachments.hidden = true;
+      dialogThread?.replaceChildren();
+      if (threadEmpty) threadEmpty.hidden = true;
+      if (commentForm) {
+        commentForm.reset();
+        commentForm.hidden = true;
+      }
+      if (commentHint) commentHint.hidden = true;
+      if (statusForm) statusForm.hidden = true;
+      say(dialogError, null);
+      say(dialogNote, null);
+    };
+
+    const clearFeedback = () => {
+      ask += 1;
+      detailAsk += 1;
+      clearance += 1;
+      openedLink = '';
+      currentReportId = '';
+      currentPage = 1;
+      mine = false;
+      list?.replaceChildren();
+      if (listEmpty) listEmpty.hidden = true;
+      if (pager) pager.hidden = true;
+      if (pageLabel) pageLabel.textContent = '';
+      if (prevButton) prevButton.disabled = true;
+      if (nextButton) nextButton.disabled = true;
+      say(formError, null);
+      say(formNote, null);
+      say(listError, null);
+      form?.reset();
+      if (bugFields) bugFields.hidden = true;
+      if (severitySelect) severitySelect.required = false;
+      if (screenshotsInput) screenshotsInput.disabled = false;
+      clearDialog();
+      if (dialog && dialog.open) dialog.close();
+    };
+
+    const showForbidden = (message: string) => {
+      clearFeedback();
+      currentLogin = '';
+      if (content) content.hidden = true;
+      say(forbidden, message);
+    };
+
+    const renderFeedback = (body: {
+      feedback?: Array<{
+        id: string;
+        type: string;
+        author: string;
+        title: string;
+        status: string;
+        severity: string | null;
+        created_at: string;
+      }>;
+      total?: number;
+      page?: number;
+      pages?: number;
+    }) => {
+      const rows = Array.isArray(body.feedback) ? body.feedback : [];
+      if (list) list.replaceChildren();
+      for (const row of rows) {
+        if (!rowTemplate) break;
+        const fragment = rowTemplate.content.cloneNode(true) as DocumentFragment;
+        const open = fragment.querySelector('[data-row-open]') as HTMLButtonElement | null;
+        const title = fragment.querySelector('[data-row-title]');
+        const badges = fragment.querySelector('[data-row-badges]') as HTMLElement | null;
+        const author = fragment.querySelector('[data-row-author]');
+        if (title) title.textContent = row.title;
+        if (author) author.textContent = `by ${row.author}`;
+        addBadge(badges, `type-${row.type}`);
+        addBadge(badges, `status-${row.status}`);
+        if (row.type === 'bug' && row.severity) addBadge(badges, `severity-${row.severity}`);
+        open?.addEventListener('click', () => void openReport(row.id));
+        list?.append(fragment);
+      }
+      if (listEmpty) listEmpty.hidden = rows.length > 0;
+      const total = Number(body.total || 0);
+      const pageNumber = Number(body.page || 1);
+      const pages = Math.max(1, Number(body.pages || 1));
+      currentPage = pageNumber;
+      if (pager) pager.hidden = false;
+      if (pageLabel) {
+        pageLabel.textContent = `Page ${pageNumber} of ${pages} · ${total} report${total === 1 ? '' : 's'}`;
+      }
+      if (prevButton) prevButton.disabled = pageNumber <= 1;
+      if (nextButton) nextButton.disabled = pageNumber >= pages;
+    };
+
+    const loadFeedback = async (pageNumber: number) => {
+      const asked = ++ask;
+      say(listError, null);
+      const params = new URLSearchParams();
+      if (filters !== 'all') params.set('type', filters);
+      params.set('page', String(pageNumber));
+      try {
+        const response = await fetch(`/feedback/reports?${params}`, {
+          headers: { accept: 'application/json' },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (asked !== ask) return;
+        if (!response.ok) {
+          say(listError, body.error || 'The reports could not be read.');
+          return;
+        }
+        renderFeedback(body);
+      } catch {
+        if (asked !== ask) return;
+        say(listError, 'The reports could not be read.');
+      }
+    };
+
+    const renderReport = (body: {
+      feedback?: {
+        id: string;
+        type: string;
+        author: string;
+        title: string;
+        description: string;
+        status: string;
+        severity: string | null;
+        created_at: string;
+      };
+      comments?: Array<{ id: string; author: string; admin: boolean; body: string; created_at: string }>;
+      attachments?: Array<{ id: string; filename: string; contentType: string; size: number }>;
+      mine?: boolean;
+      admin?: boolean;
+    }) => {
+      const report = body.feedback;
+      if (!report) return;
+      mine = Boolean(body.mine);
+      const admin = Boolean(body.admin) || isAdmin;
+      if (dialogTitle) dialogTitle.textContent = report.title;
+      if (dialogMeta) {
+        dialogMeta.textContent = `by ${report.author} · ${formatDate(report.created_at)}`;
+      }
+      dialogBadges?.replaceChildren();
+      addBadge(dialogBadges, `type-${report.type}`);
+      addBadge(dialogBadges, `status-${report.status}`);
+      if (report.type === 'bug' && report.severity) addBadge(dialogBadges, `severity-${report.severity}`);
+      if (dialogDescription) dialogDescription.textContent = report.description;
+
+      const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+      dialogAttachmentList?.replaceChildren();
+      for (const attachment of attachments) {
+        const href = `/feedback/reports/${encodeURIComponent(report.id)}/attachments/${encodeURIComponent(attachment.id)}`;
+        const item = document.createElement('li');
+        item.dataset.attachment = attachment.id;
+        const link = document.createElement('a');
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        const image = document.createElement('img');
+        image.src = href;
+        image.alt = attachment.filename;
+        image.className = 'h-24 w-auto rounded-md ring-1 ring-border';
+        link.append(image);
+        const name = document.createElement('p');
+        name.className = 'mt-1 max-w-[12rem] truncate text-xs text-foreground-muted';
+        name.textContent = attachment.filename;
+        item.append(link, name);
+        dialogAttachmentList?.append(item);
+      }
+      if (dialogAttachments) dialogAttachments.hidden = attachments.length === 0;
+
+      const comments = Array.isArray(body.comments) ? body.comments : [];
+      dialogThread?.replaceChildren();
+      for (const comment of comments) {
+        if (!commentTemplate) break;
+        const fragment = commentTemplate.content.cloneNode(true) as DocumentFragment;
+        const author = fragment.querySelector('[data-comment-author]');
+        const adminBadge = fragment.querySelector('[data-comment-admin]') as HTMLElement | null;
+        const date = fragment.querySelector('[data-comment-date]');
+        const text = fragment.querySelector('[data-comment-body]');
+        if (author) author.textContent = comment.author;
+        if (adminBadge && comment.admin) addBadge(adminBadge, 'admin');
+        if (date) date.textContent = formatDate(comment.created_at);
+        if (text) text.textContent = comment.body;
+        dialogThread?.append(fragment);
+      }
+      if (threadEmpty) threadEmpty.hidden = comments.length > 0;
+
+      const canComment = mine || admin;
+      if (commentForm) commentForm.hidden = !canComment;
+      if (commentHint) commentHint.hidden = canComment;
+      if (statusForm) statusForm.hidden = !admin;
+      if (statusSelect) statusSelect.value = report.status;
+    };
+
+    const loadReport = async (id: string, reset: boolean) => {
+      const asked = ++detailAsk;
+      if (reset) {
+        say(dialogError, null);
+        say(dialogNote, null);
+      }
+      try {
+        const response = await fetch(`/feedback/reports/${encodeURIComponent(id)}`, {
+          headers: { accept: 'application/json' },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (asked !== detailAsk) return;
+        if (!response.ok) {
+          say(dialogError, body.error || 'The report could not be read.');
+          return;
+        }
+        renderReport(body);
+      } catch {
+        if (asked !== detailAsk) return;
+        say(dialogError, 'The report could not be read.');
+      }
+    };
+
+    const openReport = async (id: string) => {
+      if (!UUID.test(id)) return;
+      currentReportId = id;
+      clearDialog();
+      setLink(id);
+      if (dialog && !dialog.open) dialog.showModal();
+      await loadReport(id, true);
+    };
+
+    dialog?.addEventListener('close', () => {
+      if (!currentReportId) {
+        setLink('');
+        clearDialog();
+        return;
+      }
+      currentReportId = '';
+      detailAsk += 1;
+      setLink('');
+      clearDialog();
+    });
+
+    typeSelect?.addEventListener('change', () => {
+      const bug = typeSelect.value === 'bug';
+      if (bugFields) bugFields.hidden = !bug;
+      if (severitySelect) severitySelect.required = bug;
+      if (screenshotsInput) screenshotsInput.disabled = !bug;
+    });
+
+    form?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const generation = clearance;
+      say(formError, null);
+      say(formNote, null);
+      const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      if (submit) submit.disabled = true;
+      try {
+        const data = new FormData(form);
+        if (data.get('type') !== 'bug') {
+          data.delete('severity');
+          data.delete('screenshot');
+        }
+        const response = await fetch('/feedback/reports', {
+          method: 'POST',
+          headers: { accept: 'application/json' },
+          body: data,
+        });
+        const body = await response.json().catch(() => ({}));
+        if (generation !== clearance) return;
+        if (!response.ok) {
+          say(formError, body.error || 'The feedback could not be sent.');
+          return;
+        }
+        form.reset();
+        if (bugFields) bugFields.hidden = true;
+        if (severitySelect) severitySelect.required = false;
+        if (screenshotsInput) screenshotsInput.disabled = false;
+        say(formNote, 'Thanks — your feedback was sent.');
+        void loadFeedback(1);
+      } catch {
+        if (generation !== clearance) return;
+        say(formError, 'The feedback could not be sent.');
+      } finally {
+        if (submit) submit.disabled = false;
+      }
+    });
+
+    for (const button of qa('[data-filter]')) {
+      button.addEventListener('click', () => {
+        const chosen = String((button as HTMLElement).dataset.filter || 'all');
+        filters = chosen === 'suggestion' || chosen === 'bug' ? chosen : 'all';
+        for (const other of qa('[data-filter]')) {
+          other.setAttribute('aria-pressed', String(other === button));
+        }
+        void loadFeedback(1);
+      });
+    }
+
+    prevButton?.addEventListener('click', () => {
+      if (currentPage > 1) void loadFeedback(currentPage - 1);
+    });
+
+    nextButton?.addEventListener('click', () => {
+      void loadFeedback(currentPage + 1);
+    });
+
+    commentForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!currentReportId) return;
+      const generation = clearance;
+      const id = currentReportId;
+      say(dialogError, null);
+      say(dialogNote, null);
+      const body = String(new FormData(commentForm).get('body') || '');
+      try {
+        const response = await fetch(`/feedback/reports/${encodeURIComponent(id)}/comments`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            accept: 'application/json',
+          },
+          body: new URLSearchParams({ body }),
+        });
+        const answer = await response.json().catch(() => ({}));
+        if (generation !== clearance) return;
+        if (!response.ok) {
+          say(dialogError, answer.error || 'The comment could not be posted.');
+          return;
+        }
+        commentForm.reset();
+        await loadReport(id, false);
+        say(dialogNote, 'Comment posted.');
+      } catch {
+        if (generation !== clearance) return;
+        say(dialogError, 'The comment could not be posted.');
+      }
+    });
+
+    statusForm?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!currentReportId) return;
+      const generation = clearance;
+      const id = currentReportId;
+      say(dialogError, null);
+      say(dialogNote, null);
+      const status = statusSelect ? statusSelect.value : '';
+      try {
+        const response = await fetch(`/feedback/reports/${encodeURIComponent(id)}/status`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            accept: 'application/json',
+          },
+          body: new URLSearchParams({ status }),
+        });
+        const answer = await response.json().catch(() => ({}));
+        if (generation !== clearance) return;
+        if (!response.ok) {
+          say(dialogError, answer.error || 'The status could not be saved.');
+          return;
+        }
+        await loadReport(id, false);
+        say(dialogNote, 'Status saved.');
+        void loadFeedback(currentPage);
+      } catch {
+        if (generation !== clearance) return;
+        say(dialogError, 'The status could not be saved.');
+      }
+    });
+
+    const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
+      if (!session) {
+        showForbidden('Sign in to send feedback and read the board.');
+        return;
+      }
+      const login = String(session.user || '');
+      if (login !== currentLogin) {
+        clearFeedback();
+        currentLogin = login;
+      }
+      isAdmin = Boolean(session.admin);
+      say(forbidden, null);
+      if (content) content.hidden = false;
+      void loadFeedback(currentPage);
+      const linked = linkedReport();
+      if (linked && openedLink !== linked) {
+        openedLink = linked;
+        void openReport(linked);
+      }
+    };
+
+    watchSession(show, () => showForbidden('The session could not be read. Reload the page.'));
+  </script>
+</BaseLayoutWithHeader>
