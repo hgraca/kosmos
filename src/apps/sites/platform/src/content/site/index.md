@@ -178,7 +178,7 @@ commitments:
     - text: GDPR by design, not as an afterthought.
     - text: Every service is open source, and open to audit.
     - text: No vendor lock-in — export anything, any time.
-    - text: No tracking, no profiling, no adverts.
+    - text: No third-party tracking, no profiling, no adverts.
     - text: Transparent about what we run, and why.
 faq:
   heading: Frequently asked questions
