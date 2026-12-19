@@ -15,6 +15,7 @@ const {
   START_LIMIT,
   VOUCHER_LIMIT,
   PROFILE_LIMIT,
+  FEEDBACK_LIMIT,
 } = require('./ratelimit');
 const { held: heldSignups, slug: slugifyAddress } = require('./signup');
 const { validateTesterEmail, ensureSchema, recordTesterSignup } = require('./tester');
@@ -33,6 +34,30 @@ const {
   saveProfile: writeComplianceProfile,
   ensureSchema: ensureComplianceSchema,
 } = require('./compliance');
+const {
+  IMAGE_EXTENSIONS: FEEDBACK_IMAGE_EXTENSIONS,
+  MAX_TITLE: FEEDBACK_MAX_TITLE,
+  MAX_DESCRIPTION: FEEDBACK_MAX_DESCRIPTION,
+  MAX_COMMENT: FEEDBACK_MAX_COMMENT,
+  MAX_SCREENSHOTS: FEEDBACK_MAX_SCREENSHOTS,
+  MAX_SCREENSHOT_BYTES: FEEDBACK_MAX_SCREENSHOT_BYTES,
+  MULTIPART_BODY_LIMIT: FEEDBACK_BODY_LIMIT,
+  validateFeedback,
+  validateComment,
+  validateStatus,
+  imageType,
+  cleanFilename,
+  localPart: feedbackLocalPart,
+  ensureSchema: ensureFeedbackSchema,
+  createFeedback,
+  listFeedback,
+  readFeedback,
+  addComment: addFeedbackComment,
+  setStatus: setFeedbackStatus,
+  readAttachment,
+} = require('./feedback');
+const { feedbackAdminEmail, feedbackAuthorEmail } = require('./feedback-mail');
+const { uuidv7 } = require('./uuidv7');
 const { createMailer } = require('./mail');
 const { slugFor } = require('./hosts');
 const {
@@ -202,6 +227,32 @@ const VOUCHER_FILTER_ERRORS = {
   page: 'the page must be a whole number from 1',
   pageSize: 'the page size must be a whole number from 1 to 100',
 };
+const FEEDBACK_ADMIN_ADDRESS = PLATFORM_ADMIN_LOGIN || 'kosmos-admin@kosmos.local';
+const FEEDBACK_FIELD_ERRORS = {
+  type: 'the type must be suggestion or bug',
+  title: `the title must be text of at most ${FEEDBACK_MAX_TITLE} characters`,
+  description: `the description must be text of at most ${FEEDBACK_MAX_DESCRIPTION} characters`,
+  severity: 'a bug report needs a severity of blocker, major or minor',
+  body: `the comment must be text of at most ${FEEDBACK_MAX_COMMENT} characters`,
+  status: 'the status must be new, approved, rejected or done',
+  page: 'the page must be a whole number from 1',
+  screenshots: 'the screenshots could not be accepted',
+};
+const FEEDBACK_UPLOAD_ERRORS = {
+  count: `a bug report carries at most ${FEEDBACK_MAX_SCREENSHOTS} screenshots`,
+  size: `each screenshot is at most ${FEEDBACK_MAX_SCREENSHOT_BYTES / (1024 * 1024)} MB`,
+  type: 'a screenshot must be a PNG, JPEG or WebP image',
+  suggestion: 'only a bug report may carry screenshots',
+};
+const FEEDBACK_UUID =
+  '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const FEEDBACK_DETAIL_PATH = new RegExp(`^/feedback/reports/(${FEEDBACK_UUID})$`, 'i');
+const FEEDBACK_COMMENTS_PATH = new RegExp(`^/feedback/reports/(${FEEDBACK_UUID})/comments$`, 'i');
+const FEEDBACK_STATUS_PATH = new RegExp(`^/feedback/reports/(${FEEDBACK_UUID})/status$`, 'i');
+const FEEDBACK_ATTACHMENT_PATH = new RegExp(
+  `^/feedback/reports/(${FEEDBACK_UUID})/attachments/(${FEEDBACK_UUID})$`,
+  'i',
+);
 
 const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // A branch instance has no seeder reading its volume: a queued signup there
@@ -236,6 +287,7 @@ let corePool = null;
 let coreSchema = null;
 let voucherSchema = null;
 let complianceSchema = null;
+let feedbackSchema = null;
 
 function coreDatabase() {
   if (!CORE_DB_ON) return null;
@@ -295,11 +347,47 @@ function ensureComplianceSchemaReady() {
   return complianceSchema;
 }
 
+function ensureFeedbackSchemaReady() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!feedbackSchema) {
+    feedbackSchema = ensureFeedbackSchema(pool).catch((error) => {
+      feedbackSchema = null;
+      throw error;
+    });
+  }
+  return feedbackSchema;
+}
+
 const sendMail = createMailer({
   host: MAIL_HOST,
   port: MAIL_PORT,
   from: MAIL_FROM,
 });
+
+// Feedback mail is best-effort: the row is already saved, and a mail that cannot
+// leave must not undo or refuse the member's action.
+async function sendFeedbackAdminMail(feedback, { comment = null, attachments = [] } = {}) {
+  if (!MAIL_HOST || !FEEDBACK_ADMIN_ADDRESS) return;
+  const siteUrl = `https://${PLATFORM_SCOPE}`;
+  try {
+    const mail = feedbackAdminEmail({ feedback, comment, attachments, siteUrl });
+    await sendMail(FEEDBACK_ADMIN_ADDRESS, mail);
+  } catch (error) {
+    console.warn(`[feedback] the admin mail could not be sent: ${error.message}`);
+  }
+}
+
+async function sendFeedbackAuthorMail(feedback, authorLogin, options = {}) {
+  if (!MAIL_HOST || !authorLogin) return;
+  const siteUrl = `https://${PLATFORM_SCOPE}`;
+  try {
+    const mail = feedbackAuthorEmail({ ...options, feedback, siteUrl });
+    await sendMail(authorLogin, mail);
+  } catch (error) {
+    console.warn(`[feedback] the author mail could not be sent: ${error.message}`);
+  }
+}
 
 // user -> { token, obtained }. In memory on purpose: a restart costs one silent
 // re-authorisation, since the grant already exists.
@@ -466,6 +554,16 @@ function sessionAnswer(session, env, exportOn = false) {
 }
 
 // Who may schedule account removal, and why not when they may not.
+// While a removal request waits for the seeder, a write could still land after
+// it has snapshotted what to erase; every write surface refuses until then.
+function removalPending(session) {
+  if (!DELETION_DIR || !session || !session.login) return false;
+  const slug = slugFor(session.login);
+  if (!slug) return false;
+  const removal = deletionStatus(DELETION_DIR, slug);
+  return Boolean(removal && removal.status === 'pending');
+}
+
 function deletionPolicy(session, dir) {
   if (PREVIEW) {
     return {
@@ -545,6 +643,19 @@ async function readForm(req, limit = 4096) {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
+// A multipart form is parsed by the platform's own FormData reader; readBody
+// already bounded the bytes, so the parse sees nothing past the cap.
+async function readMultipart(req, body) {
+  const type = String(req.headers['content-type'] || '');
+  if (!/^multipart\/form-data/i.test(type)) throw new Error('not a multipart form');
+  const request = new Request('http://localhost/feedback', {
+    method: 'POST',
+    headers: { 'content-type': type },
+    body,
+  });
+  return request.formData();
+}
+
 // The size caps are one decision with `sites.yaml`'s memory limit: each request
 // may hold a body and a reply at once, and the counters bound how many requests
 // may do that together.
@@ -553,6 +664,11 @@ const ADMIN_API_MAX_RESPONSE = Number(process.env.ADMIN_API_MAX_RESPONSE || 8 * 
 const ADMIN_API_MAX_INFLIGHT = Number(process.env.ADMIN_API_MAX_INFLIGHT || 4);
 const BACKCHANNEL_MAX_BODY = 64 * 1024;
 const BACKCHANNEL_MAX_INFLIGHT = Number(process.env.BACKCHANNEL_MAX_INFLIGHT || 8);
+// A feedback upload is the largest body this server buffers: up to ~15 MiB of
+// multipart, held again while parsed and copied per file — ~45 MiB per request
+// at worst. Two at once stay far inside the pod's 1 GiB limit, and the counter
+// keeps a flood from holding more together.
+const FEEDBACK_MAX_INFLIGHT = Number(process.env.FEEDBACK_MAX_INFLIGHT || 2);
 
 // The six endpoints Decap's Gitea backend actually calls, and nothing else: the
 // batch `POST /contents` carries create, update and delete together, so no other
@@ -598,6 +714,7 @@ function isAdminApiRoute(method, rest) {
 // The caps bound one body; these bound how many bodies-and-replies may be
 // resident together, which is what turns "64 KiB each" into a ceiling.
 let adminBodiesInFlight = 0;
+let feedbackBodiesInFlight = 0;
 let backchannelBodiesInFlight = 0;
 
 // A body above the cap is refused before it is buffered. The declared length is
@@ -1112,6 +1229,160 @@ const SECURITY_HEADERS = {
   // /sso/signout). A wildcard would let any tenant page frame the portal.
   'content-security-policy': `frame-ancestors 'self' ${ISSUER_ORIGIN}`,
 };
+
+// Buffers and validates one report's multipart body, uploads its screenshots and
+// saves the rows. The caller holds the in-flight counter around this whole call,
+// so the parsed screenshot buffers stay inside the memory bound while they live.
+async function createFeedbackReport(req, res, session) {
+  let form;
+  try {
+    const requestBody = await readBody(req, FEEDBACK_BODY_LIMIT);
+    if (!requestBody.ok) {
+      refuseBody(res, req, requestBody.status);
+      return;
+    }
+    form = await readMultipart(req, requestBody.body);
+  } catch {
+    sendJSON(res, 400, { error: 'the feedback form was not read' });
+    return;
+  }
+  // An unselected file input arrives as an empty File placeholder; it is no upload.
+  const uploads = form
+    .getAll('screenshot')
+    .filter((value) => value && typeof value === 'object' && (value.size > 0 || Boolean(value.name)));
+  if (uploads.length > FEEDBACK_MAX_SCREENSHOTS) {
+    sendJSON(res, 400, { field: 'screenshots', error: FEEDBACK_UPLOAD_ERRORS.count });
+    return;
+  }
+  const checked = validateFeedback({
+    type: form.get('type'),
+    title: form.get('title'),
+    description: form.get('description'),
+    severity: form.get('severity'),
+  });
+  if (checked.error) {
+    sendJSON(res, 400, {
+      field: checked.error,
+      error: FEEDBACK_FIELD_ERRORS[checked.error] || 'the report is not valid',
+    });
+    return;
+  }
+  if (uploads.length && checked.values.type !== 'bug') {
+    sendJSON(res, 400, { field: 'screenshots', error: FEEDBACK_UPLOAD_ERRORS.suggestion });
+    return;
+  }
+  const files = [];
+  for (const upload of uploads) {
+    const bytes = Buffer.from(await upload.arrayBuffer());
+    if (!bytes.length) {
+      sendJSON(res, 400, { field: 'screenshots', error: FEEDBACK_UPLOAD_ERRORS.type });
+      return;
+    }
+    if (bytes.length > FEEDBACK_MAX_SCREENSHOT_BYTES) {
+      sendJSON(res, 400, { field: 'screenshots', error: FEEDBACK_UPLOAD_ERRORS.size });
+      return;
+    }
+    const contentType = imageType(bytes);
+    if (!contentType) {
+      sendJSON(res, 400, { field: 'screenshots', error: FEEDBACK_UPLOAD_ERRORS.type });
+      return;
+    }
+    const extension = FEEDBACK_IMAGE_EXTENSIONS[contentType];
+    files.push({
+      bytes,
+      contentType,
+      filename: cleanFilename(upload.name, extension),
+      extension,
+    });
+  }
+  // The parsed blobs are no longer needed once their bytes are copied out.
+  form.delete('screenshot');
+  if (files.length && (!STORAGE_URL || !STORAGE_TOKEN)) {
+    sendJSON(res, 503, { error: 'the attachment store is not configured' });
+    return;
+  }
+  const pool = coreDatabase();
+  if (!pool) {
+    sendJSON(res, 503, { error: 'the feedback store is not configured' });
+    return;
+  }
+  const attachments = files.map((file) => {
+    const id = uuidv7();
+    return { ...file, id, objectKey: `${id}.${file.extension}`, uploaded: false };
+  });
+  const removeUploaded = async () => {
+    for (const attachment of attachments) {
+      if (!attachment.uploaded) continue;
+      await fetch(`${STORAGE_URL}/feedback/objects/${encodeURIComponent(attachment.objectKey)}`, {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${STORAGE_TOKEN}` },
+      }).catch((error) => {
+        console.warn(
+          `[feedback] the unsaved screenshot ${attachment.objectKey} could not be removed: ${error.message}`,
+        );
+      });
+    }
+  };
+  let saved = false;
+  try {
+    for (const attachment of attachments) {
+      const stored = await fetch(
+        `${STORAGE_URL}/feedback/objects/${encodeURIComponent(attachment.objectKey)}`,
+        {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${STORAGE_TOKEN}`,
+            'content-type': attachment.contentType,
+          },
+          body: attachment.bytes,
+        },
+      ).catch(() => null);
+      if (!stored || !stored.ok) {
+        console.warn(
+          `[feedback] the screenshot could not be stored: ${stored ? stored.status : 'unreachable'}`,
+        );
+        await removeUploaded();
+        sendJSON(res, 502, { error: 'the screenshot could not be stored' });
+        return;
+      }
+      attachment.uploaded = true;
+    }
+    await ensureFeedbackSchemaReady();
+    // A removal may have been scheduled while the screenshots were uploading.
+    if (removalPending(session)) {
+      await removeUploaded();
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
+    }
+    const answer = await createFeedback(pool, {
+      ...checked.values,
+      authorSub: session.sub,
+      authorLogin: session.login,
+      attachments: attachments.map((attachment) => ({
+        id: attachment.id,
+        objectKey: attachment.objectKey,
+        filename: attachment.filename,
+        contentType: attachment.contentType,
+        size: attachment.bytes.length,
+      })),
+    });
+    if (answer.erased) {
+      await removeUploaded();
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
+    }
+    saved = true;
+    await sendFeedbackAdminMail(answer.feedback, {
+      attachments: attachments.map((attachment) => ({ filename: attachment.filename })),
+    });
+    sendJSON(res, 201, answer);
+  } catch (error) {
+    // The screenshots belong to the report only until its rows commit.
+    if (!saved) await removeUploaded();
+    console.error('[feedback] the report could not be saved:', error.message);
+    sendJSON(res, 502, { error: 'the feedback could not be saved' });
+  }
+}
 
 const server = http.createServer(async (req, res) => {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -1956,6 +2227,342 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── the members' feedback board ────────────────────────────────────────────
+  // Every signed-in member reads the board and sends reports; only the report's
+  // author or a kosmos-admin comments, and only an admin sets a status. The
+  // author always comes from the session, never from the request body.
+  if (frontDoor && url.pathname === '/feedback/reports') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (req.method === 'GET') {
+      const pool = coreDatabase();
+      if (!pool) {
+        sendJSON(res, 503, { error: 'the feedback store is not configured' });
+        return;
+      }
+      try {
+        await ensureFeedbackSchemaReady();
+        const answer = await listFeedback(pool, {
+          type: url.searchParams.get('type') || '',
+          page: url.searchParams.get('page') || '',
+        });
+        if (answer.error) {
+          sendJSON(res, 400, {
+            error: FEEDBACK_FIELD_ERRORS[answer.error] || 'the filter is not valid',
+          });
+          return;
+        }
+        sendJSON(res, 200, answer);
+      } catch (error) {
+        console.error('[feedback] the list could not be read:', error.message);
+        sendJSON(res, 502, { error: 'the feedback list could not be read' });
+      }
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use GET or POST' }, { allow: 'GET, POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the feedback page' });
+      return;
+    }
+    if (removalPending(session)) {
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
+    }
+    if (throttled(res, FEEDBACK_LIMIT, req, 'too many feedback requests from here')) return;
+    if (feedbackBodiesInFlight >= FEEDBACK_MAX_INFLIGHT) {
+      res.on('finish', () => req.destroy());
+      sendJSON(
+        res,
+        503,
+        { error: 'too many requests at once' },
+        { 'retry-after': '1', connection: 'close' },
+      );
+      return;
+    }
+    feedbackBodiesInFlight += 1;
+    try {
+      await createFeedbackReport(req, res, session);
+    } finally {
+      feedbackBodiesInFlight -= 1;
+    }
+    return;
+  }
+
+  const feedbackDetail =
+    frontDoor && url.pathname.startsWith('/feedback/') ? FEEDBACK_DETAIL_PATH.exec(url.pathname) : null;
+  if (frontDoor && feedbackDetail) {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (req.method !== 'GET') {
+      sendJSON(res, 405, { error: 'use GET' }, { allow: 'GET' });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the feedback store is not configured' });
+      return;
+    }
+    try {
+      await ensureFeedbackSchemaReady();
+      const answer = await readFeedback(pool, feedbackDetail[1]);
+      if (answer.error) {
+        sendJSON(res, 404, { error: 'no such feedback' });
+        return;
+      }
+      sendJSON(res, 200, {
+        feedback: answer.feedback,
+        comments: answer.comments,
+        attachments: answer.attachments,
+        mine: answer.authorSub === session.sub,
+        admin: isAdmin(session),
+      });
+    } catch (error) {
+      console.error('[feedback] the report could not be read:', error.message);
+      sendJSON(res, 502, { error: 'the feedback could not be read' });
+    }
+    return;
+  }
+
+  const feedbackComments =
+    frontDoor && url.pathname.startsWith('/feedback/') ? FEEDBACK_COMMENTS_PATH.exec(url.pathname) : null;
+  if (frontDoor && feedbackComments) {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use POST' }, { allow: 'POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the feedback page' });
+      return;
+    }
+    if (removalPending(session)) {
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
+    }
+    if (throttled(res, FEEDBACK_LIMIT, req, 'too many feedback requests from here')) return;
+    let form;
+    try {
+      form = await readForm(req, FEEDBACK_MAX_COMMENT * 12 + 4096);
+    } catch {
+      form = null;
+    }
+    if (!form) {
+      sendJSON(res, 400, { error: 'the comment was not read' });
+      return;
+    }
+    const checked = validateComment(form.get('body'));
+    if (checked.error) {
+      sendJSON(res, 400, { field: 'body', error: FEEDBACK_FIELD_ERRORS.body });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the feedback store is not configured' });
+      return;
+    }
+    try {
+      await ensureFeedbackSchemaReady();
+      const report = await readFeedback(pool, feedbackComments[1]);
+      if (report.error) {
+        sendJSON(res, 404, { error: 'no such feedback' });
+        return;
+      }
+      const admin = isAdmin(session);
+      const author = report.authorSub === session.sub;
+      if (!author && !admin) {
+        sendJSON(res, 403, { error: 'only the author or an administrator may comment' });
+        return;
+      }
+      const answer = await addFeedbackComment(pool, feedbackComments[1], {
+        authorSub: session.sub,
+        authorLogin: session.login,
+        authorAdmin: admin,
+        body: checked.body,
+      });
+      if (answer.erased) {
+        sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+        return;
+      }
+      if (answer.error) {
+        sendJSON(res, 400, { field: 'body', error: FEEDBACK_FIELD_ERRORS.body });
+        return;
+      }
+      const comment = { author: feedbackLocalPart(session.login), body: checked.body };
+      if (admin && !author) {
+        await sendFeedbackAuthorMail(report.feedback, report.authorLogin, {
+          kind: 'reply',
+          comment,
+          attachments: report.attachments,
+        });
+      } else if (author) {
+        await sendFeedbackAdminMail(report.feedback, {
+          comment,
+          attachments: report.attachments,
+        });
+      }
+      sendJSON(res, 201, answer);
+    } catch (error) {
+      console.error('[feedback] the comment could not be saved:', error.message);
+      sendJSON(res, 502, { error: 'the comment could not be saved' });
+    }
+    return;
+  }
+
+  const feedbackStatus =
+    frontDoor && url.pathname.startsWith('/feedback/') ? FEEDBACK_STATUS_PATH.exec(url.pathname) : null;
+  if (frontDoor && feedbackStatus) {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJSON(res, 405, { error: 'use POST' }, { allow: 'POST' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the feedback page' });
+      return;
+    }
+    if (removalPending(session)) {
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
+    }
+    if (throttled(res, FEEDBACK_LIMIT, req, 'too many feedback requests from here')) return;
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      form = null;
+    }
+    if (!form) {
+      sendJSON(res, 400, { error: 'the status was not read' });
+      return;
+    }
+    const checked = validateStatus(form.get('status'));
+    if (checked.error) {
+      sendJSON(res, 400, { field: 'status', error: FEEDBACK_FIELD_ERRORS.status });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the feedback store is not configured' });
+      return;
+    }
+    try {
+      await ensureFeedbackSchemaReady();
+      const report = await readFeedback(pool, feedbackStatus[1]);
+      if (report.error) {
+        sendJSON(res, 404, { error: 'no such feedback' });
+        return;
+      }
+      const answer = await setFeedbackStatus(pool, feedbackStatus[1], checked.status);
+      if (answer.error) {
+        sendJSON(res, 404, { error: 'no such feedback' });
+        return;
+      }
+      if (!answer.changed) {
+        sendJSON(res, 200, { feedback: { ...report.feedback, status: checked.status } });
+        return;
+      }
+      await sendFeedbackAuthorMail(answer.feedback, answer.authorLogin, {
+        kind: 'status',
+        attachments: report.attachments,
+      });
+      sendJSON(res, 200, { feedback: answer.feedback });
+    } catch (error) {
+      console.error('[feedback] the status could not be saved:', error.message);
+      sendJSON(res, 502, { error: 'the status could not be saved' });
+    }
+    return;
+  }
+
+  const feedbackAttachment =
+    frontDoor && url.pathname.startsWith('/feedback/') ? FEEDBACK_ATTACHMENT_PATH.exec(url.pathname) : null;
+  if (frontDoor && feedbackAttachment) {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (req.method !== 'GET') {
+      sendJSON(res, 405, { error: 'use GET' }, { allow: 'GET' });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the feedback store is not configured' });
+      return;
+    }
+    if (!STORAGE_URL || !STORAGE_TOKEN) {
+      sendJSON(res, 503, { error: 'the attachment store is not configured' });
+      return;
+    }
+    try {
+      await ensureFeedbackSchemaReady();
+      const found = await readAttachment(pool, feedbackAttachment[1], feedbackAttachment[2]);
+      if (found.error) {
+        sendJSON(res, 404, { error: 'no such attachment' });
+        return;
+      }
+      const stored = await fetch(
+        `${STORAGE_URL}/feedback/objects/${encodeURIComponent(found.attachment.objectKey)}`,
+        { headers: { authorization: `Bearer ${STORAGE_TOKEN}` } },
+      ).catch(() => null);
+      if (!stored) {
+        sendJSON(res, 502, { error: 'the attachment store is unreachable' });
+        return;
+      }
+      if (stored.status === 404) {
+        sendJSON(res, 404, { error: 'no such attachment' });
+        return;
+      }
+      if (!stored.ok || !stored.body) {
+        sendJSON(res, 502, { error: 'the attachment could not be read' });
+        return;
+      }
+      const contentType = FEEDBACK_IMAGE_EXTENSIONS[found.attachment.contentType]
+        ? found.attachment.contentType
+        : 'application/octet-stream';
+      const filename = String(found.attachment.filename || 'screenshot').replace(/["\\\r\n]/g, '');
+      const length = stored.headers.get('content-length');
+      res.writeHead(200, {
+        'content-type': contentType,
+        'content-disposition': `inline; filename="${filename}"`,
+        'cache-control': 'private, no-store',
+        ...(length ? { 'content-length': length } : {}),
+      });
+      try {
+        for await (const chunk of stored.body) res.write(Buffer.from(chunk));
+        res.end();
+      } catch (error) {
+        console.error('[feedback] the attachment stream broke:', error.message);
+        res.destroy();
+      }
+    } catch (error) {
+      console.error('[feedback] the attachment could not be read:', error.message);
+      sendJSON(res, 502, { error: 'the attachment could not be read' });
+    }
+    return;
+  }
+
   // ── the person's own address ───────────────────────────────────────────────
   // Flow token binds start/cancel to one subject.
   if (frontDoor && url.pathname === '/account/second-factor/start' && req.method === 'POST') {
@@ -2411,12 +3018,9 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 400, { error: 'this account has no namespace' });
       return;
     }
-    if (req.method !== 'GET' && DELETION_DIR) {
-      const removal = deletionStatus(DELETION_DIR, slug);
-      if (removal && removal.status === 'pending') {
-        sendJSON(res, 403, { error: 'this account is scheduled for removal' });
-        return;
-      }
+    if (req.method !== 'GET' && removalPending(session)) {
+      sendJSON(res, 403, { error: 'this account is scheduled for removal' });
+      return;
     }
     if (!STORAGE_URL || !STORAGE_TOKEN) {
       sendJSON(res, 503, { error: 'storage is not configured' });
@@ -2641,6 +3245,9 @@ if (require.main === module) {
   );
   ensureVoucherSchema().catch((error) =>
     console.error('[vouchers] the schema could not be created:', error.message),
+  );
+  ensureFeedbackSchemaReady().catch((error) =>
+    console.error('[feedback] the schema could not be created:', error.message),
   );
   server.listen(PORT, () => {
     const hosts = [

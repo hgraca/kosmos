@@ -286,6 +286,7 @@ async function readFeedback(pool, id) {
   return {
     feedback: detailView(row),
     authorSub: row.author_sub,
+    authorLogin: row.author_login,
     comments: (comments.rows || []).map(commentView),
     attachments: (attachments.rows || []).map((each) => ({
       id: each.id,
