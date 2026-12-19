@@ -84,6 +84,10 @@ spec:
             # A branch's instance serves its own ref of the platform's site.
             - name: PLATFORM_REF
               value: HEAD
+            - name: PUBLIC_CONTROLLER_CONTACT
+              value: ${PUBLIC_CONTROLLER_CONTACT}
+            - name: PUBLIC_PRIVACY_CONTACT
+              value: ${PUBLIC_PRIVACY_CONTACT}
             - name: ORGS
               valueFrom:
                 secretKeyRef:

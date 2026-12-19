@@ -180,6 +180,10 @@ spec:
               value: kosmos
             - name: PLATFORM_HOSTS
               value: kosmos.local,www.kosmos.local
+            - name: PUBLIC_CONTROLLER_CONTACT
+              value: ${PUBLIC_CONTROLLER_CONTACT}
+            - name: PUBLIC_PRIVACY_CONTACT
+              value: ${PUBLIC_PRIVACY_CONTACT}
             # The ref this instance serves: the server reads it to know it is a
             # preview — its own CMS ref, a read-only CMS and no sign-up.
             - name: PLATFORM_REF
