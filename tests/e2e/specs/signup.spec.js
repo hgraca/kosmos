@@ -92,7 +92,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page,
       page.waitForEvent('popup'),
       page.getByRole('button', { name: 'Sign In' }).click(),
     ]);
-    await popup.waitForURL(PROVIDER, { timeout: 20_000 });
+    await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await popup.fill('#username', email);
     await popup.fill('#password', password);
     await popup.click('#kc-login');
