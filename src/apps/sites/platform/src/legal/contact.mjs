@@ -1,5 +1,9 @@
-// Deployment-configurable contact channels (Vite PUBLIC_* env at build time).
-const env = import.meta.env || {};
+// Deployment-configurable contact channels. The same lookup is used by the
+// Astro build and the Node server so display and delivery cannot disagree.
+const viteEnv = import.meta.env || {};
+const procEnv = (typeof process !== 'undefined' && process.env) || {};
 
-export const PRIVACY_CONTACT = env.PUBLIC_PRIVACY_CONTACT || 'privacy@kosmos.nl';
-export const CONTROLLER_CONTACT = env.PUBLIC_CONTROLLER_CONTACT || 'hallo@kosmos.nl';
+export const PRIVACY_CONTACT =
+  viteEnv.PUBLIC_PRIVACY_CONTACT || procEnv.PUBLIC_PRIVACY_CONTACT || 'privacy@kosmos.nl';
+export const CONTROLLER_CONTACT =
+  viteEnv.PUBLIC_CONTROLLER_CONTACT || procEnv.PUBLIC_CONTROLLER_CONTACT || 'hallo@kosmos.nl';
