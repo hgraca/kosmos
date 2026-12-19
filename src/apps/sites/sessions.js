@@ -428,8 +428,33 @@ const server = http.createServer(async (req, res) => {
   // One attribute, on the account the portal already knows: the address Kosmos
   // issued is the username and is never written here.
   if (account) {
+    if (req.method === 'GET') {
+      try {
+        const token = await adminToken();
+        const current = await fetch(`${ADMIN}/users/${encodeURIComponent(account[1])}`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!current.ok) {
+          console.error(
+            `[sessions] the provider answered ${current.status} reading the recovery address`,
+          );
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        const user = await current.json().catch(() => null);
+        if (!user) {
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        send(res, 200, { email: typeof user.email === 'string' ? user.email : '' });
+      } catch (error) {
+        console.error(`[sessions] ${error.message}`);
+        send(res, 502, { error: 'the provider is unreachable' });
+      }
+      return;
+    }
     if (req.method !== 'POST') {
-      send(res, 405, { error: 'use POST' });
+      send(res, 405, { error: 'use GET or POST' });
       return;
     }
     let body;
@@ -446,24 +471,26 @@ const server = http.createServer(async (req, res) => {
       send(res, 400, { error: 'an address is required' });
       return;
     }
-    try {
-      const token = await adminToken();
-      const changed = await fetch(`${ADMIN}/users/${encodeURIComponent(account[1])}`, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      if (!changed.ok) {
-        console.error(`[sessions] the provider answered ${changed.status} for an email change`);
-        send(res, 502, { error: 'the provider refused' });
-        return;
+    await withUserLock(account[1], async () => {
+      try {
+        const token = await adminToken();
+        const changed = await fetch(`${ADMIN}/users/${encodeURIComponent(account[1])}`, {
+          method: 'PUT',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ email }),
+        });
+        if (!changed.ok) {
+          console.error(`[sessions] the provider answered ${changed.status} for an email change`);
+          send(res, 502, { error: 'the provider refused' });
+          return;
+        }
+        console.log('[sessions] changed a recovery address');
+        send(res, 204);
+      } catch (error) {
+        console.error(`[sessions] ${error.message}`);
+        send(res, 502, { error: 'the provider is unreachable' });
       }
-      console.log('[sessions] changed a recovery address');
-      send(res, 204);
-    } catch (error) {
-      console.error(`[sessions] ${error.message}`);
-      send(res, 502, { error: 'the provider is unreachable' });
-    }
+    });
     return;
   }
 

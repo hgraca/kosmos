@@ -221,6 +221,7 @@ const passwordFile = process.argv[6];
 const overlapFile = process.argv[7];
 const issueFile = process.argv[8];
 const nameFile = process.argv[9];
+const emailFile = process.argv[10];
 const actions = new Map();
 let raced = false;
 let checking = false;
@@ -305,7 +306,13 @@ http
             ? ['CONFIGURE_TOTP']
             : []);
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ requiredActions: queued, username: 'user1@kosmos.local' }));
+      res.end(
+        JSON.stringify({
+          requiredActions: queued,
+          username: 'user1@kosmos.local',
+          email: 'current@example.com',
+        }),
+      );
       return;
     }
     const reset = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/reset-password$/.exec(req.url);
@@ -339,6 +346,11 @@ http
         res.writeHead(204).end();
         return;
       }
+      if (body.email !== undefined) {
+        fs.appendFileSync(emailFile, `${user[1]}:${body.email}\n`);
+        res.writeHead(204).end();
+        return;
+      }
       let next = body.requiredActions || [];
       if (user[1] === 'racer' && !raced && next.includes('CONFIGURE_TOTP')) {
         raced = true;
@@ -360,7 +372,7 @@ http
   })
   .listen(18095, '127.0.0.1');
 JS
-node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" "$sandbox/names" &
+node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" "$sandbox/names" "$sandbox/email-log" &
 stub_pid=$!
 
 KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
@@ -498,6 +510,22 @@ code="$(clear abc-123 flow-fail)"
 body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/abc-123/second-factor")"
 [ "$body" = '{"configured":true,"armed":false}' ] ||
     fail "the retried cleanup must remove the action, got ${body}"
+
+echo "      - reading and writing the recovery address through the provider"
+: >"$sandbox/email-log"
+body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/accounts/member/email")"
+[ "$body" = '{"email":"current@example.com"}' ] ||
+    fail "the service must return the provider's current recovery address, got ${body}"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Authorization: Bearer let-me-in' -H 'content-type: application/json' \
+    --data '{"email":"new@example.com"}' \
+    "http://127.0.0.1:18096/accounts/member/email")"
+[ "$code" = "204" ] || fail "a recovery-address write must answer 204, got ${code}"
+grep -qx 'member:new@example.com' "$sandbox/email-log" ||
+    fail "the recovery-address write must reach the provider, got $(cat "$sandbox/email-log")"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer wrong' \
+    "http://127.0.0.1:18096/accounts/member/email")"
+[ "$code" = "401" ] || fail "a wrong bearer must not read a recovery address, got ${code}"
 
 echo "      - changing a name writes the member's names to the provider"
 change_name() {

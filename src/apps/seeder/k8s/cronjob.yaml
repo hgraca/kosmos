@@ -76,6 +76,8 @@ spec:
                 # carries out the ones whose 24-hour grace period has passed.
                 - name: DELETION_DIR
                   value: /data/deletions
+                - name: EMAIL_HISTORY_DIR
+                  value: /data/emails
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

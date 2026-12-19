@@ -280,7 +280,7 @@ signup_dir="${SIGNUP_DIR:-}"
 mark_request() {
     local file="$1" status="$2" reason="${3:-}"
     jq --arg s "$status" --arg r "$reason" \
-        '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret)' \
+        '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret, .name, .email, .recovery, .termsVersion, .termsAt)' \
         "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file"
 }
 
@@ -307,6 +307,39 @@ acceptance_key() { # <login>
 
 acceptance_file_path() { # <login>
     printf '%s/%s.json' "$(acceptances_dir)" "$(acceptance_key "$1")"
+}
+
+# Former recovery addresses recorded when a member changes their address.
+emails_dir() {
+    local base="${EMAIL_HISTORY_DIR:-}"
+    if [ -z "${base}" ]; then
+        if [ -n "${signup_dir:-}" ]; then
+            base="$(dirname "${signup_dir}")"
+        elif [ -n "${deletion_dir:-}" ]; then
+            base="$(dirname "${deletion_dir}")"
+        else
+            base="/data"
+        fi
+        base="${base%/}/emails"
+    fi
+    printf '%s' "${base%/}"
+}
+
+emails_file_path() { # <login>
+    printf '%s/%s.json' "$(emails_dir)" "$(acceptance_key "$1")"
+}
+
+record_history_email() { # <login> <email>; retains an address for erasure retries
+    local login="$1" email="$2" dir file
+    dir="$(emails_dir)"
+    mkdir -p "${dir}" || return 1
+    chmod 700 "${dir}" || return 1
+    file="$(emails_file_path "${login}")"
+    if [ -f "${file}" ] && grep -Fqx "${email}" "${file}" 2>/dev/null; then
+        return 0
+    fi
+    printf '%s\n' "${email}" >> "${file}" || return 1
+    chmod 600 "${file}" || return 1
 }
 
 keycloak_enable_user() { # <login>; enables only after acceptance is durable
@@ -1107,6 +1140,75 @@ cleanup_signup_request() { # <login> <slug>
     fi
 }
 
+tester_delete_signups() { # <login>
+    local login="$1" user_row count email esc_login table emails_sql history_file history item esc_item
+    esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
+    if ! user_row="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" -v ON_ERROR_STOP=1 -tAc \
+        "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = 'kosmos' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null | head -n1)"; then
+        echo "WARN: could not read the recovery email for ${login}" >&2
+        return 1
+    fi
+    count="${user_row%%|*}"
+    email="${user_row#*|}"
+    if [ -z "${count}" ]; then
+        echo "WARN: the recovery-email lookup returned nothing for ${login}" >&2
+        return 1
+    fi
+    # Retain the provider's current address in the history so a later retry can
+    # still purge by that address after the realm user is gone.
+    if [ "${count}" = "1" ]; then
+        if [ -z "${email}" ]; then
+            echo "WARN: the realm user ${login} has no recovery email; refusing to mark erasure complete" >&2
+            return 1
+        fi
+        if ! record_history_email "${login}" "${email}"; then
+            echo "WARN: could not retain the recovery email for ${login}" >&2
+            return 1
+        fi
+    fi
+    history_file="$(emails_file_path "${login}")"
+    emails_sql="lower('${esc_login}')"
+    history_addresses=0
+    if [ -f "${history_file}" ]; then
+        if ! history="$(cat "${history_file}" 2>/dev/null)"; then
+            echo "WARN: the address history for ${login} could not be read" >&2
+            return 1
+        fi
+        while IFS= read -r item; do
+            [ -n "${item}" ] || continue
+            if ! [[ "${item}" =~ ^[^[:space:]]+@[^[:space:]]+$ ]]; then
+                echo "WARN: the address history for ${login} is malformed or unreadable" >&2
+                return 1
+            fi
+            esc_item="$(printf '%s' "${item}" | sed "s/'/''/g")"
+            emails_sql="${emails_sql}, lower('${esc_item}')"
+            history_addresses=$((history_addresses + 1))
+        done <<<"${history}"
+    fi
+    if [ "${history_addresses}" -eq 0 ] && [ "${count}" != "1" ]; then
+        echo "WARN: cannot locate the recovery email for ${login}; refusing to mark erasure complete" >&2
+        return 1
+    fi
+    if ! table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -tAc \
+        "SELECT to_regclass('public.tester_signups') IS NOT NULL" 2>/dev/null)"; then
+        echo "WARN: could not inspect the tester sign-up table for ${login}" >&2
+        return 1
+    fi
+    case "${table}" in
+        f) return 0 ;;
+        t) ;;
+        *) echo "WARN: unexpected tester sign-up table state for ${login}" >&2; return 1 ;;
+    esac
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -v ON_ERROR_STOP=1 -c \
+        "DELETE FROM tester_signups WHERE lower(email) IN (${emails_sql})" >/dev/null 2>&1 || {
+        echo "WARN: could not delete tester sign-up rows for ${login}" >&2
+        return 1
+    }
+}
+
 keycloak_disable_user() { # <login>
     local result
     result="$(keycloak_script SEED_USER="$1" <<'EOS'
@@ -1205,18 +1307,29 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             nextcloud_verify_absent "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
+            tester_delete_signups "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
             keycloak_delete_user "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
+            # A tester row created between the first purge and the realm
+            # deletion goes too: the recorded addresses outlive the user.
+            tester_delete_signups "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
             cleanup_signup_request "${deletion_login}" "${deletion_slug}"
-            # The terms-acceptance proof is keyed by the login; it goes with
-            # the account or the erasure is incomplete.
-            if rm -f "$(acceptance_file_path "${deletion_login}")"; then
-                if mark_deletion_done "${deletion_file}"; then
-                    echo "    removed ${deletion_login}"
-                else
-                    deletion_ok=no
-                fi
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            # Finalize the tombstone first: the history and acceptance files
+            # stay until it is durable, so a failed status write can still be
+            # retried with the retained addresses. A missed file removal is
+            # retried by the deleted-tombstone sweep below.
+            if mark_deletion_done "${deletion_file}"; then
+                echo "    removed ${deletion_login}"
+                cleanup_signup_request "${deletion_login}" "${deletion_slug}" || true
+                rm -f "$(acceptance_file_path "${deletion_login}")" \
+                    "$(emails_file_path "${deletion_login}")" 2>/dev/null || true
             else
                 deletion_ok=no
             fi
@@ -1225,6 +1338,21 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             deletion_blocked="${deletion_blocked}${deletion_login}"$'\n'
             echo "WARN: account removal for ${deletion_login} is incomplete; retrying next run" >&2
         fi
+    done
+fi
+
+# Finish file cleanup for tombstones whose final removal was missed.
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    for done_file in "${deletion_dir}"/*.json; do
+        [ -e "${done_file}" ] || continue
+        [ "$(jq -r '.status // ""' "${done_file}" 2>/dev/null || true)" = "deleted" ] || continue
+        done_login="$(jq -r '.login // empty' "${done_file}" 2>/dev/null || true)"
+        done_slug="$(jq -r '.slug // empty' "${done_file}" 2>/dev/null || true)"
+        [ -n "${done_login}" ] || continue
+        [[ "${done_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || continue
+        cleanup_signup_request "${done_login}" "${done_slug}" || true
+        rm -f "$(acceptance_file_path "${done_login}")" \
+            "$(emails_file_path "${done_login}")" 2>/dev/null || true
     done
 fi
 

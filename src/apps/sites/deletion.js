@@ -105,12 +105,19 @@ function requestDeletion(dir, account, now = Date.now()) {
   }
   const file = recordPath(dir, slug);
   const nowSeconds = Math.floor(now / 1000);
+  const emailHashes = [];
+  for (const value of Array.isArray(account && account.emails) ? account.emails : []) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const hash = crypto.createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
+    if (!emailHashes.includes(hash)) emailHashes.push(hash);
+  }
   const record = {
     login,
     slug,
     status: 'pending',
     requestedAt: nowSeconds,
     dueAt: nowSeconds + DELETION_DELAY_SECONDS,
+    emailHashes,
   };
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
