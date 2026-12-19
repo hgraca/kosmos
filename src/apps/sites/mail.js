@@ -14,14 +14,20 @@ function base64Lines(value) {
   return Buffer.from(value, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n');
 }
 
+// One header line, whatever a caller put in the value: a newline would start a
+// header of the sender's choosing.
+function headerValue(value) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
+}
+
 function buildMessage({ from, to, subject, text, html }) {
   const boundary = `kosmos-${crypto.randomBytes(12).toString('hex')}`;
   const id = crypto.randomBytes(12).toString('hex');
   const senderDomain = addressOf(from).split('@').pop() || 'kosmos.local';
   return [
-    `From: ${from}`,
-    `To: ${to}`,
-    `Subject: ${subject}`,
+    `From: ${headerValue(from)}`,
+    `To: ${headerValue(to)}`,
+    `Subject: ${headerValue(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${id}@${senderDomain}>`,
     'MIME-Version: 1.0',

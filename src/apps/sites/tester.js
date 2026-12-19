@@ -149,6 +149,8 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
 module.exports = {
   SCHEMA,
   SLATE,
+  SANS,
+  MONO,
   validateTesterEmail,
   ensureSchema,
   recordTesterSignup,
