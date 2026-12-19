@@ -251,8 +251,14 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       try {
         const response = await fetch('/account/export', { headers: { accept: 'application/json' } });
         if (generation !== exportGeneration) return;
-        if (!response.ok) {
+        if (response.status === 401) {
           clearExport();
+          return;
+        }
+        // A restart or a 502 is not the end of the export: the poll retries,
+        // and is started here too in case this was the first request.
+        if (!response.ok) {
+          startExportPoll();
           return;
         }
         const state = (await response.json()) as ExportState;
@@ -262,7 +268,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         else stopExportPoll();
       } catch {
         if (generation !== exportGeneration) return;
-        clearExport();
+        startExportPoll();
       }
     };
 
