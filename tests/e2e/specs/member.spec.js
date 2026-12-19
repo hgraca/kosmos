@@ -35,6 +35,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(page.getByRole('link', { name: 'Git', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Cloud', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Feedback', exact: true })).toBeVisible();
   // The admin backoffice is not offered to a member.
   await expect(page.locator('[data-app="backoffice"]')).toHaveCount(1);
   await expect(page.locator('[data-app="backoffice"]')).toBeHidden();
@@ -66,18 +67,22 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     expect(box, name).not.toBeNull();
     return box;
   };
-  const [accountBox, storageBox, siteBox, cloudBox, gitBox] = await Promise.all([
+  const [accountBox, storageBox, siteBox, cloudBox, gitBox, feedbackBox] = await Promise.all([
     tileBox('Account'),
     tileBox('Storage'),
     tileBox('Site'),
     tileBox('Cloud'),
     tileBox('Git'),
+    tileBox('Feedback'),
   ]);
   const inboxBox = local ? await tileBox('Dev inbox') : null;
-  for (const box of [storageBox, inboxBox, siteBox, cloudBox, gitBox].filter(Boolean)) {
+  for (const box of [storageBox, inboxBox, siteBox, cloudBox, gitBox, feedbackBox].filter(Boolean)) {
     expect(Math.round(box.width)).toBe(Math.round(accountBox.width));
     expect(Math.round(box.height)).toBe(Math.round(accountBox.height));
   }
+  // Feedback sits on its own row below the app rows, in the first column.
+  expect(Math.round(feedbackBox.x)).toBe(Math.round(accountBox.x));
+  expect(Math.round(feedbackBox.y)).toBeGreaterThan(Math.round(siteBox.y));
   expect(Math.round(storageBox.y)).toBe(Math.round(accountBox.y));
   if (inboxBox) {
     expect(Math.round(inboxBox.y)).toBe(Math.round(accountBox.y));
@@ -135,6 +140,16 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+  // The feedback tile opens the member's feedback board, named in the trigger.
+  await openAccountMenu(page);
+  await page.getByRole('link', { name: 'Feedback', exact: true }).click();
+  await expect(page).toHaveURL(/kosmos\.local\/feedback$/);
+  await expect(page.locator('[data-current-app]')).toHaveAttribute('data-current-app', 'feedback');
+  await expect(page.locator('[data-current-app]')).toHaveText('Feedback');
+  await expect(page.locator('[data-feedback-content]')).toBeVisible();
+  // Back to the account page for the rest of the member checks.
+  await page.goto('https://kosmos.local/account');
+  await expect(page.locator('[data-address]')).toBeVisible();
   // Two addresses, two attributes: the username is the address Kosmos issued,
   // and `email` is the person's own, where a reset mail goes.
   await expect(page.locator('[data-address]')).toHaveText(member.username);

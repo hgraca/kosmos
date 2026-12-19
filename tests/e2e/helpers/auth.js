@@ -34,11 +34,14 @@ function credentials(kind) {
   const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin@kosmos.local';
   const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'admin';
   const user = process.env.KEYCLOAK_USER_USERNAME || 'user1@kosmos.local';
+  const user2 = process.env.KEYCLOAK_USER2_USERNAME || 'user2@kosmos.local';
 
   const map = {
     // The platform administrator: a user of the kosmos realm.
     admin: { username: realmAdmin, password: passwordFor(realmAdmin, 'KEYCLOAK_REALM_ADMIN_PASSWORD') },
     user: { username: user, password: passwordFor(user, 'KEYCLOAK_USER_PASSWORD') },
+    // A second ordinary member, to prove one account cannot write on another's.
+    user2: { username: user2, password: passwordFor(user2, 'KEYCLOAK_USER2_PASSWORD') },
     // The master-realm console user: a different identity, a different realm.
     console: { username: consoleAdmin, password: passwordFor(consoleAdmin, 'KEYCLOAK_ADMIN_PASSWORD') },
   };
