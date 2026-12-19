@@ -43,8 +43,8 @@ quota_cpu="$(awk '$1 == "limits.cpu:" { gsub(/"/, "", $2); print $2; exit }' "$N
 [ -n "$quota_cpu" ] || fail "could not read the limits.cpu quota value"
 [ "$quota_cpu" -ge 20 ] ||
   fail "limits.cpu $quota_cpu leaves no room for the seeder and concurrent site-build Jobs"
-# Four 1-GiB build Jobs plus the seeder need ~19Gi on top of the ~14.5Gi steady
-# state; the ceiling must cover them.
+# Four 1-GiB build Jobs plus the seeder take the ~15.5Gi steady state to ~20Gi;
+# the ceiling must cover them.
 quota_memory="$(awk '$1 == "limits.memory:" { gsub(/[^0-9]/, "", $2); print $2; exit }' "$NAMESPACE")"
 [ -n "$quota_memory" ] || fail "could not read the limits.memory quota value"
 [ "$quota_memory" -ge 22 ] ||
