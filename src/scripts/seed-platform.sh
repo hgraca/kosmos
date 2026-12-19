@@ -1467,9 +1467,13 @@ echo "==> default role wired for ${usernames}"
 # they have to be attached explicitly here.
 # The kcadm calls name kosmos literally; the startup guard above keeps REALM
 # equal to it, so no run reaches a second realm.
-KADMIN_TOKEN="$(curl -sS -X POST "${AUTH_ORIGIN}/realms/master/protocol/openid-connect/token" \
-    -d client_id=admin-cli -d "username=${KEYCLOAK_ADMIN_USERNAME}" \
-    -d "password=${KEYCLOAK_ADMIN_PASSWORD}" -d grant_type=password 2>/dev/null | jq -r '.access_token // empty')"
+kadmin_token() {
+    curl -sS -X POST "${AUTH_ORIGIN}/realms/master/protocol/openid-connect/token" \
+        -d client_id=admin-cli -d "username=${KEYCLOAK_ADMIN_USERNAME}" \
+        -d "password=${KEYCLOAK_ADMIN_PASSWORD}" -d grant_type=password 2>/dev/null |
+        jq -r '.access_token // empty'
+}
+KADMIN_TOKEN="$(kadmin_token)"
 if [ -n "${KADMIN_TOKEN}" ]; then
     kc() { curl -sS -H "Authorization: Bearer ${KADMIN_TOKEN}" -H 'Content-Type: application/json' "$@"; }
     KADMIN="${AUTH_ORIGIN}/admin/realms/${REALM}"
@@ -2850,7 +2854,13 @@ fi
 
 # --- 15. the member's data exports -----------------------------------------
 # The portal queues a request for each member who asks; the seeder builds the
-# archive from every service the account owns.
+# archive from every service the account owns. The pass can run past the admin
+# token's lifetime, so it is minted again here.
+if declare -F kc >/dev/null 2>&1; then
+    KADMIN_TOKEN="$(kadmin_token)"
+    [ -n "${KADMIN_TOKEN}" ] ||
+        fail "could not renew the identity provider token for the exports"
+fi
 # shellcheck source=src/scripts/export-accounts.sh
 . src/scripts/export-accounts.sh
 process_account_exports
