@@ -319,11 +319,43 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
             continue
         fi
 
+        # An external provider verified the recovery address on the portal, so
+        # the account also gets that identity linked for signing in through it.
+        request_idp="$(jq -r '.identity.provider // empty' "${request_file}")"
+        request_idp_sub="$(jq -r '.identity.sub // empty' "${request_file}")"
+        request_idp_email="$(jq -r '.identity.email // empty' "${request_file}")"
+        if [ -n "${request_idp}" ]; then
+            if ! [[ "${request_idp}" =~ ^[a-z0-9-]{1,32}$ ]] ||
+                ! [[ "${request_idp_sub}" =~ ^[A-Za-z0-9._~:@=+-]{1,255}$ ]] ||
+                [ "${request_idp_email}" != "${request_recovery}" ]; then
+                echo "    failed  ${request_email}: the request's identity is not valid" >&2
+                mark_request "${request_file}" failed identity
+                continue
+            fi
+        fi
+
         result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_recovery}" \
             SEED_PASS="${request_pass}" SEED_NAME="${request_name}" \
-            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" <<'EOS'
+            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" \
+            SEED_IDP_ALIAS="${request_idp}" SEED_IDP_SUB="${request_idp_sub}" <<'EOS'
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
 if [ -n "$uid" ]; then
+    # A retry after the account was made but the pass stopped before marking
+    # the request: the same subject already linked means the work is done.
+    if [ -n "${SEED_IDP_ALIAS:-}" ]; then
+        links="$($K get "users/$uid/federated-identity" -r kosmos \
+            --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
+        if printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}"; then
+            echo created
+            exit 0
+        fi
+    fi
+    echo taken
+    exit 0
+fi
+# The realm refuses a second user with one recovery address; catching it here
+# marks the request a failure instead of retrying it forever.
+if [ -n "$($K get users -r kosmos -q email="$SEED_EMAIL" -q exact=true --fields id --format csv --noquotes 2>/dev/null | tr -d '\r' | tail -n1)" ]; then
     echo taken
     exit 0
 fi
@@ -347,6 +379,15 @@ for g in $SEED_GROUPS; do
     [ -n "$gid" ] || exit 1
     $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
 done
+if [ -n "${SEED_IDP_ALIAS:-}" ]; then
+    if ! $K create "users/$uid/federated-identity/$SEED_IDP_ALIAS" -r kosmos \
+        -s identityProvider="$SEED_IDP_ALIAS" -s userId="$SEED_IDP_SUB" \
+        -s userName="$SEED_EMAIL" >/dev/null; then
+        # No half-made account: the next pass starts from a free username.
+        $K delete "users/$uid" -r kosmos >/dev/null 2>&1 || true
+        exit 1
+    fi
+fi
 echo created
 EOS
         )" || result=""
@@ -1570,6 +1611,213 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         fi
     else
         echo "    could not read the sessions client secret; sign-out will fall back to the provider" >&2
+    fi
+fi
+
+# --- 8c. external identity providers -----------------------------------------
+#
+# The providers a member signs up and signs in with. The portal read the same
+# catalogue from `sites-social` and ran the exchange at sign-up; here it becomes
+# Keycloak identity providers, so signing in with the provider opens the account
+# the seeder linked. A provider only links an existing account — the login page
+# creates nobody — and Keycloak's auto-link refuses an unverified email. The
+# catalogue's emailVerification is that policy: a provider that only shares
+# verified addresses is trusted; a claim-carrying provider must assert one.
+#
+# Local has no third-party OAuth applications: a stub realm on this Keycloak
+# plays every provider, so the buttons and the link work end to end.
+social_json="$(secret_value sites-social providers)"
+if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
+    echo "==> Social identity providers"
+    social_flow="kosmos social login"
+    social_flow_path="${social_flow// /%20}"
+
+    if ! kc "${KADMIN}/authentication/flows" | jq -e --arg n "${social_flow}" \
+        'any(.[]; .alias == $n)' >/dev/null 2>&1; then
+        kc -f -o /dev/null -X POST "${KADMIN}/authentication/flows" -d "$(jq -nc --arg a "${social_flow}" '{
+            alias: $a,
+            description: "Link an existing account to a verified external identity",
+            providerId: "basic-flow", topLevel: true, builtIn: false
+        }')" || echo "    WARN: could not create the ${social_flow} flow" >&2
+        echo "    created the ${social_flow} flow"
+    fi
+    # Reconciled every run: a pass that stopped after creating the flow would
+    # otherwise leave its authenticators missing or disabled, and the providers
+    # would point at a flow that links nobody.
+    flow_executions="$(kc "${KADMIN}/authentication/flows/${social_flow_path}/executions" 2>/dev/null || true)"
+    for authenticator in idp-detect-existing-broker-user idp-auto-link; do
+        if ! jq -e --arg p "${authenticator}" 'any(.[]; (.providerId // "") == $p)' \
+            <<<"${flow_executions}" >/dev/null 2>&1; then
+            kc -f -o /dev/null -X POST \
+                "${KADMIN}/authentication/flows/${social_flow_path}/executions/execution" \
+                -d "$(jq -nc --arg p "${authenticator}" '{provider: $p}')" ||
+                echo "    WARN: could not add ${authenticator} to the ${social_flow} flow" >&2
+        fi
+    done
+    flow_executions="$(kc "${KADMIN}/authentication/flows/${social_flow_path}/executions" 2>/dev/null || true)"
+    while IFS=$'\t' read -r execution_id authenticator requirement; do
+        [ -n "${execution_id}" ] || continue
+        [ "${requirement}" = "REQUIRED" ] && continue
+        kc -f -o /dev/null -X PUT "${KADMIN}/authentication/flows/${social_flow_path}/executions" \
+            -d "$(jq -nc --arg id "${execution_id}" '{id: $id, requirement: "REQUIRED"}')" ||
+            echo "    WARN: could not require ${authenticator} in the ${social_flow} flow" >&2
+    done < <(jq -r '.[] | select((.providerId // "") == "idp-detect-existing-broker-user" or (.providerId // "") == "idp-auto-link") | "\(.id)\t\(.providerId)\t\(.requirement // "")"' <<<"${flow_executions}" 2>/dev/null || true)
+    # A provider pointing at a missing or half-built flow breaks every sign-in
+    # through it: configure providers only once both steps are in place.
+    flow_executions="$(kc "${KADMIN}/authentication/flows/${social_flow_path}/executions" 2>/dev/null || true)"
+    if jq -e '
+        ([.[] | select((.providerId // "") == "idp-detect-existing-broker-user" and .requirement == "REQUIRED")] | length) == 1
+        and ([.[] | select((.providerId // "") == "idp-auto-link" and .requirement == "REQUIRED")] | length) == 1
+    ' <<<"${flow_executions}" >/dev/null 2>&1; then
+        flow_ready=yes
+    else
+        flow_ready=no
+        echo "    WARN: the ${social_flow} flow is incomplete; identity providers left unchanged" >&2
+    fi
+
+    stub_realm="$(jq -r '.stub.realm // empty' <<<"${social_json}")"
+    if [ -n "${stub_realm}" ]; then
+        stub_admin="${AUTH_ORIGIN}/admin/realms/${stub_realm}"
+        if [ "$(kc -o /dev/null -w '%{http_code}' "${stub_admin}")" != "200" ]; then
+            kc -f -o /dev/null -X POST "${AUTH_ORIGIN}/admin/realms" -d "$(jq -nc --arg r "${stub_realm}" '{
+                realm: $r, enabled: true, displayName: "Kosmos social stub",
+                loginWithEmailAllowed: true, duplicateEmailsAllowed: false,
+                registrationAllowed: false, sslRequired: "external"
+            }')" || echo "    WARN: could not create the ${stub_realm} stub realm" >&2
+            echo "    created the ${stub_realm} stub realm"
+        fi
+        stub_client_id="$(jq -r '.stub.clientId' <<<"${social_json}")"
+        stub_client_secret="$(jq -r '.stub.clientSecret' <<<"${social_json}")"
+        stub_redirects="$(jq -c \
+            --arg base "https://kosmos.local" \
+            --arg www "https://www.kosmos.local" \
+            --arg broker "${AUTH_ORIGIN}/realms/${REALM}/broker" '
+            [ .aliases[] as $a |
+                "\($base)/signup/oidc/\($a)/callback",
+                "\($www)/signup/oidc/\($a)/callback",
+                "\($broker)/\($a)/endpoint" ]' <<<"${social_json}")"
+        stub_client="$(jq -nc \
+            --arg id "${stub_client_id}" --arg secret "${stub_client_secret}" \
+            --argjson redirects "${stub_redirects}" '{
+                clientId: $id, name: "Kosmos sign-up and sign-in", enabled: true,
+                protocol: "openid-connect", publicClient: false, secret: $secret,
+                standardFlowEnabled: true, directAccessGrantsEnabled: false,
+                redirectUris: $redirects,
+                defaultClientScopes: ["profile", "email"]
+            }')"
+        stub_client_uuid="$(kc "${stub_admin}/clients?clientId=${stub_client_id}" |
+            jq -r '.[0].id // empty' 2>/dev/null || true)"
+        if [ -z "${stub_client_uuid}" ]; then
+            kc -f -o /dev/null -X POST "${stub_admin}/clients" -d "${stub_client}" ||
+                echo "    WARN: could not create the stub client" >&2
+        else
+            kc -f -o /dev/null -X PUT "${stub_admin}/clients/${stub_client_uuid}" \
+                -d "$(jq -c --arg id "${stub_client_uuid}" '. + {id: $id}' <<<"${stub_client}")" ||
+                echo "    WARN: could not update the stub client" >&2
+        fi
+        while IFS=$'\t' read -r stub_email stub_name stub_password; do
+            [ -n "${stub_email}" ] || continue
+            stub_query="$(jq -rn --arg v "${stub_email}" '$v | @uri')"
+            stub_uid="$(kc "${stub_admin}/users?username=${stub_query}&exact=true" |
+                jq -r '.[0].id // empty' 2>/dev/null || true)"
+            if [ -z "${stub_uid}" ]; then
+                read -r stub_first stub_rest <<<"$(printf '%s' "${stub_name}" | tr -s '[:space:]' ' ')"
+                kc -f -o /dev/null -X POST "${stub_admin}/users" -d "$(jq -nc \
+                    --arg u "${stub_email}" --arg e "${stub_email}" \
+                    --arg f "${stub_first}" --arg l "${stub_rest}" '{
+                        username: $u, email: $e, enabled: true, emailVerified: true,
+                        firstName: $f, lastName: $l
+                    }')" || echo "    WARN: could not create stub user ${stub_email}" >&2
+                stub_uid="$(kc "${stub_admin}/users?username=${stub_query}&exact=true" |
+                    jq -r '.[0].id // empty' 2>/dev/null || true)"
+                [ -n "${stub_uid}" ] && echo "    created stub user ${stub_email}"
+            fi
+            [ -n "${stub_uid}" ] || continue
+            kc -f -o /dev/null -X PUT "${stub_admin}/users/${stub_uid}/reset-password" \
+                -d "$(jq -nc --arg p "${stub_password}" '{type: "password", value: $p, temporary: false}')" ||
+                echo "    WARN: could not set the password of stub user ${stub_email}" >&2
+        done < <(jq -r '.stub.users[]? | "\(.email)\t\(.name)\t\(.password)"' <<<"${social_json}")
+    fi
+
+    if [ "${flow_ready}" = "yes" ]; then
+    while IFS= read -r provider_alias; do
+        [ -n "${provider_alias}" ] || continue
+        entry="$(jq -c --arg a "${provider_alias}" '.providers[$a]' <<<"${social_json}")"
+        provider_id="$(jq -r '.providerId' <<<"${entry}")"
+        provider_label="$(jq -r '.label' <<<"${entry}")"
+        provider_scope="$(jq -r '.scope // empty' <<<"${entry}")"
+        provider_trusted="$(jq -r '.emailVerification == "trusted"' <<<"${entry}")"
+        provider_config="$(jq -nc \
+            --arg cid "$(jq -r '.clientId' <<<"${entry}")" \
+            --arg cs "$(jq -r '.clientSecret' <<<"${entry}")" \
+            --arg scope "${provider_scope}" '{
+                clientId: $cid, clientSecret: $cs
+            } + (if $scope == "" then {} else {defaultScope: $scope} end)')"
+        if [ "${provider_id}" = "oidc" ]; then
+            provider_config="$(jq -nc --argjson base "${provider_config}" \
+                --arg ar "$(jq -r '.authorizeUrl' <<<"${entry}")" \
+                --arg tr "$(jq -r '.tokenUrl' <<<"${entry}")" \
+                --arg ui "$(jq -r '.userinfoUrl // empty' <<<"${entry}")" \
+                --arg jw "$(jq -r '.jwksUrl // empty' <<<"${entry}")" \
+                --arg iss "$(jq -r '.issuer // empty' <<<"${entry}")" \
+                '$base + {authorizationUrl: $ar, tokenUrl: $tr}
+                + (if $ui != "" then {userInfoUrl: $ui} else {} end)
+                + (if $jw != "" then {
+                    jwksUrl: $jw, validateSignature: "true", useJwksUrl: "true"
+                } else {} end)
+                + (if $iss != "" then {issuer: $iss} else {} end)')"
+        elif [ "${provider_id}" = "openshift-v4" ]; then
+            provider_base="$(jq -r '.baseUrl // empty' <<<"${entry}")"
+            if [ -n "${provider_base}" ]; then
+                provider_config="$(jq -c --arg b "${provider_base}" '. + {baseUrl: $b}' <<<"${provider_config}")"
+            fi
+        elif [ "${provider_id}" = "stackoverflow" ]; then
+            # Keycloak's Stack Overflow provider needs the Stack Exchange key.
+            provider_key="$(jq -r '.key // empty' <<<"${entry}")"
+            if [ -n "${provider_key}" ]; then
+                provider_config="$(jq -c --arg k "${provider_key}" '. + {key: $k}' <<<"${provider_config}")"
+            fi
+        fi
+        idp_body="$(jq -nc \
+            --arg alias "${provider_alias}" --arg pid "${provider_id}" \
+            --arg label "${provider_label}" --arg flow "${social_flow}" \
+            --argjson config "${provider_config}" --argjson trusted "${provider_trusted}" '{
+                alias: $alias, providerId: $pid, displayName: $label, enabled: true,
+                storeToken: false, trustEmail: $trusted, addReadTokenRoleOnCreate: false,
+                firstBrokerLoginFlowAlias: $flow, config: $config
+            }')"
+        current="$(kc -w '\n%{http_code}' "${KADMIN}/identity-provider/instances/${provider_alias}")"
+        current_code="$(printf '%s' "${current}" | tail -n1)"
+        if [ "${current_code}" = "200" ]; then
+            current_provider="$(printf '%s' "${current}" | sed '$d' |
+                jq -r '.providerId // empty' 2>/dev/null || true)"
+            if [ "${current_provider}" != "${provider_id}" ]; then
+                kc -o /dev/null -X DELETE "${KADMIN}/identity-provider/instances/${provider_alias}" || true
+                current_code="404"
+            fi
+        fi
+        if [ "${current_code}" = "404" ]; then
+            kc -f -o /dev/null -X POST "${KADMIN}/identity-provider/instances" -d "${idp_body}" ||
+                echo "    WARN: could not create the ${provider_alias} identity provider" >&2
+            echo "    created ${provider_alias}"
+        elif [ "${current_code}" = "200" ]; then
+            kc -f -o /dev/null -X PUT "${KADMIN}/identity-provider/instances/${provider_alias}" -d "${idp_body}" ||
+                echo "    WARN: could not update the ${provider_alias} identity provider" >&2
+        else
+            echo "    WARN: could not read the ${provider_alias} identity provider (${current_code})" >&2
+        fi
+    done < <(jq -r '.providers | keys[]' <<<"${social_json}")
+
+    # A provider no longer configured must not stay a usable door.
+    while IFS= read -r provider_alias; do
+        [ -n "${provider_alias}" ] || continue
+        jq -e --arg a "${provider_alias}" '.providers | has($a)' <<<"${social_json}" >/dev/null 2>&1 &&
+            continue
+        if [ "$(kc -o /dev/null -w '%{http_code}' -X DELETE \
+            "${KADMIN}/identity-provider/instances/${provider_alias}")" = "204" ]; then
+            echo "    removed ${provider_alias}"
+        fi
+    done < <(jq -r '.aliases[]?' <<<"${social_json}")
     fi
 fi
 

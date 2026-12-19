@@ -31,6 +31,11 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+        # The portal exchanges a social sign-up with the local stub IdP over the
+        # Service inside the cluster.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites
       ports:
         - port: 8080
           protocol: TCP
@@ -73,4 +78,18 @@ spec:
         - port: 53
           protocol: UDP
         - port: 53
+          protocol: TCP
+    # The external identity providers a member signs up or signs in with, and
+    # the portal's back-channel logout URL. Internet-wide on 443: provider
+    # endpoints are configured per environment, so they cannot be listed here.
+    - ports:
+        - port: 443
+          protocol: TCP
+    # The local stub IdP is this same Keycloak, reached over its Service.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+      ports:
+        - port: 8080
           protocol: TCP

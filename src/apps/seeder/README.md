@@ -22,6 +22,32 @@ then changed, so the same run provisions everything the account owns.
 The portal cannot do this itself: it holds no credential that can administer the
 realm, deliberately, because it is the pod that builds and serves tenant code.
 
+When the request came from an external provider, it also carries
+`identity: {provider, sub, email}`. The seeder checks the provider alias and
+subject and that the email matches the recovery address, then creates the
+account and adds the provider subject as a federated identity
+(`users/<id>/federated-identity/<provider>`). If linking fails the half-made
+user is removed and the next pass retries. A retry that finds the account with
+the same subject already linked treats the request as created.
+
+## Social identity providers
+
+The same catalogue the portal reads from `sites-social` becomes Keycloak
+identity providers in this run: one per configured provider, using the
+`kosmos social login` first-login flow. That flow only accepts an existing
+account (detect existing broker user) and links it automatically when the
+provider verified the address (auto-link); it creates no account. `trustEmail`
+follows the catalogue's `emailVerification`: a provider that only shares
+verified addresses is trusted, a claim-carrying provider must assert
+`email_verified`. A provider removed from the catalogue is removed from the
+realm, and an incomplete flow leaves the providers untouched.
+
+Locally `sites-social` carries a `stub` section: the seeder creates the
+`social-stub` realm on this Keycloak, its `kosmos-social` client and two test
+accounts (`social1@example.com`, `social2@example.com`, password = the
+address), and points every provider at it. That is how the social buttons and
+the sign-in broker work in local and e2e without a third-party application.
+
 ## Account data exports
 
 A member can ask the account page for a copy of their data. The portal writes a
