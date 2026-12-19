@@ -2087,7 +2087,11 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 409, { error: 'A storage change is still finishing. Try again in a moment.' });
       return;
     }
-    const result = requestDeletion(DELETION_DIR, { login: session.login, slug });
+    const result = requestDeletion(DELETION_DIR, {
+      login: session.login,
+      slug,
+      sub: session.sub,
+    });
     if (result.error === 'invalid') {
       sendJSON(res, 400, { error: 'this account cannot be removed' });
       return;
