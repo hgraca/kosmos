@@ -1043,8 +1043,10 @@ SQL
     # A report that started before the marker can still commit; the passes
     # delete what landed and confirm nothing is left before the removal is done.
     for pass in 1 2 3; do
-        keys="$("${psql_cmd[@]}" -At -v sub="${sub}" -c \
-            "SELECT a.object_key FROM feedback_attachments a JOIN feedback f ON f.id = a.feedback_id WHERE f.author_sub = :'sub'::uuid" 2>/dev/null)" || {
+        keys="$("${psql_cmd[@]}" -At -v sub="${sub}" -f - 2>/dev/null <<'SQL'
+SELECT a.object_key FROM feedback_attachments a JOIN feedback f ON f.id = a.feedback_id WHERE f.author_sub = :'sub'::uuid;
+SQL
+        )" || {
             echo "WARN: could not list feedback screenshots for ${login}" >&2
             rm -f "${config}"
             return 1
@@ -1099,8 +1101,10 @@ SQL
             rm -f "${config}"
             return 1
         fi
-        remaining="$("${psql_cmd[@]}" -At -v sub="${sub}" -c \
-            "SELECT (SELECT count(*) FROM feedback WHERE author_sub = :'sub'::uuid) + (SELECT count(*) FROM feedback_comments WHERE author_sub = :'sub'::uuid)" 2>/dev/null)" || {
+        remaining="$("${psql_cmd[@]}" -At -v sub="${sub}" -f - 2>/dev/null <<'SQL'
+SELECT (SELECT count(*) FROM feedback WHERE author_sub = :'sub'::uuid) + (SELECT count(*) FROM feedback_comments WHERE author_sub = :'sub'::uuid);
+SQL
+        )" || {
             echo "WARN: could not verify the feedback removal for ${login}" >&2
             rm -f "${config}"
             return 1
