@@ -78,6 +78,7 @@ const START_LIMIT = createLimiter({ windowMs: 60_000, max: 20 });
 const VOUCHER_LIMIT = createLimiter({ windowMs: 60_000, max: 30 });
 const PROFILE_LIMIT = createLimiter({ windowMs: 60_000, max: 30 });
 const FEEDBACK_LIMIT = createLimiter({ windowMs: 60_000, max: 30 });
+const CONTACT_LIMIT = createLimiter({ windowMs: 60_000, max: 5 });
 
 module.exports = {
   createLimiter,
@@ -88,4 +89,5 @@ module.exports = {
   VOUCHER_LIMIT,
   PROFILE_LIMIT,
   FEEDBACK_LIMIT,
+  CONTACT_LIMIT,
 };

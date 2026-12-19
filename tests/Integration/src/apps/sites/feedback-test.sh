@@ -243,8 +243,8 @@ grep -Fq '`Your ${noun} is now ${feedback.status} - Kosmos`' "$MAIL" ||
 grep -Fq 'function escapeHtml' "$MAIL" || fail "the mail must escape member text"
 grep -Fq 'function headerValue' src/apps/sites/mail.js ||
   fail "header values must be reduced to one line"
-grep -Fq 'Subject: ${headerValue(subject)}' src/apps/sites/mail.js ||
-  fail "the subject header must go through the header sanitiser"
+grep -Fq 'Subject: ${encodeSubject(headerValue(subject))}' src/apps/sites/mail.js ||
+  fail "the subject header must be sanitised and RFC 2047 encoded"
 grep -Fq 'escapeHtml(comment.body)' "$MAIL" || fail "the comment body must be escaped"
 grep -Fq 'escapeHtml(feedback.description)' "$MAIL" || fail "the description must be escaped"
 grep -Fq 'feedback?feedback=' "$MAIL" || fail "the mail must link to the report's modal"
