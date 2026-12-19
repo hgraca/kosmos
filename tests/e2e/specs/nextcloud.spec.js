@@ -321,12 +321,14 @@ test('a document opens in the platform office', async ({ page, context }) => {
     await page.goto('https://cloud.kosmos.local/apps/files/').catch(() => {});
     const url = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}/${encodeURIComponent(createdDocument)}`;
     let removal = null;
-    for (let attempt = 0; attempt < 10; attempt += 1) {
+    // 423 Locked: the document server still holds the file until it notices
+    // the editor is gone, which can take longer than a moment.
+    for (let attempt = 0; attempt < 45; attempt += 1) {
       removal = await page.request.delete(url, { headers: { requesttoken: requestToken } });
-      if (removal.ok()) {
+      if (removal.ok() || removal.status() !== 423) {
         break;
       }
-      await page.waitForTimeout(1000);
+      await page.waitForTimeout(2000);
     }
     expect(
       removal && removal.ok(),
@@ -334,6 +336,7 @@ test('a document opens in the platform office', async ({ page, context }) => {
     ).toBe(true);
   };
 
+  let failure = null;
   try {
     // ── the editors answer on their own host, with nothing sent ──────────────
     const health = await page.request.get('https://office.kosmos.local/healthcheck');
@@ -353,7 +356,12 @@ test('a document opens in the platform office', async ({ page, context }) => {
     // "New document" entry calls: it writes an empty document into the drive and
     // redirects to the editor page for it.
     await page.goto('https://cloud.kosmos.local/apps/eurooffice/new?name=e2e-office.docx&dir=/');
-    await page.waitForURL(/\/apps\/eurooffice\/\d+/, { timeout: 120_000 });
+    await page.waitForURL(/\/apps\/eurooffice\/\d+/, { timeout: 120_000 }).catch(async (error) => {
+      const shown = await page.locator('body').innerText().catch(() => '');
+      throw new Error(
+        `the new-document page did not open the editor (${page.url()}): ${shown.trim().slice(0, 300)} :: ${error.message}`,
+      );
+    });
     expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.kosmos.local');
     // The document exists from here on, so its name and the token that deletes it
     // are recorded before any assertion can fail.
@@ -377,8 +385,17 @@ test('a document opens in the platform office', async ({ page, context }) => {
     const loaded = page.frames().find((f) => f.url().includes('/web-apps/apps/documenteditor/'));
     expect(loaded, 'the frame is the document editor for the file opened').toBeTruthy();
     expect(await loaded.title(), 'the editor application reported itself').toBe('Euro Office Document Editor');
+  } catch (error) {
+    failure = error;
+    throw error;
   } finally {
-    await removeCreatedDocument();
+    try {
+      await removeCreatedDocument();
+    } catch (cleanupError) {
+      // A cleanup error must not replace the failure that caused it.
+      if (!failure) throw cleanupError;
+      console.error(`cleanup after the failure also failed: ${cleanupError.message}`);
+    }
     await context.clearCookies();
   }
 });
