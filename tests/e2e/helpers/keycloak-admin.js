@@ -6,10 +6,28 @@
 // afterwards. The master-realm administrator performs it, as the console user
 // does; the specs never hold a realm password of their own.
 
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
 const AUTH = 'https://auth.kosmos.local';
 const REALM = 'kosmos';
 
-const { credentials } = require('./auth');
+const { credentials, slugFor } = require('./auth');
+
+// A spec that creates an account is a throwaway: its removal request is written
+// where the portal writes one, with the grace already over, so the next seed
+// pass erases it instead of reconciling it on every pass from now on.
+function deletionDir() {
+  if (process.env.KOSMOS_PROJECT_ROOT) {
+    return path.join(process.env.KOSMOS_PROJECT_ROOT, 'storage/sites/deletions');
+  }
+  const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    cwd: __dirname,
+    encoding: 'utf8',
+  }).trim();
+  return path.join(path.dirname(common), 'storage/sites/deletions');
+}
 
 function headers(token) {
   return { authorization: `Bearer ${token}` };
@@ -180,6 +198,28 @@ async function federatedIdentities(request, username) {
   return response.json();
 }
 
+async function scheduleRemoval(request, username) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, username);
+  const slug = slugFor(username);
+  const now = Math.floor(Date.now() / 1000);
+  const record = {
+    login: username,
+    slug,
+    sub: id.toLowerCase(),
+    status: 'pending',
+    requestedAt: now,
+    dueAt: now - 1,
+  };
+  const dir = deletionDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, `${slug}.json`);
+  // Written beside the target and renamed: the seeder never reads half a file.
+  const temp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, target);
+}
+
 module.exports = {
   ensureAccount,
   ensureSocialStubUser,
@@ -188,4 +228,5 @@ module.exports = {
   removeSecondFactors,
   recoveryAddress,
   requiredActions,
+  scheduleRemoval,
 };

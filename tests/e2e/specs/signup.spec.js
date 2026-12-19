@@ -5,16 +5,17 @@
 // seeder has reconciled the realm, so the end of this spec waits for it rather
 // than asserting it immediately.
 //
-// Every run creates one account and keeps it: the seeder provisions whatever the
-// realm holds, so this belongs on a development cluster that `make purge` resets.
+// Every run creates one account and removes it again through the seeder's own
+// removal path, so the realm does not accumulate accounts it reconciles forever.
 //
 // Run `make sites-publish` first: the platform site is served from
 // `kosmos/website`, so a new page reaches the cluster only through that step.
 const { test, expect } = require('@playwright/test');
+const { scheduleRemoval } = require('../helpers/keycloak-admin');
 
 const PROVIDER = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
 
-test('a visitor creates an account and gets a site of their own', async ({ page }) => {
+test('a visitor creates an account and gets a site of their own', async ({ page, request }) => {
   // The suite's 60s default cannot hold a wait for the seeder plus a first build.
   test.setTimeout(720_000);
 
@@ -71,64 +72,74 @@ test('a visitor creates an account and gets a site of their own', async ({ page 
   await expect(termsCheckbox).not.toBeChecked();
 
   await termsCheckbox.check();
-  await page.getByRole('button', { name: 'Create account' }).click();
+  let failure = null;
+  try {
+    await page.getByRole('button', { name: 'Create account' }).click();
+    // ── the waiting page names the address, then reports the outcome ───────────
+    await expect(page.locator('[data-address]')).toHaveText(email);
+    await expect(page.locator('[data-site]')).toHaveText(`${host}.kosmos.local`);
+    // The seeder runs once a minute but skips a run that is still going, and each
+    // run reconciles every account the realm has accumulated — this spec adds one
+    // per run. On a loaded cluster a pass takes minutes, not the minute the page
+    // promises, so the wait is long on purpose.
+    await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
+      timeout: 300_000,
+    });
 
-  // ── the waiting page names the address, then reports the outcome ───────────
-  await expect(page.locator('[data-address]')).toHaveText(email);
-  await expect(page.locator('[data-site]')).toHaveText(`${host}.kosmos.local`);
-  // The seeder runs once a minute but skips a run that is still going, and each
-  // run reconciles every account the realm has accumulated — this spec adds one
-  // per run. On a loaded cluster a pass takes minutes, not the minute the page
-  // promises, so the wait is long on purpose.
-  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
-    timeout: 300_000,
-  });
+    // ── the account signs in at the front door, with its address ──────────────
+    await page.goto('https://kosmos.local/');
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('button', { name: 'Sign In' }).click(),
+    ]);
+    await popup.waitForURL(PROVIDER, { timeout: 20_000 });
+    await popup.fill('#username', email);
+    await popup.fill('#password', password);
+    await popup.click('#kc-login');
+    await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+      timeout: 30_000,
+    });
 
-  // ── the account signs in at the front door, with its address ──────────────
-  await page.goto('https://kosmos.local/');
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  await popup.waitForURL(PROVIDER, { timeout: 20_000 });
-  await popup.fill('#username', email);
-  await popup.fill('#password', password);
-  await popup.click('#kc-login');
-  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
-    timeout: 30_000,
-  });
+    // ── and at the forge, under the local part, without a second account ──────
+    await page.goto('https://git.kosmos.local/');
+    await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
+    await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 
-  // ── and at the forge, under the local part, without a second account ──────
-  await page.goto('https://git.kosmos.local/');
-  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
-  await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
+    // ── the site follows from the realm: the seeder provisions it ─────────────
+    // A build runs on first sight, so this is a wait, not a failure.
+    await expect(async () => {
+      const response = await page.goto(`https://${host}.kosmos.local/`);
+      expect(response.status()).toBe(200);
+      await expect(page.locator('body')).not.toBeEmpty();
+      // The build starts only once the seeder has written the repository and the
+      // sync loop has noticed it, so this leg waits behind the one above.
+    }).toPass({ timeout: 300_000, intervals: [5_000] });
 
-  // ── the site follows from the realm: the seeder provisions it ─────────────
-  // A build runs on first sight, so this is a wait, not a failure.
-  await expect(async () => {
-    const response = await page.goto(`https://${host}.kosmos.local/`);
-    expect(response.status()).toBe(200);
-    await expect(page.locator('body')).not.toBeEmpty();
-    // The build starts only once the seeder has written the repository and the
-    // sync loop has noticed it, so this leg waits behind the one above.
-  }).toPass({ timeout: 300_000, intervals: [5_000] });
+    // ── the drive is already theirs, with the platform's note in it ───────────
+    // First sight of the drive initialises the files from the skeleton the image
+    // carries, so a person who has never opened it finds a page that names where
+    // they are rather than an empty folder. Nextcloud lands them on the dashboard,
+    // so the files view is asked for by name.
+    await page.goto('https://cloud.kosmos.local/');
+    // Asserted by where it lands, not by the origin: the files view below fails if
+    // the provider still holds the request, and a pattern that matches the bare
+    // origin asserts nothing.
+    await expect(page.locator('#header, .app-navigation')).toBeVisible({ timeout: 60_000 });
+    await page.goto('https://cloud.kosmos.local/apps/files/');
+    await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.locator('[data-cy-files-list]').getByText('Welcome.md', { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
 
-  // ── the drive is already theirs, with the platform's note in it ───────────
-  // First sight of the drive initialises the files from the skeleton the image
-  // carries, so a person who has never opened it finds a page that names where
-  // they are rather than an empty folder. Nextcloud lands them on the dashboard,
-  // so the files view is asked for by name.
-  await page.goto('https://cloud.kosmos.local/');
-  // Asserted by where it lands, not by the origin: the files view below fails if
-  // the provider still holds the request, and a pattern that matches the bare
-  // origin asserts nothing.
-  await expect(page.locator('#header, .app-navigation')).toBeVisible({ timeout: 60_000 });
-  await page.goto('https://cloud.kosmos.local/apps/files/');
-  await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
-  await expect(
-    page.locator('[data-cy-files-list]').getByText('Welcome.md', { exact: true }),
-  ).toBeVisible({ timeout: 30_000 });
-
-  // ── and no onboarding splash: the wizard is disabled for every member ────
-  await expect(page.locator('#firstrunwizard')).toHaveCount(0);
+    // ── and no onboarding splash: the wizard is disabled for every member ────
+    await expect(page.locator('#firstrunwizard')).toHaveCount(0);
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    await scheduleRemoval(request, email).catch((cleanupError) => {
+      if (!failure) throw cleanupError;
+      console.error(`cleanup after the failure also failed: ${cleanupError.message}`);
+    });
+  }
 });

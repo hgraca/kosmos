@@ -5,7 +5,11 @@
 // provider's verified address becomes the account's recovery address; the
 // person still chooses their Kosmos address, name and password.
 const { test, expect } = require('@playwright/test');
-const { ensureSocialStubUser, federatedIdentities } = require('../helpers/keycloak-admin');
+const {
+  ensureSocialStubUser,
+  federatedIdentities,
+  scheduleRemoval,
+} = require('../helpers/keycloak-admin');
 
 const STUB_LOGIN = /auth\.kosmos\.local\/realms\/social-stub\/protocol\/openid-connect\/auth/;
 const PROVIDER_LOGIN = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
@@ -79,32 +83,42 @@ test('a visitor signs up with a provider and signs back in with it', async ({
   await page.fill('#local', local);
   await page.fill('#password', password);
   await page.getByRole('checkbox', { name: /I have read and agree/ }).check();
-  await page.getByRole('button', { name: 'Create account' }).click();
+  let failure = null;
+  try {
+    await page.getByRole('button', { name: 'Create account' }).click();
+    // ── the seeder creates the account the request asked for ──────────────────
+    await expect(page.locator('[data-address]')).toHaveText(issued);
+    await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
+      timeout: 300_000,
+    });
 
-  // ── the seeder creates the account the request asked for ──────────────────
-  await expect(page.locator('[data-address]')).toHaveText(issued);
-  await expect(page.getByRole('heading', { name: 'Your account is ready' })).toBeVisible({
-    timeout: 300_000,
-  });
+    // ── the provider now signs that person in ─────────────────────────────────
+    await page.goto('https://kosmos.local/');
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('button', { name: 'Sign In' }).click(),
+    ]);
+    await popup.waitForURL(PROVIDER_LOGIN, { timeout: 20_000 });
+    await expect(popup.locator('#social-google')).toBeVisible();
+    await popup.locator('#social-google').click();
+    await finishProviderSignIn(popup, { email: externalEmail, password: externalPassword });
+    await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
+      timeout: 30_000,
+    });
 
-  // ── the provider now signs that person in ─────────────────────────────────
-  await page.goto('https://kosmos.local/');
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  await popup.waitForURL(PROVIDER_LOGIN, { timeout: 20_000 });
-  await expect(popup.locator('#social-google')).toBeVisible();
-  await popup.locator('#social-google').click();
-  await finishProviderSignIn(popup, { email: externalEmail, password: externalPassword });
-  await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
-    timeout: 30_000,
-  });
-
-  // ── the account holds both addresses ──────────────────────────────────────
-  await page.goto('https://kosmos.local/account');
-  await expect(page.locator('[data-address]')).toHaveText(issued);
-  await expect(page.locator('[data-recovery]')).toHaveText(externalEmail);
+    // ── the account holds both addresses ──────────────────────────────────────
+    await page.goto('https://kosmos.local/account');
+    await expect(page.locator('[data-address]')).toHaveText(issued);
+    await expect(page.locator('[data-recovery]')).toHaveText(externalEmail);
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    await scheduleRemoval(request, issued).catch((cleanupError) => {
+      if (!failure) throw cleanupError;
+      console.error(`cleanup after the failure also failed: ${cleanupError.message}`);
+    });
+  }
 });
 
 test('an existing account links when the provider verifies its recovery address', async ({
