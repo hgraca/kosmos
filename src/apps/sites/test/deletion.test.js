@@ -20,6 +20,7 @@ function scratch() {
 }
 
 const NOW = 1_700_000_000_000;
+const SUB = '0193a5c4-7b1e-7c2a-8f00-1234567890ab';
 
 test('the confirmation is the exact phrase, trimmed', () => {
   assert.equal(DELETION_PHRASE, 'delete my account');
@@ -35,7 +36,7 @@ test('a deletion request is due 24 hours after it is made', () => {
   const dir = scratch();
   const result = requestDeletion(
     dir,
-    { login: 'ada.lovelace@kosmos.local', slug: 'ada-lovelace' },
+    { login: 'ada.lovelace@kosmos.local', slug: 'ada-lovelace', sub: SUB },
     NOW,
   );
   const due = Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS;
@@ -49,10 +50,31 @@ test('a deletion request is due 24 hours after it is made', () => {
   assert.equal(record.requestedAt, Math.floor(NOW / 1000));
 });
 
+test('a request records the Keycloak subject the session named', () => {
+  const dir = scratch();
+  const sub = '0193A5C4-7B1E-7C2A-8F00-1234567890AB';
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub }, NOW);
+  const record = JSON.parse(fs.readFileSync(path.join(dir, 'ada.json'), 'utf8'));
+  assert.equal(record.sub, sub.toLowerCase());
+  assert.equal(record.login, 'ada@kosmos.local');
+});
+
+test('a request without a valid Keycloak subject is refused', () => {
+  const dir = scratch();
+  for (const sub of ['', 'not-a-uuid', undefined]) {
+    assert.deepEqual(
+      requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub }, NOW),
+      { error: 'invalid' },
+      String(sub),
+    );
+  }
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 test('a second request keeps the first schedule rather than extending the wait', () => {
   const dir = scratch();
-  const first = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
-  const second = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 60_000);
+  const first = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  const second = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 60_000);
   assert.equal(first.created, true);
   assert.equal(second.created, false);
   assert.equal(second.dueAt, first.dueAt);
@@ -60,18 +82,18 @@ test('a second request keeps the first schedule rather than extending the wait',
 
 test('a published request leaves no temporary file behind', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
   assert.deepEqual(fs.readdirSync(dir), ['ada.json']);
 });
 
 test('a deleted tombstone can be replaced by a new request', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
   const file = path.join(dir, 'ada.json');
   const record = JSON.parse(fs.readFileSync(file, 'utf8'));
   record.status = 'deleted';
   fs.writeFileSync(file, JSON.stringify(record));
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 86_400_000);
+  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 86_400_000);
   assert.equal(again.created, true);
   assert.equal(again.dueAt, Math.floor((NOW + 86_400_000) / 1000) + DELETION_DELAY_SECONDS);
 });
@@ -79,7 +101,7 @@ test('a deleted tombstone can be replaced by a new request', () => {
 test('the status reports a pending request and a refused one', () => {
   const dir = scratch();
   assert.equal(deletionStatus(dir, 'ada'), null);
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
   assert.deepEqual(deletionStatus(dir, 'ada'), {
     status: 'pending',
     dueAt: Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS,
@@ -99,13 +121,13 @@ test('the status reports a pending request and a refused one', () => {
 
 test('a failed request can be replaced by a new one', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW);
+  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
   const file = path.join(dir, 'ada.json');
   const record = JSON.parse(fs.readFileSync(file, 'utf8'));
   record.status = 'failed';
   record.reason = 'token-owner';
   fs.writeFileSync(file, JSON.stringify(record));
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada' }, NOW + 60_000);
+  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 60_000);
   assert.equal(again.created, true);
   assert.equal(again.dueAt, Math.floor((NOW + 60_000) / 1000) + DELETION_DELAY_SECONDS);
 });
@@ -131,10 +153,10 @@ test('a malformed account is refused, never turned into a path', () => {
     'signup',
     'a'.repeat(59),
   ]) {
-    assert.deepEqual(requestDeletion(dir, { login: 'ada@kosmos.local', slug }, NOW), {
+    assert.deepEqual(requestDeletion(dir, { login: 'ada@kosmos.local', slug, sub: SUB }, NOW), {
       error: 'invalid',
     });
   }
-  assert.deepEqual(requestDeletion(dir, { login: '', slug: 'ada' }, NOW), { error: 'invalid' });
+  assert.deepEqual(requestDeletion(dir, { login: '', slug: 'ada', sub: SUB }, NOW), { error: 'invalid' });
   assert.equal(deletionStatus(dir, '../escape'), null);
 });

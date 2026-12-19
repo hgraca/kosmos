@@ -13,6 +13,7 @@ const DELETION_DELAY_SECONDS = 24 * 60 * 60;
 const MAX_SLUG = 58;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOGIN = /^[^\s/@]+@[^\s/@]+$/;
+const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Directories next to the site data on the shared volume; an account with
 // either name would erase the control files instead of its own site.
 const CONTROL_DIRS = new Set(['deletions', 'signup']);
@@ -96,7 +97,12 @@ function writeRecord(file, record) {
 function requestDeletion(dir, account, now = Date.now()) {
   const login = account && account.login;
   const slug = account && account.slug;
-  if (!validLogin(login) || !validSlug(slug)) return { error: 'invalid' };
+  // The Keycloak subject outlives the login, so removal erases the member's
+  // rows by this id instead of an address another account may later hold.
+  const sub = account && account.sub;
+  if (!validLogin(login) || !validSlug(slug) || typeof sub !== 'string' || !SUB.test(sub)) {
+    return { error: 'invalid' };
+  }
   try {
     fs.mkdirSync(dir, { recursive: true });
   } catch (error) {
@@ -108,6 +114,7 @@ function requestDeletion(dir, account, now = Date.now()) {
   const record = {
     login,
     slug,
+    sub: sub.toLowerCase(),
     status: 'pending',
     requestedAt: nowSeconds,
     dueAt: nowSeconds + DELETION_DELAY_SECONDS,

@@ -1004,6 +1004,117 @@ sites_delete_data() { # <owner>
     done
 }
 
+# The member's own feedback disappears with the account: the screenshots first
+# (a retry can still find their keys while the rows stand), then the reports
+# and the comments they wrote on anyone else's. Only the Keycloak subject (the
+# id, never reused) matches — never the login, which a later account may hold.
+feedback_delete_account() { # <login> <sub>
+    local login="$1" sub="$2"
+    local present keys key_id="" secret="" config="" key remaining pass candidate
+    if ! [[ "${sub}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+        echo "WARN: no Keycloak subject for ${login}; refusing to guess at feedback rows" >&2
+        return 1
+    fi
+    local -a psql_cmd=(
+        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql --
+        psql -U postgres -d kosmos-core -X -q -v ON_ERROR_STOP=1
+    )
+    # The marker row is the shared point with the portal: report and comment
+    # inserts carry a WHERE NOT EXISTS on it, so a write that starts after this
+    # commits is refused, and whatever committed before is deleted below. It is
+    # written even when no feedback table exists yet, so the subject stays erased.
+    if ! "${psql_cmd[@]}" -v sub="${sub}" >/dev/null <<'SQL'
+CREATE TABLE IF NOT EXISTS feedback_erasures (
+  subject uuid PRIMARY KEY,
+  erased_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO feedback_erasures (subject) VALUES (:'sub'::uuid) ON CONFLICT (subject) DO NOTHING;
+SQL
+    then
+        echo "WARN: could not mark the feedback erasure for ${login}" >&2
+        return 1
+    fi
+    present="$("${psql_cmd[@]}" -At -c "SELECT to_regclass('public.feedback') IS NOT NULL" 2>/dev/null)" || {
+        echo "WARN: could not check the feedback schema for ${login}" >&2
+        return 1
+    }
+    [ "${present}" = "t" ] || return 0
+    local -a fb_s3_env=()
+    # A report that started before the marker can still commit; the passes
+    # delete what landed and confirm nothing is left before the removal is done.
+    for pass in 1 2 3; do
+        keys="$("${psql_cmd[@]}" -At -v sub="${sub}" -c \
+            "SELECT a.object_key FROM feedback_attachments a JOIN feedback f ON f.id = a.feedback_id WHERE f.author_sub = :'sub'::uuid" 2>/dev/null)" || {
+            echo "WARN: could not list feedback screenshots for ${login}" >&2
+            rm -f "${config}"
+            return 1
+        }
+        if [ -n "${keys}" ] && [ -z "${key_id}" ]; then
+            key_id="$(garage_list_keys 2>/dev/null | jq -r \
+                '[.[] | select(.name == "sites-feedback")] | if length == 1 then .[0].accessKeyId else empty end' 2>/dev/null)" || {
+                echo "WARN: Garage could not list keys for the feedback bucket" >&2
+                return 1
+            }
+            if [ -z "${key_id}" ]; then
+                echo "WARN: the feedback attachment key is missing or ambiguous" >&2
+                return 1
+            fi
+            secret="$(garage json-api GetKeyInfo "$(jq -nc --arg id "${key_id}" '{id: $id, showSecretKey: true}')" 2>/dev/null | jq -r '.secretAccessKey // empty')" || secret=""
+            if [ -z "${secret}" ]; then
+                echo "WARN: the feedback attachment key secret is unreadable" >&2
+                return 1
+            fi
+            config="$(mktemp)"
+            printf '[default]\ns3 =\n    addressing_style = path\n' > "${config}"
+            fb_s3_env=(
+                "AWS_ACCESS_KEY_ID=${key_id}"
+                "AWS_SECRET_ACCESS_KEY=${secret}"
+                "AWS_DEFAULT_REGION=garage"
+                "AWS_CONFIG_FILE=${config}"
+            )
+            for candidate in /etc/ssl/certs/mkcert-rootCA.pem "${SSL_CERT_FILE:-}" "${HOME:-}/.local/share/mkcert/rootCA.pem"; do
+                if [ -n "${candidate}" ] && [ -f "${candidate}" ]; then
+                    fb_s3_env+=("AWS_CA_BUNDLE=${candidate}")
+                    break
+                fi
+            done
+        fi
+        if [ -n "${keys}" ]; then
+            while IFS= read -r key; do
+                [ -n "${key}" ] || continue
+                if ! env "${fb_s3_env[@]}" aws --endpoint-url https://s3.kosmos.local \
+                    s3 rm "s3://feedback-attachments/${key}" --only-show-errors >/dev/null; then
+                    echo "WARN: could not remove feedback screenshot ${key} for ${login}" >&2
+                    rm -f "${config}"
+                    return 1
+                fi
+            done <<<"${keys}"
+        fi
+        if ! "${psql_cmd[@]}" -v sub="${sub}" >/dev/null <<'SQL'
+DELETE FROM feedback WHERE author_sub = :'sub'::uuid;
+DELETE FROM feedback_comments WHERE author_sub = :'sub'::uuid;
+SQL
+        then
+            echo "WARN: could not remove feedback rows for ${login}" >&2
+            rm -f "${config}"
+            return 1
+        fi
+        remaining="$("${psql_cmd[@]}" -At -v sub="${sub}" -c \
+            "SELECT (SELECT count(*) FROM feedback WHERE author_sub = :'sub'::uuid) + (SELECT count(*) FROM feedback_comments WHERE author_sub = :'sub'::uuid)" 2>/dev/null)" || {
+            echo "WARN: could not verify the feedback removal for ${login}" >&2
+            rm -f "${config}"
+            return 1
+        }
+        if [ "${remaining}" = "0" ]; then
+            rm -f "${config}"
+            return 0
+        fi
+    done
+    rm -f "${config}"
+    echo "WARN: feedback rows for ${login} remain after removal" >&2
+    return 1
+}
+
 cleanup_signup_request() { # <login> <slug>
     local login="$1" slug="$2" requests
     [ -n "${signup_cleanup_dir}" ] || return 0
@@ -1066,6 +1177,13 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         deletion_due "${deletion_file}" || continue
         deletion_login="$(jq -r '.login // empty' "${deletion_file}" 2>/dev/null)"
         deletion_slug="$(jq -r '.slug // empty' "${deletion_file}" 2>/dev/null)"
+        deletion_sub="$(jq -r '.sub // empty' "${deletion_file}" 2>/dev/null)"
+        # The subject names the account to erase; a login can be held again by
+        # a later account, so a request without a subject is never resolved.
+        if ! [[ "${deletion_sub}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "WARN: ignoring removal request without a subject: ${deletion_file}" >&2
+            continue
+        fi
         deletion_owner="$(forge_login "${deletion_login}")"
         if ! [[ "${deletion_slug}" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]] ||
             ! [[ "${deletion_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] ||
@@ -1108,6 +1226,9 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         fi
         if [ "${deletion_ok}" = yes ]; then
             sites_delete_data "${deletion_owner}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            feedback_delete_account "${deletion_login}" "${deletion_sub}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
             nextcloud_verify_absent "${deletion_login}" || deletion_ok=no

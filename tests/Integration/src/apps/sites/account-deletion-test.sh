@@ -123,6 +123,9 @@ fi
 if ! grep -Fq "requestDeletion(DELETION_DIR" "$SERVER"; then
   fail "the portal must write the request onto the shared volume"
 fi
+if ! grep -Fq 'sub: session.sub' "$SERVER"; then
+  fail "the removal request must carry the Keycloak subject for erasure"
+fi
 if ! grep -Fq "trustedWriteOrigin(req, host)" "$SERVER"; then
   fail "the write must come from the platform's own page"
 fi
@@ -245,6 +248,60 @@ fi
 if ! grep -Fq 'cleanup_signup_request' "$SEED"; then
   fail "removal must release the signup request that reserved the address"
 fi
+if ! grep -Fq 'feedback_delete_account "${deletion_login}"' "$SEED"; then
+  fail "removal must purge the member's feedback rows and screenshots"
+fi
+if ! grep -Fq 'feedback_delete_account() {' "$SEED" ||
+  ! grep -Fq 'DELETE FROM feedback WHERE author_sub' "$SEED" ||
+  ! grep -Fq 'DELETE FROM feedback_comments WHERE author_sub' "$SEED"; then
+  fail "feedback removal must delete the member's reports and comments by subject"
+fi
+if ! grep -Fq 's3://feedback-attachments/${key}' "$SEED" ||
+  ! grep -Fq 'sites-feedback' "$SEED"; then
+  fail "feedback removal must delete the member's screenshots from the platform bucket"
+fi
+if ! grep -Fq 'garage_list_keys 2>/dev/null | jq' "$SEED"; then
+  fail "feedback removal must page the key list, not read one page"
+fi
+if grep -Fq 'keycloak_user_id' "$SEED"; then
+  fail "removal must not resolve a missing subject by the login"
+fi
+if ! grep -Fq 'ignoring removal request without a subject' "$SEED"; then
+  fail "a removal request without a subject must be ignored, not guessed at"
+fi
+if ! grep -Fq 'SUB.test(sub)' "$DELETION" || ! grep -Fq "typeof sub !== 'string'" "$DELETION"; then
+  fail "the portal must refuse a removal request without a Keycloak subject"
+fi
+fb_block="$(awk '/^feedback_delete_account\(\)/{flag=1} flag{print} flag && /^}$/{exit}' "$SEED")"
+[ -n "$fb_block" ] || fail "could not extract the feedback removal helper"
+if grep -Fq 'author_login' <<<"$fb_block"; then
+  fail "feedback removal must match only the Keycloak subject, never the login"
+fi
+if ! grep -Fq "author_sub = :'sub'::uuid" <<<"$fb_block"; then
+  fail "feedback rows must be matched by the Keycloak subject"
+fi
+if ! grep -Fq 'refusing to guess at feedback rows' <<<"$fb_block"; then
+  fail "feedback removal without a subject must fail rather than guess"
+fi
+if ! grep -Fq 'INSERT INTO feedback_erasures' <<<"$fb_block" ||
+  ! grep -Fq 'CREATE TABLE IF NOT EXISTS feedback_erasures' <<<"$fb_block"; then
+  fail "feedback removal must mark the erasure before deleting so no write lands after"
+fi
+marker_line="$(grep -n 'INSERT INTO feedback_erasures' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+present_line="$(grep -n "to_regclass('public.feedback')" "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+[ -n "$marker_line" ] && [ -n "$present_line" ] && [ "$marker_line" -lt "$present_line" ] ||
+  fail "the erasure marker must be written even when the feedback table is absent"
+if ! grep -Fq 'for pass in 1 2 3' <<<"$fb_block" ||
+  ! grep -Fq 'remain after removal' <<<"$fb_block"; then
+  fail "feedback removal must converge on late writes before calling the removal done"
+fi
+if ! grep -Fq "jq -r '.sub // empty'" "$SEED"; then
+  fail "the seeder must read the subject the portal recorded on the request"
+fi
+s3_line="$(grep -n 's3 rm "s3://feedback-attachments' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+fb_delete_line="$(grep -n 'DELETE FROM feedback WHERE' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+[ -n "$s3_line" ] && [ -n "$fb_delete_line" ] && [ "$s3_line" -lt "$fb_delete_line" ] ||
+  fail "feedback screenshots must be removed before their rows, so a retry can find them"
 # Every destructive step waits for the previous one, and the realm user is
 # deleted last: a failure stops the pass and is retried idempotently.
 gates="$(grep -c 'if \[ "${deletion_ok}" = yes \]; then' "$SEED" || true)"
@@ -255,6 +312,10 @@ garage_line="$(grep -n 'garage_delete_account "\${deletion_slug}"' "$SEED" | sed
 [ -n "$garage_line" ] || fail "removal must delete the account's Garage storage"
 [ "$kc_line" -gt "$garage_line" ] ||
   fail "the Keycloak account must be deleted after its storage, so a retry stays possible"
+feedback_line="$(grep -n 'feedback_delete_account "${deletion_login}"' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+[ -n "$feedback_line" ] || fail "removal must delete the member's feedback"
+[ "$kc_line" -gt "$feedback_line" ] ||
+  fail "the Keycloak account must be deleted after its feedback, so a retry can find its subject"
 if ! grep -Fq 'user:list --output=json --limit=0' "$SEED" || ! grep -Fq 'nextcloud_purge_comments' "$SEED"; then
   fail "Nextcloud removal must verify the user exists and purge its comments first"
 fi
