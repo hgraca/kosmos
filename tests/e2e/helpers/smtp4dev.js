@@ -114,4 +114,55 @@ function sendMail({ to, subject, body }) {
   );
 }
 
-module.exports = { messagesTo, waitForResetLink, sendMail };
+/**
+ * Waits for a mail to `to` whose subject matches exactly, received at or after
+ * `since`, and returns the message list entry.
+ *
+ * @param {import('@playwright/test').APIRequestContext} request
+ * @param {{to: string, subject: string, since?: Date, timeoutMs?: number}} options
+ */
+async function waitForMessage(request, { to, subject, since = new Date(0), timeoutMs = 60_000 }) {
+  const deadline = Date.now() + timeoutMs;
+  const from = new Date(since).getTime();
+  while (Date.now() < deadline) {
+    const match = (await messagesTo(request, to))
+      .filter((message) => String(message.subject || message.Subject || '') === subject)
+      .filter((message) => new Date(message.receivedDate || message.ReceivedDate).getTime() >= from)
+      .sort(
+        (a, b) =>
+          new Date(b.receivedDate || b.ReceivedDate) - new Date(a.receivedDate || a.ReceivedDate),
+      )[0];
+    if (match) {
+      return {
+        id: match.id || match.Id,
+        subject: match.subject || match.Subject || '',
+        receivedDate: match.receivedDate || match.ReceivedDate || '',
+      };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`no mail to ${to} with subject "${subject}"`);
+}
+
+/** The decoded plain-text body of one message. */
+async function messageText(request, id) {
+  const response = await request.get(`${SMTP4DEV}/api/messages/${encodeURIComponent(id)}/plaintext`);
+  if (!response.ok()) throw new Error(`smtp4dev plaintext: ${response.status()}`);
+  return response.text();
+}
+
+/** The decoded HTML body of one message. */
+async function messageHtml(request, id) {
+  const response = await request.get(`${SMTP4DEV}/api/messages/${encodeURIComponent(id)}/html`);
+  if (!response.ok()) throw new Error(`smtp4dev html: ${response.status()}`);
+  return response.text();
+}
+
+module.exports = {
+  messagesTo,
+  waitForResetLink,
+  waitForMessage,
+  messageText,
+  messageHtml,
+  sendMail,
+};
