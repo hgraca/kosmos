@@ -236,6 +236,7 @@ fi
 # The trigger is one button: a 3x3-dot apps grid with the current app inside it,
 # named from the same apps list the tiles render.
 ICON="src/design-system/components/atoms/Icon/Icon.astro"
+ICON_TYPES="src/design-system/components/atoms/Icon/types.ts"
 if ! grep -Fq 'apps: [' "$ICON" || ! grep -Fq 'M5 5h.01M12 5h.01M19 5h.01' "$ICON"; then
   fail "the icon set must draw the 3x3 apps grid as dots"
 fi
@@ -363,6 +364,36 @@ if ! grep -Fq 'adminTiles' "$HEADER" || ! grep -Fq 'Boolean(session.admin)' "$HE
 fi
 if ! grep -Fq 'admin: [' "$ICON"; then
   fail "the icon set must draw the backoffice's icon"
+fi
+
+echo "      - checking the feedback tile is open to every signed-in member"
+feedback_entry="$(grep -F "app: 'feedback'" "$HEADER" || true)"
+if [ -z "$feedback_entry" ]; then
+  fail "the member menu must carry a feedback tile"
+fi
+if ! grep -Fq "href: '/feedback'" "$HEADER"; then
+  fail "the feedback tile must link to the feedback page"
+fi
+case "$feedback_entry" in
+  *'row: 3'*) ;;
+  *) fail "the feedback tile must sit in the third row" ;;
+esac
+case "$feedback_entry" in
+  *'admin: false'*) ;;
+  *) fail "the feedback tile must be open to every member, not admins alone" ;;
+esac
+case "$feedback_entry" in
+  *'dev: false'*) ;;
+  *) fail "the feedback tile must not be dev-only" ;;
+esac
+if ! grep -Fq 'icon: '\''feedback'\''' "$HEADER"; then
+  fail "the feedback tile must draw the feedback icon"
+fi
+if ! grep -Fq 'feedback: [' "$ICON"; then
+  fail "the icon set must draw the feedback's icon"
+fi
+if ! grep -Fq "'feedback'" "$ICON_TYPES"; then
+  fail "the Icon types must name the feedback icon"
 fi
 
 echo "      - checking one sign-in reaches both portal hosts"
