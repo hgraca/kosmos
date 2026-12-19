@@ -35,9 +35,10 @@ spec:
     # 1-CPU site-build Jobs a fresh seed starts: 13.7 + 0.5 + 4 = 18.2, which 18
     # refused.
     limits.cpu: "20"
-    # Steady state holds about 14.5Gi of memory limits, including Talk and
-    # Whiteboard's 2.25Gi; the seeder (512Mi) and the four 1-GiB build Jobs
-    # need about 19Gi, which 20Gi leaves too little headroom against.
+    # Steady state holds about 15.5Gi of memory limits, including Talk and
+    # Whiteboard's 2.25Gi and the drive's 2Gi; the seeder (512Mi) and the four
+    # 1-GiB build Jobs make about 20Gi, which 20Gi leaves too little headroom
+    # against.
     limits.memory: 22Gi
     pods: "40"
     count/jobs.batch: "10"

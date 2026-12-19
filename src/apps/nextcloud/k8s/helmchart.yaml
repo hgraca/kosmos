@@ -195,7 +195,7 @@ spec:
         memory: 512Mi
       limits:
         cpu: 500m
-        memory: 1Gi
+        memory: 2Gi
     # First-boot init syncs the image and installs before Apache listens; the
     # liveness probe would kill it after 30s, so probe startup separately first.
     startupProbe:
