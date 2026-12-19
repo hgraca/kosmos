@@ -53,7 +53,9 @@ async function discardReadyExport(page) {
 }
 
 test('a member downloads their data archive from the account page', async ({ page, request }) => {
-  test.setTimeout(2 * EXPORT_WAIT_MS + 60_000);
+  // Two waits: the queued request, and a seed pass that may wait its turn
+  // behind a pass in flight.
+  test.setTimeout(900_000);
   const member = credentials('user');
   const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
   const bucket = `user-${slug}`;
