@@ -14,10 +14,12 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
 - `k8s/security-middlewares.yaml` — the three edge IP filters: `security-blocklist`
   (`denyip`), `security-reputation` (`threatdb`) and `security-crowdsec` (the CrowdSec
   bouncer), all in `kosmos` and attached at the `websecure` entrypoint in `helmchart.yaml`.
-- The chart also enables JSON access logs (headers dropped except `User-Agent`) for
-  CrowdSec, declares the pinned plugins, and mounts `crowdsec-bouncer-key` read-only at
-  `/etc/traefik/crowdsec`. `scripts/set-secrets.sh` writes that key for both namespaces and
-  `.wait-traefik` runs it before the chart.
+- The chart also enables JSON access logs (headers dropped except `User-Agent` and
+  `Accept`) and exports them over OpenTelemetry to the portal's internal
+  `sites-usage-ingest` Service (`:8092/v1/logs`), while `dualOutput: true` keeps the
+  stdio JSON log CrowdSec parses. It declares the pinned plugins and mounts
+  `crowdsec-bouncer-key` read-only at `/etc/traefik/crowdsec`. `scripts/set-secrets.sh`
+  writes that key for both namespaces and `.wait-traefik` runs it before the chart.
 - `k8s/network-policy.yaml` — the fence around the pod: public entrypoints open, the API on 8080
   reachable only by the two proxies and the kubelet's probes. Applied through `envsubst`, because
   the cluster ranges are Make variables.
