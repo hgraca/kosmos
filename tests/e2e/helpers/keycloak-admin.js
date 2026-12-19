@@ -115,8 +115,75 @@ async function requiredActions(request, account) {
   return (await response.json()).requiredActions || [];
 }
 
+// A provider account in the local stub IdP. Each social sign-up needs a fresh
+// subject, or the next run would find the previous run's federated link already
+// holding the address it asks for.
+async function ensureSocialStubUser(request, { email, name, password, emailVerified = true }) {
+  const token = await adminToken(request);
+  const lookup = () =>
+    request.get(
+      `${AUTH}/admin/realms/social-stub/users?exact=true&username=${encodeURIComponent(email)}`,
+      { headers: headers(token) },
+    );
+  let listed = await lookup();
+  if (!listed.ok()) throw new Error(`find stub user ${email}: ${listed.status()}`);
+  let [user] = await listed.json();
+  if (!user) {
+    const [first, ...rest] = String(name || '').split(/\s+/).filter(Boolean);
+    const created = await request.post(`${AUTH}/admin/realms/social-stub/users`, {
+      headers: headers(token),
+      data: {
+        username: email,
+        email,
+        enabled: true,
+        emailVerified: Boolean(emailVerified),
+        firstName: first || 'Social',
+        lastName: rest.join(' ') || 'User',
+      },
+    });
+    if (!created.ok()) {
+      throw new Error(`create stub user ${email}: ${created.status()} ${await created.text()}`);
+    }
+    listed = await lookup();
+    [user] = await listed.json();
+    if (!user) throw new Error(`stub user ${email} was not created`);
+  } else if (Boolean(user.emailVerified) !== Boolean(emailVerified)) {
+    const updated = await request.put(`${AUTH}/admin/realms/social-stub/users/${user.id}`, {
+      headers: headers(token),
+      data: { emailVerified: Boolean(emailVerified) },
+    });
+    if (!updated.ok()) {
+      throw new Error(`set stub emailVerified: ${updated.status()} ${await updated.text()}`);
+    }
+  }
+  const passwordSet = await request.put(
+    `${AUTH}/admin/realms/social-stub/users/${user.id}/reset-password`,
+    { headers: headers(token), data: { type: 'password', value: password, temporary: false } },
+  );
+  if (!passwordSet.ok()) {
+    throw new Error(`set stub password: ${passwordSet.status()} ${await passwordSet.text()}`);
+  }
+  return user.id;
+}
+
+// The identity providers linked to one realm account.
+async function federatedIdentities(request, username) {
+  const token = await adminToken(request);
+  const id = await userId(request, token, username);
+  const response = await request.get(
+    `${AUTH}/admin/realms/${REALM}/users/${id}/federated-identity`,
+    { headers: headers(token) },
+  );
+  if (!response.ok()) {
+    throw new Error(`federated identities for ${username}: ${response.status()}`);
+  }
+  return response.json();
+}
+
 module.exports = {
   ensureAccount,
+  ensureSocialStubUser,
+  federatedIdentities,
   setPassword,
   removeSecondFactors,
   recoveryAddress,
