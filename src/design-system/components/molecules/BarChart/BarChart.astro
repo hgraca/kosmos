@@ -1,0 +1,24 @@
+---
+// A row of bars over time. The frame and the bar's markup live here; pages draw
+// values into it with `renderBars` from `@design-system/js/bar-chart.mjs`.
+interface Props {
+  label: string;
+  class?: string;
+  [key: string]: unknown;
+}
+
+const { label, class: className, ...rest } = Astro.props;
+---
+
+<div
+  class:list={['flex h-32 items-end gap-[2px]', className]}
+  role="img"
+  aria-label={label}
+  {...rest}
+>
+  <template data-bar-template>
+    <div class="flex h-full min-w-0 flex-1 items-end" data-bar>
+      <div class="w-full rounded-t-sm bg-primary/70" data-bar-fill></div>
+    </div>
+  </template>
+</div>

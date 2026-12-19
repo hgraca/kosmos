@@ -2783,6 +2783,51 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // ── the platform administrator's usage report ──────────────────────────────
+  // The same admin gate as the other backoffice routes; read-only. The path sits
+  // below the page (/backoffice/usage) so the page itself stays a static file.
+  if (frontDoor && url.pathname === '/backoffice/usage/report') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (req.method !== 'GET') {
+      sendJSON(res, 405, { error: 'use GET' }, { allow: 'GET' });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the usage store is not configured' });
+      return;
+    }
+    try {
+      await ensureUsageSchemaReady();
+      const answer = await queryUsage(pool, {
+        days: url.searchParams.get('days') || '',
+        host: url.searchParams.get('host') || '',
+      });
+      if (answer.error) {
+        sendJSON(res, 400, {
+          error:
+            answer.error === 'host'
+              ? 'the host filter is not valid'
+              : 'the range must be a whole number of days from 1 to 365',
+        });
+        return;
+      }
+      sendJSON(res, 200, answer);
+    } catch (error) {
+      console.error('[usage] the report could not be read:', error.message);
+      sendJSON(res, 502, { error: 'the usage report could not be read' });
+    }
+    return;
+  }
+
   // ── the person's own address ───────────────────────────────────────────────
   // Flow token binds start/cancel to one subject.
   if (frontDoor && url.pathname === '/account/second-factor/start' && req.method === 'POST') {

@@ -17,3 +17,4 @@ export type IconName =
   | 'info'
   | 'document'
   | 'feedback';
+  | 'chart';

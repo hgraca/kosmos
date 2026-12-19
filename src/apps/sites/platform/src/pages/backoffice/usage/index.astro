@@ -1,0 +1,361 @@
+---
+import '../../../styles/app.css';
+import { BackofficeLayout } from '@design-system/components/templates/BackofficeLayout';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Card } from '@design-system/components/atoms/Card';
+import { Select } from '@design-system/components/atoms/Select';
+import { BarChart } from '@design-system/components/molecules/BarChart';
+import type { IconName } from '@design-system/components/atoms/Icon';
+
+type Item = { label: string; href: string; icon: IconName; current?: boolean };
+
+const items: Item[] = [
+  { label: 'Vouchers', href: '/backoffice', icon: 'admin' },
+  { label: 'Compliance', href: '/backoffice/compliance', icon: 'document' },
+  { label: 'Usage', href: '/backoffice/usage', icon: 'chart', current: true },
+];
+
+const ranges = [
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+];
+---
+
+<BackofficeLayout
+  title="Usage — Kosmos backoffice"
+  description="Page views and visitors over time across the Kosmos sites and apps."
+  section="Backoffice"
+  items={items}
+>
+  <div data-usage-page>
+    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Usage</h1>
+    <p class="mt-2 max-w-prose text-foreground-muted">
+      Page views and distinct visitors per day, for the portal and every app behind the ingress.
+    </p>
+
+    <Notice class="mt-6" tone="info" data-forbidden hidden></Notice>
+
+    <div data-usage-content hidden>
+      <Card as="section" class="mt-8 p-5">
+        <div class="flex flex-wrap items-end gap-3">
+          <div class="w-full max-w-[12rem]">
+            <Select id="usage-days" name="days" label="Range" options={ranges} value="30" />
+          </div>
+          <div class="w-full max-w-[14rem]">
+            <Select
+              id="usage-host"
+              name="host"
+              label="Host"
+              options={[{ value: '', label: 'All hosts' }]}
+              value=""
+            />
+          </div>
+        </div>
+        <Notice class="mt-3" tone="danger" data-usage-error hidden></Notice>
+        <div class="mt-4 flex flex-wrap gap-6 text-sm">
+          <p>
+            Views <strong data-total-views class="ml-1 font-semibold">0</strong>
+          </p>
+          <p title="Distinct visitors per day across hosts in each source, summed over the range">
+            Visitors <strong data-total-visitors class="ml-1 font-semibold">0</strong>
+          </p>
+        </div>
+        <BarChart class="mt-4" label="Daily page views" data-usage-chart />
+        <details class="mt-2 text-sm">
+          <summary class="cursor-pointer text-foreground-muted">View as table</summary>
+          <div class="mt-2 overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <caption class="sr-only">Daily page views and visitors</caption>
+              <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+                <tr>
+                  <th class="pb-2 pr-3 font-normal">Day</th>
+                  <th class="pb-2 pr-3 font-normal">Views</th>
+                  <th class="pb-2 font-normal">Visitors</th>
+                </tr>
+              </thead>
+              <tbody data-usage-series class="border-t border-border"></tbody>
+            </table>
+          </div>
+        </details>
+        <p data-usage-empty class="mt-3 text-sm text-foreground-muted" hidden>
+          No page views recorded in this range.
+        </p>
+      </Card>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Top pages</h2>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">Top pages by views</caption>
+            <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+              <tr>
+                <th class="pb-2 pr-3 font-normal">Host</th>
+                <th class="pb-2 pr-3 font-normal">Path</th>
+                <th class="pb-2 font-normal">Views</th>
+              </tr>
+            </thead>
+            <tbody data-usage-paths class="border-t border-border"></tbody>
+          </table>
+          <p data-usage-paths-empty class="mt-3 text-sm text-foreground-muted" hidden>
+            No pages match these filters.
+          </p>
+        </div>
+      </Card>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Hosts</h2>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">Views per host</caption>
+            <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+              <tr>
+                <th class="pb-2 pr-3 font-normal">Host</th>
+                <th class="pb-2 font-normal">Views</th>
+              </tr>
+            </thead>
+            <tbody data-usage-hosts class="border-t border-border"></tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Members</h2>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">Signed-in views per member</caption>
+            <thead class="font-mono text-[0.65rem] uppercase tracking-[0.16em] text-foreground-muted">
+              <tr>
+                <th class="pb-2 pr-3 font-normal">Member</th>
+                <th class="pb-2 font-normal">Views</th>
+              </tr>
+            </thead>
+            <tbody data-usage-members class="border-t border-border"></tbody>
+          </table>
+          <p data-usage-members-empty class="mt-3 text-sm text-foreground-muted" hidden>
+            No signed-in views in this range.
+          </p>
+        </div>
+      </Card>
+    </div>
+  </div>
+
+  <script>
+    import { watchSession } from '../../../lib/portal-session.mjs';
+    import { renderBars } from '@design-system/js/bar-chart.mjs';
+
+    interface UsageReport {
+      days?: Array<{ day: string; views: number; visitors: number }>;
+      hosts?: Array<{ host: string; views: number }>;
+      paths?: Array<{ host: string; path: string; views: number }>;
+      members?: Array<{ login: string; views: number }>;
+    }
+
+    const page = document.querySelector('[data-usage-page]');
+    const q = (selector: string) => (page ? page.querySelector(selector) : null);
+
+    const forbidden = q('[data-forbidden]') as HTMLElement | null;
+    const content = q('[data-usage-content]') as HTMLElement | null;
+    const daysSelect = q('#usage-days') as HTMLSelectElement | null;
+    const hostSelect = q('#usage-host') as HTMLSelectElement | null;
+    const error = q('[data-usage-error]') as HTMLElement | null;
+    const chart = q('[data-usage-chart]') as HTMLElement | null;
+    const empty = q('[data-usage-empty]') as HTMLElement | null;
+    const totalViews = q('[data-total-views]') as HTMLElement | null;
+    const totalVisitors = q('[data-total-visitors]') as HTMLElement | null;
+    const pathsBody = q('[data-usage-paths]') as HTMLElement | null;
+    const pathsEmpty = q('[data-usage-paths-empty]') as HTMLElement | null;
+    const hostsBody = q('[data-usage-hosts]') as HTMLElement | null;
+    const membersBody = q('[data-usage-members]') as HTMLElement | null;
+    const membersEmpty = q('[data-usage-members-empty]') as HTMLElement | null;
+    const seriesBody = q('[data-usage-series]') as HTMLElement | null;
+
+    const say = (node: HTMLElement | null, message: string | null) => {
+      if (!node) return;
+      node.textContent = message || '';
+      node.hidden = !message;
+    };
+
+    let currentLogin = '';
+    let clearance = 0;
+    let ask = 0;
+
+    const cell = (text: string, className = '') => {
+      const td = document.createElement('td');
+      td.className = `border-t border-border py-2 pr-3 align-top ${className}`;
+      td.textContent = text;
+      return td;
+    };
+
+    const resetHostOptions = () => {
+      if (!hostSelect) return;
+      const all = document.createElement('option');
+      all.value = '';
+      all.textContent = 'All hosts';
+      hostSelect.replaceChildren(all);
+      hostSelect.value = '';
+    };
+
+    const clearUsage = () => {
+      ask += 1;
+      clearance += 1;
+      resetHostOptions();
+      pathsBody?.replaceChildren();
+      hostsBody?.replaceChildren();
+      membersBody?.replaceChildren();
+      seriesBody?.replaceChildren();
+      if (pathsEmpty) pathsEmpty.hidden = true;
+      if (membersEmpty) membersEmpty.hidden = true;
+      if (empty) empty.hidden = true;
+      if (totalViews) totalViews.textContent = '0';
+      if (totalVisitors) totalVisitors.textContent = '0';
+      renderBars(chart, [], { label: 'Daily page views' });
+      say(error, null);
+    };
+
+    const showForbidden = (message: string) => {
+      clearUsage();
+      currentLogin = '';
+      if (content) content.hidden = true;
+      say(forbidden, message);
+    };
+
+    const renderReport = (report: UsageReport) => {
+      const days = Array.isArray(report.days) ? report.days : [];
+      const hosts = Array.isArray(report.hosts) ? report.hosts : [];
+      const paths = Array.isArray(report.paths) ? report.paths : [];
+      const members = Array.isArray(report.members) ? report.members : [];
+
+      if (hostSelect) {
+        const current = hostSelect.value;
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = 'All hosts';
+        hostSelect.replaceChildren(all);
+        for (const host of hosts) {
+          const option = document.createElement('option');
+          option.value = host.host;
+          option.textContent = host.host;
+          hostSelect.append(option);
+        }
+        hostSelect.value = hosts.some((host) => host.host === current) ? current : '';
+      }
+      // The selector needs every host; the table shows only the chosen one, so
+      // it agrees with the filtered Top pages and Members tables.
+      const selected = (hostSelect && hostSelect.value) || '';
+      const shownHosts = selected ? hosts.filter((host) => host.host === selected) : hosts;
+
+      const views = days.reduce((sum, day) => sum + Number(day.views || 0), 0);
+      const visitors = days.reduce((sum, day) => sum + Number(day.visitors || 0), 0);
+      if (totalViews) totalViews.textContent = String(views);
+      if (totalVisitors) totalVisitors.textContent = String(visitors);
+      renderBars(
+        chart,
+        days.map((day) => ({
+          label: day.day,
+          value: Number(day.views || 0),
+          hint: `${day.day}: ${day.views} views, ${day.visitors} visitors`,
+        })),
+        { label: 'Daily page views' },
+      );
+      if (empty) empty.hidden = views > 0;
+
+      // The same series as a table, so the chart's values are readable to a
+      // screen reader and to anyone who wants the numbers.
+      seriesBody?.replaceChildren();
+      for (const day of days) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(day.day, 'font-mono text-xs'),
+          cell(String(day.views), 'tabular-nums'),
+          cell(String(day.visitors), 'tabular-nums'),
+        );
+        seriesBody?.append(tr);
+      }
+
+      pathsBody?.replaceChildren();
+      for (const item of paths) {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(item.host, 'font-mono text-xs'),
+          cell(item.path, 'font-mono text-xs'),
+          cell(String(item.views), 'tabular-nums'),
+        );
+        pathsBody?.append(tr);
+      }
+      if (pathsEmpty) pathsEmpty.hidden = paths.length > 0;
+
+      hostsBody?.replaceChildren();
+      for (const item of shownHosts) {
+        const tr = document.createElement('tr');
+        tr.append(cell(item.host, 'font-mono text-xs'), cell(String(item.views), 'tabular-nums'));
+        hostsBody?.append(tr);
+      }
+
+      membersBody?.replaceChildren();
+      for (const item of members) {
+        const tr = document.createElement('tr');
+        tr.append(cell(item.login, 'font-mono text-xs'), cell(String(item.views), 'tabular-nums'));
+        membersBody?.append(tr);
+      }
+      if (membersEmpty) membersEmpty.hidden = members.length > 0;
+    };
+
+    const load = async () => {
+      const mine = ++ask;
+      const generation = clearance;
+      say(error, null);
+      const params = new URLSearchParams();
+      params.set('days', (daysSelect && daysSelect.value) || '30');
+      const host = (hostSelect && hostSelect.value) || '';
+      if (host) params.set('host', host);
+      try {
+        const response = await fetch(`/backoffice/usage/report?${params}`, {
+          headers: { accept: 'application/json' },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (mine !== ask || generation !== clearance) return;
+        if (response.status === 401 || response.status === 403) {
+          showForbidden(
+            response.status === 401
+              ? 'Sign in as a Kosmos administrator to use the backoffice.'
+              : 'This page is only available to members of kosmos-admins.',
+          );
+          return;
+        }
+        if (!response.ok) {
+          say(error, body.error || 'The usage report could not be read.');
+          return;
+        }
+        renderReport(body);
+      } catch {
+        if (mine !== ask || generation !== clearance) return;
+        say(error, 'The usage report could not be read.');
+      }
+    };
+
+    daysSelect?.addEventListener('change', () => void load());
+    hostSelect?.addEventListener('change', () => void load());
+
+    const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
+      if (!session) {
+        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        return;
+      }
+      if (!session.admin) {
+        showForbidden('This page is only available to members of kosmos-admins.');
+        return;
+      }
+      const login = String(session.user || '');
+      if (login !== currentLogin) {
+        clearUsage();
+        currentLogin = login;
+      }
+      say(forbidden, null);
+      if (content) content.hidden = false;
+      void load();
+    };
+
+    watchSession(show, () => showForbidden('The session could not be read. Reload the page.'));
+  </script>
+</BackofficeLayout>
