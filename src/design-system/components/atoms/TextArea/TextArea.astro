@@ -1,0 +1,50 @@
+---
+// A labelled multi-line text field: the same `field` utility as the single-line
+// control, tall enough to write a paragraph in.
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  rows?: number;
+  required?: boolean;
+  minlength?: number;
+  maxlength?: number;
+  value?: string;
+  hint?: string;
+  hideLabel?: boolean;
+  [key: string]: unknown;
+}
+
+const {
+  id,
+  name,
+  label,
+  rows = 4,
+  required = false,
+  minlength,
+  maxlength,
+  value,
+  hint,
+  hideLabel = false,
+  ...rest
+} = Astro.props;
+
+const labelClass = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
+const hintClass = 'mt-1 text-xs text-foreground-muted';
+---
+
+<div>
+  <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
+  <textarea
+    class="field mt-1"
+    id={id}
+    name={name}
+    rows={rows}
+    required={required}
+    minlength={minlength}
+    maxlength={maxlength}
+    {...rest}
+  >{value}</textarea>
+  {hint && <p class={hintClass}>{hint}</p>}
+  <slot />
+</div>

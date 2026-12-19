@@ -1,0 +1,28 @@
+---
+// A compact status label: the word carries the meaning, the tone only backs it.
+interface Props {
+  tone?: 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+  [key: string]: unknown;
+}
+
+const { tone = 'neutral', class: className, ...rest } = Astro.props;
+
+const tones = {
+  neutral: 'bg-surface text-foreground-muted ring-border',
+  primary: 'bg-primary/10 text-primary ring-primary/30',
+  success: 'bg-success/10 text-success ring-success/30',
+  warning: 'bg-warning/10 text-warning ring-warning/30',
+  danger: 'bg-danger/10 text-danger ring-danger/30',
+}[tone];
+---
+
+<span
+  class:list={[
+    'inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[0.65rem] uppercase tracking-[0.12em] ring-1',
+    tones,
+    className,
+  ]}
+  {...rest}
+>
+  <slot />
+</span>

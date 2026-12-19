@@ -1,0 +1,45 @@
+---
+// A labelled file chooser: the browser's own picker in the shared field style.
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  accept?: string;
+  multiple?: boolean;
+  required?: boolean;
+  hint?: string;
+  hideLabel?: boolean;
+  [key: string]: unknown;
+}
+
+const {
+  id,
+  name,
+  label,
+  accept,
+  multiple = false,
+  required = false,
+  hint,
+  hideLabel = false,
+  ...rest
+} = Astro.props;
+
+const labelClass = 'block font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted';
+const hintClass = 'mt-1 text-xs text-foreground-muted';
+---
+
+<div>
+  <label class:list={[labelClass, hideLabel && 'sr-only']} for={id}>{label}</label>
+  <input
+    class="field mt-1"
+    id={id}
+    name={name}
+    type="file"
+    accept={accept}
+    multiple={multiple}
+    required={required}
+    {...rest}
+  />
+  {hint && <p class={hintClass}>{hint}</p>}
+  <slot />
+</div>

@@ -15,4 +15,5 @@ export type IconName =
   | 'logout'
   | 'admin'
   | 'info'
-  | 'document';
+  | 'document'
+  | 'feedback';
