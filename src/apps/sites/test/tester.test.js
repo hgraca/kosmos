@@ -255,6 +255,24 @@ test('the MIME message carries both the text and the html alternative', () => {
   assert.match(raw, /Content-Type: text\/html; charset=utf-8/);
 });
 
+test('a header value cannot break out into another header', () => {
+  const raw = buildMessage({
+    from: 'Kosmos <no-reply@kosmos.local>',
+    to: 'tester@example.com',
+    subject: 'Hello\r\nBcc: someone@example.com\r\nX-Injected: yes',
+    text: 'body',
+    html: '<p>body</p>',
+  });
+  assert.match(raw, /^Subject: Hello Bcc: someone@example\.com X-Injected: yes$/m);
+  assert.doesNotMatch(raw, /^Bcc:/m);
+  assert.doesNotMatch(raw, /^X-Injected:/m);
+  const head = raw.split('\r\n\r\n')[0];
+  assert.equal(
+    head.split('\r\n').filter((line) => line.startsWith('Subject:')).length,
+    1,
+  );
+});
+
 // ── the SMTP transport ───────────────────────────────────────────────────────
 
 test('deliver speaks SMTP and sends the message smtp4dev receives', async () => {
