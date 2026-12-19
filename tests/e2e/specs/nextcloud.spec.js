@@ -357,6 +357,9 @@ test('a document opens in the platform office', async ({ page, context }) => {
     expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.kosmos.local');
     // The document exists from here on, so its name and the token that deletes it
     // are recorded before any assertion can fail.
+    // title names the file only after the editor loads
+    // wait for it, or "Kosmos" is read as the file name
+    await expect.poll(() => page.title(), { timeout: 30_000 }).toMatch(/^.+ - Kosmos$/);
     createdDocument = (await page.title()).replace(/ - Kosmos$/, '');
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
 
