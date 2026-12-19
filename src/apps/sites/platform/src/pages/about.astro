@@ -1,0 +1,166 @@
+---
+import '../styles/app.css';
+import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
+import { Container } from '@design-system/components/atoms/Container';
+import { Card } from '@design-system/components/atoms/Card';
+import { Button } from '@design-system/components/atoms/Button';
+import { TextField } from '@design-system/components/atoms/TextField';
+import { TextArea } from '@design-system/components/atoms/TextArea';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Link } from '@design-system/components/atoms/Link';
+import { IMPRINT } from '../legal/imprint.mjs';
+import { CONTROLLER_CONTACT } from '../legal/contact.mjs';
+
+const values = [
+  {
+    title: 'Sovereignty',
+    body: 'Your data stays in Europe, under European law, on software we can read and change.',
+  },
+  {
+    title: 'Privacy by design',
+    body: 'Data minimisation, export and deletion are part of how the platform works.',
+  },
+  {
+    title: 'Openness',
+    body: 'Every service is open source, and open to audit — no vendor lock-in.',
+  },
+  {
+    title: 'Simplicity',
+    body: 'One account, one identity, one toolset that fits together without friction.',
+  },
+  {
+    title: 'Reliability',
+    body: 'A cloud you can depend on, built on proven components and honest operations.',
+  },
+  {
+    title: 'Transparency',
+    body: 'Clear communication about what we run, why, and how we protect it.',
+  },
+];
+---
+
+<BaseLayoutWithHeader
+  title="About — Kosmos"
+  description="Who Kosmos is, our mission, vision and values, and how to contact us."
+>
+  <Container class="py-10 sm:py-14">
+    <div class="mx-auto max-w-4xl">
+      <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">About Kosmos</h1>
+      <p class="mt-2 max-w-prose text-foreground-muted">
+        Kosmos is a European cloud platform — one account for identity, a website, git hosting
+        and an office suite, all running on European infrastructure under European law.
+      </p>
+
+      <Notice class="mt-6" tone="info" hidden={false}>{IMPRINT.pending}</Notice>
+
+      <section class="mt-10">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">The company</h2>
+        <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-[10rem_1fr]">
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Company</dt>
+          <dd>{IMPRINT.entity}</dd>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Address</dt>
+          <dd>{IMPRINT.address}</dd>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Registration</dt>
+          <dd>{IMPRINT.registration}</dd>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">VAT</dt>
+          <dd>{IMPRINT.vat}</dd>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Representative</dt>
+          <dd>{IMPRINT.representative}</dd>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Email</dt>
+          <dd><Link variant="inline" href={`mailto:${CONTROLLER_CONTACT}`}>{CONTROLLER_CONTACT}</Link></dd>
+        </dl>
+      </section>
+
+      <section class="mt-10 grid gap-6 sm:grid-cols-2">
+        <Card class="p-5">
+          <h2 class="text-lg font-semibold tracking-[-0.01em]">Mission</h2>
+          <p class="mt-2 text-sm text-foreground-muted">
+            Make everyday cloud services sovereign, private and open — so people and
+            organisations can rely on them without surrendering their data.
+          </p>
+        </Card>
+        <Card class="p-5">
+          <h2 class="text-lg font-semibold tracking-[-0.01em]">Vision</h2>
+          <p class="mt-2 text-sm text-foreground-muted">
+            A European cloud where privacy is the default, open source is the foundation, and
+            moving between providers is a choice rather than a trap.
+          </p>
+        </Card>
+      </section>
+
+      <section class="mt-10">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Values</h2>
+        <ul class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {
+            values.map((value) => (
+              <Card as="li" class="p-4">
+                <h3 class="font-medium text-foreground">{value.title}</h3>
+                <p class="mt-1 text-sm text-foreground-muted">{value.body}</p>
+              </Card>
+            ))
+          }
+        </ul>
+      </section>
+
+      <section class="mt-10" id="contact">
+        <Card as="section" class="p-5">
+          <h2 class="text-lg font-semibold tracking-[-0.01em]">Contact us</h2>
+          <p class="mt-1 max-w-prose text-sm text-foreground-muted">
+            Send a message to the Kosmos team at {CONTROLLER_CONTACT}.
+          </p>
+
+          <Notice class="mt-4" tone="info" data-contact-success hidden></Notice>
+          <Notice class="mt-4" tone="danger" data-contact-error hidden></Notice>
+
+          <form method="post" action="/contact" class="mt-4 grid gap-4">
+            <div class="grid gap-4 sm:grid-cols-2">
+              <TextField id="contact-name" name="name" label="Your name" autocomplete="name" required maxlength={120} />
+              <TextField
+                id="contact-email"
+                name="email"
+                type="email"
+                label="Your email"
+                autocomplete="email"
+                required
+                maxlength={254}
+              />
+            </div>
+            <TextArea
+              id="contact-message"
+              name="message"
+              label="Message"
+              rows={6}
+              required
+              maxlength={4000}
+            />
+            <div class="flex flex-wrap items-center gap-3">
+              <Button type="submit">Send message</Button>
+            </div>
+          </form>
+        </Card>
+      </section>
+    </div>
+  </Container>
+
+  <script>
+    const outcome = new URLSearchParams(window.location.search).get('contact');
+    const success = document.querySelector('[data-contact-success]');
+    const error = document.querySelector('[data-contact-error]');
+    if (success && error && outcome) {
+      let shown = error;
+      if (outcome === 'sent') {
+        success.textContent = 'Thanks — your message was sent. We will reply by email.';
+        success.hidden = false;
+        shown = success;
+      } else {
+        error.textContent =
+          outcome === 'unavailable'
+            ? 'The contact mailbox is not configured right now. Please try again later or email us directly.'
+            : 'Please check your name, email address and message and try again.';
+        error.hidden = false;
+        shown = error;
+      }
+      shown.scrollIntoView?.({ block: 'nearest' });
+    }
+  </script>
+</BaseLayoutWithHeader>

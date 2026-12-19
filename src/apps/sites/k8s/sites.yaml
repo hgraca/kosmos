@@ -203,6 +203,7 @@ spec:
               value: kosmos
             - name: PLATFORM_HOSTS
               value: kosmos.local,www.kosmos.local
+            # One contact configuration for the rendered pages and the server.
             - name: PUBLIC_CONTROLLER_CONTACT
               value: ${PUBLIC_CONTROLLER_CONTACT}
             - name: PUBLIC_PRIVACY_CONTACT
