@@ -47,6 +47,8 @@ spec:
                 secretKeyRef:
                   name: garage-storage-token
                   key: token
+            - name: GARAGE_S3_URL
+              value: http://garage:3900
             - name: STORAGE_TOKEN
               valueFrom:
                 secretKeyRef:

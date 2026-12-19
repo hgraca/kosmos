@@ -286,7 +286,9 @@ spec:
           protocol: TCP
 ---
 # The storage service is reachable by the portal alone, and reaches the object
-# store's administration API and nothing else.
+# store's administration API and — for the platform's own feedback screenshots
+# — its S3 data path. The single key granted on `feedback-attachments` is what
+# keeps object traffic to that bucket; the policy admits the path to Garage.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -310,14 +312,17 @@ spec:
         - port: 8091
           protocol: TCP
   egress:
-    # The administration API only: this pod creates buckets and keys, and reads
-    # nothing from the object data path.
+    # The administration API, and the object data path for the platform's own
+    # feedback screenshots. The fence that confines object requests to one
+    # bucket is the single key granted on it, not this policy.
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: garage
       ports:
         - port: 3903
+          protocol: TCP
+        - port: 3900
           protocol: TCP
     - to:
         - namespaceSelector:

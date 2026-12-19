@@ -82,6 +82,22 @@ service under the session's own namespace, so `/account/storage/buckets` reaches
 | `GET …/credentials/<id>`    | `GET /accounts/<slug>/credentials/<id>`    | the key's secret, for the page's "show secret"              |
 | `DELETE …/credentials/<id>` | `DELETE /accounts/<slug>/credentials/<id>` | deletes the key, which ends its access everywhere           |
 
+The service also keeps the platform's own feedback screenshots in a bucket of
+its own, `feedback-attachments`, opened by one fixed key, `sites-feedback`; both
+are ensured through the same administration token on first use. The portal asks
+for them with the same bearer token:
+
+| Service route                    | Does                                                            |
+| -------------------------------- | --------------------------------------------------------------- |
+| `PUT /feedback/objects/<key>`    | stores one screenshot; keys are UUID image names (`<uuid>.png`) |
+| `GET /feedback/objects/<key>`    | streams the screenshot back                                     |
+| `DELETE /feedback/objects/<key>` | removes the screenshot                                          |
+
+Object requests travel to Garage's S3 endpoint (`GARAGE_S3_URL`) signed with
+that key by `s3.js`. The bucket sits outside every member's namespace, so no
+member key can open it, and the service's NetworkPolicy allows the data path only
+for these objects.
+
 A credential's read and write are chosen when it is minted and cannot change
 afterwards: Garage's grant flags are per key per bucket, so tightening one means a
 different key, and the page's answer is to remove the credential and mint another.
