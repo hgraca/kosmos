@@ -345,6 +345,66 @@ removes the screenshots it uploaded, and a report and its attachment rows commit
 statement; an object left behind by a crash before that commit has no record and no sweep,
 and is bounded by the bucket's quota. A preview writes nothing (`CORE_DB_ON`).
 
+## Usage report
+
+The same rail carries **Usage** (`/backoffice/usage`): page views and distinct visitors over time,
+across the portal and the apps behind ingress. Views come from two collection points and land in
+the **`kosmos-core`** database:
+
+- **Sites pages** — `server.js` records an HTML `GET` `200` response as a page view, attributed to
+  the session's login when the visitor is signed in. Views enter a bounded in-memory buffer
+  (default 1000 events, flushed every 5 seconds, `USAGE_MAX_PENDING` / `USAGE_VIEW_FLUSH_MS`), so a
+  traffic burst cannot pile unbounded writes onto the small pool; a full buffer drops new views.
+  Operator surfaces (`/admin`, `/backoffice`) are not recorded, and encoded spellings are decoded
+  before that check.
+- **Other apps** — Traefik exports its access logs over OpenTelemetry (`experimental.otlpLogs`,
+  `accessLog.otlp.http`) to the portal's cluster-internal `sites-usage-ingest` Service on port
+  8092 (`POST /v1/logs`), while `dualOutput: true` keeps the stdio JSON log CrowdSec parses. The
+  portal decodes the OTLP protobuf (`decodeOtlpLogs`) and counts the JSON bodies that are HTML
+  navigations by non-bot clients. It receives `PLATFORM_HOSTS`, `USERS` and `ORGS` so it skips
+  every host the sites server serves — portal and member sites are counted once, by `server.js`;
+  only the remaining apps (Nextcloud, Forgejo, Keycloak, …) come from the edge log. The ingest
+  Service has no ingress route and the NetworkPolicy admits only the Traefik pod. Edge rollups
+  flush every 30 seconds; the portal has no host-log mount and runs no privileged sidecar. When a
+  visitor set reaches its 5000-key cap the ingest flushes the window mid-batch rather than
+  dropping a hash; only a failing store leaves the set full, and the response then reports
+  rejected records while the failure is logged.
+
+No IP is stored: a signed-out visitor is hashed with a key derived from the dedicated
+`sites-usage` secret (`USAGE_HASH_SECRET`) and the UTC day, and signed-in visitors are hashed from
+their login the same way, so a hash only tells visitors apart within a day. The collector holds
+only that secret, never the CMS signing key. A missing secret means no visitor hash is recorded
+(views still count).
+
+Requesting account deletion marks the login as erasing, drains the view buffer, then erases the
+member's raw views, per-member rollup rows and daily visitor hashes in one transaction
+(`forgetMember`); the removal request is written only after that erase commits, so a failed erase
+answers `502` with no deletion scheduled and the client can retry. Views after the request (or
+while it runs) are recorded anonymously.
+
+Each view writes the visitor hash for its host and again under the day-level host `*`; the report's
+unfiltered "visitors" reads the `*` set (distinct across hosts within a source), while a host filter
+reads that host's set. The portal and an edge app count the same person separately, since only the
+portal knows the member login.
+
+| Table                | Holds                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| `page_views`         | raw sites views (`day`, `host`, `path`, `status`, `member_login`, `visitor_hash`)        |
+| `usage_daily`        | rollup by `(day, source, host, path, member_login)` → `views` (`source`: `sites`/`edge`) |
+| `usage_visitors`     | daily distinct visitor hashes by `(day, source, host)`                                   |
+| `usage_visitor_days` | finalised visitor counts by `(day, source, host)`, kept for the report                   |
+
+An hourly finalise step (in the portal's edge flush timer) counts finished days into
+`usage_visitor_days` and prunes `page_views` and `usage_visitors` older than 30 days (`day <
+today - 30`); the rollups stay.
+
+| Route                          | Does                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /backoffice/usage/report` | admin-only report for `days` (1–365, default 30) and an optional `host`: a dense daily series of `views` and `visitors`, hosts, top 20 paths and top 20 members; answers `400` on a bad range or host, `401`/`403` without the admin group, `405` on another method, `502` on a database failure and `503` when the database is not configured |
+
+The page composes the design system (`Select`, `BarChart`) and draws the daily bars through
+`@design-system/js/bar-chart.mjs`.
+
 ## The account page
 
 | Route                    | What it does                                                                            |
