@@ -6,6 +6,7 @@
 // rather than an empty one.
 const { test, expect } = require('@playwright/test');
 const { credentials, slugFor } = require('../helpers/auth');
+const { unlockFile } = require('../helpers/nextcloud');
 const { listBucket, s3Credentials, putObject, deleteObject } = require('../helpers/s3');
 
 const PROVIDER = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
@@ -306,12 +307,12 @@ test('a document opens in the platform office', async ({ page, context }) => {
   // The waits below sum to under four minutes on a cold editor cache.
   test.setTimeout(420_000);
   const member = credentials('user');
+  // One name per run: nothing is overwritten and nothing accumulates.
+  const documentName = `e2e-office-${Date.now().toString(36)}.docx`;
   let createdDocument = null;
   let requestToken = null;
 
   // ── the run leaves nothing behind, whatever happened above ────────────────
-  // The connector names a duplicate rather than overwriting, so a leftover would
-  // become `e2e-office (n).docx` on every later run.
   const removeCreatedDocument = async () => {
     if (!createdDocument || !requestToken) {
       return;
@@ -320,19 +321,24 @@ test('a document opens in the platform office', async ({ page, context }) => {
     // session, and the lock is released a moment later.
     await page.goto('https://cloud.kosmos.local/apps/files/').catch(() => {});
     const url = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}/${encodeURIComponent(createdDocument)}`;
-    let removal = null;
-    // 423 Locked: the document server still holds the file until it notices
-    // the editor is gone, which can take longer than a moment.
-    for (let attempt = 0; attempt < 45; attempt += 1) {
-      removal = await page.request.delete(url, { headers: { requesttoken: requestToken } });
-      if (removal.ok() || removal.status() !== 423) {
-        break;
+    const attemptDelete = () =>
+      page.request.delete(url, { headers: { requesttoken: requestToken } });
+    let removal = await attemptDelete();
+    if (removal.status() === 423) {
+      // 423 Locked: the document server still holds the file until it notices
+      // the editor is gone — and it never does when its close report is lost.
+      for (let attempt = 0; attempt < 5 && removal.status() === 423; attempt += 1) {
+        await page.waitForTimeout(1000);
+        removal = await attemptDelete();
       }
-      await page.waitForTimeout(2000);
+      if (removal.status() === 423) {
+        await unlockFile(page, member.username, createdDocument, requestToken);
+        removal = await attemptDelete();
+      }
     }
     expect(
-      removal && removal.ok(),
-      `the test must remove the document it created (${createdDocument}, ${removal && removal.status()})`,
+      removal.ok(),
+      `the test must remove the document it created (${createdDocument}, ${removal.status()})`,
     ).toBe(true);
   };
 
@@ -355,7 +361,7 @@ test('a document opens in the platform office', async ({ page, context }) => {
     // The connector's own create-and-open route, which is what the file list's
     // "New document" entry calls: it writes an empty document into the drive and
     // redirects to the editor page for it.
-    await page.goto('https://cloud.kosmos.local/apps/eurooffice/new?name=e2e-office.docx&dir=/');
+    await page.goto(`https://cloud.kosmos.local/apps/eurooffice/new?name=${documentName}&dir=/`);
     await page.waitForURL(/\/apps\/eurooffice\/\d+/, { timeout: 120_000 }).catch(async (error) => {
       const shown = await page.locator('body').innerText().catch(() => '');
       throw new Error(
@@ -364,12 +370,11 @@ test('a document opens in the platform office', async ({ page, context }) => {
     });
     expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.kosmos.local');
     // The document exists from here on, so its name and the token that deletes it
-    // are recorded before any assertion can fail.
-    // title names the file only after the editor loads
-    // wait for it, or "Kosmos" is read as the file name
-    await expect.poll(() => page.title(), { timeout: 30_000 }).toMatch(/^.+ - Kosmos$/);
-    createdDocument = (await page.title()).replace(/ - Kosmos$/, '');
+    // are recorded before any assertion can fail; the title only names it once
+    // the editor has loaded.
+    createdDocument = documentName;
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
+    await expect(page).toHaveTitle(`${documentName} - Kosmos`, { timeout: 30_000 });
 
     // ── the editor itself is the office host's, and it bootstrapped ─────────
     const editor = page.locator('iframe[src*="office.kosmos.local"]');
