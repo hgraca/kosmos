@@ -4,12 +4,17 @@
 set -euo pipefail
 
 DOMAIN="kosmos.local"
+LOOPBACK="${K3D_API_HOST:-127.0.0.2}"
+EXPECTED="${K3D_LAN_HOST:-${LOOPBACK}}"
+DNSMASQ_CONF="${KOSMOS_DNSMASQ_CONF:-/etc/dnsmasq.d/kosmos.conf}"
 fail=0
 
 check() {
     local name="$1" expected="$2" actual
     actual="$(getent hosts "${name}" 2>/dev/null | awk 'NR==1 {print $1}' || true)"
-    if [ "${actual}" = "${expected}" ]; then
+    # Both addresses are published ingress: /etc/hosts answers the fixed names on
+    # the loopback alias even when dnsmasq answers the LAN host.
+    if [ "${actual}" = "${expected}" ] || [ "${actual}" = "${LOOPBACK}" ]; then
         printf '  ok    %-30s %s\n' "${name}" "${actual}"
     else
         printf '  FAIL  %-30s got %s, want %s\n' "${name}" "${actual:-<none>}" "${expected}"
@@ -17,20 +22,38 @@ check() {
     fi
 }
 
+check_dnsmasq() {
+    local want="$1" listen
+    listen="$(grep -E '^listen-address=' "${DNSMASQ_CONF}" 2>/dev/null || true)"
+    # /etc/hosts answers the fixed names on the loopback alias either way, so
+    # resolution alone cannot tell the LAN answer is provisioned.
+    if printf '%s\n' "${listen}" | tr ',' '\n' | grep -Fxq "${want}" &&
+        grep -Fxq "address=/.${DOMAIN}/${want}" "${DNSMASQ_CONF}" 2>/dev/null; then
+        printf '  ok    %-30s %s\n' "dnsmasq answer" "${want}"
+    else
+        printf '  FAIL  %-30s %s does not name %s\n' "dnsmasq answer" "${DNSMASQ_CONF}" "${want}"
+        fail=1
+    fi
+}
+
 echo "Kosmos host resolution"
-check "${DOMAIN}" 127.0.0.2
-check "www.${DOMAIN}" 127.0.0.2
-check "git.${DOMAIN}" 127.0.0.2
-check "auth.${DOMAIN}" 127.0.0.2
-check "smtp4dev.${DOMAIN}" 127.0.0.2
+check "${DOMAIN}" "${EXPECTED}"
+check "www.${DOMAIN}" "${EXPECTED}"
+check "git.${DOMAIN}" "${EXPECTED}"
+check "auth.${DOMAIN}" "${EXPECTED}"
+check "smtp4dev.${DOMAIN}" "${EXPECTED}"
 # A name that exists only as a wildcard: proves the whole domain is handled,
 # not just the entries in /etc/hosts.
-check "user1.${DOMAIN}" 127.0.0.2
-check "someone-new.${DOMAIN}" 127.0.0.2
+check "user1.${DOMAIN}" "${EXPECTED}"
+check "someone-new.${DOMAIN}" "${EXPECTED}"
+
+if [ "${EXPECTED}" != "${LOOPBACK}" ]; then
+    check_dnsmasq "${EXPECTED}"
+fi
 
 if [ "${fail}" -ne 0 ]; then
     echo
-    echo "Install or repair with: sudo bash scripts/install-host-dns.sh"
+    echo "Install or repair with: make host-dns"
     exit 1
 fi
 echo "All names resolve."
