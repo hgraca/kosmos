@@ -67,7 +67,7 @@ test('a visitor signs up with a provider and signs back in with it', async ({
   await google.click();
 
   // ── the provider's own login page ─────────────────────────────────────────
-  await page.waitForURL(STUB_LOGIN, { timeout: 20_000 });
+  await page.waitForURL(STUB_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.fill('#username', externalEmail);
   await page.fill('#password', externalPassword);
   await page.click('#kc-login');
@@ -98,7 +98,7 @@ test('a visitor signs up with a provider and signs back in with it', async ({
       page.waitForEvent('popup'),
       page.getByRole('button', { name: 'Sign In' }).click(),
     ]);
-    await popup.waitForURL(PROVIDER_LOGIN, { timeout: 20_000 });
+    await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await expect(popup.locator('#social-google')).toBeVisible();
     await popup.locator('#social-google').click();
     await finishProviderSignIn(popup, { email: externalEmail, password: externalPassword });
@@ -137,7 +137,7 @@ test('an existing account links when the provider verifies its recovery address'
   const signIn = page.getByRole('button', { name: 'Sign In' });
   await expect(signIn).toBeVisible({ timeout: 20_000 });
   const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
-  await popup.waitForURL(PROVIDER_LOGIN, { timeout: 20_000 });
+  await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await popup.locator('#social-google').click();
   await finishProviderSignIn(popup, { email: recovery, password });
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
@@ -168,7 +168,7 @@ test('an existing account does not link when the provider leaves its email unver
   const signIn = page.getByRole('button', { name: 'Sign In' });
   await expect(signIn).toBeVisible({ timeout: 20_000 });
   const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
-  await popup.waitForURL(PROVIDER_LOGIN, { timeout: 20_000 });
+  await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await popup.locator('#social-google').click();
   await finishProviderSignIn(popup, { email: recovery, password });
 

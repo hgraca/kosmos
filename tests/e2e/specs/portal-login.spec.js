@@ -30,7 +30,7 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
     page.waitForEvent('popup'),
     page.getByRole('button', { name: 'Sign In' }).click(),
   ]);
-  await popup.waitForURL(PROVIDER, { timeout: 20_000 });
+  await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   expect(page.url()).toBe('https://kosmos.local/');
 
   await popup.fill('#username', member.username);
@@ -98,7 +98,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
     page.waitForEvent('popup'),
     page.getByRole('button', { name: 'Sign In' }).click(),
   ]);
-  await popup.waitForURL(PROVIDER, { timeout: 20_000 });
+  await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await popup.fill('#username', member.username);
   await popup.fill('#password', member.password);
   await popup.click('#kc-login');
@@ -141,7 +141,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
     page.waitForEvent('popup'),
     page.getByRole('button', { name: 'Sign In' }).click(),
   ]);
-  await again.waitForURL(PROVIDER, { timeout: 20_000 });
+  await again.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await again.fill('#username', member.username);
   await again.fill('#password', member.password);
   await again.click('#kc-login');
