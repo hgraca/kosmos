@@ -12,6 +12,7 @@ const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const { credentials, signInAtPortal, slugFor } = require('../helpers/auth');
 const { deleteObject, putObject, s3Credentials } = require('../helpers/s3');
+const { runSeedPass } = require('../helpers/seeder');
 const { messagesTo, sendMail } = require('../helpers/smtp4dev');
 
 const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
@@ -97,6 +98,21 @@ test('a member downloads their data archive from the account page', async ({ pag
     ).toBe(true);
 
     await page.getByRole('button', { name: 'Download your data' }).click();
+    // The archive is built by a seed pass: wait for the request to be queued,
+    // then run one now rather than waiting for the CronJob's next minute.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const response = await fetch('/account/export', {
+              headers: { accept: 'application/json' },
+            });
+            return (await response.json()).status;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe('preparing');
+    await runSeedPass();
     const downloadLink = page.getByRole('link', { name: 'Download archive' });
     await expect(downloadLink).toBeVisible({ timeout: EXPORT_WAIT_MS });
     await expect(downloadLink).toHaveAttribute('href', /\/account\/export\/download\?token=/);
