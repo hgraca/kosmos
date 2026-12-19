@@ -170,10 +170,12 @@ platform gives that name — which is what the person signs in with — the pers
 own address, where a password reset reaches them, and acceptance of the Terms of
 Service, shown in a modal opened from a link in the checkbox label.
 
-**This app administers nothing.** It holds no identity-provider credential and
-never calls the provider's admin API: a compromised build or a tenant's code
-running in this pod cannot touch an account. The account is made by
-[the seeder](../seeder/README.md), which already holds the credential it needs.
+**This app administers nothing.** It holds no realm credential and never calls
+the realm's admin API: a compromised build or a tenant's code running in this
+pod cannot create or change an account. The account is made by
+[the seeder](../seeder/README.md), which already holds the realm credential it
+needs. The external providers' own client secrets live here in `sites-social`,
+because the portal runs the sign-up exchange (see below).
 
 | Step                                     | What happens                                                                         |
 | ---------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -182,6 +184,39 @@ running in this pod cannot touch an account. The account is made by
 | `POST /signup`                           | validates the form, **reserves** the address, answers `303`                          |
 | `GET /signup/requests/<address>`         | `creating`, `created` or `failed`                                                    |
 | `GET /signup/done`                       | the waiting page, which polls the request and reports the outcome, and why it failed |
+
+### Signing up with an external provider
+
+The page also offers **Sign up with …** for whichever providers this instance
+configured. `social.js` is the one catalogue: the twelve Keycloak social
+providers plus Apple and a generic OpenID Connect provider. `set-secrets.sh`
+renders it from `.env` into the `sites-social` secret — a provider exists only
+when its client id and secret are set; local ignores them and points every
+provider at the stub IdP (see [the keycloak README](../keycloak/README.md)).
+
+Instagram, Stack Overflow and OpenShift share no email address through their
+APIs, so they are configured for sign-in but are not offered as sign-up buttons
+— the local stub returns a verified address for every alias, so all of them
+work in `local`.
+
+The portal runs the external code exchange itself; the seeder still creates the
+account and links the provider identity:
+
+| Step                                     | What happens                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /signup/providers`                  | the providers the page may show                                                                   |
+| `GET /signup/oidc/<alias>/start`         | seals the state in a cookie, sends the browser to the provider                                    |
+| `GET/POST /signup/oidc/<alias>/callback` | checks the state, exchanges the code, requires a verified address, seals the identity in a cookie |
+| `GET /signup/identity`                   | what the provider verified, for the form's prefill                                                |
+| `POST /signup`                           | pins the recovery address to the verified one and carries the identity in the queued request      |
+
+The state and the verified identity are HMAC-sealed with `signup-key`. The
+state cookie is `SameSite=None` for a provider that calls back with a
+cross-site POST (`response_mode=form_post`), so the callback can read it. The
+identity cookie is cleared when the request is queued; the recovery field is
+read-only on the page and the server ignores any value typed into it. A
+provider that shares no address, or does not verify it, is refused with an
+error code on the page.
 
 ## Tester sign-up
 
