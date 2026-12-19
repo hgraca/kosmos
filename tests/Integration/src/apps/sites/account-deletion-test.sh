@@ -280,6 +280,14 @@ fi
 if ! grep -Fq "author_sub = :'sub'::uuid" <<<"$fb_block"; then
   fail "feedback rows must be matched by the Keycloak subject"
 fi
+# psql -c does not substitute :'sub', so a subject query with -c is a syntax
+# error at run time; both of them travel on stdin with -f - instead.
+if grep -E -- '-c' <<<"$fb_block" | grep -Fq ":'sub'"; then
+  fail "a :'sub' query must not use psql -c; it does not substitute"
+fi
+fb_stdin="$(grep -Fc -- '-f -' <<<"$fb_block" || true)"
+[ "${fb_stdin}" -ge 2 ] ||
+  fail "both subject queries must travel on stdin with psql -f -"
 if ! grep -Fq 'refusing to guess at feedback rows' <<<"$fb_block"; then
   fail "feedback removal without a subject must fail rather than guess"
 fi
