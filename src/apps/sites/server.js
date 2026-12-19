@@ -158,6 +158,16 @@ const TOKEN_TTL_MS = 30 * 60 * 1000;
 // the portal holds no identity-provider credential at all.
 const { usableSession } = require('./session-guard');
 const {
+  loadProviders,
+  providersForPage,
+  authorizeUrl: providerAuthorizeUrl,
+  stateCookie: providerStateCookie,
+  exchange: exchangeProviderCode,
+  sealValue,
+  openValue,
+  IDENTITY_TTL,
+} = require('./social');
+const {
   SITE_HOST_OK,
   PASSWORD_MIN,
   PASSWORD_MAX,
@@ -199,6 +209,11 @@ const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 const SIGNUP_ON = Boolean(process.env.SIGNUP_DIR) && Boolean(SIGNUP_KEY) && PLATFORM_REF === 'HEAD';
 // The addresses are ours to give out, so the domain is the platform's own.
 const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
+// The external providers a sign-up may use. The seeder reads the same catalogue
+// and turns it into Keycloak identity providers for sign-in.
+const SOCIAL_PROVIDERS = loadProviders(process.env.SOCIAL_PROVIDERS || '');
+const SIGNUP_IDENTITY_COOKIE = 'kosmos_signup_identity';
+const SIGNUP_STATE_COOKIE = 'kosmos_signup_state';
 
 // Tester sign-ups keep one address with its creation date in the shared
 // PostgreSQL's kosmos-core database, and answer through the configured SMTP.
@@ -510,8 +525,10 @@ function deny(res, message, status = 403) {
 </body></html>`);
 }
 
-function redirect(res, location, status = 302) {
-  res.writeHead(status, { location });
+function redirect(res, location, status = 302, cookie = '') {
+  const headers = { location };
+  if (cookie) headers['set-cookie'] = cookie;
+  res.writeHead(status, headers);
   res.end();
 }
 
@@ -672,6 +689,31 @@ function cookieHeader(req) {
     if (at > 0) jar.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
   }
   return jar;
+}
+
+// What the external provider just verified, read back from the sealed cookie
+// the callback set. A provider this instance no longer offers — or an address
+// the platform cannot accept as recovery — is ignored, leaving the password
+// form's own field in charge.
+function signupIdentity(req) {
+  if (!SIGNUP_KEY) return null;
+  const raw = cookieHeader(req).get(SIGNUP_IDENTITY_COOKIE);
+  const payload = raw ? openValue(SIGNUP_KEY, raw) : null;
+  if (!payload || typeof payload.provider !== 'string') return null;
+  if (!Object.hasOwn(SOCIAL_PROVIDERS.providers, payload.provider)) return null;
+  const email = String(payload.email || '').trim().toLowerCase();
+  if (recoveryProblem(email, SIGNUP_DOMAIN)) return null;
+  return {
+    provider: payload.provider,
+    sub: String(payload.sub || ''),
+    email,
+    emailVerified: payload.emailVerified === true,
+    name: String(payload.name || ''),
+  };
+}
+
+function clearSignupIdentity() {
+  return `${SIGNUP_IDENTITY_COOKIE}=; Path=/signup; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
 const SECOND_FACTOR_FLOW_TTL_SECONDS = 15 * 60;
@@ -1110,7 +1152,13 @@ const server = http.createServer(async (req, res) => {
   if (!SIGNUP_ON) {
     // Not configured here: the routes do not exist rather than failing for a
     // reason they cannot explain.
-    if (frontDoor && url.pathname.startsWith('/signup/requests/')) {
+    if (
+      frontDoor &&
+      (url.pathname.startsWith('/signup/requests/') ||
+        url.pathname === '/signup/providers' ||
+        url.pathname === '/signup/identity' ||
+        url.pathname.startsWith('/signup/oidc/'))
+    ) {
       sendJSON(res, 404, { error: 'unknown' });
       return;
     }
@@ -1118,6 +1166,117 @@ const server = http.createServer(async (req, res) => {
       sendNotFound(res, platformOwner());
       return;
     }
+  }
+
+  // Which providers this instance configured, so the static sign-up page shows
+  // only those rather than buttons that lead nowhere.
+  if (SIGNUP_ON && frontDoor && url.pathname === '/signup/providers' && req.method === 'GET') {
+    sendJSON(res, 200, { providers: providersForPage(SOCIAL_PROVIDERS) });
+    return;
+  }
+
+  // The identity the external provider just verified, for the page's prefill.
+  // Absent is an ordinary answer: the form is still the password path.
+  if (SIGNUP_ON && frontDoor && url.pathname === '/signup/identity' && req.method === 'GET') {
+    const identity = signupIdentity(req);
+    if (!identity) {
+      sendJSON(res, 200, { provider: null });
+      return;
+    }
+    const provider = SOCIAL_PROVIDERS.providers[identity.provider];
+    sendJSON(res, 200, {
+      provider: identity.provider,
+      label: provider.label,
+      email: identity.email,
+      name: identity.name,
+    });
+    return;
+  }
+
+  // ── an external provider proves the sign-up's address ─────────────────────
+  // The portal runs the provider exchange itself, then sends the person back to
+  // the form with the verified address sealed in a cookie. Keycloak brokers the
+  // same provider on sign-in; the seeder links the two when the account is made.
+  const socialRoute = /^\/signup\/oidc\/([a-z0-9-]{1,32})\/(start|callback)$/.exec(url.pathname);
+  if (SIGNUP_ON && frontDoor && socialRoute) {
+    const alias = socialRoute[1];
+    const provider = Object.hasOwn(SOCIAL_PROVIDERS.providers, alias)
+      ? SOCIAL_PROVIDERS.providers[alias]
+      : null;
+    if (!provider || provider.kind === 'unsupported' || provider.signup === false) {
+      redirect(res, '/signup/?error=provider', 303);
+      return;
+    }
+    const callbackUri = `${origin}/signup/oidc/${alias}/callback`;
+    if (socialRoute[2] === 'start' && req.method === 'GET') {
+      if (throttled(res, SIGNUP_LIMIT, req, 'too many sign-ups from here')) return;
+      const state = crypto.randomBytes(16).toString('base64url');
+      const nonce = crypto.randomBytes(16).toString('base64url');
+      const sealedState = sealValue(SIGNUP_KEY, { provider: alias, state, nonce }, 600);
+      const target = providerAuthorizeUrl(provider, { redirectUri: callbackUri, state, nonce });
+      res.writeHead(303, {
+        location: target,
+        'set-cookie': providerStateCookie(provider, sealedState, 600),
+      });
+      res.end();
+      return;
+    }
+    if (socialRoute[2] === 'callback') {
+      // Apple posts the code back when its response mode is form_post; every
+      // other provider redirects with a query string.
+      let params = url.searchParams;
+      if (req.method === 'POST') {
+        let form = null;
+        try {
+          form = await readForm(req);
+        } catch {
+          form = null;
+        }
+        if (!form) {
+          redirect(res, '/signup/?error=provider', 303);
+          return;
+        }
+        params = form;
+      } else if (req.method !== 'GET') {
+        sendJSON(res, 405, { error: 'method not allowed' });
+        return;
+      }
+      const state = params.get('state') || '';
+      const code = params.get('code') || '';
+      const rawState = cookieHeader(req).get(SIGNUP_STATE_COOKIE);
+      const openedState = rawState ? openValue(SIGNUP_KEY, rawState) : null;
+      const spentState = providerStateCookie(provider, '', 0);
+      if (
+        !code ||
+        !openedState ||
+        openedState.provider !== alias ||
+        !sameSecret(state, openedState.state)
+      ) {
+        redirect(res, '/signup/?error=provider', 303, spentState);
+        return;
+      }
+      const result = await exchangeProviderCode(provider, {
+        code,
+        redirectUri: callbackUri,
+        nonce: openedState.nonce,
+      });
+      if (result.error) {
+        redirect(res, `/signup/?error=${result.error}`, 303, spentState);
+        return;
+      }
+      const sealedIdentity = sealValue(SIGNUP_KEY, result.identity, IDENTITY_TTL);
+      res.writeHead(303, {
+        location: '/signup/',
+        'set-cookie': [
+          spentState,
+          `${SIGNUP_IDENTITY_COOKIE}=${sealedIdentity}; Path=/signup; HttpOnly; Secure; SameSite=Lax; Max-Age=${IDENTITY_TTL}`,
+        ],
+      });
+      res.end();
+      return;
+    }
+    sendJSON(res, 405, { error: 'method not allowed' });
+    return;
   }
 
   if (SIGNUP_ON && frontDoor && url.pathname === '/signup/account-suggestions' && req.method === 'GET') {
@@ -1176,16 +1335,19 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     // The form carries the local part; the domain is the platform's, and only
-    // the platform may name it.
+    // the platform may name it. When an external provider verified the person,
+    // its address is the recovery one — the form's field cannot change it.
+    const identity = signupIdentity(req);
     const fields = form ? Object.fromEntries(form) : null;
     const checked = fields
       ? validateSignup(
           {
             name: fields.name,
             email: `${String(fields.local || '').trim().toLowerCase()}@${SIGNUP_DOMAIN}`,
-            recovery: fields.recovery,
+            recovery: identity ? identity.email : fields.recovery,
             password: fields.password,
             terms: fields.terms,
+            identity,
           },
           SIGNUP_DOMAIN,
           // Every name the platform already serves, plus every request already
@@ -1213,7 +1375,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     // The seeder creates the account within a minute; the page reports which.
-    redirect(res, `/signup/done/?login=${encodeURIComponent(queued.email)}`, 303);
+    redirect(
+      res,
+      `/signup/done/?login=${encodeURIComponent(queued.email)}`,
+      303,
+      identity ? clearSignupIdentity() : '',
+    );
     return;
   }
 
