@@ -45,8 +45,10 @@ be put in place for their content.
 
 - Members' own recipients: sharing in Nextcloud (files/calendars), Git
   collaborators, site visitors — at the member's direction.
-- No analytics, tracking, advertising, tag manager, font CDN or third-party
-  cookies are used. After S8, no page loads any external origin.
+- No third-party analytics, tracking, advertising, tag manager, font CDN or
+  third-party cookies are used; page-view statistics are computed first-party in
+  the cluster (activity 12) and add no external recipient. After S8, no page
+  loads any external origin.
 
 ## Transfers (Art. 44–49)
 

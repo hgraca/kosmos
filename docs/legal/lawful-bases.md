@@ -21,6 +21,7 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
 | 9. Security and audit logs             | Art. 6(1)(f) legitimate interest                    | Security monitoring and accountability; assessment A below.                                                    |
 | 10. Deletion and export request queues | Art. 6(1)(b) contract + Art. 6(1)(f) for the record | Handling under contract; the record is assessment D; counsel may prefer Art. 6(1)(c).                          |
 | 11. Operator compliance profile        | Art. 6(1)(f) legitimate interest                    | Operating the service compliantly; assessment C below.                                                         |
+| 12. Page-view usage statistics         | Art. 6(1)(f) legitimate interest                    | Operating and improving the service; assessment E below.                                                       |
 
 ## What is not the lawful basis
 
@@ -34,9 +35,12 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
   version or timestamp is persisted (S3 Task 2 adds the Keycloak attributes), so
   no evidence record exists yet.
 - **No cookie banner:** only first-party strictly necessary or functional
-  preference cookies are used; no analytics, tracking, advertising or third-party
-  cookies (until the Decap `unpkg.com` request is removed in S8, it is a
-  third-party request, documented in [processors-and-transfers.md](processors-and-transfers.md)).
+  preference cookies are used; no advertising, tracking or third-party cookies.
+  Page-view statistics are first-party and cookieless (no client-side script, no
+  IP stored, daily-rotated visitor hash), so no consent banner is needed; the
+  lawful basis is legitimate interest (activity 12). (Until the Decap `unpkg.com`
+  request is removed in S8, it is a third-party request, documented in
+  [processors-and-transfers.md](processors-and-transfers.md)).
 
 ## Legitimate-interest assessment (Art. 6(1)(f))
 
@@ -97,6 +101,25 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
 4. **Conclusion:** legitimate interest for the accountability record; handling the
    request itself runs under the contract. Counsel may prefer Art. 6(1)(c) where
    keeping the record evidences compliance with a legal obligation;
+   `TODO(operator/legal)` confirm.
+
+### E. Page-view usage statistics (activity 12)
+
+1. **Interest:** knowing which pages and applications are used to operate,
+   secure and improve the platform.
+2. **Necessity:** counts per host and path per day, with a daily-rotated visitor
+   hash for distinct counts; no IP address, no cookie, no tracking script and no
+   cross-site profile are stored. Signed-in views are attributed to the member
+   login so the operator can see which surfaces members use.
+3. **Balancing:** readable only by `kosmos-admins`; raw views and visitor hashes
+   are deleted after 30 days; aggregate rollups, plus per-member daily counts
+   keyed by login in `usage_daily`, remain for the report until account deletion
+   erases them (requesting deletion erases the member's rows and later views
+   stay anonymous); visitors cannot be identified across days; the processing is
+   confined to the member's own platform. Data subjects have a contract
+   relationship with the service and may object; the statistics support the
+   service they use.
+4. **Conclusion:** legitimate interest is an appropriate basis for activity 12;
    `TODO(operator/legal)` confirm.
 
 ## Consent record (Art. 7(1)) — tester list
