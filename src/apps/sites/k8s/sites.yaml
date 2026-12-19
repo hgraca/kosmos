@@ -57,6 +57,10 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            # Traefik's OTLP access-log export; cluster-internal only.
+            - name: usage-ingest
+              containerPort: 8092
+              protocol: TCP
           env:
             - name: FORGEJO_URL
               value: https://git.kosmos.local
@@ -114,6 +118,17 @@ spec:
                   name: decap-oauth
                   key: cookie-secret
                   optional: true
+            # Page views hash visitors with a secret of their own, so the
+            # collector never holds the CMS signing key.
+            - name: USAGE_HASH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: sites-usage
+                  key: hash-secret
+                  optional: true
+            # The internal port Traefik's OTLP access-log export reaches.
+            - name: USAGE_INGEST_PORT
+              value: "8092"
             # Tester sign-ups live in the shared PostgreSQL's kosmos-core
             # database; the portal reads the credentials only it holds.
             - name: CORE_DB_HOST
@@ -262,4 +277,22 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+      protocol: TCP
+---
+# The internal endpoint Traefik's OTLP access-log export posts to; it has no
+# ingress route and only the ingress controller may reach it (NetworkPolicy).
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites-usage-ingest
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: sites
+spec:
+  selector:
+    app.kubernetes.io/name: sites
+  ports:
+    - name: usage-ingest
+      port: 8092
+      targetPort: usage-ingest
       protocol: TCP

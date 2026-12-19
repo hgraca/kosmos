@@ -151,6 +151,15 @@ if [ "${previous_social}" != "${providers_json}" ] &&
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/sites >/dev/null
 fi
 echo "Added the social identity provider configuration"
+# Page-view statistics hash visitors with a secret of their own, apart from the
+# CMS signing key; generate once and keep it.
+usage_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-usage \
+    -o jsonpath='{.data.hash-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+[ -n "$usage_secret" ] || usage_secret="$(openssl rand -base64 32 | tr -d '\n')"
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-usage \
+    --from-literal=hash-secret="$usage_secret" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+echo "Added the usage hash secret"
 
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.
