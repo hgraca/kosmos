@@ -173,7 +173,12 @@ function validateSignup(input, domain, taken = new Set()) {
   }
   if (input.terms !== true && input.terms !== 'on') return { error: 'terms' };
 
-  return { values: { name, email, password, recovery } };
+  const values = { name, email, password, recovery };
+  if (typeof input.termsVersion === 'string' && input.termsVersion) {
+    values.termsVersion = input.termsVersion;
+    values.termsAt = new Date().toISOString();
+  }
+  return { values };
 }
 
 // ── the volume shared with the seeder ────────────────────────────────────────
@@ -296,6 +301,8 @@ function queueSignup(dir, key, values) {
         name: values.name,
         email: values.email,
         recovery: values.recovery,
+        termsVersion: values.termsVersion,
+        termsAt: values.termsAt,
         secret: seal(key, values.password),
         at: new Date().toISOString(),
       }),

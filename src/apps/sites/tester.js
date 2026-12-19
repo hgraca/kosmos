@@ -6,10 +6,34 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS tester_signups (
   email text PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now(),
   notified_at timestamptz,
-  claimed_at timestamptz
+  claimed_at timestamptz,
+  consent_at timestamptz,
+  consent_version text,
+  consent_notice_at timestamptz,
+  consent_notice_claimed_at timestamptz
 );
 ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS notified_at timestamptz;
-ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS claimed_at timestamptz`;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_version text;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_notice_at timestamptz;
+ALTER TABLE tester_signups ADD COLUMN IF NOT EXISTS consent_notice_claimed_at timestamptz;
+-- Subscribers from before consent was recorded have no proof and no unsubscribe
+-- link; retire them so only consented sign-ups remain on the list.
+DELETE FROM tester_signups WHERE consent_at IS NULL OR consent_version IS NULL`;
+
+function validateTesterConsent(input) {
+  return input === true || input === 'on' || input === 'true'
+    ? { ok: true }
+    : { error: 'consent' };
+}
+
+async function removeTesterSignup(pool, email) {
+  const checked = validateTesterEmail(email);
+  if (checked.error) return checked;
+  await pool.query('DELETE FROM tester_signups WHERE email = $1', [checked.email]);
+  return { ok: true };
+}
 
 function validateTesterEmail(input) {
   const email = String(input || '').trim().toLowerCase();
@@ -38,12 +62,63 @@ async function releaseClaim(pool, email, created) {
  * older than the lease) is retried; a failed send releases the claim.
  */
 async function recordTesterSignup(pool, send, email, options = {}) {
+  const consentAt = options.consentAt || new Date().toISOString();
+  const consentVersion = options.consentVersion || 'unknown';
   const inserted = await pool.query(
-    'INSERT INTO tester_signups (email, claimed_at) VALUES ($1, now()) ON CONFLICT (email) DO NOTHING RETURNING email',
-    [email],
+    `INSERT INTO tester_signups (email, claimed_at, consent_at, consent_version)
+     VALUES ($1, now(), $2, $3) ON CONFLICT (email) DO NOTHING RETURNING email`,
+    [email, consentAt, consentVersion],
   );
   let created = Boolean(inserted && inserted.rowCount > 0);
   let claimed = created;
+  if (!created) {
+    // A row from before consent was recorded still gains the proof when its
+    // owner submits the form again; its claim and notification state stay as
+    // they are. An already-notified subscriber gets one message carrying the
+    // unsubscribe link, so the newly recorded consent is actionable without
+    // repeating the sign-up notification.
+    await pool.query(
+      `UPDATE tester_signups
+       SET consent_at = coalesce(consent_at, $2),
+           consent_version = coalesce(consent_version, $3)
+       WHERE email = $1`,
+      [email, consentAt, consentVersion],
+    );
+    // Claim the one-time unsubscribe notice atomically so concurrent
+    // resubmissions cannot both send it; a failed send releases the claim and
+    // throws, so the next resubmission retries.
+    const claimedNotice = await pool.query(
+      `UPDATE tester_signups SET consent_notice_claimed_at = now()
+       WHERE email = $1 AND notified_at IS NOT NULL AND consent_notice_at IS NULL
+         AND (consent_notice_claimed_at IS NULL
+              OR consent_notice_claimed_at < now() - interval '${CLAIM_LEASE_MINUTES} minutes')
+       RETURNING email`,
+      [email],
+    );
+    if (claimedNotice && claimedNotice.rowCount > 0) {
+      let sentNotice;
+      try {
+        sentNotice = await send(testerConsentEmail(options));
+        if (sentNotice === false) throw new Error('no mail transport configured');
+      } catch (error) {
+        console.error('[tester] the consent notice could not be sent:', error.message);
+        await pool
+          .query('UPDATE tester_signups SET consent_notice_claimed_at = NULL WHERE email = $1', [email])
+          .catch(() => {});
+        throw new Error('could not send the consent notice');
+      }
+      const markedNotice = await pool
+        .query(
+          'UPDATE tester_signups SET consent_notice_at = now(), consent_notice_claimed_at = NULL WHERE email = $1',
+          [email],
+        )
+        .catch((error) => {
+          console.error('[tester] could not record the consent notice:', error.message);
+          return null;
+        });
+      if (!markedNotice) throw new Error('could not record the consent notice');
+    }
+  }
   if (!claimed) {
     const taken = await pool.query(
       `UPDATE tester_signups SET claimed_at = now()
@@ -67,7 +142,10 @@ async function recordTesterSignup(pool, send, email, options = {}) {
     throw new Error('no mail transport configured');
   }
   const marked = await pool
-    .query('UPDATE tester_signups SET notified_at = now(), claimed_at = NULL WHERE email = $1', [email])
+    .query(
+      'UPDATE tester_signups SET notified_at = now(), consent_notice_at = coalesce(consent_notice_at, now()), claimed_at = NULL WHERE email = $1',
+      [email],
+    )
     .catch((error) => {
       console.error('[tester] could not mark the sign-up notified:', error.message);
       return null;
@@ -92,7 +170,7 @@ const SLATE = {
 const SANS = "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
-function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
+function testerEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } = {}) {
   const base = String(siteUrl).replace(/\/+$/, '');
   const subject = "You're on the tester list - Kosmos";
   const text = [
@@ -100,6 +178,8 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
     '',
     'Thanks for signing up as a tester to use Kosmos for free while testing.',
     'We will notify you when the testing phase starts.',
+    '',
+    `Unsubscribe: ${unsubscribeUrl || `${base}/`}`,
     '',
     `Visit ${base}/`,
     '',
@@ -129,7 +209,7 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
               <p style="margin:0 0 8px;font-family:${MONO};font-size:11px;line-height:1.4;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.primary};">Testing phase</p>
               <h1 style="margin:0 0 16px;font-size:24px;line-height:1.2;letter-spacing:-0.01em;color:${SLATE.foreground};">You are on the tester list</h1>
               <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">Thanks for signing up as a tester to use Kosmos for free while testing.</p>
-              <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts.</p>
+              <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts. <a href="${unsubscribeUrl || ''}" style="color:${SLATE.primary};">Unsubscribe</a></p>
               <a href="${base}/" style="display:inline-block;border-radius:6px;background:${SLATE.primary};padding:10px 16px;font-size:14px;font-weight:500;line-height:1.4;color:${SLATE.primaryForeground};text-decoration:none;">Visit Kosmos</a>
             </td>
           </tr>
@@ -146,11 +226,41 @@ function testerEmail({ siteUrl = 'https://kosmos.local' } = {}) {
   return { subject, text, html };
 }
 
+function testerConsentEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } = {}) {
+  const base = String(siteUrl).replace(/\/+$/, '');
+  const subject = 'Your Kosmos tester subscription';
+  const link = unsubscribeUrl || base;
+  const text = [
+    'Hi,',
+    '',
+    'You are on the Kosmos tester list and we have recorded your consent.',
+    '',
+    `Unsubscribe: ${link}`,
+    '',
+    `Visit ${base}/`,
+    '',
+    'Kosmos — more than a cloud',
+  ].join('\n');
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${subject}</title></head>
+<body style="margin:0;padding:24px;background:${SLATE.background};color:${SLATE.foreground};font-family:${SANS};">
+  <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">You are on the Kosmos tester list and we have recorded your consent.</p>
+  <p style="margin:0 0 16px;font-size:16px;line-height:1.6;"><a href="${link}" style="color:${SLATE.primary};">Unsubscribe</a> or visit <a href="${base}/" style="color:${SLATE.primary};">${base}</a>.</p>
+  <p style="margin:0;font-size:12px;color:${SLATE.muted};">Kosmos — more than a cloud</p>
+</body>
+</html>`;
+  return { subject, text, html };
+}
+
 module.exports = {
+  validateTesterConsent,
+  removeTesterSignup,
   SCHEMA,
   SLATE,
   validateTesterEmail,
   ensureSchema,
   recordTesterSignup,
   testerEmail,
+  testerConsentEmail,
 };

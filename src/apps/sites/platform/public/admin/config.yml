@@ -66,6 +66,8 @@ collections:
               - { name: fieldLabel, label: Email field label, widget: string }
               - { name: button, label: Button label, widget: string }
               - { name: success, label: Success message, widget: string }
+              - { name: unsubscribed, label: Unsubscribe confirmation, widget: string }
+              - { name: consent, label: Consent required message, widget: string }
               - { name: invalid, label: Invalid email message, widget: string }
               - { name: unavailable, label: Failure message, widget: string }
           - name: suite
