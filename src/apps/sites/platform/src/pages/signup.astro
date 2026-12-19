@@ -32,6 +32,16 @@ const suffix =
 
     <Notice class="mt-6" data-error></Notice>
 
+    <div data-providers hidden class="mt-8">
+      <p class="text-sm text-foreground-muted">Or sign up with</p>
+      <div class="mt-3 flex flex-wrap gap-3" data-provider-list></div>
+      <template data-provider-template>
+        <Button href="/signup/" variant="secondary" data-provider>
+          <span data-provider-label></span>
+        </Button>
+      </template>
+    </div>
+
     <form method="post" action="/signup" class="mt-8 grid gap-5">
       <TextField
         id="name"
@@ -70,6 +80,7 @@ const suffix =
         maxlength={254}
         hint="Where a password reset reaches you. It must not be a Kosmos address."
       />
+      <p class="text-xs text-foreground-muted" data-identity hidden></p>
 
       <PasswordField
         id="password"
@@ -162,6 +173,9 @@ const suffix =
     const name = document.querySelector('[name="name"]');
     const local = document.querySelector('[name="local"]');
     const address = document.querySelector('[data-address]');
+    const recovery = document.querySelector('[name="recovery"]');
+    const identityNote = document.querySelector('[data-identity]');
+    const providerBox = document.querySelector('[data-providers]');
     const muted = 'text-foreground-muted';
 
     // The address is ours to suggest until the person types their own: after that
@@ -208,6 +222,61 @@ const suffix =
       showAddress();
     }
 
+    // Only the providers this instance configured are shown; the form still
+    // works with none, so a refused request is not an error. The button is the
+    // design system's, cloned from the template so the classes come with it.
+    if (providerBox) {
+      (async () => {
+        try {
+          const response = await fetch('/signup/providers', {
+            headers: { accept: 'application/json' },
+          });
+          if (!response.ok) return;
+          const body = await response.json();
+          const providers = body.providers || [];
+          const list = providerBox.querySelector('[data-provider-list]');
+          const template = providerBox.querySelector('[data-provider-template]');
+          for (const provider of providers) {
+            const link = template.content.firstElementChild.cloneNode(true);
+            link.href = provider.href;
+            link.dataset.provider = provider.alias;
+            link.querySelector('[data-provider-label]').textContent = provider.label;
+            list.append(link);
+          }
+          providerBox.hidden = providers.length === 0;
+        } catch {
+          // The password form is unaffected: no list is not an error.
+        }
+      })();
+    }
+
+    // When a provider just verified the person, its name and address prefill the
+    // form and the address stays read-only: the server pins it either way.
+    (async () => {
+      try {
+        const response = await fetch('/signup/identity', {
+          headers: { accept: 'application/json' },
+        });
+        if (!response.ok) return;
+        const identity = await response.json();
+        if (!identity || !identity.provider) return;
+        if (name && identity.name && !name.value.trim()) {
+          name.value = identity.name;
+          name.dispatchEvent(new Event('input'));
+        }
+        if (recovery && identity.email) {
+          recovery.value = identity.email;
+          recovery.readOnly = true;
+          if (identityNote) {
+            identityNote.textContent = `Verified by ${identity.label}. This address is your recovery address.`;
+            identityNote.hidden = false;
+          }
+        }
+      } catch {
+        // No prefill is not an error: the form still submits.
+      }
+    })();
+
     // A refusal comes back as a code on the query string: the page is static, so
     // the message is decided here.
     const messages = {
@@ -220,6 +289,11 @@ const suffix =
       terms: 'You must accept the Terms of Service to create an account.',
       taken: 'That address is already registered. Choose another.',
       exhausted: 'No free address is left for that name. Try a different one.',
+      provider: 'That provider could not sign you up. Try again or use your own email address.',
+      provider_email:
+        'That provider did not share an email address, so it cannot be your recovery address.',
+      provider_unverified:
+        'That provider did not verify your email address. Use another provider or your own address.',
       unavailable: 'We could not create your account just now. Try again in a moment.',
       form: 'The form arrived incomplete. Try again.',
     };

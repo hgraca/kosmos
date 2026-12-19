@@ -62,7 +62,13 @@ case "$*" in
     *"create secret"*)
         printf '%s\n' 'apiVersion: v1' 'kind: Secret'
         ;;
-    *"apply -f -"*|*"get deployment sites"*|*"rollout restart"*|*"get secret signup-key"*)
+    *"apply -f -"*)
+        # kubectl reads stdin; an exiting reader without it can SIGPIPE the
+        # writer under `set -o pipefail`.
+        cat >/dev/null
+        exit 0
+        ;;
+    *"get deployment sites"*|*"rollout restart"*|*"get secret signup-key"*)
         exit 0
         ;;
 esac

@@ -139,7 +139,7 @@ function recoveryProblem(recovery, domain) {
  * and its local part must be something the platform can answer on; the recovery
  * address is theirs, and must not be one of this platform's.
  *
- * @param {{name?: string, email?: string, recovery?: string, password?: string, terms?: boolean | string}} input
+ * @param {{name?: string, email?: string, recovery?: string, password?: string, terms?: boolean | string, identity?: {provider?: string, sub?: string, email?: string, emailVerified?: boolean} | null}} input
  * @param {string} domain
  */
 // `taken` is the set of namespaces that already exist: the slug becomes the
@@ -173,7 +173,26 @@ function validateSignup(input, domain, taken = new Set()) {
   }
   if (input.terms !== true && input.terms !== 'on') return { error: 'terms' };
 
-  return { values: { name, email, password, recovery } };
+  // An external identity, when present, is the proof of the recovery address:
+  // it must carry the provider's subject and the address it verified, and that
+  // address is the one the account will hold.
+  let identity;
+  if (input.identity) {
+    const provider = String(input.identity.provider || '');
+    const sub = String(input.identity.sub || '');
+    const identityEmail = String(input.identity.email || '').trim().toLowerCase();
+    if (
+      !/^[a-z0-9-]{1,32}$/.test(provider) ||
+      !/^[A-Za-z0-9._~:@=+-]{1,255}$/.test(sub)
+    ) {
+      return { error: 'provider' };
+    }
+    if (input.identity.emailVerified !== true) return { error: 'provider_unverified' };
+    if (identityEmail !== recovery) return { error: 'recovery' };
+    identity = { provider, sub, email: recovery };
+  }
+
+  return { values: { name, email, password, recovery, ...(identity ? { identity } : {}) } };
 }
 
 // ── the volume shared with the seeder ────────────────────────────────────────
@@ -296,6 +315,7 @@ function queueSignup(dir, key, values) {
         name: values.name,
         email: values.email,
         recovery: values.recovery,
+        ...(values.identity ? { identity: values.identity } : {}),
         secret: seal(key, values.password),
         at: new Date().toISOString(),
       }),
@@ -322,6 +342,7 @@ module.exports = {
   RESERVED_HOSTS,
   HOSTNAME_OK,
   SITE_HOST_OK,
+  NAME_MAX,
   PASSWORD_MIN,
   PASSWORD_MAX,
 };
