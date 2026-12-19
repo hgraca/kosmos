@@ -169,8 +169,8 @@ fi
 if ! grep -Fq 'Reconciled every run' "$SEED" || ! grep -Fq 'could not require ${authenticator}' "$SEED"; then
   fail "the social login flow must be reconciled on every run"
 fi
-if ! grep -Fq '"userId"[[:space:]]' "$SEED" || ! grep -Fq 'linked_sub=' "$SEED"; then
-  fail "the linked subject must be extracted, never used as a regex"
+if ! grep -Fq -- '--fields identityProvider,userId' "$SEED" || ! grep -Fq -- 'grep -Fxq --' "$SEED"; then
+  fail "the linked subject must be compared as a fixed whole line, never as a regex"
 fi
 if ! grep -Fq 'q email="$SEED_EMAIL"' "$SEED"; then
   fail "a duplicate recovery address must fail the request, not retry forever"
@@ -181,8 +181,17 @@ fi
 if ! grep -Fq 'SOCIAL_STACKOVERFLOW_KEY' .env.dist; then
   fail "the Stack Exchange key variable belongs in .env.dist"
 fi
-if ! grep -Fq 'trustEmail: false' "$SEED"; then
-  fail "an identity provider must not trust an unverified email"
+if ! grep -Fq 'emailVerification == "trusted"' "$SEED" || ! grep -Fq 'trustEmail: $trusted' "$SEED"; then
+  fail "trustEmail must follow the catalogue's email verification policy"
+fi
+if ! grep -Fq 'flow_ready=no' "$SEED" || ! grep -Fq 'identity providers left unchanged' "$SEED"; then
+  fail "an incomplete login flow must stop provider reconciliation"
+fi
+if ! grep -Fq '(if $jw != "" then {' "$SEED"; then
+  fail "OIDC signature validation must require a JWKS URL"
+fi
+if ! grep -Fq 'openedState.nonce' "$SERVER"; then
+  fail "the callback must pass the sealed nonce into the exchange"
 fi
 if ! grep -Fq '.stub.realm' "$SEED" || ! grep -Fq 'admin/realms' "$SEED"; then
   fail "the seeder must set up the local stub IdP realm"

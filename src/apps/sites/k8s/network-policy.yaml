@@ -65,6 +65,14 @@ spec:
       ports:
         - port: 8091
           protocol: TCP
+    # Keycloak: the local stub IdP's token and userinfo endpoints at sign-up.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+      ports:
+        - port: 8080
+          protocol: TCP
     # The shared PostgreSQL: the tester sign-up list in kosmos-core.
     - to:
         - podSelector:

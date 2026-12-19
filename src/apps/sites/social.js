@@ -182,15 +182,19 @@ function stubConfig(env, clientSecret) {
     // An unset issuer keeps the platform's own identity host.
   }
   const issuer = `${origin}/realms/social-stub`;
+  // The browser reaches the stub through the identity host; the token, userinfo
+  // and key calls are server-to-server, so they use the Service inside the
+  // cluster where no certificate has to be trusted.
+  const service = 'http://keycloak:8080/realms/social-stub/protocol/openid-connect';
   return {
     realm: 'social-stub',
     clientId: 'kosmos-social',
     clientSecret,
     issuer,
     authorizeUrl: `${issuer}/protocol/openid-connect/auth`,
-    tokenUrl: `${issuer}/protocol/openid-connect/token`,
-    userinfoUrl: `${issuer}/protocol/openid-connect/userinfo`,
-    jwksUrl: `${issuer}/protocol/openid-connect/certs`,
+    tokenUrl: `${service}/token`,
+    userinfoUrl: `${service}/userinfo`,
+    jwksUrl: `${service}/certs`,
     users: [
       { email: 'social1@example.com', name: 'Social One', password: 'social1@example.com' },
       { email: 'social2@example.com', name: 'Social Two', password: 'social2@example.com' },
@@ -281,7 +285,8 @@ function renderCatalog(env = process.env, stubSecret = '') {
     const config = providerFromEnv(def, env);
     if (config) providers[def.alias] = config;
   }
-  return stub ? { providers, stub } : { providers };
+  const aliases = PROVIDERS.map((def) => def.alias);
+  return stub ? { aliases, providers, stub } : { aliases, providers };
 }
 
 // The portal reads the rendered JSON back out of its environment. Only

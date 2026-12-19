@@ -209,6 +209,34 @@ Two import traps worth remembering:
 - A group-membership mapper must set `claim.name` explicitly. Imported without it,
   the mapper runs but emits no claim at all.
 
+## Identity providers
+
+Social sign-in is brokered here; sign-up itself runs in the portal, which
+verifies the external address and hands the seeder a subject to link. The
+providers are not in the realm template: the seeder reconciles them from the
+`sites-social` secret, which is the same catalogue the portal uses.
+
+- One identity provider per configured provider alias, with the `kosmos social
+login` first-login flow.
+- That flow runs `idp-detect-existing-broker-user` then `idp-auto-link`: a
+  provider signs in an existing account only, and the link needs the provider's
+  own verified email. The catalogue's `emailVerification` decides `trustEmail`:
+  a provider whose API shares only verified addresses is trusted, while a
+  claim-carrying provider must assert `email_verified` (`trustEmail: false`).
+  The flow never creates an account, because the portal's sign-up is where a
+  Kosmos address is chosen, and the seeder leaves providers untouched when the
+  flow is not fully built.
+- Locally the same secret carries a `stub` section and the seeder creates a
+  `social-stub` realm with test accounts, pointing every provider at it. The
+  browser reaches it on `auth.kosmos.local`; token, userinfo and key calls use
+  the `keycloak` Service inside the cluster.
+- The login page draws the provider buttons from the realm's enabled identity
+  providers; the theme needs no template of its own.
+- Keycloak's egress policy opens 443 to every destination: provider endpoints
+  are configured per environment (including arbitrary generic OIDC hosts), so a
+  static allowlist cannot name them. The portal back-channel logout URL rides
+  the same rule.
+
 ## Adding a client
 
 Add it to `config/kosmos-realm.json` — client id, redirect URIs, and the

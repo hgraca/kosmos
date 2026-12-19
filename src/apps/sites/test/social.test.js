@@ -51,6 +51,11 @@ test('local points every provider at the stub IdP', () => {
       config.authorizeUrl,
       'https://auth.kosmos.local/realms/social-stub/protocol/openid-connect/auth',
     );
+    assert.equal(
+      config.tokenUrl,
+      'http://keycloak:8080/realms/social-stub/protocol/openid-connect/token',
+    );
+    assert.equal(config.issuer, 'https://auth.kosmos.local/realms/social-stub');
     assert.equal(config.label, def.label);
   }
 });
