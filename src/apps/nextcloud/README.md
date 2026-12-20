@@ -460,8 +460,12 @@ explicitly: `tables` is left out because its migrator fails on an empty `WHERE`,
 and `mail_account` is left out because the IMAP exporter replaces it. The drive
 is an external S3 mount, which the Files migrator leaves out; the seeder's
 `storage/` slice carries every bucket object, so the drive's files still travel
-in the archive. Tables data is therefore not included until the upstream
-migrator is fixed; every app with a working migrator is.
+in the archive. Tables data is therefore not included in the automated export
+until the upstream migrator is fixed; the manifest records the `nextcloud/tables`
+exclusion and the DSAR procedure's operator step delivers the requester's CSV
+export as `nextcloud-tables.zip` separately over the verified privacy channel
+(never through the portal's one-time archive download). Every app with a
+working migrator is exported.
 
 Nextcloud's **Data Request** (`data_request`) app is deliberately not installed.
 It adds two Personal Settings buttons that email every administrator — "Request

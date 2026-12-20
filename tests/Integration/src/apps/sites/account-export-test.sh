@@ -256,6 +256,16 @@ if grep -Fq 'data_request' "$NC_DOCKERFILE" || grep -Fq 'data_request' "$NC_SEED
 fi
 grep -Fq 'Tables data is therefore not included' src/apps/nextcloud/README.md ||
   fail "the Nextcloud README must state the tables export limitation"
+grep -Fq 'exclusions:' "$SEEDER_SCRIPT" && grep -Fq 'nextcloud/tables' "$SEEDER_SCRIPT" ||
+  fail "the export manifest must record the nextcloud/tables exclusion and reason"
+grep -Fq 'nextcloud-tables.zip' docs/legal/dsar-procedure.md &&
+  grep -Fq 'occ tables:list <login>' docs/legal/dsar-procedure.md &&
+  grep -Fq 'verified privacy channel' docs/legal/dsar-procedure.md ||
+  fail "the DSAR procedure must document the operator tables retrieval path"
+if grep -Fq 'tables:list --output=json' docs/legal/dsar-procedure.md ||
+  grep -Fq 'same authenticated one-time download' docs/legal/dsar-procedure.md; then
+  fail "the DSAR procedure must use the supported tables:list form and delivery route"
+fi
 grep -Fq 'data_request' src/apps/nextcloud/README.md || fail "the Nextcloud README must record why data_request is not used"
 
 echo "      - checking the mail exporter reads IMAP, not smtp4dev"
@@ -271,5 +281,29 @@ grep -Fq 'IMAP' "$MAIL_TEST" || fail "the mail exporter tests must cover IMAP"
 grep -Fq "src/apps/nextcloud/app/export" Makefile || fail "the unit target must run the mail exporter tests"
 grep -Fq 'Account data exports' src/apps/seeder/README.md || fail "the seeder README must document the exports"
 grep -Fq '/account/export/download' src/apps/sites/README.md || fail "the sites README must document the export routes"
+
+echo "      - checking export cleanup removes only expired immutable request files"
+cleanup_dir="$(mktemp -d)"
+mkdir -p "${cleanup_dir}/requests" "${cleanup_dir}/results" "${cleanup_dir}/archives"
+old_id="$(printf 'a%.0s' $(seq 1 24))"
+fresh_id="$(printf 'b%.0s' $(seq 1 24))"
+printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@kosmos.local\",\"subject\":\"sub-1\",\"requestId\":\"${old_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${old_id}.json"
+printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@kosmos.local\",\"subject\":\"sub-1\",\"requestId\":\"${fresh_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${fresh_id}.json"
+printf 'zip' > "${cleanup_dir}/archives/user1-${old_id}.zip"
+printf '%s' "{\"requestId\":\"${old_id}\",\"status\":\"ready\"}" > "${cleanup_dir}/results/${old_id}.json"
+touch -d '2 days ago' "${cleanup_dir}/requests/user1.${old_id}.json" "${cleanup_dir}/archives/user1-${old_id}.zip" "${cleanup_dir}/results/${old_id}.json"
+if ! ( . src/scripts/export-accounts.sh; export_cleanup "${cleanup_dir}" ); then
+  rmdir "${cleanup_dir}/requests" "${cleanup_dir}/results" "${cleanup_dir}/archives" "${cleanup_dir}" 2>/dev/null || true
+  fail "export_cleanup must run on the fixture"
+fi
+[ ! -e "${cleanup_dir}/requests/user1.${old_id}.json" ] &&
+  [ ! -e "${cleanup_dir}/archives/user1-${old_id}.zip" ] &&
+  [ ! -e "${cleanup_dir}/results/${old_id}.json" ] &&
+  [ -e "${cleanup_dir}/requests/user1.${fresh_id}.json" ] || {
+  rmdir "${cleanup_dir}/requests" "${cleanup_dir}/results" "${cleanup_dir}/archives" "${cleanup_dir}" 2>/dev/null || true
+  fail "export cleanup must remove expired immutable files and keep fresh ones"
+}
+rm -f "${cleanup_dir}/requests/user1.${fresh_id}.json"
+rmdir "${cleanup_dir}/requests" "${cleanup_dir}/results" "${cleanup_dir}/archives" "${cleanup_dir}" 2>/dev/null || true
 
 echo "    - the account data export is valid"

@@ -529,7 +529,18 @@ build_account_export() { # <stage> <slug> <login> <subject> <archive> <keys_dir>
           account: $account,
           slug: $slug,
           createdAt: $createdAt,
-          contents: ["account.json", "website.bundle", "nextcloud", "mail", "storage"]
+          contents: ["account.json", "website.bundle", "nextcloud", "mail", "storage"],
+          exclusions: [
+            {
+              path: "nextcloud/tables",
+              reason: "user_migration does not export tables; the DSAR operator procedure retrieves them as nextcloud-tables.zip",
+              procedure: "docs/legal/dsar-procedure.md"
+            },
+            {
+              path: "mail_account",
+              reason: "mail settings are omitted from user_migration; the mailbox is exported over IMAP as mail/"
+            }
+          ]
         }' > "${stage}/manifest.json" || export_fail "could not write manifest.json"
 
     local part="${stage}/archive.zip"
