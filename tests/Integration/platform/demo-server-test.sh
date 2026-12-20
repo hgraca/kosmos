@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# The demo stack's contracts: OpenTofu provisions the Hetzner server and
+# bootstraps Argo CD; the GitOps path reconciles Argo CD and Traefik; the
+# Makefile exposes demo-up/demo-down and couples the issuer to the domain.
+
+set -euo pipefail
+
+fail() {
+  echo "DEMO SERVER TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the demo OpenTofu + Argo CD contracts"
+
+MAKEFILE="Makefile"
+INFRA="src/platform/tofu/demo/infra"
+ARGOCD="src/platform/tofu/demo/argocd"
+GITOPS="gitops/demo/apps"
+DOMAIN="talos-cloud.eu"
+
+for f in \
+  "$INFRA/versions.tf" "$INFRA/variables.tf" "$INFRA/main.tf" "$INFRA/outputs.tf" \
+  "$INFRA/cloud-init.yaml.tftpl" \
+  "$ARGOCD/versions.tf" "$ARGOCD/variables.tf" "$ARGOCD/main.tf" "$ARGOCD/outputs.tf" \
+  "$GITOPS/argocd.yaml" "$GITOPS/traefik.yaml" \
+  "src/platform/tofu/demo/README.md" "gitops/demo/README.md"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+
+for s in src/scripts/demo-up.sh src/scripts/demo-down.sh; do
+  [ -x "$s" ] || fail "$s must be executable"
+done
+
+if command -v tofu >/dev/null 2>&1; then
+  tofu fmt -check -recursive src/platform/tofu/demo >/dev/null ||
+    fail "OpenTofu configuration is not formatted"
+fi
+
+echo "      - checking the infra root provisions the agreed server and firewall"
+grep -Eq 'default[[:space:]]*=[[:space:]]*"cx32"' "$INFRA/variables.tf" ||
+  fail "server_type must default to cx32"
+grep -Eq 'backups[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
+  fail "the ephemeral demo server must not enable backups"
+grep -Eq 'delete_protection[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
+  fail "the ephemeral demo server must not be delete-protected"
+grep -Eq 'k3s_channel must be' "$INFRA/variables.tf" ||
+  fail "k3s_channel must be validated before it enters cloud-init"
+
+# Per-rule: SSH and the k3s API only from operator_cidrs; 80/443 public.
+if ! awk '
+  /rule \{/ { inrule = 1; block = "" }
+  inrule { block = block $0 "\n" }
+  inrule && /^  \}/ {
+    if (block ~ /port[[:space:]]*=[[:space:]]*"(22|6443)"/ &&
+        block !~ /source_ips[[:space:]]*=[[:space:]]*var\.operator_cidrs/) exit 1
+    if (block ~ /port[[:space:]]*=[[:space:]]*"(80|443)"/ &&
+        block !~ /0\.0\.0\.0\/0/) exit 1
+    inrule = 0
+  }
+' "$INFRA/main.tf"; then
+  fail "SSH and the k3s API must be limited to operator_cidrs, 80/443 public"
+fi
+for port in 22 6443 80 443; do
+  grep -Eq "port[[:space:]]*=[[:space:]]*\"$port\"" "$INFRA/main.tf" ||
+    fail "firewall rule for port $port is missing"
+done
+
+grep -Fq -- '- traefik' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must disable the bundled Traefik"
+grep -Fq 'get.k3s.io' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must install k3s"
+if grep -Fq 'set -o pipefail' "$INFRA/cloud-init.yaml.tftpl"; then
+  fail "cloud-init runcmd runs under /bin/sh (dash): pipefail is rejected"
+fi
+
+grep -Fq 'data "hcloud_zone" "this"' "$INFRA/main.tf" ||
+  fail "the DNS zone must be looked up in Hetzner Cloud DNS"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"@"' "$INFRA/main.tf" || fail "apex A record missing"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"\*"' "$INFRA/main.tf" || fail "wildcard A record missing"
+[ "$(grep -c 'hcloud_primary_ip.this.ip_address' "$INFRA/main.tf")" -ge 3 ] ||
+  fail "server, DNS and kubeconfig must share the reserved primary IP"
+grep -Fq 'data "hcloud_zone_rrsets" "all"' "$INFRA/main.tf" ||
+  fail "existing DNS records must be read before replacing the rrsets"
+grep -Fq 'conflicting_a_rrsets' "$INFRA/main.tf" ||
+  fail "existing @ and * A records must be guarded against overwriting"
+
+grep -Fq 'environment = {' "$INFRA/main.tf" ||
+  fail "kubeconfig fetch inputs must travel as provisioner environment values"
+grep -Fq 'KUBECONFIG_PATH' "$INFRA/main.tf" ||
+  fail "the kubeconfig path must be passed as an environment value"
+if grep -Fq 'UserKnownHostsFile=/dev/null' "$INFRA/main.tf"; then
+  fail "the SSH host key must be pinned, not accepted fresh on every retry"
+fi
+
+echo "      - checking the argocd root bootstraps Argo CD and the root Application"
+grep -Eq 'chart[[:space:]]*=[[:space:]]*"argo-cd"' "$ARGOCD/main.tf" ||
+  fail "the argocd root must install the argo-cd chart"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"traefik-hetzner-dns"' "$ARGOCD/main.tf" ||
+  fail "the Traefik ACME DNS token secret is missing"
+grep -Eq 'HETZNER_API_TOKEN[[:space:]]*=[[:space:]]*var\.hetzner_dns_token' "$ARGOCD/main.tf" ||
+  fail "the Traefik secret must carry the dedicated DNS token"
+if grep -Fq 'HCLOUD_TOKEN' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
+  fail "the provisioning token must never reach the cluster"
+fi
+grep -Eq '"argocd\.argoproj\.io/secret-type"[[:space:]]*=[[:space:]]*"repository"' "$ARGOCD/main.tf" ||
+  fail "the repository read secret is missing"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"kosmos-demo-root"' "$ARGOCD/main.tf" ||
+  fail "the root Application must be named kosmos-demo-root"
+grep -Eq 'path[[:space:]]*=[[:space:]]*var\.apps_path' "$ARGOCD/main.tf" ||
+  fail "the root Application must read the app-of-apps path variable"
+
+echo "      - checking the GitOps applications"
+grep -Fq 'chart: argo-cd' "$GITOPS/argocd.yaml" ||
+  fail "argocd.yaml must self-manage Argo CD from its Helm chart"
+grep -Fq 'chart: traefik' "$GITOPS/traefik.yaml" ||
+  fail "traefik.yaml must reconcile the Traefik Helm chart"
+grep -Fq 'provider: hetzner' "$GITOPS/traefik.yaml" ||
+  fail "Traefik ACME must use the Hetzner DNS-01 provider"
+grep -Fq 'certResolver: hetzner' "$GITOPS/traefik.yaml" ||
+  fail "Traefik websecure must use the hetzner certResolver"
+grep -Fq 'traefik-hetzner-dns' "$GITOPS/traefik.yaml" ||
+  fail "Traefik must read its DNS token from the traefik-hetzner-dns secret"
+grep -Fq 'chmod 600 /data/acme.json' "$GITOPS/traefik.yaml" ||
+  fail "Traefik's ACME file must be created with mode 0600"
+if grep -Fq 'chown' "$GITOPS/traefik.yaml"; then
+  fail "the non-root init container cannot chown the ACME file"
+fi
+if grep -Fq 'resources-finalizer.argocd.argoproj.io' "$GITOPS/argocd.yaml" \
+    "$GITOPS/traefik.yaml" "$ARGOCD/main.tf"; then
+  fail "teardown must not cascade-delete through Argo CD finalizers"
+fi
+
+argo_version="$(grep -E 'default[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"' "$ARGOCD/variables.tf" |
+  sed -nE 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -1)"
+[ -n "$argo_version" ] || fail "argo_cd_chart_version must be pinned"
+grep -Fq "targetRevision: $argo_version" "$GITOPS/argocd.yaml" ||
+  fail "the argo-cd chart version must match between OpenTofu and GitOps"
+
+echo "      - checking the Makefile entrypoints and issuer domain coupling"
+target_body() {
+  local target="$1"
+  awk -v target="$target" '
+    BEGIN { in_target = 0 }
+    $0 ~ "^" target ":" { in_target = 1; next }
+    in_target == 1 && /^[[:alnum:]_.-]+:/ { exit }
+    in_target == 1 { print }
+  ' "$MAKEFILE"
+}
+
+grep -Fq 'demo-up demo-down' "$MAKEFILE" ||
+  fail "PROJECT_TARGETS must list demo-up and demo-down"
+up_body="$(target_body demo-up)"
+down_body="$(target_body demo-down)"
+grep -Fq 'src/scripts/demo-up.sh' <<<"$up_body" ||
+  fail "demo-up must call src/scripts/demo-up.sh"
+grep -Fq 'src/scripts/demo-down.sh' <<<"$down_body" ||
+  fail "demo-down must call src/scripts/demo-down.sh"
+grep -Fq 'demo_require_token HCLOUD_TOKEN' src/scripts/demo-up.sh ||
+  fail "demo-up must refuse a placeholder Hetzner token"
+grep -Fq 'demo_require_token KOSMOS_DEMO_DNS_TOKEN' src/scripts/demo-up.sh ||
+  fail "demo-up must require a dedicated Traefik DNS token"
+
+if ! make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
+    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the demo environment must accept an issuer under $DOMAIN"
+fi
+if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
+    KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the demo environment must reject a kosmos.local issuer"
+fi
+if ! make -s KOSMOS_ENV=local KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
+    KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the local environment must still accept a kosmos.local issuer"
+fi
+if make -s KOSMOS_ENV=local KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
+    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the local environment must reject the public demo domain"
+fi
+
+for bad in 'demo..example.com' 'demo.-example.com' 'demo-.example.com' 'example.com.' 'localhost'; do
+  if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$bad" \
+      KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+      --eval='p: ; @:' p >/dev/null 2>&1; then
+    fail "the Makefile must reject the malformed public domain ${bad}"
+  fi
+done
+
+# The public domain reaches a shell regex: a quote or a Make function in it
+# must be refused, never executed.
+pwn="$(mktemp -u "${TMPDIR:-/tmp}/kosmos-domain.XXXXXX")"
+if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN'; touch ${pwn}; echo '" \
+    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the Makefile must reject a shell quote in KOSMOS_PUBLIC_DOMAIN"
+fi
+if [ -e "$pwn" ]; then
+  rm -f "$pwn"
+  fail "the Makefile must not let a shell quote in KOSMOS_PUBLIC_DOMAIN run"
+fi
+if make -s KOSMOS_ENV=demo "KOSMOS_PUBLIC_DOMAIN=\$(shell touch ${pwn})" \
+    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the Makefile must reject a Make function in KOSMOS_PUBLIC_DOMAIN"
+fi
+if [ -e "$pwn" ]; then
+  rm -f "$pwn"
+  fail "the Makefile must not evaluate a function embedded in KOSMOS_PUBLIC_DOMAIN"
+fi
+
+echo "      - checking the demo script guards"
+valid_hcl="$(KOSMOS_DEMO_OPERATOR_CIDRS='203.0.113.4/32 2001:db8::1/128' \
+  bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl')" || exit 1
+[ "$valid_hcl" = '"203.0.113.4/32","2001:db8::1/128"' ] ||
+  fail "valid operator CIDRs must render as an HCL string list: $valid_hcl"
+if KOSMOS_DEMO_OPERATOR_CIDRS='203.0.113.4/32","0.0.0.0/0' \
+    bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
+  fail "a crafted operator CIDR must be rejected before building HCL"
+fi
+for bad_cidr in '999.999.999.999/32' '10.0.0.1/99' '2001:db8::1/999' '1.2.3.4/' '2001:db8::1/' '1:2:3:4:5:6:7:8:9'; do
+  if KOSMOS_DEMO_OPERATOR_CIDRS="$bad_cidr" \
+      bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
+    fail "an out-of-range operator CIDR must be rejected: $bad_cidr"
+  fi
+done
+grep -Fq '"${demo_kubeconfig}.known_hosts"' src/scripts/demo-down.sh ||
+  fail "teardown must remove the kubeconfig known_hosts companion"
+if grep -Fq 'destroyed_any' src/scripts/demo-down.sh; then
+  fail "teardown must not report success from argocd destruction alone"
+fi
+grep -Fq 'infra_destroyed' src/scripts/demo-down.sh ||
+  fail "teardown must track infrastructure destruction separately"
+grep -Fq 'plan -input=false' src/scripts/demo-down.sh ||
+  fail "teardown must verify the DNS records before destroying them"
+grep -Fq 'refusing to delete records' src/scripts/demo-down.sh ||
+  fail "teardown must refuse to delete DNS records it does not own"
+
+echo "      - checking the environment template and ignore rules"
+grep -Fq 'HCLOUD_TOKEN=CHANGE_ME_HCLOUD_TOKEN' .env.dist ||
+  fail ".env.dist must declare the Hetzner token placeholder"
+grep -Fq 'KOSMOS_DEMO_DNS_TOKEN=CHANGE_ME_KOSMOS_DEMO_DNS_TOKEN' .env.dist ||
+  fail ".env.dist must declare the dedicated DNS token placeholder"
+grep -Fq 'ARGOCD_REPO_TOKEN=CHANGE_ME_ARGOCD_REPO_TOKEN' .env.dist ||
+  fail ".env.dist must declare the repository token placeholder"
+grep -Fq 'KOSMOS_DEMO_OPERATOR_CIDRS=' .env.dist ||
+  fail ".env.dist must declare the operator CIDR list"
+grep -Fq 'src/platform/tofu/**/*.tfstate' .gitignore ||
+  fail "OpenTofu local state must be gitignored"
