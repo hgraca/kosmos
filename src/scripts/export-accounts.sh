@@ -565,6 +565,23 @@ build_account_export() { # <stage> <slug> <login> <subject> <archive> <keys_dir>
     mv "${destination}" "${archive}" || { rm -f "${destination}"; export_fail "could not publish the export archive"; }
 }
 
+export_active_request_id() { # <export_dir> <slug>
+    local export_dir="$1" slug="$2" file candidate_id candidate_at winner_id="" winner_at=-1
+    for file in "${export_dir}/requests/${slug}".*.json; do
+        [ -e "${file}" ] || continue
+        candidate_id="$(jq -r '.requestId // empty' "${file}" 2>/dev/null || true)"
+        candidate_at="$(jq -r '.requestedAt // 0' "${file}" 2>/dev/null || true)"
+        [[ "${candidate_id}" =~ ^[0-9a-f]{16,64}$ ]] || continue
+        [[ "${candidate_at}" =~ ^[0-9]+$ ]] || candidate_at=0
+        if [ "${candidate_at}" -gt "${winner_at}" ] ||
+            { [ "${candidate_at}" -eq "${winner_at}" ] && [[ "${candidate_id}" > "${winner_id}" ]]; }; then
+            winner_id="${candidate_id}"
+            winner_at="${candidate_at}"
+        fi
+    done
+    printf '%s' "${winner_id}"
+}
+
 export_process_request() { # <export_dir> <request_file>
     local export_dir="$1" request_file="$2"
     local slug login subject request_id derived
@@ -576,11 +593,18 @@ export_process_request() { # <export_dir> <request_file>
     if ! [[ "${request_id}" =~ ^[0-9a-f]{16,64}$ ]]; then
         return 0
     fi
+    if ! export_valid_slug "${slug}"; then
+        return 0
+    fi
+    local active_id
+    active_id="$(export_active_request_id "${export_dir}" "${slug}")"
+    if [ "${active_id}" != "${request_id}" ]; then
+        return 0
+    fi
     local result_file="${export_dir}/results/${request_id}.json"
     local archive="${export_dir}/archives/${slug}-${request_id}.zip"
     local log="${export_dir}/work/${slug}-${request_id}.log"
-    if ! export_valid_slug "${slug}" || ! export_valid_login "${login}" ||
-        [ -z "${subject}" ]; then
+    if ! export_valid_login "${login}" || [ -z "${subject}" ]; then
         export_init_result "${request_file}" "${result_file}" failed 2>/dev/null || true
         export_write_result "${result_file}" failed "invalid export request" "" || true
         return 0
@@ -623,9 +647,11 @@ export_process_request() { # <export_dir> <request_file>
         return 0
     fi
 
-    local current_id
+    local current_id current_active
     current_id="$(jq -r '.requestId // empty' "${request_file}" 2>/dev/null || true)"
-    if [ ! -f "${request_file}" ] || [ "${current_id}" != "${request_id}" ]; then
+    current_active="$(export_active_request_id "${export_dir}" "${slug}")"
+    if [ ! -f "${request_file}" ] || [ "${current_id}" != "${request_id}" ] ||
+        [ "${current_active}" != "${request_id}" ]; then
         echo "WARN: export for ${slug} belongs to a replaced account; discarding" >&2
         rm -rf "${stage}"
         rm -f "${archive}" "${archive}.part" "${result_file}" "${log}"

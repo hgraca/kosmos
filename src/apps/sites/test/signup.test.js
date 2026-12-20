@@ -301,10 +301,66 @@ test('a queued sign-up holds its namespace, and a failed one gives it back', () 
   // The seeder marks a request failed; its namespace is free again, whichever
   // spelling the person tries next.
   const held = path.join(dir, 'requests', 'a.b@kosmos.local.json');
-  fs.writeFileSync(held, JSON.stringify({ status: 'failed' }));
+  const failed = JSON.parse(fs.readFileSync(held, 'utf8'));
+  failed.status = 'failed';
+  failed.reason = 'taken';
+  fs.writeFileSync(held, JSON.stringify(failed));
+  fs.rmSync(path.join(dir, 'requests', '.slug-a-b'));
   assert.equal(queueSignup(dir, 'k', values('a_b@kosmos.local')).ok, true);
 
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('an active request keeps its namespace reservation when another is refused', () => {
+  const dir = scratch();
+  const requests = path.join(dir, 'requests');
+  fs.mkdirSync(requests, { recursive: true });
+  fs.writeFileSync(
+    path.join(requests, 'a.b@kosmos.local.json'),
+    JSON.stringify({ status: 'creating' }),
+  );
+  const values = {
+    name: 'Someone',
+    email: 'a.b@kosmos.local',
+    recovery: 'x@example.com',
+    password: 'a-long-enough-password',
+  };
+  assert.deepEqual(queueSignup(dir, 'k', values), { error: 'taken' });
+  assert.equal(fs.existsSync(path.join(requests, '.slug-a-b')), true);
+  assert.equal(fs.existsSync(path.join(requests, 'a.b@kosmos.local.json')), true);
+});
+
+test('two concurrent namespace attempts cannot both claim the slot', () => {
+  const dir = scratch();
+  const values = (email) => ({
+    name: 'Someone',
+    email,
+    recovery: 'x@example.com',
+    password: 'a-long-enough-password',
+  });
+  assert.equal(queueSignup(dir, 'k', values('a.b@kosmos.local')).ok, true);
+  assert.deepEqual(queueSignup(dir, 'k', values('a_b@kosmos.local')), { error: 'taken' });
+  const slot = fs.readFileSync(path.join(dir, 'requests', '.slug-a-b'), 'utf8').split('\n');
+  assert.equal(slot[0], 'a.b@kosmos.local');
+  assert.match(slot[1], /^[0-9a-f]{16}$/);
+});
+
+test('a failed existing request releases the fresh namespace reservation', () => {
+  const dir = scratch();
+  const requests = path.join(dir, 'requests');
+  fs.mkdirSync(requests, { recursive: true });
+  fs.writeFileSync(
+    path.join(requests, 'a.b@kosmos.local.json'),
+    JSON.stringify({ status: 'failed', reason: 'taken' }),
+  );
+  const values = {
+    name: 'Someone',
+    email: 'a.b@kosmos.local',
+    recovery: 'x@example.com',
+    password: 'a-long-enough-password',
+  };
+  assert.deepEqual(queueSignup(dir, 'k', values), { error: 'taken' });
+  assert.equal(fs.existsSync(path.join(requests, '.slug-a-b')), false);
 });
 
 // A provider that verified the address is the proof of the recovery address:

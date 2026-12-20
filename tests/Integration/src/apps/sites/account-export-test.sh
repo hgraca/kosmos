@@ -149,6 +149,9 @@ grep -Fq 'keys_dir' "$SEEDER_SCRIPT" ||
   fail "created temporary key IDs must be recorded for cleanup"
 grep -Fq 'current_id' "$SEEDER_SCRIPT" ||
   fail "the seeder must re-check request ownership before publishing"
+grep -Fq 'export_active_request_id' "$SEEDER_SCRIPT" &&
+  grep -Fq 'current_active' "$SEEDER_SCRIPT" ||
+  fail "the seeder must build only the newest request per slug and recheck it"
 grep -Fq 'results/${request_id}.json' "$SEEDER_SCRIPT" ||
   fail "seeder results must be keyed by the immutable request id"
 grep -Fq 'the account does not match the export request' "$SEEDER_SCRIPT" ||

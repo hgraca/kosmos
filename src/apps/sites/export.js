@@ -20,8 +20,8 @@ function validSlug(slug) {
   return value.length <= MAX_SLUG && SLUG.test(value);
 }
 
-function requestPath(dir, slug) {
-  return path.join(dir, 'requests', `${slug}.json`);
+function requestPath(dir, slug, requestId) {
+  return path.join(dir, 'requests', `${slug}.${requestId}.json`);
 }
 
 function resultPath(dir, requestId) {
@@ -51,11 +51,29 @@ function remove(...files) {
   for (const file of files) fs.rmSync(file, { force: true });
 }
 
+function requestFiles(dir, slug) {
+  let names;
+  try {
+    names = fs.readdirSync(path.join(dir, 'requests'));
+  } catch {
+    return [];
+  }
+  const requests = [];
+  for (const name of names) {
+    if (!name.startsWith(`${slug}.`) || !name.endsWith('.json')) continue;
+    const body = readJSON(path.join(dir, 'requests', name));
+    if (!body || body.slug !== slug || typeof body.requestId !== 'string') continue;
+    if (!REQUEST_ID.test(body.requestId)) continue;
+    if (name !== `${slug}.${body.requestId}.json`) continue;
+    requests.push(body);
+  }
+  return requests.sort(
+    (a, b) => Number(b.requestedAt) - Number(a.requestedAt) || b.requestId.localeCompare(a.requestId),
+  );
+}
+
 function readRequest(dir, slug) {
-  const body = readJSON(requestPath(dir, slug));
-  if (!body || body.slug !== slug || typeof body.requestId !== 'string') return null;
-  if (!REQUEST_ID.test(body.requestId)) return null;
-  return body;
+  return requestFiles(dir, slug)[0] || null;
 }
 
 function readResult(dir, requestId) {
@@ -164,16 +182,21 @@ function queue(dir, slug, login, subject) {
     return { status: 'none' };
   }
   if (current) {
-    remove(archivePath(dir, slug, current.requestId), resultPath(dir, current.requestId));
+    remove(
+      archivePath(dir, slug, current.requestId),
+      resultPath(dir, current.requestId),
+      requestPath(dir, slug, current.requestId),
+    );
   }
   const requestId = crypto.randomBytes(12).toString('hex');
-  writeJSON(requestPath(dir, slug), {
+  const requestedAt = Date.now();
+  writeJSON(requestPath(dir, slug, requestId), {
     slug,
     login: String(login || ''),
     subject: typeof subject === 'string' ? subject : '',
     requestId,
     status: 'queued',
-    requestedAt: Date.now(),
+    requestedAt,
   });
   return { status: 'preparing' };
 }
