@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) only when running tofu by hand; the
+# Makefile entrypoint (make demo-up) passes these values explicitly. The Hetzner
+# token is read from the HCLOUD_TOKEN environment variable.
+domain               = "talos-cloud.eu"
+cluster_name         = "kosmos-demo"
+server_type          = "cx32"
+location             = "nbg1"
+operator_cidrs       = ["203.0.113.4/32"]
+ssh_public_key       = "ssh-ed25519 AAAA... operator@example"
+ssh_private_key_path = "/absolute/path/to/id_ed25519"
+kubeconfig_path      = "/absolute/path/to/kosmos/.kube/demo.config"
