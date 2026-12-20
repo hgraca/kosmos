@@ -50,7 +50,7 @@ components until that classification is confirmed.
   tokens are refused self-service deletion (`deletionPolicy` in
   `src/apps/sites/server.js`) and retained until the operator procedure handles
   them (S4 Task 6); the same operator procedure applies to realm-declared
-  accounts once S4 Task 3 lands. Sessions idle out after 30 minutes
+  accounts (published in `.declared`). Sessions idle out after 30 minutes
   (`ssoSessionIdleTimeout: 1800`); Keycloak events 90 days once enabled (S7/S6).
 - **Security measures:** Keycloak password hashing and built-in TOTP; group-based
   authorisation; TLS terminated at Traefik; secrets in Kubernetes Secrets; the
@@ -269,10 +269,14 @@ components until that classification is confirmed.
 - **Purpose:** handle erasure (Art. 17) and portability (Art. 20) requests and
   record their state.
 - **Data subjects:** requesting members.
-- **Personal data:** deletion request/tombstone (`login`, `slug`, status,
-  `requestedAt`, `dueAt`, `deletedAt`; S4 Task 3 hashes and minimises it); export
-  request, result and archive files (the archive contains `account.json`, the
-  website git bundle, Nextcloud data, mail and storage buckets).
+- **Personal data:** pending deletion request (`login`, `slug`, `sub`, status,
+  timestamps, address hashes) for the 24-hour grace window; the deleted
+  tombstone is minimised to hashed slug and login keys, status, `deletedAt` and
+  address hashes (no plain login or slug); export request, result and archive
+  files (the archive contains `account.json` with terms acceptance and tester
+  records, the website git bundle, Nextcloud data, mail and storage buckets;
+  Nextcloud tables are retrieved separately as `nextcloud-tables.zip` by the
+  DSAR operator procedure over the verified privacy channel).
 - **Lawful basis:** Art. 6(1)(b) contract (performing the member's request) and
   Art. 6(1)(f) for the accountability record; counsel may prefer Art. 6(1)(c)
   where a legal obligation to handle requests applies.
@@ -281,12 +285,12 @@ components until that classification is confirmed.
   recipient, role/DPA `TODO(operator)` — see
   [processors-and-transfers.md](processors-and-transfers.md).
 - **Third-country transfers:** none.
-- **Retention:** export archive/result 24 hours
+- **Retention:** export request, result and archive files 24 hours
   (`TTL_MS = 24 * 60 * 60 * 1000` = 86 400 000 ms in
-  `src/apps/sites/export.js`); export request files to be removed on TTL
-  (S6 Task 5); deletion tombstones 30 days (proposed, S4 Task 3/S6 Task 4).
-- **Security measures:** admin-only backoffice and signed session for the portal;
-  one-time download token; atomic request files on the shared volume.
+  `src/apps/sites/export.js`; immutable request files removed by
+  `export_cleanup`); deletion tombstones 30 days.
+- **Security measures:** signed session for the portal; one-time download token;
+  immutable atomic request files on the shared volume.
 
 ### 11. Operator compliance profile — `kosmos-core.compliance_profile`
 
