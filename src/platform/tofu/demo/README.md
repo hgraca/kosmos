@@ -1,0 +1,84 @@
+# Demo server (Hetzner + k3s + Argo CD)
+
+The ephemeral demo stack: OpenTofu provisions one Hetzner CX32 server with k3s,
+bootstraps Argo CD, and hands the rest to the GitOps path in [`gitops/demo/`](../../../../gitops/demo/README.md).
+The box is booted and torn down often, so nothing on it is precious: no backups,
+no delete protection, local OpenTofu state.
+
+## Layout
+
+- `infra/` — cloud infrastructure: SSH key, primary IPv4, firewall, CX32 server
+  (cloud-init installs k3s with the bundled Traefik disabled), Hetzner Cloud DNS
+  records (`@` and `*` A records for `talos-cloud.eu`), and the kubeconfig fetch.
+- `argocd/` — cluster bootstrap: the `argo-cd` Helm release, the `traefik`
+  namespace and its Hetzner-DNS-token secret, the repository read secret, and
+  the `kosmos-demo-root` app-of-apps Application.
+
+Both roots keep their state locally (`.terraform/`, `*.tfstate` are gitignored);
+each is applied with `tofu -chdir=…`.
+
+## Prerequisites
+
+- `tofu` (OpenTofu >= 1.6), `ssh`/`scp` and `kubectl` on the operator machine.
+- An SSH key pair; its public half is installed on the server and its private
+  half fetches `/etc/rancher/k3s/k3s.yaml`.
+- A Hetzner Cloud API token that can manage servers **and** Cloud DNS zones
+  (the Cloud DNS API, not the deprecated legacy DNS), held on the operator only
+  as `HCLOUD_TOKEN`.
+- A separate DNS credential for `KOSMOS_DEMO_DNS_TOKEN`, which Traefik reads for
+  the ACME DNS-01 challenge — scope it to the demo DNS zone rather than reusing
+  `HCLOUD_TOKEN`.
+- A read-only GitHub token so Argo CD can read this repository.
+- The `talos-cloud.eu` zone already exists in Hetzner Cloud DNS.
+
+Fill the demo block in `.env` (see `.env.dist`):
+
+```dotenv
+KOSMOS_PUBLIC_DOMAIN=talos-cloud.eu
+HCLOUD_TOKEN=...
+KOSMOS_DEMO_DNS_TOKEN=...
+ARGOCD_REPO_TOKEN=...
+KOSMOS_DEMO_OPERATOR_CIDRS="<your-ip>/32"
+KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
+KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
+```
+
+Use absolute paths in `.env`: the Makefile includes it as makefile syntax, so
+`$HOME` would be read as a make variable. A leading `~/` set through the
+environment (or a `~`-free absolute path) is fine; `demo-up` expands it.
+
+## Usage
+
+```bash
+make demo-up     # provision, bootstrap Argo CD, wait for the root app to sync
+make demo-down   # destroy the Argo CD bootstrap, then the server and DNS
+```
+
+`KOSMOS_DEMO_REVISION` selects the branch or tag the root application tracks
+(default `main`). `make demo-up` seeds the environment as `KOSMOS_ENV=demo` and
+uses `https://auth.${KOSMOS_PUBLIC_DOMAIN}/realms/kosmos` as the issuer.
+
+## What runs today
+
+After `make demo-up`, Argo CD reconciles itself and Traefik from
+`gitops/demo/apps/`. Traefik is the ingress controller (k3s's bundled one is
+disabled) and is configured to obtain Let's Encrypt certificates per ingress
+host through the Hetzner DNS-01 challenge; the first certificate is issued once
+an ingress host exists (the app layer).
+
+The Kosmos application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
+Nextcloud) is the next increment: each gets an Application under
+`gitops/demo/apps/` fed by a Kustomize overlay of `src/apps/<name>/k8s`, with
+secrets moved to SOPS + age and `seed.sh` run once as a Job.
+
+## Notes
+
+- The firewall allows SSH (22) and the k3s API (6443) only from
+  `KOSMOS_DEMO_OPERATOR_CIDRS`; 80 and 443 are public.
+- `talos-cloud.eu` is the platform's own zone (no unrelated services): the
+  stack owns its `@` and `*` A records. The apply and the pre-destroy plan both
+  refuse when those sets hold any other address. The kubeconfig fetch pins the
+  server host key in `<kubeconfig>.known_hosts`.
+- The demo is treated as production-shaped in naming only: the shared-domain
+  ADR (`20261129205200`) is accepted for the demo with synthetic data and is
+  revisited before any real tenant.
