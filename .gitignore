@@ -72,3 +72,10 @@ src/apps/nextcloud/app/kosmos_theme/js/kosmos-theme.js
 # Python bytecode from the exporter tests.
 __pycache__/
 *.pyc
+
+# OpenTofu local state (the demo stack keeps its state locally)
+src/platform/tofu/**/.terraform/
+src/platform/tofu/**/*.tfstate
+src/platform/tofu/**/*.tfstate.*
+src/platform/tofu/**/*.tfvars
+src/platform/tofu/**/.terraform.tfstate.lock.info

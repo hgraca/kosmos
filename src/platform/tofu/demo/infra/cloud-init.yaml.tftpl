@@ -1,0 +1,23 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+  - ca-certificates
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: '0600'
+    content: |
+      # Traefik is deployed by Argo CD from the upstream chart, not by k3s.
+      disable:
+        - traefik
+      tls-san:
+        - ${tls_san}
+
+runcmd:
+  # cloud-init runs runcmd through /bin/sh (dash): stay POSIX, no pipefail.
+  - |
+    set -eu
+    curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh
+    INSTALL_K3S_CHANNEL='${k3s_channel}' sh /tmp/k3s-install.sh
+    systemctl enable k3s
