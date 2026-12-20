@@ -108,7 +108,7 @@ grep -Fq '## Detection hooks' "$BREACH" ||
   fail "breach response must carry the detection hooks"
 grep -Fq 'audit.jsonl' "$BREACH" || fail "breach response must point at the audit log"
 grep -Fq 'security.md' "$README_LEGAL" || fail "legal README must index security.md"
-grep -Fq 'enabled (S7 Task 1)' "$RETENTION" ||
+grep -Fq 'implemented (S7 Task 1, S6 Task 2)' "$RETENTION" ||
   fail "retention schedule must record Keycloak events enabled"
 grep -Fq 'implemented (S7 Task 2)' "$RETENTION" ||
   fail "retention schedule must record the portal audit record implemented"

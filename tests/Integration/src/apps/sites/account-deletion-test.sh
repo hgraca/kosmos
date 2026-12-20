@@ -102,8 +102,11 @@ fi
 if ! grep -Fq 'fs.linkSync(temp, file)' "$DELETION"; then
   fail "the request must be published atomically with an exclusive link"
 fi
-if ! grep -Fq "existing.status !== 'deleted'" "$DELETION"; then
-  fail "only a deleted tombstone may be replaced by a new request"
+if ! grep -Fq 'deletionKey' "$DELETION" || ! grep -Fq 'slugHash' "$DELETION"; then
+  fail "deletion requests must be keyed by the hashed slug"
+fi
+if ! grep -Fq 'pendingPath(dir, slugHash)' "$DELETION"; then
+  fail "pending deletion records must use one hashed slot per slug"
 fi
 if ! grep -Fq "confirmationAccepted" "$DELETION"; then
   fail "the confirmation phrase must be checked by a named rule"
@@ -148,6 +151,18 @@ fi
 if ! grep -Fq 'deletionTokenOwners' "$SERVER" || ! grep -Fq '.token-owner' "$DELETION"; then
   fail "the portal must refuse the seeder's actual token owners"
 fi
+if ! grep -Fq 'deletionDeclaredAccounts' "$SERVER" || ! grep -Fq '.declared' "$DELETION"; then
+  fail "the portal must refuse the seeder's declared accounts"
+fi
+if ! grep -Fq "reason: 'declared'" "$SERVER"; then
+  fail "the deletion policy must carry the declared refusal reason"
+fi
+grep -Fq "reason: 'policy-unavailable'" "$SERVER" &&
+  grep -Fq 'the declared account list could not be read' "$SERVER" &&
+  grep -Fq "'policy-unavailable':" "$PAGE" ||
+  fail "an unreadable declared list must fail closed and be explained"
+grep -Fq 'could not publish the declared account list' "$SEED" ||
+  fail "a failed declared-list publication must fail the seed pass"
 if ! grep -Fq 'forgejo_token_owner' "$SEED"; then
   fail "the seeder must resolve the cached token owner from Forgejo"
 fi
@@ -159,6 +174,13 @@ if ! grep -Fq 'created: result.created' "$SERVER"; then
 fi
 if ! grep -Fq 'body.failed' "$PAGE"; then
   fail "the page must surface a refused removal request"
+fi
+if ! grep -Fq "declared:" "$PAGE"; then
+  fail "the page must explain the declared-account refusal"
+fi
+if ! grep -Fq 'slugHash' tests/e2e/helpers/keycloak-admin.js ||
+  ! grep -Fq '${slugHash}.${requestId}.json' tests/e2e/helpers/keycloak-admin.js; then
+  fail "the e2e removal helper must write a hashed immutable request record"
 fi
 if ! grep -Fq 'scheduled for removal' "$SERVER"; then
   fail "the portal must block storage writes while removal is pending"
@@ -242,9 +264,17 @@ fi
 if ! grep -Fq 'sites_delete_data "${deletion_owner}"' "$SEED"; then
   fail "site data is named after the forge owner, not the bucket slug"
 fi
-if ! grep -Fq 'SEED_TOMBSTONE' "$SEED"; then
-  fail "a removed declared user must not be recreated by the next seed pass"
+if ! grep -Fq 'SEED_DELETION_BLOCKED' "$SEED"; then
+  fail "an incomplete declared-user removal must not be recreated mid-pass"
 fi
+if ! grep -Fq '.declared' "$SEED" || ! grep -Fq 'refusing to remove the realm-declared account' "$SEED"; then
+  fail "the seeder must publish and refuse realm-declared accounts"
+fi
+grep -Fq 'publish_shared_file "${deletion_dir}/.declared"' "$SEED" &&
+  grep -Fq 'mv -f "${tmp}" "${target}"' "$SEED" ||
+  fail "the seeder must publish the declared list atomically"
+grep -Fq 'could not publish the declared account list' "$SEED" ||
+  fail "failed declared-list publication must be visible"
 if ! grep -Fq 'cleanup_signup_request' "$SEED"; then
   fail "removal must release the signup request that reserved the address"
 fi

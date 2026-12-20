@@ -488,11 +488,13 @@ rather than impersonating a signed-out visitor.
 The bottom of `/account` carries a **Remove your account** card. It opens a
 design-system `ConfirmDialog` that asks the member to type `delete my account`;
 the confirm button stays disabled until the text matches, and the server refuses
-any other value. On confirmation the portal writes
-`/data/deletions/<slug>.json` — the same shared volume as sign-up — with a due
-time 24 hours out, and the page reports that the account and all its data will be
-removed after 24 hours. Asking again keeps the first due time rather than
-extending the wait.
+any other value. On confirmation the portal writes a pending deletion request
+`/data/deletions/<sha256(slug)>.pending.json` — the same shared volume as
+sign-up — with a due time 24 hours out, and the page reports that the account
+and all its data will be removed after 24 hours. When the seeder finalizes the
+removal it rewrites the record as an immutable tombstone
+`/data/deletions/<sha256(slug)>.<requestId>.json`. Asking again keeps the first
+due time rather than extending the wait.
 
 The portal deletes nothing itself: the seeder's CronJob runs every minute (and
 `make seed` on the host reads the same deletion directory), and on the first pass
@@ -503,21 +505,25 @@ keys that are unique and confined to those buckets deleted), the account's
 Secret, the member's site data and git cache, the member's feedback reports,
 comments and screenshots (screenshots first, matched by the Keycloak subject the request
 records),
-the sign-up reservation, and finally the realm user. The seeder edits the request to `status: "deleted"`, leaving a
-tombstone so the realm's declared fixture users are not recreated on the next
-pass; a later removal confirmation from a new account with the same address
-replaces that tombstone (sign-up itself leaves it alone). A step that fails leaves
-the request pending and stops the pass there — no later destructive step runs
-until it succeeds, and a step already done is idempotent — so the Keycloak user,
-removed last, outlives every failed attempt.
+the sign-up reservation, and finally the realm user. The seeder rewrites the
+request as a minimised tombstone (`status: "deleted"` with hashed slug/login
+keys and address hashes only — no plain login or slug) and removes it after 30
+days; a later removal confirmation from a new account with the same address
+writes a new request file (sign-up itself leaves the tombstone alone). A step
+that fails leaves the request pending and stops the pass there — no later
+destructive step runs until it succeeds, and a step already done is idempotent —
+so the Keycloak user, removed last, outlives every failed attempt.
 
 The control is disabled on branch previews, where no seeder watches the volume,
-and for the platform administrator login and every account that owns a cached
-seeder token, whose removal would purge the Forgejo admin whose cached tokens
-the seed reuses (the seeder resolves the token owners through Forgejo and
-publishes them as `.token-owner` beside the requests), and a refused request is
-shown to the member instead of hidden; the server refuses both with a visible
-reason. While a request is pending, storage-page writes are
+and for the platform administrator login, every account that owns a cached
+seeder token, and every realm-declared account. Their removal would purge the
+Forgejo admin whose cached tokens the seed reuses, or a realm fixture the
+reconciler would recreate; the seeder resolves the token owners through Forgejo
+and publishes them as `.token-owner` and the declared logins as `.declared`
+beside the requests, and a refused request is shown to the member instead of
+hidden; the server refuses all three with a visible reason. Declared accounts
+must use the operator procedure in `src/apps/seeder/README.md` after removing
+their declaration. While a request is pending, storage-page writes are
 refused, and so are feedback reports, comments and status changes, and scheduling
 is refused while a storage write is still in flight, so
 no bucket is created after the purge snapshot. `deletions` and
