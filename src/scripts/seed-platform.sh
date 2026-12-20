@@ -186,6 +186,7 @@ seed_cleanup() {
             -p '{"spec":{"replicas":1}}' >/dev/null 2>&1 || true
     fi
     if [ -n "${SEED_WORK}" ]; then rm -rf "${SEED_WORK}"; fi
+    if declare -F release_deletion_lock >/dev/null 2>&1; then release_deletion_lock; fi
     lease_lock_cleanup
 }
 
@@ -278,10 +279,32 @@ cached_token_owners="$(printf '%s\n' "${cached_token_owners}" | sed '/^$/d' | so
 # its address is what the person was shown, and a failure is reported as one.
 signup_dir="${SIGNUP_DIR:-}"
 mark_request() {
-    local file="$1" status="$2" reason="${3:-}"
+    local file="$1" status="$2" reason="${3:-}" email ns token reservation holder rtoken
     jq --arg s "$status" --arg r "$reason" \
         '.status = $s | .reason = (if $r == "" then null else $r end) | del(.secret, .name, .email, .recovery, .termsVersion, .termsAt)' \
-        "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file"
+        "$file" > "${file}.tmp" && mv "${file}.tmp" "$file" && chmod 600 "$file" || return 1
+    if [ "${status}" = failed ] && [ -n "${signup_dir:-}" ]; then
+        email="${file##*/}"
+        email="${email%.json}"
+        ns="$(printf '%s' "${email%%@*}" | tr '[:upper:]' '[:lower:]' |
+            sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')"
+        token="$(jq -r '.namespaceToken // empty' "$file" 2>/dev/null || true)"
+        if [ -n "${token}" ]; then
+            for reservation in "${signup_dir}/requests/.slug-${ns}" \
+                "${signup_dir}/requests/.slug-${ns}".*; do
+                [ -e "${reservation}" ] || continue
+                holder=""
+                rtoken=""
+                {
+                    IFS= read -r holder || true
+                    IFS= read -r rtoken || true
+                } < "${reservation}"
+                if [ "${holder}" = "${email}" ] && [ "${rtoken}" = "${token}" ]; then
+                    rm -f -- "${reservation}" || true
+                fi
+            done
+        fi
+    fi
 }
 
 # Where the portal and the seeder keep terms-acceptance proofs, on the same
@@ -309,6 +332,10 @@ acceptance_file_path() { # <login>
     printf '%s/%s.json' "$(acceptances_dir)" "$(acceptance_key "$1")"
 }
 
+acceptance_file_path_hash() { # <login-hash>
+    printf '%s/%s.json' "$(acceptances_dir)" "$1"
+}
+
 # Former recovery addresses recorded when a member changes their address.
 emails_dir() {
     local base="${EMAIL_HISTORY_DIR:-}"
@@ -329,6 +356,10 @@ emails_file_path() { # <login>
     printf '%s/%s.json' "$(emails_dir)" "$(acceptance_key "$1")"
 }
 
+emails_file_path_hash() { # <login-hash>
+    printf '%s/%s.json' "$(emails_dir)" "$1"
+}
+
 record_history_email() { # <login> <email>; retains an address for erasure retries
     local login="$1" email="$2" dir file
     dir="$(emails_dir)"
@@ -340,6 +371,32 @@ record_history_email() { # <login> <email>; retains an address for erasure retri
     fi
     printf '%s\n' "${email}" >> "${file}" || return 1
     chmod 600 "${file}" || return 1
+}
+
+canonical_email_hash() { # <address>
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' |
+        sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | sha256sum | cut -d' ' -f1
+}
+
+address_hashes_json() { # <login>; login + retained addresses as JSON array
+    local login="$1" history_file history_content item item_hash hashes
+    hashes="\"$(canonical_email_hash "${login}")\""
+    history_file="$(emails_file_path "${login}")"
+    if [ -f "${history_file}" ]; then
+        if ! history_content="$(cat "${history_file}" 2>/dev/null)"; then
+            return 1
+        fi
+        while IFS= read -r item; do
+            [ -n "${item}" ] || continue
+            if ! [[ "${item}" =~ ^[^[:space:]]+@[^[:space:]]+$ ]]; then
+                echo "WARN: malformed address history line for ${login}" >&2
+                return 1
+            fi
+            item_hash="$(canonical_email_hash "${item}")"
+            hashes="${hashes}, \"${item_hash}\""
+        done <<<"${history_content}"
+    fi
+    printf '[%s]' "${hashes}"
 }
 
 keycloak_enable_user() { # <login>; enables only after acceptance is durable
@@ -589,26 +646,145 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
         # name is the address the request was queued for.
         stale_email="$(jq -r '.email // empty' "${stale_request}" 2>/dev/null || true)"
         stale_email="${stale_email:-$(basename "${stale_request}" .json)}"
+        stale_token="$(jq -r '.namespaceToken // empty' "${stale_request}" 2>/dev/null || true)"
         stale_ns="$(printf '%s' "${stale_email%%@*}" | tr '[:upper:]' '[:lower:]' |
             sed -E 's/[^a-z0-9]+/-/g; s/^-|-$//g')"
         reservation="${signup_dir}/requests/.slug-${stale_ns}"
         reservation_ok=yes
-        if [ -f "${reservation}" ]; then
-            if ! reservation_holder="$(cat "${reservation}" 2>/dev/null)"; then
+        reservation_list=()
+        for candidate_reservation in "${reservation}" "${reservation}".*; do
+            [ -e "${candidate_reservation}" ] || continue
+            if ! IFS= read -r reservation_holder < "${candidate_reservation}" ||
+                [ -z "${reservation_holder}" ]; then
                 reservation_ok=no
-                echo "WARN: could not read stale namespace reservation ${reservation}" >&2
-            elif [ "${reservation_holder}" = "${stale_email}" ]; then
-                if ! rm -f -- "${reservation}"; then
-                    reservation_ok=no
-                    echo "WARN: could not remove stale namespace reservation ${reservation}" >&2
-                fi
+                echo "WARN: could not read stale namespace reservation ${candidate_reservation}" >&2
+                break
+            fi
+            reservation_list+=("${candidate_reservation}")
+        done
+        # Remove the request first so reservations keep blocking a racer
+        # until both files have been retired.
+        if [ "${reservation_ok}" = yes ]; then
+            if ! rm -f -- "${stale_request}"; then
+                reservation_ok=no
+                echo "WARN: could not remove expired sign-up request ${stale_request}" >&2
             fi
         fi
-        # Keep the request when its reservation could not go, so the next pass
-        # retries instead of leaving the namespace orphaned.
-        if [ "${reservation_ok}" = yes ]; then
-            rm -f -- "${stale_request}" ||
-                echo "WARN: could not remove expired sign-up request ${stale_request}" >&2
+        if [ "${reservation_ok}" = yes ] && [ ! -e "${stale_request}" ]; then
+            for candidate_reservation in "${reservation_list[@]}"; do
+                reservation_holder=""
+                reservation_token=""
+                {
+                    IFS= read -r reservation_holder || true
+                    IFS= read -r reservation_token || true
+                } < "${candidate_reservation}"
+                if [ -z "${reservation_holder}" ]; then
+                    echo "WARN: could not read stale namespace reservation ${candidate_reservation}" >&2
+                    continue
+                fi
+                if [ -z "${stale_token}" ] ||
+                    [ "${reservation_token}" != "${stale_token}" ] ||
+                    [ "${reservation_holder}" != "${stale_email}" ]; then
+                    continue
+                fi
+                rm -f -- "${candidate_reservation}" ||
+                    echo "WARN: could not remove stale namespace reservation ${candidate_reservation}" >&2
+            done
+        fi
+    done
+    for stale_reservation in "${signup_dir}/requests"/.slug-*; do
+        [ -e "${stale_reservation}" ] || continue
+        [ -n "$(find "${stale_reservation}" -maxdepth 1 -mmin +$((24 * 60)) 2>/dev/null)" ] || continue
+        abandoned_reservation="${stale_reservation}.abandoned.$$"
+        if ! mv -- "${stale_reservation}" "${abandoned_reservation}" 2>/dev/null; then
+            continue
+        fi
+        stale_holder=""
+        if ! IFS= read -r stale_holder < "${abandoned_reservation}"; then
+            if [ ! -e "${stale_reservation}" ]; then
+                if ln -- "${abandoned_reservation}" "${stale_reservation}" 2>/dev/null; then
+                    rm -f -- "${abandoned_reservation}" 2>/dev/null || true
+                else
+                    rm -f -- "${abandoned_reservation}" 2>/dev/null || true
+                fi
+            else
+                rm -f -- "${abandoned_reservation}" 2>/dev/null || true
+            fi
+            echo "WARN: could not read abandoned namespace reservation ${stale_reservation}" >&2
+            continue
+        fi
+        if [ -n "${stale_holder}" ] && [ -e "${signup_dir}/requests/${stale_holder}.json" ]; then
+            if [ ! -e "${stale_reservation}" ]; then
+                ln -- "${abandoned_reservation}" "${stale_reservation}" 2>/dev/null || true
+            fi
+            rm -f -- "${abandoned_reservation}" 2>/dev/null || true
+            continue
+        fi
+        rm -f -- "${abandoned_reservation}" ||
+            echo "WARN: could not remove abandoned namespace reservation ${stale_reservation}" >&2
+    done
+    for cleanup_marker in "${signup_dir}/requests"/.cleanup-*; do
+        [ -e "${cleanup_marker}" ] || continue
+        cleanup_name="${cleanup_marker##*/}"
+        cleanup_slug="${cleanup_name#.cleanup-}"
+        cleanup_token=""
+        if ! IFS= read -r cleanup_token < "${cleanup_marker}" || [ -z "${cleanup_token}" ]; then
+            echo "WARN: could not read sign-up cleanup marker ${cleanup_marker}" >&2
+            continue
+        fi
+        cleanup_pending=no
+        if [ -n "${deletion_dir:-}" ] && [ -d "${deletion_dir}" ]; then
+            for pending_file in "${deletion_dir}"/*.json; do
+                [ -e "${pending_file}" ] || continue
+                if [ "$(jq -r '.status // ""' "${pending_file}" 2>/dev/null)" = "pending" ] &&
+                    [ "$(jq -r '.slug // ""' "${pending_file}" 2>/dev/null)" = "${cleanup_slug}" ]; then
+                    cleanup_pending=yes
+                    break
+                fi
+            done
+        fi
+        if [ "${cleanup_pending}" = yes ]; then
+            continue
+        fi
+        cleanup_ok=yes
+        cleanup_request_file="${signup_dir}/requests/${cleanup_slug}.json"
+        for reservation in "${signup_dir}/requests/.slug-${cleanup_slug}" \
+            "${signup_dir}/requests/.slug-${cleanup_slug}".*; do
+            [ -e "${reservation}" ] || continue
+            cleanup_holder=""
+            cleanup_res_token=""
+            {
+                IFS= read -r cleanup_holder || true
+                IFS= read -r cleanup_res_token || true
+            } < "${reservation}"
+            if [ -z "${cleanup_holder}" ]; then
+                echo "WARN: could not read sign-up reservation ${reservation}" >&2
+                cleanup_ok=no
+                continue
+            fi
+            [ "${cleanup_res_token}" = "${cleanup_token}" ] || continue
+            cleanup_request_file="${signup_dir}/requests/${cleanup_holder}.json"
+            if [ -e "${cleanup_request_file}" ]; then
+                if [ "$(jq -r '.namespaceToken // empty' "${cleanup_request_file}" 2>/dev/null || true)" != "${cleanup_token}" ] ||
+                    ! rm -f -- "${cleanup_request_file}"; then
+                    echo "WARN: could not clean up sign-up request ${cleanup_request_file}" >&2
+                    cleanup_ok=no
+                    continue
+                fi
+            fi
+            rm -f -- "${reservation}" || {
+                echo "WARN: could not remove stale namespace reservation ${reservation}" >&2
+                cleanup_ok=no
+            }
+        done
+        if [ "${cleanup_ok}" = yes ] && [ ! -e "${cleanup_request_file}" ]; then
+            rm -f -- "${cleanup_marker}" ||
+                echo "WARN: could not remove sign-up cleanup marker ${cleanup_marker}" >&2
+        elif [ -e "${cleanup_request_file}" ] &&
+            [ "$(jq -r '.namespaceToken // empty' "${cleanup_request_file}" 2>/dev/null || true)" = "${cleanup_token}" ]; then
+            rm -f -- "${cleanup_request_file}" || true
+            [ ! -e "${cleanup_request_file}" ] &&
+                rm -f -- "${cleanup_marker}" 2>/dev/null || true
         fi
     done
 fi
@@ -639,11 +815,34 @@ signup_cleanup_dir="${signup_dir:-}"
 if [ -z "${signup_cleanup_dir}" ] && [ -n "${deletion_dir}" ]; then
     signup_cleanup_dir="$(dirname "${deletion_dir}")/signup"
 fi
-# Tell the portal which accounts own the cached seeder tokens, so it refuses a
-# removal the seeder would only fail later.
+# A service account is the client's own identity, not a declared person: creating
+# it as a user would leave a user nobody can sign in as.
+declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
+    -o jsonpath='{.data.kosmos-realm\.json}' 2>/dev/null \
+    | jq -c '.users[] | select(.serviceAccountClientId == null)
+             | {username, email, password: .credentials[0].value,
+                          groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
+[ -n "${declared_users}" ] || fail "could not read the declared users from the keycloak-realm configmap"
+declared_logins="$(printf '%s\n' "${declared_users}" | jq -r '.username // empty' 2>/dev/null | sort -u)"
+publish_shared_file() { # <target> <content>
+    local target="$1" content="$2" tmp
+    tmp="${target}.tmp.$$"
+    if printf '%s\n' "${content}" > "${tmp}" 2>/dev/null &&
+        mv -f "${tmp}" "${target}" 2>/dev/null; then
+        return 0
+    fi
+    rm -f "${tmp}" 2>/dev/null || true
+    return 1
+}
+
+# Tell the portal which accounts own the cached seeder tokens or are declared in
+# the realm template, so it refuses a removal the seeder would only fail later.
 if [ -n "${deletion_dir}" ]; then
     mkdir -p "${deletion_dir}" 2>/dev/null || true
-    printf '%s\n' "${cached_token_owners}" > "${deletion_dir}/.token-owner" 2>/dev/null || true
+    publish_shared_file "${deletion_dir}/.token-owner" "${cached_token_owners}" ||
+        echo "WARN: could not publish the cached token owner list" >&2
+    publish_shared_file "${deletion_dir}/.declared" "${declared_logins}" ||
+        fail "could not publish the declared account list"
 fi
 
 deletion_due() { # <file>
@@ -654,10 +853,43 @@ deletion_due() { # <file>
     [ "${due}" -le "${now}" ]
 }
 
-mark_deletion_done() { # <file>
-    local now
+mark_deletion_done() { # <file> <login> <slug>
+    local now login_hash slug_hash base target request_id extra
     now="$(date +%s)"
-    jq --argjson at "${now}" '.status = "deleted" | .deletedAt = $at' "$1" > "${1}.tmp" &&
+    login_hash="$(printf '%s' "$2" | sha256sum | cut -d' ' -f1)"
+    slug_hash="$(printf '%s' "$3" | sha256sum | cut -d' ' -f1)"
+    extra="$(address_hashes_json "$2")" || return 1
+    target="$1"
+    base="$(basename "$1")"
+    if ! [[ "${base}" =~ ^[0-9a-f]{64}\.[0-9a-f]{16}\.json$ ]]; then
+        request_id="$(openssl rand -hex 8)"
+        target="${deletion_dir}/${slug_hash}.${request_id}.json"
+    fi
+    jq --argjson at "${now}" --arg lh "${login_hash}" --arg sh "${slug_hash}" \
+        --argjson extra "${extra}" \
+        '(.emailHashes // []) as $h
+         | {status: "deleted", deletedAt: $at, slugHash: $sh, loginHash: $lh,
+            emailHashes: (($h + $extra) | unique)}' \
+        "$1" > "${target}.tmp" &&
+        chmod 600 "${target}.tmp" &&
+        mv "${target}.tmp" "${target}" || {
+        rm -f "${target}.tmp"
+        return 1
+    }
+    if [ "${target}" != "$1" ]; then
+        if ! rm -f -- "$1"; then
+            rm -f -- "${target}"
+            return 1
+        fi
+    fi
+}
+
+mark_deletion_failed() { # <file> <reason> <login> <slug>
+    local login_hash slug_hash
+    login_hash="$(printf '%s' "$3" | sha256sum | cut -d' ' -f1)"
+    slug_hash="$(printf '%s' "$4" | sha256sum | cut -d' ' -f1)"
+    jq --arg reason "$2" --arg lh "${login_hash}" --arg sh "${slug_hash}" \
+        '{status: "failed", reason: $reason, slugHash: $sh, loginHash: $lh}' "$1" > "${1}.tmp" &&
         mv "${1}.tmp" "$1" && chmod 600 "$1"
 }
 
@@ -1342,15 +1574,77 @@ SQL
     return 1
 }
 
-cleanup_signup_request() { # <login> <slug>
-    local login="$1" slug="$2" requests
+prepare_signup_cleanup() { # <login> <slug>
+    local login="$1" slug="$2" requests marker token=""
     [ -n "${signup_cleanup_dir}" ] || return 0
     requests="${signup_cleanup_dir}/requests"
     [ -d "${requests}" ] || return 0
-    rm -f -- "${requests}/${login}.json" || return 1
-    if [ -f "${requests}/.slug-${slug}" ] && [ "$(cat "${requests}/.slug-${slug}")" = "${login}" ]; then
-        rm -f -- "${requests}/.slug-${slug}" || return 1
+    marker="${requests}/.cleanup-${slug}"
+    [ -f "${requests}/${login}.json" ] || return 0
+    if ! token="$(jq -r '.namespaceToken // empty' "${requests}/${login}.json" 2>/dev/null)"; then
+        echo "WARN: could not read sign-up request ${requests}/${login}.json" >&2
+        return 1
     fi
+    [ -n "${token}" ] || return 0
+    if printf '%s\n' "${token}" > "${marker}.tmp" &&
+        chmod 600 "${marker}.tmp" &&
+        mv -f "${marker}.tmp" "${marker}"; then
+        return 0
+    fi
+    rm -f "${marker}.tmp"
+    echo "WARN: could not record sign-up cleanup marker ${marker}" >&2
+    return 1
+}
+
+cleanup_signup_request() { # <login> <slug>
+    local login="$1" slug="$2" requests holder reservation token="" reservation_token="" marker
+    [ -n "${signup_cleanup_dir}" ] || return 0
+    requests="${signup_cleanup_dir}/requests"
+    [ -d "${requests}" ] || return 0
+    marker="${requests}/.cleanup-${slug}"
+    if [ -f "${marker}" ]; then
+        if ! IFS= read -r token < "${marker}" || [ -z "${token}" ]; then
+            echo "WARN: could not read sign-up cleanup marker ${marker}" >&2
+            return 1
+        fi
+    fi
+    if [ -f "${requests}/${login}.json" ]; then
+        if [ -z "${token}" ]; then
+            if ! token="$(jq -r '.namespaceToken // empty' "${requests}/${login}.json" 2>/dev/null)"; then
+                echo "WARN: could not read sign-up request ${requests}/${login}.json" >&2
+                return 1
+            fi
+        fi
+        if [ -n "${token}" ] && [ ! -f "${marker}" ]; then
+            if ! printf '%s\n' "${token}" > "${marker}.tmp" ||
+                ! chmod 600 "${marker}.tmp" ||
+                ! mv -f "${marker}.tmp" "${marker}"; then
+                rm -f "${marker}.tmp"
+                echo "WARN: could not record sign-up cleanup marker ${marker}" >&2
+                return 1
+            fi
+        fi
+        rm -f -- "${requests}/${login}.json" || return 1
+    fi
+    for reservation in "${requests}/.slug-${slug}" "${requests}/.slug-${slug}".*; do
+        [ -e "${reservation}" ] || continue
+        holder=""
+        reservation_token=""
+        {
+            IFS= read -r holder || true
+            IFS= read -r reservation_token || true
+        } < "${reservation}"
+        if [ -z "${holder}" ]; then
+            echo "WARN: could not read sign-up reservation ${reservation}" >&2
+            return 1
+        fi
+        if [ -n "${token}" ] &&
+            [ "${reservation_token}" = "${token}" ] &&
+            [ "${holder}" = "${login}" ]; then
+            rm -f -- "${reservation}" || return 1
+        fi
+    done
+    rm -f -- "${marker}" || return 1
 }
 
 tester_delete_signups() { # <login>
@@ -1416,7 +1710,7 @@ tester_delete_signups() { # <login>
     esac
     "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -v ON_ERROR_STOP=1 -c \
-        "DELETE FROM tester_signups WHERE lower(email) IN (${emails_sql})" >/dev/null 2>&1 || {
+        "BEGIN; LOCK TABLE tester_signups IN EXCLUSIVE MODE; DELETE FROM tester_signups WHERE lower(email) IN (${emails_sql}); COMMIT;" >/dev/null 2>&1 || {
         echo "WARN: could not delete tester sign-up rows for ${login}" >&2
         return 1
     }
@@ -1464,7 +1758,88 @@ EOS
     esac
 }
 
+deletion_lock_fd=""
+deletion_lock_pid=""
+deletion_lock_held=no
+deletion_lock_dir=""
+
+acquire_deletion_lock() {
+    local fifo tries
+    deletion_lock_dir="$(mktemp -d "${TMPDIR:-/tmp}/kosmos-deletion-lock.XXXXXX")" || return 1
+    fifo="${deletion_lock_dir}/fifo"
+    deletion_lock_out="${deletion_lock_dir}/out"
+    deletion_lock_err="${deletion_lock_dir}/err"
+    mkfifo "${fifo}" || return 1
+    : >"${deletion_lock_out}"
+    : >"${deletion_lock_err}"
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 -qAt \
+        <"${fifo}" >"${deletion_lock_out}" 2>"${deletion_lock_err}" &
+    deletion_lock_pid=$!
+    exec {deletion_lock_fd}<>"${fifo}"
+    printf "SELECT pg_advisory_lock(hashtext('kosmos:deletion')::bigint);\n\\echo DEVLOCK_ACQUIRED\n" >&${deletion_lock_fd}
+    tries=0
+    while ! grep -q '^DEVLOCK_ACQUIRED$' "${deletion_lock_out}" 2>/dev/null; do
+        if ! kill -0 "${deletion_lock_pid}" 2>/dev/null || [ "${tries}" -ge 120 ]; then
+            exec {deletion_lock_fd}>&- 2>/dev/null || true
+            deletion_lock_fd=""
+            wait "${deletion_lock_pid}" 2>/dev/null || true
+            deletion_lock_pid=""
+            rm -f "${fifo}" "${deletion_lock_out}" "${deletion_lock_err}"
+            rmdir "${deletion_lock_dir}" 2>/dev/null || true
+            deletion_lock_dir=""
+            return 1
+        fi
+        tries=$((tries + 1))
+        sleep 0.25 2>/dev/null || sleep 1
+    done
+    deletion_lock_held=yes
+    return 0
+}
+
+release_deletion_lock() {
+    if [ -n "${deletion_lock_pid:-}" ]; then
+        if [ -n "${deletion_lock_fd:-}" ]; then
+            printf "SELECT pg_advisory_unlock(hashtext('kosmos:deletion')::bigint);\n\\q\n" >&${deletion_lock_fd} 2>/dev/null || true
+            exec {deletion_lock_fd}>&- 2>/dev/null || true
+        fi
+        wait "${deletion_lock_pid}" 2>/dev/null || true
+    fi
+    if [ -n "${deletion_lock_dir:-}" ]; then
+        rm -f "${deletion_lock_dir}/fifo" "${deletion_lock_dir}/out" "${deletion_lock_dir}/err"
+        rmdir "${deletion_lock_dir}" 2>/dev/null || true
+    fi
+    deletion_lock_fd=""
+    deletion_lock_pid=""
+    deletion_lock_held=no
+    deletion_lock_dir=""
+    deletion_lock_out=""
+    deletion_lock_err=""
+}
+
 deletion_blocked=""
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    if ! acquire_deletion_lock; then
+        fail "could not acquire the deletion queue lock"
+    fi
+fi
+protected_slug_hashes=""
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    for protected_file in "${deletion_dir}"/*.json; do
+        [ -e "${protected_file}" ] || continue
+        if ! protected_status="$(jq -r '.status // empty' "${protected_file}" 2>/dev/null)"; then
+            fail "could not read deletion record ${protected_file}"
+        fi
+        [ "${protected_status}" = protected ] || continue
+        if ! jq -e '.slugHash | type == "string" and test("^[0-9a-f]{64}$")' "${protected_file}" >/dev/null 2>&1 ||
+            ! jq -e '.loginHash | type == "string" and test("^[0-9a-f]{64}$")' "${protected_file}" >/dev/null 2>&1 ||
+            ! jq -e '(.emailHashes | type) == "array" and (.emailHashes | length) > 0
+                and all(.emailHashes[]; type == "string" and test("^[0-9a-f]{64}$"))' "${protected_file}" >/dev/null 2>&1; then
+            fail "invalid protected deletion record ${protected_file}"
+        fi
+        protected_slug_hashes="${protected_slug_hashes}$(jq -r '.slugHash' "${protected_file}")"$'\n'
+    done
+fi
 if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
     echo "==> Account removal requests"
     for deletion_file in "${deletion_dir}"/*.json; do
@@ -1487,6 +1862,17 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             echo "WARN: ignoring malformed removal request ${deletion_file}" >&2
             continue
         fi
+        deletion_slug_hash="$(printf '%s' "${deletion_slug}" | sha256sum | cut -d' ' -f1)"
+        deletion_protected=no
+        if grep -Fxq -- "${deletion_slug_hash}" <<<"${protected_slug_hashes}"; then
+            deletion_protected=yes
+        fi
+        if [ "${deletion_protected}" = yes ]; then
+            echo "WARN: protected manual deletion exists for ${deletion_login}; cancelling pending request" >&2
+            deletion_blocked="${deletion_blocked}${deletion_login}"$'\n'
+            mark_deletion_failed "${deletion_file}" "protected" "${deletion_login}" "${deletion_slug}" || true
+            continue
+        fi
         # The platform administrator owns the platform organisation, and a cached
         # token owner owns the seeder credentials; purging either breaks seeding.
         token_owner_hit=no
@@ -1496,8 +1882,18 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         if [ "${deletion_login}" = "${KEYCLOAK_REALM_ADMIN_USERNAME:-}" ] ||
             [ "${token_owner_hit}" = yes ]; then
             echo "WARN: refusing to remove the platform administrator ${deletion_login}" >&2
-            jq '.status = "failed" | .reason = "platform-admin"' "${deletion_file}" > "${deletion_file}.tmp" &&
-                mv "${deletion_file}.tmp" "${deletion_file}" && chmod 600 "${deletion_file}" || true
+            deletion_blocked="${deletion_blocked}${deletion_login}"$'\n'
+            mark_deletion_failed "${deletion_file}" "platform-admin" "${deletion_login}" "${deletion_slug}" || true
+            continue
+        fi
+        declared_hit=no
+        if grep -Fxiq -- "${deletion_login}" <<<"${declared_logins}"; then
+            declared_hit=yes
+        fi
+        if [ "${declared_hit}" = yes ]; then
+            echo "WARN: refusing to remove the realm-declared account ${deletion_login}" >&2
+            deletion_blocked="${deletion_blocked}${deletion_login}"$'\n'
+            mark_deletion_failed "${deletion_file}" "declared" "${deletion_login}" "${deletion_slug}" || true
             continue
         fi
         echo "    removing ${deletion_login}"
@@ -1541,21 +1937,21 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             tester_delete_signups "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
-            if ! cleanup_signup_request "${deletion_login}" "${deletion_slug}"; then
-                echo "WARN: could not clean up the sign-up request for ${deletion_login}" >&2
+            if ! prepare_signup_cleanup "${deletion_login}" "${deletion_slug}"; then
+                echo "WARN: could not prepare sign-up cleanup for ${deletion_login}" >&2
                 deletion_ok=no
             fi
         fi
         if [ "${deletion_ok}" = yes ]; then
-            # Finalize the tombstone first: the history and acceptance files
-            # stay until it is durable, so a failed status write can still be
-            # retried with the retained addresses. A missed file removal is
-            # retried by the deleted-tombstone sweep below.
-            if mark_deletion_done "${deletion_file}"; then
+            # Finalize the tombstone first: the history, acceptance and sign-up
+            # files stay until it is durable, so a retry keeps the namespace
+            # held and still has the retained addresses.
+            if mark_deletion_done "${deletion_file}" "${deletion_login}" "${deletion_slug}"; then
                 echo "    removed ${deletion_login}"
-                cleanup_signup_request "${deletion_login}" "${deletion_slug}" || true
                 rm -f "$(acceptance_file_path "${deletion_login}")" \
                     "$(emails_file_path "${deletion_login}")" 2>/dev/null || true
+                cleanup_signup_request "${deletion_login}" "${deletion_slug}" ||
+                    echo "WARN: could not clean up the sign-up request for ${deletion_login}" >&2
             else
                 deletion_ok=no
             fi
@@ -1567,26 +1963,184 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
     done
 fi
 
-# Finish file cleanup for tombstones whose final removal was missed.
+# Finish file cleanup for tombstones whose final removal was missed, and
+# migrate legacy plain or unhashed deletion records to hashed tombstones.
 if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
     for done_file in "${deletion_dir}"/*.json; do
         [ -e "${done_file}" ] || continue
-        [ "$(jq -r '.status // ""' "${done_file}" 2>/dev/null || true)" = "deleted" ] || continue
-        done_login="$(jq -r '.login // empty' "${done_file}" 2>/dev/null || true)"
-        done_slug="$(jq -r '.slug // empty' "${done_file}" 2>/dev/null || true)"
-        [ -n "${done_login}" ] || continue
-        [[ "${done_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || continue
-        if ! cleanup_signup_request "${done_login}" "${done_slug}" ||
-            ! rm -f "$(acceptance_file_path "${done_login}")" \
-                "$(emails_file_path "${done_login}")"; then
-            echo "WARN: could not finish cleanup for ${done_login}; keeping the tombstone" >&2
+        done_status="$(jq -r '.status // ""' "${done_file}" 2>/dev/null || true)"
+        case "${done_status}" in
+            deleted|failed) ;;
+            *) continue ;;
+        esac
+        done_slug_hash="$(jq -r '.slugHash // empty' "${done_file}" 2>/dev/null || true)"
+        done_login_hash="$(jq -r '.loginHash // empty' "${done_file}" 2>/dev/null || true)"
+        done_plain_slug="$(jq -r '.slug // empty' "${done_file}" 2>/dev/null || true)"
+        done_plain_login="$(jq -r '.login // empty' "${done_file}" 2>/dev/null || true)"
+        done_extra='[]'
+        if [ "${done_status}" = deleted ] && [ -n "${done_plain_login}" ] &&
+            [[ "${done_plain_login}" =~ ^[^[:space:]]+@[^[:space:]]+$ ]]; then
+            if ! done_extra="$(address_hashes_json "${done_plain_login}")"; then
+                echo "WARN: could not read address history for ${done_file}; keeping it" >&2
+                continue
+            fi
+        fi
+        if ! [[ "${done_slug_hash}" =~ ^[0-9a-f]{64}$ ]] &&
+            [[ "${done_plain_slug}" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]]; then
+            done_slug_hash="$(printf '%s' "${done_plain_slug}" | sha256sum | cut -d' ' -f1)"
+        fi
+        if ! [[ "${done_login_hash}" =~ ^[0-9a-f]{64}$ ]] &&
+            [[ "${done_plain_login}" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]]; then
+            done_login_hash="$(printf '%s' "${done_plain_login}" | sha256sum | cut -d' ' -f1)"
+        fi
+        if ! [[ "${done_slug_hash}" =~ ^[0-9a-f]{64}$ ]] ||
+            ! [[ "${done_login_hash}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "WARN: could not identify ${done_status} deletion record ${done_file}; keeping it" >&2
             continue
         fi
-        # Only finalized tombstones whose cleanup succeeded age out after 30 days.
+        done_base="$(basename "${done_file}")"
+        if ! [[ "${done_base}" =~ ^[0-9a-f]{64}\.[0-9a-f]{16}\.json$ ]] ||
+            jq -e 'has("login") or has("slug") or has("sub") or has("dueAt") or has("requestedAt")' \
+                "${done_file}" >/dev/null 2>&1; then
+            done_request_id="$(openssl rand -hex 8)"
+            done_target="${deletion_dir}/${done_slug_hash}.${done_request_id}.json"
+            if [ "${done_status}" = deleted ]; then
+                if jq --arg sh "${done_slug_hash}" --arg lh "${done_login_hash}" \
+                    --argjson extra "${done_extra}" \
+                    '(.emailHashes // []) as $h
+                     | {status: "deleted", deletedAt: (.deletedAt // 0), slugHash: $sh,
+                        loginHash: $lh, emailHashes: (($h + $extra) | unique)}' \
+                    "${done_file}" > "${done_target}.tmp" &&
+                    chmod 600 "${done_target}.tmp" &&
+                    mv "${done_target}.tmp" "${done_target}"; then
+                    touch -r "${done_file}" "${done_target}" 2>/dev/null || true
+                    rm -f -- "${done_file}" ||
+                        echo "WARN: could not remove legacy tombstone ${done_file}" >&2
+                    done_file="${done_target}"
+                else
+                    rm -f "${done_target}.tmp" "${done_target}"
+                    echo "WARN: could not migrate tombstone ${done_file}; keeping it" >&2
+                    continue
+                fi
+            else
+                if jq --arg sh "${done_slug_hash}" --arg lh "${done_login_hash}" \
+                    '{status: "failed", reason: (.reason // ""), slugHash: $sh, loginHash: $lh}' \
+                    "${done_file}" > "${done_target}.tmp" &&
+                    chmod 600 "${done_target}.tmp" &&
+                    mv "${done_target}.tmp" "${done_target}"; then
+                    touch -r "${done_file}" "${done_target}" 2>/dev/null || true
+                    rm -f -- "${done_file}" ||
+                        echo "WARN: could not remove legacy failed record ${done_file}" >&2
+                    done_file="${done_target}"
+                else
+                    rm -f "${done_target}.tmp" "${done_target}"
+                    echo "WARN: could not migrate failed record ${done_file}; keeping it" >&2
+                    continue
+                fi
+            fi
+        fi
+        if [ "${done_status}" = deleted ]; then
+            if ! rm -f "$(acceptance_file_path_hash "${done_login_hash}")" \
+                "$(emails_file_path_hash "${done_login_hash}")"; then
+                echo "WARN: could not finish cleanup for tombstone ${done_file}; keeping the tombstone" >&2
+                continue
+            fi
+        fi
+        # Only finalized records whose cleanup succeeded age out after 30 days.
         if [ -n "$(find "${done_file}" -maxdepth 0 -mmin +$((30 * 1440)) 2>/dev/null)" ]; then
             rm -f -- "${done_file}" 2>/dev/null ||
                 echo "WARN: could not remove expired tombstone ${done_file}" >&2
         fi
+    done
+fi
+
+# Reclaim erasure guards orphaned by a crash between guard commit and tombstone
+# publication; only unreferenced rows older than an hour are removed.
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    guard_hashes=""
+    guard_files_ok=yes
+    for guard_file in "${deletion_dir}"/*.json; do
+        [ -e "${guard_file}" ] || continue
+        if ! guard_status="$(jq -r '.status // empty' "${guard_file}" 2>/dev/null)"; then
+            guard_files_ok=no
+            break
+        fi
+        case "${guard_status}" in
+            pending|deleted|protected)
+                if ! jq -e '(.emailHashes | type) == "array" and (.emailHashes | length) > 0' \
+                    "${guard_file}" >/dev/null 2>&1; then
+                    guard_files_ok=no
+                    break
+                fi
+                if ! guard_list="$(jq -r '(.emailHashes // [])[]' "${guard_file}" 2>/dev/null)"; then
+                    guard_files_ok=no
+                    break
+                fi
+                while IFS= read -r guard_hash; do
+                    [ -n "${guard_hash}" ] || continue
+                    if ! [[ "${guard_hash}" =~ ^[0-9a-f]{64}$ ]]; then
+                        guard_files_ok=no
+                        break 2
+                    fi
+                    guard_hashes="${guard_hashes}${guard_hash}"$'\n'
+                done <<<"${guard_list}"
+                guard_plain_login="$(jq -r '.login // empty' "${guard_file}" 2>/dev/null || true)"
+                if [ -n "${guard_plain_login}" ] &&
+                    [[ "${guard_plain_login}" =~ ^[^[:space:]]+@[^[:space:]]+$ ]]; then
+                    if ! guard_extra="$(address_hashes_json "${guard_plain_login}")"; then
+                        guard_files_ok=no
+                        break
+                    fi
+                    while IFS= read -r guard_hash; do
+                        [ -n "${guard_hash}" ] || continue
+                        guard_hashes="${guard_hashes}${guard_hash}"$'\n'
+                    done < <(jq -r '.[]' <<<"${guard_extra}")
+                fi
+                ;;
+            failed) ;;
+            *) guard_files_ok=no; break ;;
+        esac
+    done
+    if [ "${guard_files_ok}" = yes ]; then
+        if ! guard_table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+            psql -U postgres -d "${core_db}" -tAc \
+            "SELECT to_regclass('public.erasure_guard') IS NOT NULL" 2>/dev/null)"; then
+            echo "WARN: could not inspect erasure_guard for orphan cleanup" >&2
+        elif [ "${guard_table}" = "t" ]; then
+            guard_hashes="$(printf '%s' "${guard_hashes}" | sort -u)"
+            guard_sql=""
+            while IFS= read -r guard_hash; do
+                [ -n "${guard_hash}" ] || continue
+                guard_sql="${guard_sql:+${guard_sql}, }'${guard_hash}'"
+            done <<<"${guard_hashes}"
+            if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+                psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 -c \
+                "DELETE FROM erasure_guard WHERE created_at < now() - interval '1 hour' AND NOT (email_hash = ANY(ARRAY[${guard_sql}]::text[]))" >/dev/null 2>&1; then
+                echo "WARN: could not reconcile orphaned erasure guards" >&2
+            fi
+        fi
+    else
+        echo "WARN: could not read deletion records; keeping erasure guards" >&2
+    fi
+fi
+
+protected_login_hashes=""
+protected_email_hashes=""
+if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
+    for protected_file in "${deletion_dir}"/*.json; do
+        [ -e "${protected_file}" ] || continue
+        [ "$(jq -r '.status // ""' "${protected_file}" 2>/dev/null || true)" = protected ] || continue
+        if ! jq -e '.slugHash | type == "string" and test("^[0-9a-f]{64}$")' "${protected_file}" >/dev/null 2>&1 ||
+            ! jq -e '.loginHash | type == "string" and test("^[0-9a-f]{64}$")' "${protected_file}" >/dev/null 2>&1 ||
+            ! jq -e '(.emailHashes | type) == "array" and (.emailHashes | length) > 0
+                and all(.emailHashes[]; type == "string" and test("^[0-9a-f]{64}$"))' "${protected_file}" >/dev/null 2>&1; then
+            fail "could not validate protected deletion record ${protected_file}"
+        fi
+        protected_login_hashes="${protected_login_hashes}$(jq -r '.loginHash' "${protected_file}")"$'\n'
+        while IFS= read -r protected_hash; do
+            [ -n "${protected_hash}" ] || continue
+            protected_email_hashes="${protected_email_hashes}${protected_hash}"$'\n'
+        done < <(jq -r '(.emailHashes // [])[]' "${protected_file}")
     done
 fi
 
@@ -1596,14 +2150,6 @@ fi
 # the template never reaches a realm that already exists. Reconciling here keeps
 # the template the single place a user is declared.
 echo "==> Reconciling realm users"
-# A service account is the client's own identity, not a declared person: creating
-# it as a user would leave a user nobody can sign in as.
-declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
-    -o jsonpath='{.data.kosmos-realm\.json}' 2>/dev/null \
-    | jq -c '.users[] | select(.serviceAccountClientId == null)
-             | {username, email, password: .credentials[0].value,
-                          groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
-[ -n "${declared_users}" ] || fail "could not read the declared users from the keycloak-realm configmap"
 
 while IFS= read -r declared; do
     [ -n "${declared}" ] || continue
@@ -1613,22 +2159,21 @@ while IFS= read -r declared; do
     d_groups="$(jq -r '.groups | join(" ")' <<<"${declared}")"
     [ -n "${d_user}" ] && [ "${d_user}" != "null" ] || continue
 
-    d_slug="$(slugify_name "${d_user%@*}")"
-    d_tombstone=no
-    if [ -n "${deletion_dir}" ] && [ -f "${deletion_dir}/${d_slug}.json" ] &&
-        [ "$(jq -r '.status // ""' "${deletion_dir}/${d_slug}.json" 2>/dev/null)" = "deleted" ]; then
-        d_tombstone=yes
+    d_blocked=no
+    if grep -Fxiq -- "${d_user}" <<<"${deletion_blocked}"; then
+        d_blocked=yes
     fi
-    if [ "${d_tombstone}" = no ]; then
-        case $'\n'"${deletion_blocked}" in
-            *$'\n'"${d_user}"$'\n'*) d_tombstone=yes ;;
-        esac
+    d_raw_hash="$(printf '%s' "${d_user}" | sha256sum | cut -d' ' -f1)"
+    d_canonical_hash="$(canonical_email_hash "${d_user}")"
+    if grep -Fxq -- "${d_raw_hash}" <<<"${protected_login_hashes}" ||
+        grep -Fxq -- "${d_canonical_hash}" <<<"${protected_email_hashes}"; then
+        d_blocked=yes
     fi
     raw="$(keycloak_script SEED_USER="${d_user}" SEED_EMAIL="${d_email}" \
         SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" \
-        SEED_TOMBSTONE="${d_tombstone}" <<'EOS'
+        SEED_DELETION_BLOCKED="${d_blocked}" <<'EOS'
 uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
-if [ -z "$uid" ] && [ "${SEED_TOMBSTONE:-no}" = "yes" ]; then
+if [ -z "$uid" ] && [ "${SEED_DELETION_BLOCKED:-no}" = "yes" ]; then
     echo skipped
     exit 0
 fi
@@ -1701,9 +2246,24 @@ users_json="${valid_users}"
 # from.
 if [ -n "${deletion_blocked}" ]; then
     users_json="$(jq -c --arg blocked "${deletion_blocked}" '
-        ($blocked | split("\n") | map(select(. != ""))) as $b
-        | [.[] | select((.username as $u | ($b | index($u))) == null)]
+        ($blocked | split("\n") | map(select(. != "") | ascii_downcase)) as $b
+        | [.[] | select((.username | ascii_downcase) as $u | ($b | index($u)) == null)]
     ' <<<"${users_json}")" || fail "could not exclude accounts being removed"
+fi
+if [ -n "${protected_login_hashes}${protected_email_hashes}" ]; then
+    protected_users='[]'
+    while IFS= read -r user_json; do
+        [ -n "${user_json}" ] || continue
+        user_name="$(jq -r '.username' <<<"${user_json}")"
+        user_raw_hash="$(printf '%s' "${user_name}" | sha256sum | cut -d' ' -f1)"
+        user_canonical_hash="$(canonical_email_hash "${user_name}")"
+        if grep -Fxq -- "${user_raw_hash}" <<<"${protected_login_hashes}" ||
+            grep -Fxq -- "${user_canonical_hash}" <<<"${protected_email_hashes}"; then
+            continue
+        fi
+        protected_users="$(jq -c --argjson u "${user_json}" '. + [$u]' <<<"${protected_users}")"
+    done < <(jq -c '.[]' <<<"${users_json}")
+    users_json="${protected_users}"
 fi
 
 # Organisations declared in the realm: a `<name>-admins` group defines one. The
@@ -3189,6 +3749,10 @@ fi
 
 if ! sites_resume_sync; then
     fail "could not resume sites-sync after account removal"
+fi
+
+if [ "${deletion_lock_held:-no}" = yes ]; then
+    release_deletion_lock
 fi
 
 # --- 15. the member's data exports -----------------------------------------

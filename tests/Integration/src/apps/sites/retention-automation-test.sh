@@ -43,12 +43,26 @@ grep -Fq 'for stale_request in "${signup_dir}/requests"/*.json' "$SEED" &&
   grep -Fq 'reservation_ok=no' "$SEED" &&
   grep -Fq -- '-mmin +$((24 * 60))' "$SEED" ||
   fail "seeder must expire sign-up requests and their matching namespace reservations after 24 hours"
+req_line="$(grep -n 'rm -f -- "${stale_request}"' "$SEED" | head -1 | cut -d: -f1)"
+res_line="$(grep -n 'rm -f -- "${candidate_reservation}"' "$SEED" | head -1 | cut -d: -f1)"
+[ -n "${req_line}" ] && [ -n "${res_line}" ] && [ "${req_line}" -lt "${res_line}" ] ||
+  fail "the stale signup request must be removed before its namespace reservation"
 grep -Fq 'rm -f -- "${requests}/${login}.json" || return 1' "$SEED" ||
   fail "sign-up cleanup must propagate removal failures"
 grep -Fq 'could not remove expired tombstone' "$SEED" ||
   fail "a failed expired-tombstone removal must be visible"
 grep -Fq 'could not read stale namespace reservation' "$SEED" ||
   fail "a failed reservation read must keep the request for retry"
+grep -Fq 'could not read sign-up reservation ${reservation}' "$SEED" ||
+  fail "account-removal reservation read failures must fail cleanup"
+grep -Fq 'marker="${requests}/.cleanup-${slug}"' "$SEED" &&
+  grep -Fq 'reservation_token' "$SEED" &&
+  grep -Fq 'could not record sign-up cleanup marker' "$SEED" ||
+  fail "reservation cleanup must keep the ownership token across retries"
+grep -Fq 'for stale_reservation in "${signup_dir}/requests"/.slug-*' "$SEED" &&
+  grep -Fq 'could not remove abandoned namespace reservation' "$SEED" &&
+  grep -Fq 'could not read abandoned namespace reservation' "$SEED" ||
+  fail "abandoned namespace reservations must be retried and reported"
 grep -Fq 'could not clean up the sign-up request for ${deletion_login}' "$SEED" ||
   fail "account-removal cleanup failures must not abort the seeder"
 grep -Fq 'find "${done_file}" -maxdepth 0 -mmin +$((30 * 1440))' "$SEED" &&

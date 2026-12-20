@@ -6,6 +6,7 @@
 // afterwards. The master-realm administrator performs it, as the console user
 // does; the specs never hold a realm password of their own.
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -202,18 +203,26 @@ async function scheduleRemoval(request, username) {
   const token = await adminToken(request);
   const id = await userId(request, token, username);
   const slug = slugFor(username);
+  const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
   const now = Math.floor(Date.now() / 1000);
+  const requestId = crypto.randomBytes(8).toString('hex');
+  const slugHash = hash(slug);
+  const loginHash = hash(username);
   const record = {
+    slugHash,
+    loginHash,
+    requestId,
     login: username,
     slug,
     sub: id.toLowerCase(),
     status: 'pending',
     requestedAt: now,
     dueAt: now - 1,
+    emailHashes: [hash(username.toLowerCase())],
   };
   const dir = deletionDir();
   fs.mkdirSync(dir, { recursive: true });
-  const target = path.join(dir, `${slug}.json`);
+  const target = path.join(dir, `${slugHash}.${requestId}.json`);
   // Written beside the target and renamed: the seeder never reads half a file.
   const temp = `${target}.${process.pid}.tmp`;
   fs.writeFileSync(temp, `${JSON.stringify(record)}\n`, { mode: 0o600 });

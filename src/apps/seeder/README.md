@@ -50,20 +50,29 @@ the sign-in broker work in local and e2e without a third-party application.
 
 ## Account data exports
 
-A member can ask the account page for a copy of their data. The portal writes a
-request to `/data/export/requests/<slug>.json` on the volume both pods mount;
-this CronJob takes a `queued` request, marks it `preparing`, builds
-`/data/export/archives/<slug>.zip` and marks it `ready`. The archive contains
-`manifest.json`, `account.json` (the Keycloak login, recovery address, groups and
-required actions — no credentials), `website.bundle` (the member's
+A member can ask the account page for a copy of their data. The portal writes an
+immutable request to `/data/export/requests/<slug>.<requestId>.json` on the
+volume both pods mount; this CronJob builds only the newest request for that
+slug (by `requestedAt`, then request id), marks it `preparing`, builds
+`/data/export/archives/<slug>-<requestId>.zip` and marks it `ready`. A
+replacement request gets its own immutable file and removes the previous one; a
+concurrent racing body that loses the newest-wins selection is never built and
+is removed by the 24-hour sweep. Request, result and archive files older than
+24 hours are removed by the sweep. The archive contains `manifest.json`,
+`account.json` (the Keycloak login, recovery address, groups, terms acceptance
+and tester records — no credentials), `website.bundle` (the member's
 `<user>/site` repository), `nextcloud/` (`occ user:export` from `user_migration`),
 `mail/` (the Mail account read over IMAP and saved as raw `.eml` files) and
 `storage/` (every Garage bucket in the `user-<slug>` namespace, copied with a
 temporary read-only key that expires after an hour and is deleted on the success
-path). The portal streams the archive once and removes it; an archive left for
-24 hours; a build stuck in `preparing` for two minutes is reported failed so
-the member can retry. A failure leaves no partial archive and records the reason
-so the page can offer a retry. Staging happens in the seeder pod's size-limited `/tmp` emptyDir, and the
+path). `manifest.json` records any content the automated export omits and why:
+`nextcloud/tables` is retrieved as `nextcloud-tables.zip` by the DSAR operator
+procedure (`docs/legal/dsar-procedure.md`), and `mail_account` settings are
+replaced by the IMAP `mail/` export. The portal streams the archive once and
+removes it; an archive left for 24 hours; a build stuck in `preparing` for two
+minutes is reported failed so the member can retry. A failure leaves no partial
+archive and records the reason so the page can offer a retry. Staging happens in
+the seeder pod's size-limited `/tmp` emptyDir, and the
 Nextcloud pod's export temp is its own size-limited `/tmp` emptyDir; the staged
 and final archive sizes are bounded by `EXPORT_MAX_BYTES` (1 GiB by default), so
 a large bucket cannot fill the shared volume. In local the smtp4dev inbox is one
@@ -79,17 +88,23 @@ API or database.
 
 ## Account removal
 
-The portal writes a removal request (`/data/deletions/<slug>.json`) after a
-member types `delete my account` on `/account`; it carries a `dueAt` 24 hours
-out. On the first run after that time this CronJob removes the account and all
-its data, idempotently and in this order: the Nextcloud account and its external
-mount (comments tables first, then `occ user:delete`), the Forgejo account
-(`--purge`, including repositories and organisations), every Garage bucket in
-the `user-<slug>` namespace (emptied with `aws-cli`, then deleted together with
-its keys and `garage-s3-<slug>` Secret), the site data and git cache, the
-sign-up reservation, and finally the Keycloak user. The pass stops at the first
-step that fails, leaving the request pending for the next run; no later
-destructive step runs until it succeeds, and the realm user is removed last.
+The portal writes a pending removal request
+(`/data/deletions/<sha256(slug)>.pending.json`) after a member types
+`delete my account` on `/account`; it carries a `dueAt` 24 hours out. The
+filename uses the hashed slug, never the plain slug. When the seeder finishes
+the removal it rewrites that pending record as an immutable tombstone
+`/data/deletions/<sha256(slug)>.<requestId>.json` carrying only the hashed
+slug/login keys and address hashes; a replacement request cannot race a
+tombstone cleanup. On the first run after that time this CronJob removes the
+account and all its data, idempotently and in this order: the Nextcloud account
+and its external mount (comments tables first, then `occ user:delete`), the
+Forgejo account (`--purge`, including repositories and organisations), every
+Garage bucket in the `user-<slug>` namespace (emptied with `aws-cli`, then
+deleted together with its keys and `garage-s3-<slug>` Secret), the site data and
+git cache, the sign-up reservation, and finally the Keycloak user. The pass
+stops at the first step that fails, leaving the request pending for the next
+run; no later destructive step runs until it succeeds, and the realm user is
+removed last.
 
 Garage cleanup proves ownership before touching anything: the default bucket
 needs the seeded key's grant, other namespace buckets need the unique ownership
@@ -109,19 +124,23 @@ keys only by their proven id rather than by name. Before deleting site data the 
 owner's build Jobs, removes the owner tree and cache, and verifies they stay
 absent; sync resumes after the user list is updated. `deletions` and
 `signup` are reserved slugs so no account directory shadows a control directory.
-The platform administrator login and every account that owns a cached seeder
-token are refused by both the portal and the seeder (the seeder resolves the
-owners through Forgejo and publishes them in `.token-owner`), because purging
-one would remove the Forgejo admin whose cached tokens the seed reuses and the
-platform organisation it owns.
+The platform administrator login, every account that owns a cached seeder
+token, and every realm-declared account are refused by both the portal and the
+seeder (the seeder resolves the token owners through Forgejo and publishes them
+in `.token-owner`, and publishes the realm-declared logins in `.declared`),
+because purging one would remove the Forgejo admin whose cached tokens the seed
+reuses, the platform organisation it owns, or a realm fixture. Declared accounts
+must be removed through the operator procedure below after removing their
+declaration from `.env` / the realm template; the reconciler therefore does not
+rely on an expiring tombstone to keep them deleted.
 
-The request file is then marked `status: "deleted"` rather than removed: the
-seeder checks that tombstone before recreating a user declared in the realm
-template, so a deleted fixture does not return a minute later. `make seed` reads
-the same directory at `<project>/storage/sites/deletions` and cleans the sign-up
-reservation from the sibling `signup` directory. A later removal confirmation
-from a new account with the same address replaces the tombstone; sign-up itself
-does not.
+When removal completes, the request file is rewritten as a minimised tombstone
+(`status: "deleted"` with `deletedAt`, `slugHash`, `loginHash` and the hashed
+`emailHashes` only — no plain login or slug) and the tombstone is kept for 30
+days before the sweep removes it. `make seed` reads the same directory at
+`<project>/storage/sites/deletions` and cleans the sign-up reservation from the
+sibling `signup` directory. A later removal confirmation from a new account with
+the same address writes a new request file; sign-up itself does not.
 
 ## How it runs
 
@@ -186,30 +205,49 @@ are still owed.
 
 ## Operator deletion for protected accounts
 
-Self-service removal refuses the platform administrator and accounts owning
-cached Forgejo tokens; realm-declared accounts must also be handled by the
-operator. To erase a protected account safely:
+Self-service removal refuses the platform administrator, accounts owning cached
+Forgejo tokens, and realm-declared accounts (the last published in `.declared`).
+To erase a protected account safely:
 
-1. Remove the declaration from `.env` / the realm template so the reconciler
-   cannot recreate it.
-2. Revoke the account's cached Forgejo token (see `.token-owner`).
-3. Disable the Keycloak identity, delete the Nextcloud account and mount, the
+1. Record the login, the current recovery email and every address listed in the
+   address history (`/data/emails/<sha256(login)>.json`), then publish the
+   erasure guard **before** changing the declaration: from a checkout with
+   cluster access run `src/scripts/guard-erasure.sh <login> <slug>
+   <current-recovery> [former addresses]` (it defaults to
+   `<project>/storage/sites/deletions`; set `DELETION_DIR` when the volume is
+   elsewhere). It refuses while a pending self-service request exists for the
+   slug, writes a minimised record with `status: "protected"` under
+   `/data/deletions` and inserts the address hashes into
+   `kosmos-core.erasure_guard`, so tester sign-ups and in-flight inserts cannot
+   survive the manual purge; keep the printed tombstone path and address list.
+2. Remove the declaration from `.env` / the realm template so the reconciler
+   cannot recreate it (declared accounts are refused by the portal and seeder
+   until this is done; the protected record also blocks portal self-service
+   removal).
+3. Revoke the account's cached Forgejo token (see `.token-owner`).
+4. Disable the Keycloak identity, delete the Nextcloud account and mount, the
    Forgejo user (`--purge`), the Garage buckets/keys/Secret and the sites data.
-4. While the Keycloak user is still present, note the account's recovery email
-   and delete any `tester_signups` rows for the login, the current recovery
-   email and every address listed in the address history
-   (`/data/emails/<sha256(login)>.json`). On the sites volume also remove the
-   account's terms-acceptance record (`/data/acceptances/<sha256(login)>.json`)
-   and, for an account created by sign-up, its request file
-   `/data/signup/requests/<login>.json` and `.slug-<namespace>` reservation
-   when present.
-5. Delete the Keycloak user, then re-run the `tester_signups` purge once more
-   for the same addresses and only then remove the history file, so a tester
-   submission that arrived during the procedure is removed too.
+5. Using the addresses recorded in step 1, delete any `tester_signups` rows for
+   the login, the current recovery email and every address listed in the
+   address history while the Keycloak user is still present — under the same
+   exclusive table lock as the automated executor: run `src/scripts/guard-erasure.sh
+   purge <login> <current-recovery> [former addresses]` (it executes
+   `BEGIN; LOCK TABLE tester_signups IN EXCLUSIVE MODE; DELETE ...; COMMIT;`).
+   On the sites volume also remove the account's terms-acceptance record
+   (`/data/acceptances/<sha256(login)>.json`) and, for an account created by
+   sign-up, its request file `/data/signup/requests/<login>.json` and
+   `.slug-<namespace>` reservation when present (the tombstone sweep may
+   already have removed the acceptance and history files).
+6. Delete the Keycloak user, then re-run the `tester_signups` purge once more
+   for the same addresses with `src/scripts/guard-erasure.sh purge ...` and
+   only then remove the history file, so a tester submission that arrived
+   during the procedure is removed too. Then mark the protection complete with
+   `src/scripts/guard-erasure.sh complete <tombstone-file>`; that starts the
+   30-day retention clock, after which the normal tombstone and orphan-guard
+   sweeps reclaim the record and its hashes.
 
-Backups keep deleted data until they are pruned. The retention schedule proposes
-a 30-day window, but pruning is still a manual operator step on this branch
-(S6 Task 1 adds the automatic prune on every backup). Restoring a backup
+Backups keep deleted data until they are pruned. The 30-day window is enforced
+by the automatic prune on every `make backup` (S6 Task 1). Restoring a backup
 reintroduces deleted data and the account must be re-erased.
 
 ## Updating existing tenant sites

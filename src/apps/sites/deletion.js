@@ -2,8 +2,7 @@
 //
 // The portal administers nothing: it writes a request onto the volume it shares
 // with the seeder, and the seeder's CronJob deletes the account 24 hours later.
-// The file is the reservation: a second confirmation keeps the first schedule,
-// and a tombstone from an earlier removal can be replaced by a new request.
+// Pending requests use one hashed slot per slug; tombstones are immutable.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,8 +13,6 @@ const MAX_SLUG = 58;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOGIN = /^[^\s/@]+@[^\s/@]+$/;
 const SUB = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Directories next to the site data on the shared volume; an account with
-// either name would erase the control files instead of its own site.
 const CONTROL_DIRS = new Set(['deletions', 'signup']);
 
 function validSlug(slug) {
@@ -35,8 +32,31 @@ function confirmationAccepted(value) {
   return String(value ?? '').trim() === DELETION_PHRASE;
 }
 
-function recordPath(dir, slug) {
-  return path.join(dir, `${slug}.json`);
+function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function deletionKey(slug) {
+  return sha256(String(slug));
+}
+
+function loginKey(login) {
+  return sha256(String(login));
+}
+
+function pendingPath(dir, slugHash) {
+  return path.join(dir, `${slugHash}.pending.json`);
+}
+
+function addressHashes(login, emails) {
+  const hashes = [];
+  const values = [login, ...(Array.isArray(emails) ? emails : [])];
+  for (const value of values) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const hash = sha256(value.trim().toLowerCase());
+    if (!hashes.includes(hash)) hashes.push(hash);
+  }
+  return hashes;
 }
 
 function readRecord(file) {
@@ -46,6 +66,29 @@ function readRecord(file) {
   } catch {
     return null;
   }
+}
+
+function listRecords(dir) {
+  let names;
+  try {
+    names = fs.readdirSync(dir).filter((name) => name.endsWith('.json'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const records = [];
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const record = readRecord(file);
+    if (!record) continue;
+    let slugHash = typeof record.slugHash === 'string' ? record.slugHash : '';
+    if (!/^[0-9a-f]{64}$/.test(slugHash) && validSlug(record.slug)) {
+      slugHash = deletionKey(record.slug);
+    }
+    if (!slugHash) continue;
+    records.push({ file, record: { ...record, slugHash } });
+  }
+  return records;
 }
 
 // Write the complete request to a sibling, then publish it with a hard link:
@@ -86,12 +129,22 @@ function writeRecord(file, record) {
   }
 }
 
+function pendingResult(dir, slugHash, login) {
+  for (const { record } of listRecords(dir)) {
+    if (record.slugHash !== slugHash) continue;
+    if (record.status !== 'pending' || typeof record.dueAt !== 'number') continue;
+    if (record.login !== login) return { error: 'conflict' };
+    return { dueAt: record.dueAt, created: false };
+  }
+  return null;
+}
+
 /**
  * Records that the account is to be removed after the grace period. An existing
  * pending request is kept, so confirming twice cannot extend the wait.
  *
  * @param {string} dir
- * @param {{login: string, slug: string}} account
+ * @param {{login: string, slug: string, sub: string, emails?: string[]}} account
  * @param {number} [now] milliseconds
  */
 function requestDeletion(dir, account, now = Date.now()) {
@@ -109,15 +162,20 @@ function requestDeletion(dir, account, now = Date.now()) {
     console.error('[deletion] could not create the request directory:', error.message);
     return { error: 'unavailable' };
   }
-  const file = recordPath(dir, slug);
-  const nowSeconds = Math.floor(now / 1000);
-  const emailHashes = [];
-  for (const value of Array.isArray(account && account.emails) ? account.emails : []) {
-    if (typeof value !== 'string' || !value.trim()) continue;
-    const hash = crypto.createHash('sha256').update(value.trim().toLowerCase()).digest('hex');
-    if (!emailHashes.includes(hash)) emailHashes.push(hash);
+  const slugHash = deletionKey(slug);
+  const loginHash = loginKey(login);
+  const emailHashes = addressHashes(login, account && account.emails);
+  try {
+    const existing = pendingResult(dir, slugHash, login);
+    if (existing) return existing;
+  } catch (error) {
+    console.error('[deletion] could not inspect existing requests:', error.message);
+    return { error: 'unavailable' };
   }
+  const nowSeconds = Math.floor(now / 1000);
   const record = {
+    slugHash,
+    loginHash,
     login,
     slug,
     sub: sub.toLowerCase(),
@@ -126,40 +184,89 @@ function requestDeletion(dir, account, now = Date.now()) {
     dueAt: nowSeconds + DELETION_DELAY_SECONDS,
     emailHashes,
   };
-
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const file = pendingPath(dir, slugHash);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const written = writeRecord(file, record);
     if (written.ok) return { dueAt: record.dueAt, created: true };
     if (written.error) return { error: written.error };
-    const existing = readRecord(file);
-    if (!existing) return { error: 'unavailable' };
-    if (existing.status === 'pending' && typeof existing.dueAt === 'number') {
-      if (existing.login !== login) return { error: 'conflict' };
-      return { dueAt: existing.dueAt, created: false };
-    }
-    if (existing.status !== 'deleted' && existing.status !== 'failed') {
-      return { error: 'unavailable' };
-    }
     try {
-      fs.unlinkSync(file);
-    } catch {
+      const raced = pendingResult(dir, slugHash, login);
+      if (raced) return raced;
+    } catch (error) {
+      console.error('[deletion] could not inspect the raced request:', error.message);
       return { error: 'unavailable' };
     }
+    const leftover = readRecord(file);
+    if (leftover && (leftover.status === 'failed' || leftover.status === 'deleted')) {
+      try {
+        fs.unlinkSync(file);
+      } catch (error) {
+        if (error.code !== 'ENOENT') return { error: 'unavailable' };
+      }
+      continue;
+    }
+    return { error: 'conflict' };
   }
   return { error: 'unavailable' };
 }
 
+const DELETION_STATUSES = new Set(['pending', 'deleted', 'failed', 'protected']);
+
+function matchesSlugFile(name, slugHash) {
+  if (!name.endsWith('.json')) return false;
+  if (name.startsWith(`${slugHash}.`)) return true;
+  const stem = name.slice(0, -5);
+  return validSlug(stem) && deletionKey(stem) === slugHash;
+}
+
+function scanRecordsFor(dir, slugHash) {
+  let names;
+  try {
+    names = fs.readdirSync(dir).filter((name) => name.endsWith('.json'));
+  } catch (error) {
+    return { error: error.code === 'ENOENT' ? null : 'unreadable', records: [] };
+  }
+  const records = [];
+  for (const name of names) {
+    if (!matchesSlugFile(name, slugHash)) continue;
+    const record = readRecord(path.join(dir, name));
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      return { error: 'unreadable', records: [] };
+    }
+    let recordHash = typeof record.slugHash === 'string' ? record.slugHash : '';
+    if (!/^[0-9a-f]{64}$/.test(recordHash) && validSlug(record.slug)) {
+      recordHash = deletionKey(record.slug);
+    }
+    if (recordHash !== slugHash || !DELETION_STATUSES.has(record.status)) {
+      return { error: 'unreadable', records: [] };
+    }
+    if (record.status === 'pending' && typeof record.dueAt !== 'number') {
+      return { error: 'unreadable', records: [] };
+    }
+    records.push(record);
+  }
+  return { error: null, records };
+}
+
 function deletionStatus(dir, slug) {
   if (!validSlug(slug)) return null;
-  const record = readRecord(recordPath(dir, slug));
-  if (!record) return null;
-  if (record.status === 'pending' && typeof record.dueAt === 'number') {
-    return { status: 'pending', dueAt: record.dueAt };
+  const { error, records } = scanRecordsFor(dir, deletionKey(slug));
+  if (error) return { status: 'unreadable' };
+  let failed = null;
+  for (const record of records) {
+    if (record.status === 'pending') return { status: 'pending', dueAt: record.dueAt };
+    if (record.status === 'failed') {
+      failed = { status: 'failed', reason: typeof record.reason === 'string' ? record.reason : '' };
+    }
   }
-  if (record.status === 'failed') {
-    return { status: 'failed', reason: typeof record.reason === 'string' ? record.reason : '' };
-  }
-  return null;
+  return failed;
+}
+
+function deletionProtected(dir, slug) {
+  if (!validSlug(slug)) return false;
+  const { error, records } = scanRecordsFor(dir, deletionKey(slug));
+  if (error) return true;
+  return records.some((record) => record.status === 'protected');
 }
 
 // The Forgejo usernames whose cached tokens the seeder reuses; the seeder
@@ -177,12 +284,26 @@ function deletionTokenOwners(dir) {
   }
 }
 
+// The realm-declared logins the seeder publishes; the portal refuses their
+// self-service removal and points at the operator procedure.
+function deletionDeclaredAccounts(dir) {
+  if (!dir) throw new Error('the deletion directory is not configured');
+  return fs
+    .readFileSync(path.join(dir, '.declared'), 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length <= 254 && /^[^\s]+$/.test(line));
+}
+
 module.exports = {
   DELETION_PHRASE,
   DELETION_DELAY_SECONDS,
   confirmationAccepted,
+  deletionKey,
   requestDeletion,
   deletionStatus,
+  deletionProtected,
   deletionTokenOwners,
+  deletionDeclaredAccounts,
   validSlug,
 };
