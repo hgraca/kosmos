@@ -22,17 +22,38 @@ function scratch() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-export-'));
 }
 
+function requestFile(dir, slug, requestId = RID) {
+  return path.join(dir, 'requests', `${slug}.${requestId}.json`);
+}
+
+function requestFiles(dir, slug = 'user1') {
+  const folder = path.join(dir, 'requests');
+  if (!fs.existsSync(folder)) return [];
+  return fs
+    .readdirSync(folder)
+    .filter((name) => name.startsWith(`${slug}.`) && name.endsWith('.json'))
+    .map((name) => path.join(folder, name))
+    .sort();
+}
+
+function onlyRequest(dir, slug = 'user1') {
+  const files = requestFiles(dir, slug);
+  assert.equal(files.length, 1, files.join(', '));
+  return { file: files[0], body: JSON.parse(fs.readFileSync(files[0], 'utf8')) };
+}
+
 function request(dir, slug, { requestId = RID, subject = 'sub-1', status = 'queued' } = {}) {
+  const requestedAt = Date.now();
   fs.mkdirSync(path.join(dir, 'requests'), { recursive: true });
   fs.writeFileSync(
-    path.join(dir, 'requests', `${slug}.json`),
+    requestFile(dir, slug, requestId),
     JSON.stringify({
       slug,
       login: `${slug}@kosmos.local`,
       subject,
       requestId,
       status,
-      requestedAt: Date.now(),
+      requestedAt,
     }),
   );
 }
@@ -79,24 +100,45 @@ test('a slug is one DNS label and nothing that escapes the export folder', () =>
   }
 });
 
-test('queuing writes one request and reports it preparing', () => {
+test('queuing writes one immutable request and reports it preparing', () => {
   const dir = scratch();
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
+  const { file, body: saved } = onlyRequest(dir);
+  assert.match(path.basename(file), /^user1\.[0-9a-f]{24}\.json$/);
   assert.equal(saved.slug, 'user1');
   assert.equal(saved.login, 'user1@kosmos.local');
   assert.equal(saved.subject, 'sub-1');
   assert.match(saved.requestId, /^[0-9a-f]{24}$/);
+  assert.equal(path.basename(file), `user1.${saved.requestId}.json`);
   assert.equal(saved.status, 'queued');
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), { status: 'preparing' });
+});
+
+test('the newest request wins deterministically when two bodies coexist', () => {
+  const dir = scratch();
+  const first = '1'.repeat(24);
+  const second = '2'.repeat(24);
+  const now = Date.now();
+  request(dir, 'user1', { requestId: first, subject: 'sub-1' });
+  const firstBody = JSON.parse(fs.readFileSync(requestFile(dir, 'user1', first), 'utf8'));
+  firstBody.requestedAt = now;
+  fs.writeFileSync(requestFile(dir, 'user1', first), JSON.stringify(firstBody));
+  request(dir, 'user1', { requestId: second, subject: 'sub-2' });
+  const secondBody = JSON.parse(fs.readFileSync(requestFile(dir, 'user1', second), 'utf8'));
+  secondBody.requestedAt = now + 1000;
+  fs.writeFileSync(requestFile(dir, 'user1', second), JSON.stringify(secondBody));
+  assert.equal(status(dir, 'user1', now + 2000, 'sub-2').status, 'preparing');
+  assert.equal(status(dir, 'user1', now + 2000, 'sub-1').status, 'none');
 });
 
 test('a second click while one is queued keeps the first request', () => {
   const dir = scratch();
   queue(dir, 'user1', 'user1@kosmos.local', 'sub-1');
-  const first = fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8');
+  const { file, body: first } = onlyRequest(dir);
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
-  assert.equal(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'), first);
+  const after = onlyRequest(dir);
+  assert.equal(after.file, file);
+  assert.deepEqual(after.body, first);
 });
 
 test('a ready archive stays ready until it is claimed or expires', () => {
@@ -133,30 +175,49 @@ test('a ready archive stays ready until it is claimed or expires', () => {
 test('an expired request whose result was swept reports none', () => {
   const dir = scratch();
   request(dir, 'user1');
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
+  const { file } = onlyRequest(dir);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   saved.requestedAt = Date.now() - TTL_MS - 1000;
-  fs.writeFileSync(path.join(dir, 'requests', 'user1.json'), JSON.stringify(saved));
+  fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), { status: 'none' });
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
-  const next = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
-  assert.notEqual(next.requestId, RID);
+  const next = onlyRequest(dir);
+  assert.notEqual(next.body.requestId, RID);
+  assert.notEqual(next.file, file);
+  assert.equal(fs.existsSync(file), false);
 });
 
 test('a stale preparation is failed and retryable', () => {
   const dir = scratch();
   request(dir, 'user1', { status: 'preparing' });
   result(dir, RID, { status: 'preparing', readyAt: 0 });
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
+  const { file } = onlyRequest(dir);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   saved.requestedAt = Date.now() - 5 * 60 * 1000;
-  fs.writeFileSync(path.join(dir, 'requests', 'user1.json'), JSON.stringify(saved));
+  fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), {
     status: 'failed',
     error: 'the export stalled. Try again.',
   });
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
-  const next = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
-  assert.notEqual(next.requestId, RID);
+  const next = onlyRequest(dir);
+  assert.notEqual(next.body.requestId, RID);
+  assert.notEqual(next.file, file);
   assert.equal(fs.existsSync(path.join(dir, 'results', `${RID}.json`)), false);
+});
+
+test('a queue replacement removes the old immutable request and its files', () => {
+  const dir = scratch();
+  const old = Date.now() - TTL_MS - 1000;
+  const archive = ready(dir, 'user1', { requestId: RID, readyAt: old });
+  assert.ok(fs.existsSync(archive));
+  queue(dir, 'user1', 'user1@kosmos.local', 'sub-1');
+  const { file, body } = onlyRequest(dir);
+  assert.notEqual(body.requestId, RID);
+  assert.equal(fs.existsSync(requestFile(dir, 'user1', RID)), false);
+  assert.equal(fs.existsSync(archive), false);
+  assert.equal(fs.existsSync(path.join(dir, 'results', `${RID}.json`)), false);
+  assert.equal(fs.existsSync(file), true);
 });
 
 test('a ready result without its archive is still preparing', () => {
@@ -173,7 +234,7 @@ test('a ready archive past a day expires without touching the request slot', () 
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), { status: 'none' });
   assert.equal(fs.existsSync(archive), false);
   assert.equal(fs.existsSync(path.join(dir, 'results', `${RID}.json`)), false);
-  assert.equal(fs.existsSync(path.join(dir, 'requests', 'user1.json')), true);
+  assert.equal(fs.existsSync(requestFile(dir, 'user1', RID)), true);
 });
 
 test('a failed export reports its reason and can be retried', () => {
@@ -185,9 +246,10 @@ test('a failed export reports its reason and can be retried', () => {
     error: 'mail unreachable',
   });
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
+  const { file, body: saved } = onlyRequest(dir);
   assert.equal(saved.status, 'queued');
   assert.notEqual(saved.requestId, RID);
+  assert.equal(fs.existsSync(file), true);
   assert.equal(fs.existsSync(path.join(dir, 'results', `${RID}.json`)), false);
 });
 
@@ -197,7 +259,7 @@ test('one request claims the ready archive and the other gets nothing', () => {
   const claimed = claimArchive(dir, 'user1', 'sub-1');
   assert.ok(claimed);
   assert.equal(fs.existsSync(archive), false);
-  assert.equal(fs.existsSync(path.join(dir, 'requests', 'user1.json')), true);
+  assert.equal(fs.existsSync(requestFile(dir, 'user1', RID)), true);
   assert.equal(claimArchive(dir, 'user1', 'sub-1'), null);
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), { status: 'none' });
   assert.equal(fs.existsSync(claimed), true);
@@ -214,13 +276,10 @@ test('another account subject cannot see, claim or replace an active export', ()
 
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-2'), { status: 'none' });
   assert.equal(fs.existsSync(archive), true);
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
+  const { body: saved } = onlyRequest(dir);
   assert.equal(saved.subject, 'sub-1');
   assert.equal(saved.requestId, RID);
-  assert.equal(
-    status(dir, 'user1', Date.now(), 'sub-1').status,
-    'ready',
-  );
+  assert.equal(status(dir, 'user1', Date.now(), 'sub-1').status, 'ready');
 
   const old = Date.now() - TTL_MS - 1000;
   fs.writeFileSync(
@@ -236,9 +295,9 @@ test('another account subject cannot see, claim or replace an active export', ()
   );
   assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-2'), { status: 'preparing' });
   assert.equal(fs.existsSync(archive), false);
-  const next = JSON.parse(fs.readFileSync(path.join(dir, 'requests', 'user1.json'), 'utf8'));
-  assert.equal(next.subject, 'sub-2');
-  assert.notEqual(next.requestId, RID);
+  const next = onlyRequest(dir);
+  assert.equal(next.body.subject, 'sub-2');
+  assert.notEqual(next.body.requestId, RID);
 });
 
 test('a claimed archive is stamped as fresh for the cleanup sweep', () => {

@@ -145,6 +145,11 @@ if ! grep -Fq 'SIGNUP_DIR' "$MANIFEST"; then
   fail "the deployment must mount the volume the request is written to"
 fi
 
+grep -Fq 'namespaceToken: token' "$SIGNUP" ||
+  fail "the request must carry its namespace reservation token"
+grep -Fq '.namespaceToken // empty' "$SEED" ||
+  fail "the seeder must remove only the reservation owned by the request"
+
 echo "      - checking the password does not sit on the volume"
 if ! grep -Fq "createCipheriv('aes-256-cbc'" "$SIGNUP"; then
   fail "the password must be sealed with the key both pods carry"

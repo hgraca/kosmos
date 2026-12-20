@@ -270,45 +270,61 @@ function seal(key, plaintext) {
  * @param {{name: string, email: string, recovery: string, password: string}} values
  */
 function queueSignup(dir, key, values) {
-  fs.mkdirSync(path.join(dir, 'requests'), { recursive: true });
-  // The address is reserved by its exact name, but the namespace is what the
-  // account owns: `a.b` and `a_b` are two addresses and one namespace. So the
-  // namespace is reserved by its own file, with the same `O_EXCL` — two requests
-  // racing for it cannot both win, however they differ as addresses.
+  const requestsDir = path.join(dir, 'requests');
+  fs.mkdirSync(requestsDir, { recursive: true });
   const namespace = slug(String(values.email).split('@')[0]);
   if (!namespace) return { error: 'email' };
-  const namespacePath = path.join(dir, 'requests', `.slug-${namespace}`);
+  const token = crypto.randomBytes(8).toString('hex');
+  const namespacePath = path.join(requestsDir, `.slug-${namespace}`);
   let namespaceHandle;
   try {
     namespaceHandle = fs.openSync(namespacePath, 'wx', 0o600);
   } catch (error) {
-    if (error.code !== 'EEXIST') {
-      console.error('[signup] could not reserve the namespace:', error.message);
-      return { error: 'unavailable' };
-    }
-    // A reservation whose request failed is a name that is free again.
-    const holder = fs.readFileSync(namespacePath, 'utf8').trim();
-    const held = holder ? statusOf(dir, holder) : null;
-    if (!held || held.status !== 'failed') return { error: 'taken' };
-    try {
-      fs.unlinkSync(namespacePath);
-      namespaceHandle = fs.openSync(namespacePath, 'wx', 0o600);
-    } catch {
-      return { error: 'taken' };
-    }
+    if (error.code === 'EEXIST') return { error: 'taken' };
+    console.error('[signup] could not reserve the namespace:', error.message);
+    return { error: 'unavailable' };
   }
   try {
-    fs.writeSync(namespaceHandle, values.email);
-  } finally {
+    fs.writeSync(namespaceHandle, `${values.email}\n${token}`);
+  } catch (error) {
     fs.closeSync(namespaceHandle);
+    try {
+      fs.unlinkSync(namespacePath);
+    } catch {
+      // Keep the original failure.
+    }
+    console.error('[signup] could not write the namespace reservation:', error.message);
+    return { error: 'unavailable' };
+  } finally {
+    try {
+      fs.closeSync(namespaceHandle);
+    } catch {
+      // Already closed after a write failure.
+    }
   }
+
+  const releaseNamespace = () => {
+    try {
+      const [holder = '', heldToken = ''] = fs.readFileSync(namespacePath, 'utf8').split('\n');
+      if (holder.trim() === values.email && heldToken.trim() === token) {
+        fs.unlinkSync(namespacePath);
+      }
+    } catch {
+      // Already released.
+    }
+  };
 
   const file = requestPath(dir, values.email);
   let handle;
   try {
     handle = fs.openSync(file, 'wx', 0o600);
   } catch (error) {
-    if (error.code === 'EEXIST') return { error: 'taken' };
+    if (error.code === 'EEXIST') {
+      const existing = statusOf(dir, values.email);
+      if (existing && existing.status === 'failed') releaseNamespace();
+      return { error: 'taken' };
+    }
+    releaseNamespace();
     console.error('[signup] could not reserve the address:', error.message);
     return { error: 'unavailable' };
   }
@@ -320,6 +336,7 @@ function queueSignup(dir, key, values) {
         name: values.name,
         email: values.email,
         recovery: values.recovery,
+        namespaceToken: token,
         ...(values.identity ? { identity: values.identity } : {}),
         termsVersion: values.termsVersion,
         termsAt: values.termsAt,
@@ -329,6 +346,13 @@ function queueSignup(dir, key, values) {
     );
   } catch (error) {
     console.error('[signup] could not record the request:', error.message);
+    let removed = true;
+    try {
+      fs.unlinkSync(file);
+    } catch (cleanupError) {
+      if (cleanupError.code !== 'ENOENT') removed = false;
+    }
+    if (removed) releaseNamespace();
     return { error: 'unavailable' };
   } finally {
     fs.closeSync(handle);
