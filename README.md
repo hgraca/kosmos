@@ -130,6 +130,8 @@ make qa-list   # what branch instances are up
 make qa-down <br>  # take that instance away again
 make backup    # the data a manifest cannot bring back
 make restore   # BACKUP=<dir> [VERIFY=1] — see below
+make demo-up   # provision the ephemeral Hetzner demo server (OpenTofu + Argo CD)
+make demo-down # tear the demo server and its DNS records down
 ```
 
 `make reset` does all of it from scratch; `make purge` deletes the cluster and the
@@ -282,5 +284,6 @@ apply.
 | what an app deploys and needs             | `src/apps/<app>/README.md`                                  |
 | apply order, hooks, per-app special cases | `Makefile`                                                  |
 | routing, TLS, ingress contracts           | `src/apps/traefik/`                                         |
+| demo server provisioning and GitOps       | `src/platform/tofu/demo/README.md`, `gitops/demo/README.md` |
 | users, groups, SSO contracts              | `src/apps/keycloak/README.md`, `src/apps/forgejo/README.md` |
 | test conventions                          | `tests/Integration/` (mirrors `src/`), `tests/e2e/`         |

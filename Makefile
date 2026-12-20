@@ -4,7 +4,7 @@
 PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e ci-unit ci-integration down purge apply seed info creds \
 	host-dns host-dns-check sites-publish sites-rebuild qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
-	reset-credentials certificates set-certificates-secret set-secrets set-configs
+	reset-credentials certificates set-certificates-secret set-secrets set-configs demo-up demo-down
 
 .PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
@@ -47,9 +47,26 @@ export KOSMOS_ISSUER
 # The value is quoted for the shell (a single quote is escaped) so an override
 # can never become a command.
 KOSMOS_ISSUER_SH := $(subst ','\'',$(value KOSMOS_ISSUER))
-KOSMOS_ISSUER_VALID := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | grep -Eq '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.kosmos\.local(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/kosmos$$' && echo yes)
+# local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
+KOSMOS_ENV ?= local
+# The public domain the demo serves on; every other environment stays on
+# `.kosmos.local` (mkcert and dnsmasq) until it gets a public domain of its own.
+KOSMOS_PUBLIC_DOMAIN ?= talos-cloud.eu
+# The domain is data that reaches a shell regex: read it raw, quote it for the
+# shell, and refuse anything outside a bare hostname grammar.
+KOSMOS_PUBLIC_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_PUBLIC_DOMAIN))
+KOSMOS_PUBLIC_DOMAIN_VALID := $(shell printf '%s\n' '$(KOSMOS_PUBLIC_DOMAIN_SH)' | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$$' && echo yes)
+ifeq ($(KOSMOS_PUBLIC_DOMAIN_VALID),)
+$(error KOSMOS_PUBLIC_DOMAIN must be a bare domain name: $(value KOSMOS_PUBLIC_DOMAIN))
+endif
+# The issuer's host must belong to the environment's domain.
+KOSMOS_ISSUER_DOMAIN := $(if $(filter demo,$(KOSMOS_ENV)),$(KOSMOS_PUBLIC_DOMAIN),kosmos.local)
+KOSMOS_ISSUER_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_ISSUER_DOMAIN))
+KOSMOS_ISSUER_DOMAIN_RE := $(subst .,\.,$(KOSMOS_ISSUER_DOMAIN_SH))
+KOSMOS_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(KOSMOS_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/kosmos$$
+KOSMOS_ISSUER_VALID := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | grep -Eq '$(KOSMOS_ISSUER_RE)' && echo yes)
 ifeq ($(KOSMOS_ISSUER_VALID),)
-$(error KOSMOS_ISSUER must be https://<host>.kosmos.local[/<prefix>]/realms/kosmos: $(value KOSMOS_ISSUER))
+$(error KOSMOS_ISSUER must be https://<host>.$(KOSMOS_ISSUER_DOMAIN)[/<prefix>]/realms/kosmos: $(value KOSMOS_ISSUER))
 endif
 # Still one declaration: Keycloak's host and the routes are derived from it, so
 # an override cannot leave them publishing the old address.
@@ -67,8 +84,6 @@ KOSMOS_NAMESPACE ?= kosmos
 # proxy login redirect both carry it.
 FORGEJO_IDENTITY_NAME ?= Kosmos
 export FORGEJO_IDENTITY_NAME
-# local | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
-KOSMOS_ENV ?= local
 # Root is the main checkout, never the worktree.
 KOSMOS_GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
 KOSMOS_PROJECT_ROOT ?= $(if $(KOSMOS_GIT_COMMON_DIR),$(abspath $(KOSMOS_GIT_COMMON_DIR)/..),$(CURDIR))
@@ -302,6 +317,19 @@ purge:
 	docker run --rm -v "$(KOSMOS_PROJECT_ROOT)/storage:/storage" busybox:latest sh -c 'rm -rf /storage/*'
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
+
+# The demo server runs on the public domain, so its environment and issuer are
+# derived once here and handed to the scripts and the secret guard.
+DEMO_ENV_VARS := KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$(KOSMOS_PUBLIC_DOMAIN)" KOSMOS_ISSUER="https://auth.$(KOSMOS_PUBLIC_DOMAIN)/realms/kosmos"
+
+# Provisions the ephemeral Hetzner demo server with OpenTofu (k3s + Argo CD) and
+# waits for the GitOps root application; see src/platform/tofu/demo/README.md.
+demo-up:
+	$(DEMO_ENV_VARS) src/scripts/demo-up.sh
+
+# Removes the demo server and its DNS records.
+demo-down:
+	$(DEMO_ENV_VARS) src/scripts/demo-down.sh
 
 # Watched before any hook runs: a credential still holding its .env.dist
 # placeholder is refused, whatever script would have written it. The "generate
