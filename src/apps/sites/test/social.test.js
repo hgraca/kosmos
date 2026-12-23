@@ -512,7 +512,7 @@ test('an unsupported provider cannot be exchanged', async () => {
 
 test('a form_post provider gets a SameSite=None state cookie, others Lax', () => {
   const apple = stateCookie({ responseMode: 'form_post' }, 'sealed', 600);
-  assert.match(apple, /^talos-cloud_signup_state=sealed; Path=\/signup\/oidc; /);
+  assert.match(apple, /^talos_cloud_signup_state=sealed; Path=\/signup\/oidc; /);
   assert.match(apple, /SameSite=None/);
   assert.match(apple, /HttpOnly; Secure/);
   assert.match(stateCookie({}, 'sealed', 600), /SameSite=Lax/);

@@ -70,7 +70,7 @@ publish_one() {
     fail "expected <owner>/<repo>, got: ${spec}"
   owner="${spec%%/*}"
   repo="${spec#*/}"
-  [ -n "${owner}" ] && [ -n "${repo}" ] && [ "${repo}" != */* ] ||
+  [ -n "${owner}" ] && [ -n "${repo}" ] && [[ "${repo}" != */* ]] ||
     fail "expected <owner>/<repo>, got: ${spec}"
 
   # Nested by owner and repo so a-b/c and a/b-c cannot collide.

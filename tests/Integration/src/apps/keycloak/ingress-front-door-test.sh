@@ -25,7 +25,9 @@ ROUTE="src/apps/keycloak/k8s/ingressroute-account.yaml"
 INGRESS="src/apps/keycloak/k8s/ingress.yaml"
 # The manifests render the issuer, so the live host is the configured one — the
 # Makefile's default when the suite runs without the variable.
-issuer="${TALOS_CLOUD_ISSUER:-$(sed -n 's/^TALOS_CLOUD_ISSUER ?= //p' Makefile)}"
+# The Makefile derives the default from PLATFORM_NAME, so ask it for the
+# resolved value rather than reading the expression out of the file.
+issuer="${TALOS_CLOUD_ISSUER:-$(make --no-print-directory --eval='_issuer: ; @printf "%s" "$(TALOS_CLOUD_ISSUER)"' _issuer)}"
 IDENTITY="${issuer%/realms/*}"
 # `sites` is deployed from a fixed image tag and nothing rebuilds it but `make up`
 # and its own build script, so a tree ahead of the running image fails here exactly
@@ -36,7 +38,7 @@ REMINDER="a deployed image older than the tree looks the same: run src/apps/site
 [ -f "$INGRESS" ] || fail "missing $INGRESS"
 
 echo "      - checking the bare host leads to the portal, not to an account page"
-if ! grep -Fq 'replacement: https://talos-cloud.local/' "$ROUTE"; then
+if ! grep -Fq 'replacement: https://${PLATFORM_DOMAIN}/' "$ROUTE"; then
   fail "auth.talos-cloud.local/ must lead to the portal"
 fi
 # The host and the console path are the issuer's, rendered — a literal left in

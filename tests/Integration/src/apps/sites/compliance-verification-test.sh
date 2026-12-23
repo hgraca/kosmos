@@ -118,7 +118,7 @@ grep -Fq 'security.md' "$LEGAL/README.md" || fail "README must index security.md
 grep -Fq '**Removed:** the `unpkg.com` Decap CMS bundle request is gone since S8' \
   "$LEGAL/processors-and-transfers.md" ||
   fail "the processor register must record the unpkg.com Decap CMS removal"
-for cookie in talos-cloud_cms 'talos-cloud_cms_<ref>' talos-cloud_login_state talos-cloud-theme _oauth2_proxy; do
+for cookie in talos_cloud_cms 'talos_cloud_cms_<ref>' talos_cloud_login_state talos-cloud-theme _oauth2_proxy; do
   grep -Fq "$cookie" src/apps/sites/platform/src/legal/cookies.mjs ||
     fail "cookie policy is missing: $cookie"
 done

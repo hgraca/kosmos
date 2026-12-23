@@ -4,7 +4,7 @@ export const COOKIE_STATEMENT =
 
 export const COOKIES = [
   {
-    name: 'talos-cloud_cms',
+    name: 'talos_cloud_cms',
     provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'Signed session for the portal, account pages and CMS',
     lifetime: '8 hours (capped by the 30-minute realm idle)',
@@ -12,7 +12,7 @@ export const COOKIES = [
     consent: 'No',
   },
   {
-    name: 'talos-cloud_cms_state',
+    name: 'talos_cloud_cms_state',
     provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'OIDC state for the CMS sign-in flow',
     lifetime: '10 minutes',
@@ -20,7 +20,7 @@ export const COOKIES = [
     consent: 'No',
   },
   {
-    name: 'talos-cloud_login_state_*',
+    name: 'talos_cloud_login_state_*',
     provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'OIDC state for the portal sign-in and second-factor flow',
     lifetime: '10 minutes',
@@ -28,7 +28,7 @@ export const COOKIES = [
     consent: 'No',
   },
   {
-    name: 'talos-cloud_cms_<ref>, talos-cloud_cms_<ref>_state',
+    name: 'talos_cloud_cms_<ref>, talos_cloud_cms_<ref>_state',
     provider: 'Talos Cloud preview instance (<branch>.talos-cloud.local)',
     purpose: 'Session and OIDC state on a branch preview, where PLATFORM_REF is not HEAD',
     lifetime: '8 hours / 10 minutes (capped by the 30-minute realm idle)',

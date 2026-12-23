@@ -99,6 +99,8 @@ grep -Fq 'withDeletionGuardLock' src/apps/sites/server.js &&
   grep -Fq 'forgiveErasureGuard(knownEmails, client)' src/apps/sites/server.js &&
   grep -Fq 'acquire_deletion_lock' "$SEED" &&
   grep -Fq "pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint)" "$SEED" &&
+  grep -Fq "printf '%s\\n'" "$SEED" &&
+  grep -Fq "'\\echo DEVLOCK_ACQUIRED'" "$SEED" &&
   grep -Fq 'release_deletion_lock' "$SEED" &&
   grep -Fq "pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint)" src/scripts/guard-erasure.sh &&
   grep -Fq 'lock_start || fail "could not acquire the deletion lock"' src/scripts/guard-erasure.sh ||

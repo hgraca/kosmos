@@ -49,7 +49,7 @@ fi
 if ! printf '%s' "$login_exchange" | grep -Fq 'cookieHeader(req).get(stateName)'; then
   fail "the callback must read the per-flow state cookie"
 fi
-if ! grep -Fq 'talos-cloud_login_state_${state}=' "$SERVER"; then
+if ! grep -Fq 'talos_cloud_login_state_${state}=' "$SERVER"; then
   fail "each login flow must use its own state cookie"
 fi
 if ! grep -Fq 'the identity provider is not configured' "$SERVER"; then

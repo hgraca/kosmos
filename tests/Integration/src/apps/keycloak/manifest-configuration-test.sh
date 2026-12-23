@@ -15,7 +15,8 @@ ACCOUNT="src/apps/keycloak/k8s/ingressroute-account.yaml"
 
 # Keycloak's host and routes render from the issuer, so no override can leave
 # them publishing a different address.
-make_issuer="$(sed -n 's/^TALOS_CLOUD_ISSUER ?= //p' Makefile)"
+# The Makefile derives the default from PLATFORM_NAME; ask it for the value.
+make_issuer="$(make --no-print-directory --eval='_issuer: ; @printf "%s" "$(TALOS_CLOUD_ISSUER)"' _issuer)"
 [ -n "$make_issuer" ] || fail "the Makefile must declare a TALOS_CLOUD_ISSUER default"
 case "$make_issuer" in
 *://*/realms/*) ;;

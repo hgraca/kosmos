@@ -318,8 +318,8 @@ const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || DEFAULT_DOMAIN;
 // The external providers a sign-up may use. The seeder reads the same catalogue
 // and turns it into Keycloak identity providers for sign-in.
 const SOCIAL_PROVIDERS = loadProviders(process.env.SOCIAL_PROVIDERS || '');
-const SIGNUP_IDENTITY_COOKIE = 'talos-cloud_signup_identity';
-const SIGNUP_STATE_COOKIE = 'talos-cloud_signup_state';
+const SIGNUP_IDENTITY_COOKIE = 'talos_cloud_signup_identity';
+const SIGNUP_STATE_COOKIE = 'talos_cloud_signup_state';
 
 // Tester sign-ups keep one address with its creation date in the shared
 // PostgreSQL's talos-cloud-core database, and answer through the configured SMTP.
@@ -1263,7 +1263,7 @@ function throttled(res, limiter, req, message) {
 }
 
 function loginStateName(state) {
-  return /^[A-Za-z0-9_-]{1,128}$/.test(state) ? `talos-cloud_login_state_${state}` : '';
+  return /^[A-Za-z0-9_-]{1,128}$/.test(state) ? `talos_cloud_login_state_${state}` : '';
 }
 
 function spendLoginState(state) {
@@ -2540,7 +2540,7 @@ const server = http.createServer(async (req, res) => {
     const signed = `${flow}.${signValue(`${state}.${flow}`)}`;
     res.writeHead(302, {
       location: target.toString(),
-      'set-cookie': `talos-cloud_login_state_${state}=${signed}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'set-cookie': `talos_cloud_login_state_${state}=${signed}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
     });
     res.end();
     return;

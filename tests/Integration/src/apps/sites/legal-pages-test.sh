@@ -44,13 +44,13 @@ grep -Fq 'contractual requirement' "$LEGAL/privacy.mjs" ||
   fail "privacy notice must state the contractual requirement (Art. 13(2)(e))"
 
 echo "      - checking the cookie policy lists every cookie"
-for cookie in talos-cloud_cms 'talos-cloud_cms_<ref>' 'talos-cloud_cms_<ref>_state' \
-  talos-cloud_login_state talos-cloud-theme _oauth2_proxy _traefik_oauth2 Keycloak \
+for cookie in talos_cloud_cms 'talos_cloud_cms_<ref>' 'talos_cloud_cms_<ref>_state' \
+  talos_cloud_login_state talos-cloud-theme _oauth2_proxy _traefik_oauth2 Keycloak \
   Nextcloud Forgejo; do
   grep -Fq "$cookie" "$LEGAL/cookies.mjs" || fail "cookie policy is missing $cookie"
 done
-grep -Fq 'talos-cloud_cms_state_<ref>' "$LEGAL/cookies.mjs" &&
-  fail "the preview state cookie is talos-cloud_cms_<ref>_state, not talos-cloud_cms_state_<ref>"
+grep -Fq 'talos_cloud_cms_state_<ref>' "$LEGAL/cookies.mjs" &&
+  fail "the preview state cookie is talos_cloud_cms_<ref>_state, not talos_cloud_cms_state_<ref>"
 grep -Fq 'legalParts(point.text)' "$PAGES/index.astro" &&
   grep -Fq 'legalParts(item.answer)' "$PAGES/index.astro" ||
   fail "the landing page must render legal references as links"
