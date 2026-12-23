@@ -23,4 +23,5 @@ wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment euro-office || fail "euro-
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/euro-office --timeout=1800s >/dev/null ||
     fail "the document server did not become ready"
 
-echo "Euro-Office is ready at https://office.talos-cloud.local"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+echo "Euro-Office is ready at https://office.${PLATFORM_DOMAIN}"

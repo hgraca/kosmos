@@ -282,7 +282,8 @@ const VOUCHER_FILTER_ERRORS = {
   page: 'the page must be a whole number from 1',
   pageSize: 'the page size must be a whole number from 1 to 100',
 };
-const FEEDBACK_ADMIN_ADDRESS = PLATFORM_ADMIN_LOGIN || 'talos-cloud-admin@talos-cloud.local';
+const FEEDBACK_ADMIN_ADDRESS =
+  PLATFORM_ADMIN_LOGIN || `${process.env.PLATFORM_NAME || 'talos-cloud'}-admin@${DEFAULT_DOMAIN}`;
 const FEEDBACK_FIELD_ERRORS = {
   type: 'the type must be suggestion or bug',
   title: `the title must be text of at most ${FEEDBACK_MAX_TITLE} characters`,
@@ -4140,7 +4141,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/sso/signout') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(`<!doctype html><html><head><title>Signing out</title></head><body>
-${['https://garage.talos-cloud.local', 'https://traefik.talos-cloud.local']
+${[`https://garage.${DEFAULT_DOMAIN}`, `https://traefik.${DEFAULT_DOMAIN}`]
   .map((host) => `<iframe src="${host}/oauth2/sign_out" style="display:none"></iframe>`)
   .join('')}
 </body></html>`);

@@ -9,6 +9,8 @@ import { Button } from '@design-system/components/atoms/Button';
 import { Checkbox } from '@design-system/components/atoms/Checkbox';
 import { TextField } from '@design-system/components/atoms/TextField';
 
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
+
 // From the session, never the browser.
 // Blank until the server answers.
 ---
@@ -18,7 +20,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
   description="Your buckets and S3 credentials, and the drive they back in Nextcloud."
 >
   <Container class="py-10 sm:py-14">
-    <div class="mx-auto max-w-3xl" data-storage-page>
+    <div class="mx-auto max-w-3xl" data-storage-page data-domain={PLATFORM_DOMAIN}>
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Your storage</h1>
@@ -29,7 +31,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
         </div>
         <Button
           variant="small"
-          href="https://cloud.talos-cloud.local/apps/files/"
+          href={`https://cloud.${PLATFORM_DOMAIN}/apps/files/`}
         >
           Open your drive in Nextcloud
         </Button>
@@ -41,7 +43,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
         <h2 class="text-lg font-semibold tracking-[-0.01em]">Buckets and credentials</h2>
         <p class="mt-1 max-w-prose text-sm text-foreground-muted">
           Buckets of your own on the platform's object store. Any S3 client reaches them at
-          <Code>https://s3.talos-cloud.local</Code> (region <Code>garage</Code>, path-style) with one of
+          <Code>https://s3.{PLATFORM_DOMAIN}</Code> (region <Code>garage</Code>, path-style) with one of
           the credentials below.
         </p>
 
@@ -67,7 +69,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
             <Button type="submit" variant="small">Create</Button>
           </div>
           <p class="mt-1 text-xs text-foreground-muted">
-            Letters, digits and dashes. Your client sees it as s3.talos-cloud.local/photos.
+            Letters, digits and dashes. Your client sees it as s3.{PLATFORM_DOMAIN}/photos.
           </p>
         </form>
 
@@ -153,6 +155,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
     // Everything is looked up inside this page's own root: the header carries data
     // hooks of its own, and a document-wide query would find those first.
     const page = document.querySelector('[data-storage-page]');
+    const domain = page?.getAttribute('data-domain') || 'talos-cloud.local';
     const q = (selector: string) => (page ? page.querySelector(selector) : null);
 
     const anonymous = q('[data-anonymous]') as HTMLElement | null;
@@ -209,14 +212,14 @@ import { TextField } from '@design-system/components/atoms/TextField';
       if (!secretPanel || !secretSnippet || !secretTitle) return;
       secretTitle.textContent = title;
       secretSnippet.textContent = [
-        `endpoint  https://s3.talos-cloud.local`,
+        `endpoint  https://s3.${domain}`,
         `region    garage`,
         `bucket    ${bucket}`,
         `access    ${accessKeyId}`,
         `secret    ${key}`,
         '',
         '# aws-cli / rclone: path-style, so add',
-        '#   --endpoint-url https://s3.talos-cloud.local   (addressing_style = path)',
+        `#   --endpoint-url https://s3.${domain}   (addressing_style = path)`,
       ].join('\n');
       secretPanel.hidden = false;
     };

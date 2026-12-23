@@ -176,7 +176,7 @@ if ! grep -Eq 'data-account-menu[[:space:]]+hidden' <<<"$flat"; then
   fail "the account menu must start closed"
 fi
 # One menu holds the apps a member has access to and the way out.
-for href in "href: '/account'" "href: 'https://git.talos-cloud.local/'" "href: 'https://cloud.talos-cloud.local/'" "href: '/storage'"; do
+for href in "href: '/account'" 'href: `https://git.${domain}/`' 'href: `https://cloud.${domain}/`' "href: '/storage'"; do
   if ! grep -Fq "$href" "$HEADER"; then
     fail "the member menu must link to $href"
   fi
@@ -200,12 +200,11 @@ for tile in "app: 'account'|row: 1" "app: 'storage'|row: 1" "app: 'inbox'|row: 1
   esac
 done
 # The external apps open in another tab; the in-portal pages stay here.
-for url in 'https://cloud.talos-cloud.local/' 'https://git.talos-cloud.local/' \
-  'https://smtp4dev.talos-cloud.local/'; do
-  entry="$(grep -F "href: '$url'" "$HEADER" || true)"
+for host in cloud git smtp4dev; do
+  entry="$(grep -F "href: \`https://${host}.\${domain}/\`" "$HEADER" || true)"
   case "$entry" in
     *'external: true'*) ;;
-    *) fail "$url must open in another tab" ;;
+    *) fail "$host must open in another tab" ;;
   esac
 done
 # The site editor lives on the member's own host, which only the session names:
@@ -224,7 +223,7 @@ fi
 if ! grep -Fq 'SITE_HOST_OK(slug) ? slug' "$SERVER"; then
   fail "the session route must only offer a slug a site host can use"
 fi
-if ! grep -Fq '.talos-cloud.local/admin/' "$HEADER"; then
+if ! grep -Fq '.${platformDomain}/admin/' "$HEADER"; then
   fail "the site tile must point at the site editor"
 fi
 if ! grep -Fq "target={app.external ? '_blank' : undefined}" <<<"$flat"; then
@@ -325,7 +324,7 @@ if ! grep -Fq 'admin: isAdmin(session)' "$SERVER"; then
 fi
 
 echo "      - checking the dev-only apps follow the session"
-inbox_entry="$(grep -F "href: 'https://smtp4dev.talos-cloud.local/'" "$HEADER" || true)"
+inbox_entry="$(grep -F "href: \`https://smtp4dev.\${domain}/\`" "$HEADER" || true)"
 if [ -z "$inbox_entry" ]; then
   fail "the member menu must carry the dev inbox tile"
 fi

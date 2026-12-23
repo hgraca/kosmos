@@ -3,6 +3,7 @@ import '../styles/app.css';
 import { Container } from '@design-system/components/atoms/Container';
 import { BaseLayoutWithHeader } from '@design-system/components/templates/BaseLayoutWithHeader';
 
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
 const title = 'Page not found — Talos Cloud';
 const description = 'This page is not part of Talos Cloud.';
 ---
@@ -22,7 +23,7 @@ const description = 'This page is not part of Talos Cloud.';
         href="/"
         class="inline-block rounded-md bg-surface-raised px-3 py-1.5 text-sm font-medium ring-1 ring-border transition-colors hover:ring-border-strong"
       >
-        Back to talos-cloud.local
+        Back to {PLATFORM_DOMAIN}
       </a>
     </p>
   </Container>

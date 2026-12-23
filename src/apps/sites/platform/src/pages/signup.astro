@@ -12,6 +12,8 @@ import { Link } from '@design-system/components/atoms/Link';
 import { Dialog } from '@design-system/components/molecules/Dialog';
 import { TERMS_VERSION, TERMS_LAST_UPDATED, TERMS_SECTIONS } from '../legal/terms.mjs';
 
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
+
 // The form is static; the portal decides. Everything here is a courtesy so the
 // person rarely meets the server's own refusal.
 const suffix =
@@ -64,10 +66,10 @@ const suffix =
         title="Letters, digits, dots, dashes and underscores."
         hint="Generated from your name and yours to keep. Type over it if you prefer something else."
       >
-        <Fragment slot="suffix"><span class={suffix}>@talos-cloud.local</span></Fragment>
+        <Fragment slot="suffix"><span class={suffix}>@{PLATFORM_DOMAIN}</span></Fragment>
         <p class="mt-1 text-xs text-foreground-muted">
           Your site will be at
-          <Code data-address>your-name.talos-cloud.local</Code>
+          <Code data-address data-domain={PLATFORM_DOMAIN}>your-name.{PLATFORM_DOMAIN}</Code>
         </p>
       </TextField>
 
@@ -141,11 +143,12 @@ const suffix =
     let edited = false;
     let timer;
 
-    // Only the local part is typed; `@talos-cloud.local` is the platform's, shown
-    // beside the field.
+    // Only the local part is typed; the platform's domain is carried on the
+    // example element so a build for another domain shows the right host.
+    const domain = address?.dataset.domain || 'talos-cloud.local';
     const showAddress = () => {
       const slug = local.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      if (address) address.textContent = `${slug || 'your-name'}.talos-cloud.local`;
+      if (address) address.textContent = `${slug || 'your-name'}.${domain}`;
     };
 
     const suggest = async () => {

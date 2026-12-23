@@ -234,7 +234,13 @@ fi
 if ! grep -Fq 'user/oauth2/${FORGEJO_IDENTITY_NAME}' "$redirect_manifest"; then
   fail "the redirect must target the OIDC source name the registration uses"
 fi
-rendered_redirect="$(FORGEJO_IDENTITY_NAME=TalosCloud PLATFORM_DOMAIN=talos-cloud.local envsubst '$FORGEJO_IDENTITY_NAME $PLATFORM_DOMAIN' < "$redirect_manifest")"
+if ! grep -Fq 'git\.${PLATFORM_DOMAIN_RE}/user/login' "$redirect_manifest"; then
+  fail "the redirect regex must match the derived domain"
+fi
+rendered_redirect="$(FORGEJO_IDENTITY_NAME=TalosCloud PLATFORM_DOMAIN=talos-cloud.local PLATFORM_DOMAIN_RE='talos-cloud\.local' envsubst '$FORGEJO_IDENTITY_NAME $PLATFORM_DOMAIN $PLATFORM_DOMAIN_RE' < "$redirect_manifest")"
+if ! grep -Fq 'https://git\.talos-cloud\.local/user/login' <<<"$rendered_redirect"; then
+  fail "the rendered redirect regex must match the platform domain"
+fi
 if ! grep -Fq 'https://git.talos-cloud.local/user/oauth2/TalosCloud' <<<"$rendered_redirect"; then
   fail "the rendered redirect must carry the identity source name"
 fi

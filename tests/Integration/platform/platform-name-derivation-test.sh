@@ -89,6 +89,15 @@ grep -Fq '.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/secu
 grep -Fq '${PLATFORM_DOMAIN}' src/apps/sites/k8s/sites.yaml ||
   fail "ingress and env hostnames must take the domain from PLATFORM_DOMAIN"
 
+echo "      - checking the entrypoint middleware chain is not tied to the name"
+for mw in security-blocklist security-reputation security-crowdsec; do
+  grep -Fq "kube-system-${mw}@kubernetescrd" src/apps/traefik/k8s/helmchart.yaml ||
+    fail "the websecure chain must reference kube-system-${mw}@kubernetescrd, not the platform namespace"
+done
+if grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' src/apps/traefik/k8s/security-middlewares.yaml; then
+  fail "the entrypoint middlewares must live in kube-system beside Traefik"
+fi
+
 echo "      - checking HelmChart literals match the declared name"
 # HelmChart CRs are applied as-is, so their hostnames cannot be envsubst
 # placeholders: this guard fails, naming the files, when the name changes and

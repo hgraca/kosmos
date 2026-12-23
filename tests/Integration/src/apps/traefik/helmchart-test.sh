@@ -232,16 +232,16 @@ if grep -Eq '^[[:space:]]*-[[:space:]]*[^#]*security-headers' <<<"$websecure"; t
   fail "security-headers must stay per host: at websecure it would override auth.talos-cloud.local's own headers"
 fi
 for mw in \
-  talos-cloud-security-blocklist@kubernetescrd \
-  talos-cloud-security-reputation@kubernetescrd \
-  talos-cloud-security-crowdsec@kubernetescrd; do
+  kube-system-security-blocklist@kubernetescrd \
+  kube-system-security-reputation@kubernetescrd \
+  kube-system-security-crowdsec@kubernetescrd; do
   if ! grep -Fq -- "$mw" <<<"$websecure"; then
     fail "the websecure entrypoint must carry $mw so every host is filtered by default"
   fi
 done
-block_line="$(grep -n 'talos-cloud-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
-reputation_line="$(grep -n 'talos-cloud-security-reputation@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
-crowd_line="$(grep -n 'talos-cloud-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+block_line="$(grep -n 'kube-system-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+reputation_line="$(grep -n 'kube-system-security-reputation@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+crowd_line="$(grep -n 'kube-system-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
 if [ "$block_line" -gt "$reputation_line" ] || [ "$reputation_line" -gt "$crowd_line" ]; then
   fail "the chain must run blocklist, reputation, crowdsec: cheaper checks first"
 fi

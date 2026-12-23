@@ -1,11 +1,13 @@
 // Every cookie the platform's own domains set, with its purpose and lifetime.
+// The hosts follow the domain the site is built for.
+const PLATFORM_DOMAIN = process.env.PLATFORM_DOMAIN || 'talos-cloud.local';
 export const COOKIE_STATEMENT =
   'No analytics, tracking, advertising or third-party cookies are used; Talos Cloud sets only first-party strictly necessary and functional preference cookies.';
 
 export const COOKIES = [
   {
     name: 'talos_cloud_cms',
-    provider: 'Talos Cloud portal (talos-cloud.local)',
+    provider: `Talos Cloud portal (${PLATFORM_DOMAIN})`,
     purpose: 'Signed session for the portal, account pages and CMS',
     lifetime: '8 hours (capped by the 30-minute realm idle)',
     category: 'Strictly necessary',
@@ -13,7 +15,7 @@ export const COOKIES = [
   },
   {
     name: 'talos_cloud_cms_state',
-    provider: 'Talos Cloud portal (talos-cloud.local)',
+    provider: `Talos Cloud portal (${PLATFORM_DOMAIN})`,
     purpose: 'OIDC state for the CMS sign-in flow',
     lifetime: '10 minutes',
     category: 'Strictly necessary',
@@ -21,7 +23,7 @@ export const COOKIES = [
   },
   {
     name: 'talos_cloud_login_state_*',
-    provider: 'Talos Cloud portal (talos-cloud.local)',
+    provider: `Talos Cloud portal (${PLATFORM_DOMAIN})`,
     purpose: 'OIDC state for the portal sign-in and second-factor flow',
     lifetime: '10 minutes',
     category: 'Strictly necessary',
@@ -29,7 +31,7 @@ export const COOKIES = [
   },
   {
     name: 'talos_cloud_cms_<ref>, talos_cloud_cms_<ref>_state',
-    provider: 'Talos Cloud preview instance (<branch>.talos-cloud.local)',
+    provider: `Talos Cloud preview instance (<branch>.${PLATFORM_DOMAIN})`,
     purpose: 'Session and OIDC state on a branch preview, where PLATFORM_REF is not HEAD',
     lifetime: '8 hours / 10 minutes (capped by the 30-minute realm idle)',
     category: 'Strictly necessary',
@@ -53,7 +55,7 @@ export const COOKIES = [
   },
   {
     name: 'AUTH_SESSION_ID, KEYCLOAK_IDENTITY, KEYCLOAK_SESSION',
-    provider: 'Keycloak (auth.talos-cloud.local)',
+    provider: `Keycloak (auth.${PLATFORM_DOMAIN})`,
     purpose: 'Sign-in and single sign-on session',
     lifetime: 'Idle 30 minutes',
     category: 'Strictly necessary',
@@ -61,7 +63,7 @@ export const COOKIES = [
   },
   {
     name: 'Nextcloud session cookie',
-    provider: 'Nextcloud (cloud.talos-cloud.local)',
+    provider: `Nextcloud (cloud.${PLATFORM_DOMAIN})`,
     purpose: 'Drive session',
     lifetime: 'Nextcloud session lifetime',
     category: 'Strictly necessary',
@@ -69,7 +71,7 @@ export const COOKIES = [
   },
   {
     name: 'Forgejo session cookie',
-    provider: 'Forgejo (git.talos-cloud.local)',
+    provider: `Forgejo (git.${PLATFORM_DOMAIN})`,
     purpose: 'Forge session after OIDC sign-in',
     lifetime: 'Forgejo session lifetime',
     category: 'Strictly necessary',

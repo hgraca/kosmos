@@ -10,5 +10,5 @@ metadata:
 spec:
   redirectRegex:
     permanent: false
-    regex: '^https://git\.talos-cloud\.local/user/login/?(\?.*)?$'
+    regex: '^https://git\.${PLATFORM_DOMAIN_RE}/user/login/?(\?.*)?$'
     replacement: "https://git.${PLATFORM_DOMAIN}/user/oauth2/${FORGEJO_IDENTITY_NAME}$1"

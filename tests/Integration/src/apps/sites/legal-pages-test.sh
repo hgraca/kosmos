@@ -74,12 +74,12 @@ grep -Fq 'href="/privacy"' "$SIGNUP" ||
   fail "sign-up must link the privacy notice"
 grep -Fq "from '../legal/terms.mjs'" "$PAGES/terms.astro" ||
   fail "/terms must render the shared terms"
-grep -Fq 'href="https://talos-cloud.local/privacy"' \
+grep -Fq 'href={`https://${PLATFORM_DOMAIN}/privacy`}' \
   src/apps/sites/template/src/pages/index.astro ||
   fail "tenant template footer must link the absolute privacy URL"
 for path in privacy terms cookies imprint; do
-  grep -Fq "https://talos-cloud.local/${path}" src/apps/sites/template/src/pages/index.astro ||
-    fail "tenant template footer must link https://talos-cloud.local/${path}"
+  grep -Fq "https://\${PLATFORM_DOMAIN}/${path}" src/apps/sites/template/src/pages/index.astro ||
+    fail "tenant template footer must link the derived platform domain for /${path}"
 done
 
 echo "      - checking the footer and Keycloak login links"
@@ -91,9 +91,11 @@ grep -Fq '<SiteFooter />' "$DESIGN/templates/BaseLayoutWithHeader/BaseLayoutWith
   fail "BaseLayoutWithHeader must render SiteFooter"
 grep -Fq '<SiteFooter />' "$DESIGN/templates/BackofficeLayout/BackofficeLayout.astro" ||
   fail "BackofficeLayout must render SiteFooter"
-grep -Fq '<a href="https://talos-cloud.local/privacy">Privacy</a>' \
+grep -Fq '<a href="https://__DOMAIN__/privacy">Privacy</a>' \
   src/apps/keycloak/theme/login/footer.ftl ||
-  fail "Keycloak login footer must link the privacy notice"
+  fail "Keycloak login footer must link the privacy notice on the rendered domain"
+grep -Fq 's|__DOMAIN__|${PLATFORM_DOMAIN}|g' src/apps/keycloak/scripts/set-config.sh ||
+  fail "set-config.sh must render the footer's domain placeholder"
 grep -Fq 'login-footer.ftl' src/apps/keycloak/scripts/set-config.sh ||
   fail "set-config.sh must package footer.ftl into keycloak-theme"
 grep -Fq 'key: login-footer.ftl' src/apps/keycloak/k8s/keycloak.yaml ||

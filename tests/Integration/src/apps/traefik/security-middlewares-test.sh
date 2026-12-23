@@ -16,8 +16,8 @@ MIDDLEWARES="src/apps/traefik/k8s/security-middlewares.yaml"
 echo "      - checking the blocklist denies curated ranges"
 blocklist="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-blocklist/ {print}' "$MIDDLEWARES")"
 [ -n "$blocklist" ] || fail "security-blocklist middleware is missing"
-grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$blocklist" ||
-  fail "security-blocklist must live in the platform namespace — Traefik resolves a middleware only in its route's namespace"
+grep -Fq 'namespace: kube-system' <<<"$blocklist" ||
+  fail "security-blocklist must live beside Traefik in kube-system, so the HelmChart chain is fixed"
 grep -Fq 'ipDenyList:' <<<"$blocklist" ||
   fail "security-blocklist must carry an ipDenyList — Traefik has no built-in deny list"
 grep -Fq 'plugin:' <<<"$blocklist" ||
@@ -36,7 +36,7 @@ done
 echo "      - checking the reputation filter downloads public lists safely"
 reputation="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-reputation/ {print}' "$MIDDLEWARES")"
 [ -n "$reputation" ] || fail "security-reputation middleware is missing"
-grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$reputation" ||
+grep -Fq 'namespace: kube-system' <<<"$reputation" ||
   fail "security-reputation must live in talos-cloud, like the other edge middlewares"
 grep -Fq 'threatdb:' <<<"$reputation" ||
   fail "security-reputation must use the threatdb plugin"
@@ -59,7 +59,7 @@ fi
 echo "      - checking the CrowdSec bouncer rides the stream from the LAPI"
 crowdsec="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-crowdsec/ {print}' "$MIDDLEWARES")"
 [ -n "$crowdsec" ] || fail "security-crowdsec middleware is missing"
-grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$crowdsec" ||
+grep -Fq 'namespace: kube-system' <<<"$crowdsec" ||
   fail "security-crowdsec must live in talos-cloud, like the other edge middlewares"
 grep -Fq 'crowdsecMode: stream' <<<"$crowdsec" ||
   fail "stream mode keeps the request path off the LAPI"

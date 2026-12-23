@@ -4,6 +4,7 @@
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
@@ -23,7 +24,7 @@ refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
 
 kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic seeder-env \
     --from-literal=TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV}" \
-    --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.talos-cloud.local}" \
+    --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.${PLATFORM_DOMAIN}}" \
     --from-literal=TALOS_CLOUD_ISSUER="${TALOS_CLOUD_ISSUER}" \
     --from-literal=TALOS_CLOUD_CORE_POSTGRESQL_DATABASE="${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" \
     --from-literal=KEYCLOAK_POSTGRESQL_DATABASE="${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" \

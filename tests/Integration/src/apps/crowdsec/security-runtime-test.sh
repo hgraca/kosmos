@@ -31,7 +31,7 @@ done
 echo "      - checking the running Traefik carries the chain at websecure"
 traefik_args="$("${KUBECTL[@]}" -n kube-system get deploy traefik \
   -o jsonpath='{.spec.template.spec.containers[0].args}')"
-grep -Fq -- '--entryPoints.websecure.http.middlewares=talos-cloud-security-blocklist@kubernetescrd,talos-cloud-security-reputation@kubernetescrd,talos-cloud-security-crowdsec@kubernetescrd' \
+grep -Fq -- '--entryPoints.websecure.http.middlewares=kube-system-security-blocklist@kubernetescrd,kube-system-security-reputation@kubernetescrd,kube-system-security-crowdsec@kubernetescrd' \
   <<<"$traefik_args" ||
   fail "Traefik is not serving the three filters at the websecure entrypoint in order"
 
