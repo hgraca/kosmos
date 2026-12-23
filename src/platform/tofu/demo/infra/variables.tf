@@ -11,9 +11,9 @@ variable "cluster_name" {
 }
 
 variable "server_type" {
-  description = "Hetzner Cloud server type; CX32 is the agreed 2 vCPU / 8 GB box."
+  description = "Hetzner Cloud server type; cpx32 (4 vCPU / 8 GB) is the box, because the CX line is out of stock."
   type        = string
-  default     = "cx32"
+  default     = "cpx32"
 }
 
 variable "location" {

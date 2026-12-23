@@ -1,13 +1,13 @@
 # Demo server (Hetzner + k3s + Argo CD)
 
-The ephemeral demo stack: OpenTofu provisions one Hetzner CX32 server with k3s,
+The ephemeral demo stack: OpenTofu provisions one Hetzner CPX32 server with k3s,
 bootstraps Argo CD, and hands the rest to the GitOps path in [`gitops/demo/`](../../../../gitops/demo/README.md).
 The box is booted and torn down often, so nothing on it is precious: no backups,
 no delete protection, local OpenTofu state.
 
 ## Layout
 
-- `infra/` — cloud infrastructure: SSH key, primary IPv4, firewall, CX32 server
+- `infra/` — cloud infrastructure: SSH key, primary IPv4, firewall, CPX32 server
   (cloud-init installs k3s with the bundled Traefik disabled), Hetzner Cloud DNS
   records (`@` and `*` A records for `talos-cloud.eu`), and the kubeconfig fetch.
 - `argocd/` — cluster bootstrap: the `argo-cd` Helm release, the `traefik`
