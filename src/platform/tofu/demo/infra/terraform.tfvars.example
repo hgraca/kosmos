@@ -3,7 +3,7 @@
 # token is read from the HCLOUD_TOKEN environment variable.
 domain               = "talos-cloud.eu"
 cluster_name         = "kosmos-demo"
-server_type          = "cx32"
+server_type          = "cpx32"
 location             = "nbg1"
 operator_cidrs       = ["203.0.113.4/32"]
 ssh_public_key       = "ssh-ed25519 AAAA... operator@example"

@@ -37,8 +37,8 @@ if command -v tofu >/dev/null 2>&1; then
 fi
 
 echo "      - checking the infra root provisions the agreed server and firewall"
-grep -Eq 'default[[:space:]]*=[[:space:]]*"cx32"' "$INFRA/variables.tf" ||
-  fail "server_type must default to cx32"
+grep -Eq 'default[[:space:]]*=[[:space:]]*"cpx32"' "$INFRA/variables.tf" ||
+  fail "server_type must default to cpx32"
 grep -Eq 'backups[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
   fail "the ephemeral demo server must not enable backups"
 grep -Eq 'delete_protection[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
