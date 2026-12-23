@@ -8,18 +8,20 @@ import { Link } from '../../atoms/Link';
 import { Logo } from '../../atoms/Logo';
 import { ThemePicker } from '../ThemePicker';
 
+const domain = Astro.site?.hostname || 'talos-cloud.local';
+
 // The apps a signed-in member reaches, in the order the menu shows them: the
 // platform's own pages stay here, the separate applications open in a new tab.
 const apps = [
   { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1, dev: false, admin: false },
   { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1, dev: false, admin: false },
   // Dev-only: the session reveals these in local.
-  { label: 'Dev inbox', href: 'https://smtp4dev.talos-cloud.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true, admin: false },
+  { label: 'Dev inbox', href: `https://smtp4dev.${domain}/`, app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true, admin: false },
   // The site editor lives on the member's own host:
   // the session fills in its href.
   { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2, dev: false, admin: false },
-  { label: 'Cloud', href: 'https://cloud.talos-cloud.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false, admin: false },
-  { label: 'Git', href: 'https://git.talos-cloud.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false, admin: false },
+  { label: 'Cloud', href: `https://cloud.${domain}/`, app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false, admin: false },
+  { label: 'Git', href: `https://git.${domain}/`, app: 'git', icon: 'git', external: true, row: 2, dev: false, admin: false },
   { label: 'Feedback', href: '/feedback', app: 'feedback', icon: 'feedback', external: false, row: 3, dev: false, admin: false },
   // Admin-only: the session reveals this to talos-cloud-admins.
   { label: 'Backoffice', href: '/backoffice', app: 'backoffice', icon: 'admin', external: false, row: 3, dev: false, admin: true },
@@ -43,7 +45,7 @@ const currentApp = apps.find((app) => {
 });
 ---
 
-<header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
+<header class="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur" data-platform-domain={domain}>
   <div
     class="mx-auto flex w-full max-w-7xl flex-wrap items-start justify-between gap-x-10 gap-y-2 px-6 py-3"
   >
@@ -160,6 +162,8 @@ const currentApp = apps.find((app) => {
     const menu = auth.querySelector<HTMLElement>('[data-account-menu]');
     const menuToggle = auth.querySelector<HTMLButtonElement>('[data-account-menu-toggle]');
     const siteTile = menu?.querySelector<HTMLAnchorElement>('a[data-app="site"]');
+    const headerRoot = document.querySelector<HTMLElement>('[data-platform-domain]');
+    const platformDomain = headerRoot?.getAttribute('data-platform-domain') || 'talos-cloud.local';
     // Dev tiles wait for the session to say local.
     const devTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-dev]') ?? [];
     // Admin tiles wait for the session to say the member is a talos-cloud-admin.
@@ -208,7 +212,7 @@ const currentApp = apps.find((app) => {
       if (member) member.hidden = !signedIn;
       if (siteTile) {
         siteTile.hidden = !slug;
-        if (slug) siteTile.href = `https://${slug}.talos-cloud.local/admin/`;
+        if (slug) siteTile.href = `https://${slug}.${platformDomain}/admin/`;
       }
       for (const tile of devTiles) tile.hidden = !(signedIn && local);
       for (const tile of adminTiles) tile.hidden = !(signedIn && admin);

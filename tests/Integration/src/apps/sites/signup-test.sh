@@ -111,8 +111,11 @@ PASSPHRASE="src/design-system/js/passphrase.mjs"
 if ! grep -Fq 'WORDS[byte]' "$PASSPHRASE"; then
   fail "the words must be picked by index, not concatenated"
 fi
-if ! grep -Fq '>@talos-cloud.local</span' "$PAGE"; then
+if ! grep -Fq '>@{PLATFORM_DOMAIN}</span' "$PAGE"; then
   fail "the domain is the platform's, shown beside the field it does not belong in"
+fi
+if ! grep -Fq "Astro.site?.hostname" "$PAGE"; then
+  fail "the sign-up example must take the domain from the site config"
 fi
 
 echo "      - checking the address is suggested from the name"

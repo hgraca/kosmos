@@ -11,6 +11,8 @@ import { TextField } from '@design-system/components/atoms/TextField';
 import { Notice } from '@design-system/components/molecules/Notice';
 import { frontmatter } from '../content/site/index.md';
 
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
+
 // Plain content strings name the legal pages as paths; render those paths as
 // real links instead of leaving them as literal text.
 const legalLink = /^\/(privacy|terms|cookies|imprint)$/;
@@ -63,7 +65,7 @@ const section = 'py-10 sm:py-14';
           </div>
 
           <div class="lg:col-span-5">
-            <AppWindow label="talos-cloud.local" variant="web" accent="primary" />
+            <AppWindow label={PLATFORM_DOMAIN} variant="web" accent="primary" />
             <div class="mt-3 grid grid-cols-2 gap-3">
               <AppWindow label="identity" variant="identity" accent="info" />
               <AppWindow label="mail" variant="mail" accent="secondary" />
@@ -384,7 +386,7 @@ const section = 'py-10 sm:py-14';
             <li><Link href="/about">About</Link></li>
             <li><Link href="#faq">FAQ</Link></li>
             <li><Link href="/admin/">Admin</Link></li>
-            <li><Link href="https://git.talos-cloud.local/">Source code</Link></li>
+            <li><Link href={`https://git.${PLATFORM_DOMAIN}/`}>Source code</Link></li>
             <li><Link href="/privacy">Privacy</Link></li>
             <li><Link href="/terms">Terms</Link></li>
             <li><Link href="/cookies">Cookies</Link></li>

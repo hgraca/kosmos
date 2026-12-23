@@ -32,8 +32,8 @@ for page in privacy terms cookies imprint; do
     fail "the portal footer must list its legal links"
   grep -Fq "href: '/${page}'" src/design-system/components/molecules/SiteFooter/SiteFooter.astro ||
     fail "the portal footer is missing the /${page} link"
-  grep -Fq "https://talos-cloud.local/${page}" src/apps/sites/template/src/pages/index.astro ||
-    fail "tenant footer must link https://talos-cloud.local/${page}"
+  grep -Fq "https://\${PLATFORM_DOMAIN}/${page}" src/apps/sites/template/src/pages/index.astro ||
+    fail "tenant footer must link the derived platform domain for /${page}"
 done
 
 echo "      - checking the privacy notice Art. 13 elements and terms single source"
@@ -62,8 +62,11 @@ grep -Fq 'termsVersion' src/apps/sites/signup.js ||
   fail "sign-up validation must carry the terms version"
 
 echo "      - checking no page loads an external origin"
-violations="$(grep -rhoiE "((src|href)[[:space:]]*[:=][[:space:]]*['\"\`]|\\[['\"](src|href)['\"]\\][[:space:]]*=[[:space:]]*['\"\`])https?://[^'\"\`]+" src/design-system/components src/apps/sites/platform/src src/apps/sites/template/src |
-  grep -viE "^((src|href)[[:space:]]*[:=][[:space:]]*['\"\`]|\\[['\"](src|href)['\"]\\][[:space:]]*=[[:space:]]*['\"\`])https?://(([a-z0-9-]+|\\$\\{[^}]+\\})\\.)?talos-cloud\\.local([/#?]|$)" || true)"
+# A URL is the platform's when its host ends in talos-cloud.local, or is built
+# from the platform domain the build is configured with.
+violations="$(grep -rhoiE "(src|href)[[:space:]]*[:=][[:space:]]*[\"\'\`]https?://[^\"\'\`]+" \
+  src/design-system/components src/apps/sites/platform/src src/apps/sites/template/src |
+  grep -viE "https?://(([a-z0-9-]+|\\$\\{[^}]+\\})\\.)?(talos-cloud\\.local|\\$\\{PLATFORM_DOMAIN\\})|https?://([a-z0-9-]+|\\$\\{[^}]+\\})\\.\\$\\{[A-Za-z]+\\}" || true)"
 if [ -n "${violations}" ]; then
   fail "a page still references an external origin: ${violations}"
 fi

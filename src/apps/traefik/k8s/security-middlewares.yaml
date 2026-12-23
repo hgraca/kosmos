@@ -14,7 +14,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-blocklist
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: kube-system
   labels:
     app.kubernetes.io/name: traefik
     app.kubernetes.io/part-of: talos-cloud
@@ -48,7 +48,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-reputation
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: kube-system
   labels:
     app.kubernetes.io/name: traefik
     app.kubernetes.io/part-of: talos-cloud
@@ -80,7 +80,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-crowdsec
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: kube-system
   labels:
     app.kubernetes.io/name: traefik
     app.kubernetes.io/part-of: talos-cloud

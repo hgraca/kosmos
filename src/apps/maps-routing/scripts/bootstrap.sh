@@ -44,4 +44,5 @@ for profile in car bicycle foot; do
         fail "the ${profile} routing engine did not become ready"
 done
 
-echo "Maps routing is ready at https://routing.talos-cloud.local"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+echo "Maps routing is ready at https://routing.${PLATFORM_DOMAIN}"

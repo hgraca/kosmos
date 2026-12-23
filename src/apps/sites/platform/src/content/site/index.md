@@ -206,8 +206,8 @@ faq:
         how the platform works. See the privacy notice at /privacy and the terms at
         /terms; the compliance records are published as drafts pending legal review.
     - question: Can I use my own domain?
-      answer: Not yet. Sites answer at your own talos-cloud.local address today; a domain
-        of your own is planned for after launch.
+      answer: Not yet. Sites answer at your own address on the platform's domain today; a
+        domain of your own is planned for after launch.
     - question: Can I share files with people outside Talos Cloud?
       answer: Sharing is part of the plan — explicit, scoped and revocable, and it
         works for people who do not have an account.

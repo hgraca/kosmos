@@ -6,6 +6,8 @@ import { Button } from '@design-system/components/atoms/Button';
 import { Notice } from '@design-system/components/molecules/Notice';
 import { Link } from '@design-system/components/atoms/Link';
 
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
+
 // The portal queues the request; the seeder creates the account within a minute.
 // This page asks for the outcome until there is one, and shows it — never a
 // substituted address.
@@ -35,11 +37,11 @@ import { Link } from '@design-system/components/atoms/Link';
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your site</dt>
-        <dd><Link variant="inline" data-site href="/">—</Link></dd>
+        <dd><Link variant="inline" data-site data-domain={PLATFORM_DOMAIN} href="/">—</Link></dd>
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your git</dt>
-        <dd><Link variant="inline" href="https://git.talos-cloud.local/">git.talos-cloud.local</Link></dd>
+        <dd><Link variant="inline" href={`https://git.${PLATFORM_DOMAIN}/`}>git.{PLATFORM_DOMAIN}</Link></dd>
       </div>
     </dl>
 
@@ -65,6 +67,7 @@ import { Link } from '@design-system/components/atoms/Link';
     const message = document.querySelector('[data-message]');
     const banner = document.querySelector('[data-error]');
     const site = document.querySelector('[data-site]');
+    const domain = site?.dataset.domain || 'talos-cloud.local';
     const shown = document.querySelector('[data-address]');
     const signin = document.querySelector('[data-signin]');
     const retry = document.querySelector('[data-retry]');
@@ -72,8 +75,8 @@ import { Link } from '@design-system/components/atoms/Link';
 
     if (shown && address) shown.textContent = address;
     if (site && address && isHostname(host)) {
-      site.textContent = `${host}.talos-cloud.local`;
-      site.href = `https://${host}.talos-cloud.local/`;
+      site.textContent = `${host}.${domain}`;
+      site.href = `https://${host}.${domain}/`;
     }
 
     const settle = (state, reason) => {

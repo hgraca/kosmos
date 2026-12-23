@@ -10,7 +10,7 @@ fail() {
 echo "    - validating the nextcloud sign-in wiring"
 
 echo "      - checking the client the drive signs in with exists in the realm"
-if [ "$(jq -r '[.clients[] | select(.clientId == "nextcloud")] | length' src/apps/keycloak/config/talos-cloud-realm.json)" -ne 1 ]; then
+if [ "$(jq -r '[.clients[] | select(.clientId == "nextcloud")] | length' src/apps/keycloak/config/realm.json)" -ne 1 ]; then
   fail "the realm must declare the nextcloud client"
 fi
 

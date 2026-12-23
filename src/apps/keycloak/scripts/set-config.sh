@@ -4,10 +4,12 @@
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm.XXXXXX.json")"
 tokens_css="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-tokens.XXXXXX.css")"
-trap 'rm -f "$rendered" "$tokens_css"' EXIT
+footer_rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-footer.XXXXXX.ftl")"
+trap 'rm -f "$rendered" "$tokens_css" "$footer_rendered"' EXIT
 
 # The secrets and the environment-dependent realm attributes are injected there,
 # not in the committed template.
@@ -43,6 +45,8 @@ if ! command -v node >/dev/null 2>&1; then
     echo "node is required to generate the theme design tokens" >&2
     exit 1
 fi
+sed "s|__DOMAIN__|${PLATFORM_DOMAIN}|g" "$LOGIN_DIR/footer.ftl" > "$footer_rendered"
+
 node src/design-system/build.mjs --out "$tokens_css" >/dev/null || {
     echo "Could not generate the design tokens for the keycloak themes" >&2
     exit 1
@@ -52,7 +56,7 @@ kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap
     --from-file=tokens.css="$tokens_css" \
     --from-file=theme.js="$LOGIN_DIR/resources/js/talos-cloud-theme.js" \
     --from-file=login.properties="$LOGIN_DIR/theme.properties" \
-    --from-file=login-footer.ftl="$LOGIN_DIR/footer.ftl" \
+    --from-file=login-footer.ftl="$footer_rendered" \
     --from-file=login.css="$LOGIN_DIR/resources/css/talos-cloud.css" \
     --from-file=account.properties="$ACCOUNT_DIR/theme.properties" \
     --from-file=account.css="$ACCOUNT_DIR/resources/css/talos-cloud.css" \

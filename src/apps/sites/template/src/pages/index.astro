@@ -10,6 +10,8 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
     Content: mod.Content,
   }))
   .sort((a, b) => a.slug.localeCompare(b.slug));
+
+const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
 ---
 
 <!doctype html>
@@ -72,10 +74,10 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
     </main>
     <footer>
       <a href="/admin/">Edit this site</a>
-      <a href="https://talos-cloud.local/privacy">Privacy</a>
-      <a href="https://talos-cloud.local/terms">Terms</a>
-      <a href="https://talos-cloud.local/cookies">Cookies</a>
-      <a href="https://talos-cloud.local/imprint">Imprint</a>
+      <a href={`https://${PLATFORM_DOMAIN}/privacy`}>Privacy</a>
+      <a href={`https://${PLATFORM_DOMAIN}/terms`}>Terms</a>
+      <a href={`https://${PLATFORM_DOMAIN}/cookies`}>Cookies</a>
+      <a href={`https://${PLATFORM_DOMAIN}/imprint`}>Imprint</a>
     </footer>
   </body>
 </html>

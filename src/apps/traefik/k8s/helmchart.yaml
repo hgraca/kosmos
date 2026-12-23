@@ -41,7 +41,8 @@ spec:
       kubernetesIngress:
         publishedService:
           enabled: true
-      # The security middlewares live in talos-cloud and are referenced from the
+      # The entrypoint middlewares live beside Traefik in kube-system, so the
+      # namespace-prefixed names below do not follow the platform namespace.
       # websecure entrypoint on this controller in kube-system: cross-namespace
       # references are off by default and would reject them.
       kubernetesCRD:
@@ -98,9 +99,9 @@ spec:
       websecure:
         http:
           middlewares:
-            - talos-cloud-security-blocklist@kubernetescrd
-            - talos-cloud-security-reputation@kubernetescrd
-            - talos-cloud-security-crowdsec@kubernetescrd
+            - kube-system-security-blocklist@kubernetescrd
+            - kube-system-security-reputation@kubernetescrd
+            - kube-system-security-crowdsec@kubernetescrd
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which

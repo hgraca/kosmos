@@ -57,7 +57,7 @@ resource "kubernetes_secret" "traefik_hetzner_dns" {
   }
 }
 
-resource "kubernetes_secret" "repo_kosmos" {
+resource "kubernetes_secret" "repo_talos_cloud" {
   metadata {
     name      = "repo-kosmos"
     namespace = local.argocd_namespace
@@ -188,5 +188,5 @@ resource "kubectl_manifest" "root_app" {
     }
   })
 
-  depends_on = [helm_release.argo_cd, kubernetes_secret.repo_kosmos, kubectl_manifest.namespace_policy]
+  depends_on = [helm_release.argo_cd, kubernetes_secret.repo_talos_cloud, kubectl_manifest.namespace_policy]
 }
