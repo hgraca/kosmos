@@ -11,8 +11,8 @@
 # Usage: provision-client.sh <clientId>
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-THEME="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+THEME="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 CLIENT_ID="${1:-}"
 
@@ -24,12 +24,12 @@ fail() {
 [ -n "$CLIENT_ID" ] || fail "a client id is required"
 [[ "$CLIENT_ID" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid client id: ${CLIENT_ID}"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
     fail "keycloak did not become ready"
 
 # The rendered realm is what was imported, so it is what the client is taken
 # from: one description, no second one to drift.
-rendered="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm -o json |
+rendered="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-realm -o json |
     jq -c '.data["realm.json"]' | jq -r '.')" || fail "cannot read the keycloak-realm configmap"
 [ -n "$rendered" ] || fail "the keycloak-realm configmap holds no rendered realm"
 
@@ -38,7 +38,7 @@ client_json="$(jq -c --arg id "$CLIENT_ID" '.clients[] | select(.clientId == $id
 
 # kcadm keeps its session under /tmp, and the credentials come from the bootstrap
 # admin the container already holds.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/keycloak -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/keycloak -- \
     env CLIENT_JSON="$client_json" CLIENT_ID="$CLIENT_ID" REALM="$THEME" bash -c '
         set -euo pipefail
         export HOME=/tmp

@@ -2,14 +2,14 @@
 #
 # The Forgejo backend needs an OAuth2 application registered on the instance:
 #   Forgejo -> Site administration -> Applications -> OAuth2 Applications
-#   redirect URI: https://kosmos.local/admin/
+#   redirect URI: https://talos-cloud.local/admin/
 # Its client id goes into the environment as FORGEJO_WEBSITE_OAUTH_CLIENT_ID;
 # set-config.sh would substitute it here, but the id is not a secret and none is
 # committed, so this file ships with a placeholder and `make apply` rewrites the
 # rendered copy.
 backend:
   name: forgejo
-  repo: kosmos/website
+  repo: talos-cloud/website
   branch: main
   # The CMS talks to the site server, which forwards to the forge with its own
   # token and refuses anything outside this site. The browser never holds a forge

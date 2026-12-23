@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KOSMOS_PROJECT_ROOT is baked into PersistentVolume hostPaths, and a PV's
+# TALOS_CLOUD_PROJECT_ROOT is baked into PersistentVolume hostPaths, and a PV's
 # hostPath is immutable: the main checkout and every linked worktree must
 # resolve it to the same directory, or the second apply dies on the PV the
 # first one already created.
@@ -22,16 +22,16 @@ command -v git >/dev/null 2>&1 || fail "git is required"
 project_root_of() {
   local dir="$1"
   shift
-  env -u KOSMOS_PROJECT_ROOT -u KOSMOS_GIT_COMMON_DIR \
+  env -u TALOS_CLOUD_PROJECT_ROOT -u TALOS_CLOUD_GIT_COMMON_DIR \
     make -s --no-print-directory -C "$dir" -f "$MAKEFILE" "$@" \
-    --eval='print-project-root: ; @printf "%s\n" "$(KOSMOS_PROJECT_ROOT)"' \
+    --eval='print-project-root: ; @printf "%s\n" "$(TALOS_CLOUD_PROJECT_ROOT)"' \
     print-project-root
 }
 
 echo "      - checking the Makefile derives the root through git, not the shell"
 grep -Fq 'git rev-parse --git-common-dir' "$MAKEFILE" ||
-  fail "KOSMOS_PROJECT_ROOT must come from git's common dir"
-grep -Eq '^[[:space:]]*KOSMOS_PROJECT_ROOT[[:space:]]*\?=.*KOSMOS_GIT_COMMON_DIR' "$MAKEFILE" ||
+  fail "TALOS_CLOUD_PROJECT_ROOT must come from git's common dir"
+grep -Eq '^[[:space:]]*TALOS_CLOUD_PROJECT_ROOT[[:space:]]*\?=.*TALOS_CLOUD_GIT_COMMON_DIR' "$MAKEFILE" ||
   fail "the root must fall through the git common dir, not the shell"
 
 echo "      - checking the invoking checkout resolves to the common root"
@@ -66,8 +66,8 @@ fallback="$(project_root_of "$outside")"
   fail "outside git the root must be the working directory, got ${fallback}"
 
 echo "      - checking an explicit root still wins"
-override="$(project_root_of "$worktree" KOSMOS_PROJECT_ROOT=/custom/root)"
+override="$(project_root_of "$worktree" TALOS_CLOUD_PROJECT_ROOT=/custom/root)"
 [ "$override" = "/custom/root" ] ||
-  fail "an explicit KOSMOS_PROJECT_ROOT must win, got ${override}"
+  fail "an explicit TALOS_CLOUD_PROJECT_ROOT must win, got ${override}"
 
 echo "    project root derivation is valid"

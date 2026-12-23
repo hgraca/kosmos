@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 8091);
 const ADMIN_URL = process.env.GARAGE_ADMIN_URL || '';
 const ADMIN_TOKEN = process.env.GARAGE_ADMIN_TOKEN || '';
 const TOKEN = process.env.STORAGE_TOKEN || '';
-const QUOTAS_FILE = process.env.QUOTAS_FILE || '/etc/kosmos/bucket-quotas.json';
+const QUOTAS_FILE = process.env.QUOTAS_FILE || '/etc/talos-cloud/bucket-quotas.json';
 // The S3 data path for the platform's own feedback screenshots. The bucket and
 // its single key are created here through the administration API; the objects
 // travel over this address, signed with that key.
@@ -760,7 +760,7 @@ async function createCredential(res, slug, req) {
       },
     });
     // The short name the member's client uses: Garage resolves a local alias for
-    // the requesting key, so `s3.kosmos.local/photos` reaches their own bucket.
+    // the requesting key, so `s3.talos-cloud.local/photos` reaches their own bucket.
     await admin('AddBucketAlias', {
       method: 'POST',
       body: { bucketId: info.id, localAlias: bucket.label || slug, accessKeyId: created.accessKeyId },

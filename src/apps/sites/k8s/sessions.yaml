@@ -6,7 +6,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: sites-sessions
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:
@@ -51,7 +51,7 @@ spec:
               mountPath: /state
       containers:
         - name: sessions
-          image: kosmos-sites:local
+          image: talos-cloud-sites:local
           imagePullPolicy: Never
           command: ["node", "sessions.js"]
           ports:
@@ -62,7 +62,7 @@ spec:
             - name: PORT
               value: "8090"
             - name: KC_ISSUER
-              value: ${KOSMOS_ISSUER}
+              value: ${TALOS_CLOUD_ISSUER}
             - name: KC_SESSIONS_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -128,7 +128,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: sites-sessions
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:

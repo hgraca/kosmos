@@ -1,4 +1,4 @@
-title = "Kosmos Gitleaks Config"
+title = "Talos Cloud Gitleaks Config"
 
 [allowlist]
 description = "Allow everything, except files with a name matching these patterns"

@@ -28,7 +28,7 @@ bash "$SCRIPT" stage "$repo"
 for path in \
   package.json package-lock.json astro.config.mjs \
   scripts/build-tokens.mjs src/pages/index.astro src/styles/app.css \
-  design-system/tokens/kosmos.tokens.json design-system/css/theme.css \
+  design-system/tokens/talos-cloud.tokens.json design-system/css/theme.css \
   design-system/components/molecules/AppWindow/AppWindow.astro .gitignore; do
   [ -e "$repo/$path" ] || fail "the stage step must produce $path"
 done

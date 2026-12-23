@@ -5,5 +5,5 @@ output "argocd_namespace" {
 
 output "root_application" {
   description = "Name of the app-of-apps root Application."
-  value       = "kosmos-demo-root"
+  value       = "talos-cloud-demo-root"
 }

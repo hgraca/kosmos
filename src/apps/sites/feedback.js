@@ -1,5 +1,5 @@
 // Members' feedback: suggestions and bug reports with their threads, kept in
-// the shared kosmos-core database. The portal serves every route; this module
+// the shared talos-cloud-core database. The portal serves every route; this module
 // decides what a report looks like and how it is read and written.
 const { uuidv7 } = require('./uuidv7');
 

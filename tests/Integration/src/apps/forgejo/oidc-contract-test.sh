@@ -22,8 +22,8 @@ for flag in '--auto-discover-url' '--group-claim-name groups' '--admin-group' '-
     fail "bootstrap.sh must pass $flag"
   fi
 done
-if ! grep -Fq 'KOSMOS_ISSUER' "$bootstrap"; then
-  fail "the discovery URL must come from KOSMOS_ISSUER, not a second literal"
+if ! grep -Fq 'TALOS_CLOUD_ISSUER' "$bootstrap"; then
+  fail "the discovery URL must come from TALOS_CLOUD_ISSUER, not a second literal"
 fi
 if ! grep -Fq '${ISSUER}/.well-known/openid-configuration' "$bootstrap"; then
   fail "the discovery URL must target the realm's public issuer"
@@ -58,7 +58,7 @@ if ! grep -Fq 'OPENID_CONNECT_SCOPES = openid email profile' "$template"; then
 fi
 
 echo "      - checking SSH is served with a stable external port"
-for setting in 'START_SSH_SERVER = true' 'SSH_LISTEN_PORT = 22' 'SSH_PORT = 2222' 'SSH_DOMAIN = git.kosmos.local'; do
+for setting in 'START_SSH_SERVER = true' 'SSH_LISTEN_PORT = 22' 'SSH_PORT = 2222' 'SSH_DOMAIN = git.talos-cloud.local'; do
   if ! grep -Fq "$setting" "$template"; then
     fail "app.ini must set: $setting"
   fi
@@ -108,15 +108,15 @@ echo "    - forgejo OIDC contract is valid"
 # instance flag only while there is one organisation.
 # ============================================================================
 echo "      - checking the provider is named after the organisation"
-if ! grep -Fq 'IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-Kosmos}"' src/apps/forgejo/scripts/register-oidc.sh; then
-  fail "the OIDC source must take its name from the organisation, defaulting to Kosmos"
+if ! grep -Fq 'IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-TalosCloud}"' src/apps/forgejo/scripts/register-oidc.sh; then
+  fail "the OIDC source must take its name from the organisation, defaulting to Talos Cloud"
 fi
 if ! grep -Fq -- '--name "${IDENTITY_NAME}"' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the source must be registered under that name — it is what the sign-in button shows"
 fi
 
 echo "      - checking the group mapping that grants administration"
-if ! grep -Fq 'ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"' src/apps/forgejo/scripts/register-oidc.sh; then
+if ! grep -Fq 'ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-talos-cloud-admins}"' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the members of the platform organisation must reach the instance admin flag"
 fi
 if ! grep -Fq -- '--admin-group "${ADMIN_GROUP}"' src/apps/forgejo/scripts/register-oidc.sh; then
@@ -130,8 +130,8 @@ fi
 if ! grep -Fq -- '"${MAP_ARGS[@]}"' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the map must reach the forgejo admin auth command, not be computed and dropped"
 fi
-if ! grep -Fq 'KOSMOS_ISSUER' src/apps/forgejo/scripts/group-team-map.sh; then
-  fail "the realm must come from KOSMOS_ISSUER, not a second literal"
+if ! grep -Fq 'TALOS_CLOUD_ISSUER' src/apps/forgejo/scripts/group-team-map.sh; then
+  fail "the realm must come from TALOS_CLOUD_ISSUER, not a second literal"
 fi
 if ! grep -Fq '${AUTH_ORIGIN}/admin/realms/${REALM}/groups' src/apps/forgejo/scripts/group-team-map.sh; then
   fail "the admin groups must be read from the issuer's realm, not a list committed here"
@@ -150,10 +150,10 @@ map_filter="src/apps/forgejo/scripts/group-team-map.jq"
 if [ ! -f "$map_filter" ]; then
   fail "the group-to-team filter is missing"
 fi
-map_fixture='[{"name":"kosmos-users"},{"name":"kosmos-admins"},
+map_fixture='[{"name":"talos-cloud-users"},{"name":"talos-cloud-admins"},
               {"name":"acme-users"},{"name":"acme-admins"},
               {"name":"zeta-users"},{"name":"zeta-admins"}]'
-map_expected='{"acme-admins":{"acme":["Owners"]},"kosmos-admins":{"kosmos":["Owners"]},"zeta-admins":{"zeta":["Owners"]}}'
+map_expected='{"acme-admins":{"acme":["Owners"]},"talos-cloud-admins":{"talos-cloud":["Owners"]},"zeta-admins":{"zeta":["Owners"]}}'
 map_actual="$(jq -c -f "$map_filter" <<<"${map_fixture}")"
 if [ "${map_actual}" != "${map_expected}" ]; then
   fail "each declared <org>-admins group must map to its own organisation's Owners team — got ${map_actual}"
@@ -219,8 +219,8 @@ fi
 if ! grep -Fq 'permanent: false' "$redirect_manifest"; then
   fail "the sign-in redirect must not be cached permanently"
 fi
-if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: ${KOSMOS_NAMESPACE}' "$redirect_manifest"; then
-  fail "the middleware must be named forgejo-login-redirect in kosmos — that is the name the ingress references"
+if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' "$redirect_manifest"; then
+  fail "the middleware must be named forgejo-login-redirect in talos-cloud — that is the name the ingress references"
 fi
 if ! grep -Fq 'user/login' "$redirect_manifest" || ! grep -Fq 'user/oauth2/' "$redirect_manifest"; then
   fail "the redirect must send the forge's sign-in route to the OIDC source"
@@ -234,8 +234,8 @@ fi
 if ! grep -Fq 'user/oauth2/${FORGEJO_IDENTITY_NAME}' "$redirect_manifest"; then
   fail "the redirect must target the OIDC source name the registration uses"
 fi
-rendered_redirect="$(FORGEJO_IDENTITY_NAME=Kosmos PLATFORM_DOMAIN=kosmos.local envsubst '$FORGEJO_IDENTITY_NAME $PLATFORM_DOMAIN' < "$redirect_manifest")"
-if ! grep -Fq 'https://git.kosmos.local/user/oauth2/Kosmos' <<<"$rendered_redirect"; then
+rendered_redirect="$(FORGEJO_IDENTITY_NAME=TalosCloud PLATFORM_DOMAIN=talos-cloud.local envsubst '$FORGEJO_IDENTITY_NAME $PLATFORM_DOMAIN' < "$redirect_manifest")"
+if ! grep -Fq 'https://git.talos-cloud.local/user/oauth2/TalosCloud' <<<"$rendered_redirect"; then
   fail "the rendered redirect must carry the identity source name"
 fi
 if grep -Fq 'FORGEJO_IDENTITY_NAME' <<<"$rendered_redirect"; then
@@ -244,50 +244,50 @@ fi
 if ! grep -Fq '$$FORGEJO_IDENTITY_NAME' Makefile || ! grep -Fq 'FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)"' Makefile; then
   fail "the Makefile manifest pipeline must pass FORGEJO_IDENTITY_NAME to envsubst"
 fi
-if ! grep -Fq 'kosmos-forgejo-login-redirect@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
+if ! grep -Fq 'talos-cloud-forgejo-login-redirect@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
   fail "the forge ingress must attach the sign-in redirect middleware"
 fi
-if ! grep -Fq 'kosmos-security-headers@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
+if ! grep -Fq 'talos-cloud-security-headers@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
   fail "the forge ingress must keep the platform security headers"
 fi
 
 echo "      - checking a malformed issuer is refused before the poll"
-if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$bootstrap" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=https://auth.example.com bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse an issuer that names no realm"
 fi
 case "$out" in
   *"must be a realm issuer"*) ;;
   *) fail "the refusal must name the issuer shape, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER=/realms/kosmos bash "$bootstrap" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=/realms/talos-cloud bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse an issuer with no scheme"
 fi
 case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER=/realms/kosmos bash src/apps/forgejo/scripts/group-team-map.sh 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=/realms/talos-cloud bash src/apps/forgejo/scripts/group-team-map.sh 2>&1)"; then
   fail "group-team-map.sh must refuse an issuer with no scheme"
 fi
 case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the map helper must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' bash "$bootstrap" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud?x=1' bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse an issuer carrying a query"
 fi
 case "$out" in
   *"query or fragment"*) ;;
   *) fail "the refusal must name the query rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$bootstrap" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='ftp://auth.talos-cloud.local/realms/talos-cloud' bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse a non-http(s) issuer"
 fi
 case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$bootstrap" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/a/../realms/talos-cloud' bash "$bootstrap" 2>&1)"; then
   fail "register-oidc.sh must refuse dot segments"
 fi
 case "$out" in

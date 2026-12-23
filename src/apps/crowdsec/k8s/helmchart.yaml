@@ -9,7 +9,7 @@ metadata:
 spec:
   chart: https://github.com/crowdsecurity/helm-charts/releases/download/crowdsec-0.24.3/crowdsec-0.24.3.tgz
   version: 0.24.3
-  targetNamespace: kosmos
+  targetNamespace: talos-cloud
   valuesContent: |-
     # k3s nodes run containerd: the agent's log paths follow the runtime.
     container_runtime: containerd

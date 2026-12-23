@@ -1,6 +1,6 @@
 # Garage
 
-S3-compatible object storage backend for the Kosmos platform.
+S3-compatible object storage backend for the Talos Cloud platform.
 
 Image: `dxflrs/garage:v2.5.0` (AGPL-3.0)
 
@@ -8,9 +8,9 @@ Image: `dxflrs/garage:v2.5.0` (AGPL-3.0)
 
 | What                   | Where                                                     |
 | ---------------------- | --------------------------------------------------------- |
-| S3 API (users)         | `https://s3.kosmos.local`, region `garage`, path-style    |
+| S3 API (users)         | `https://s3.talos-cloud.local`, region `garage`, path-style    |
 | Admin API (in-cluster) | `http://garage:3903`                                      |
-| Console                | `https://garage.kosmos.local` (SSO, `kosmos-admins` only) |
+| Console                | `https://garage.talos-cloud.local` (SSO, `talos-cloud-admins` only) |
 
 ## Per-user access
 
@@ -22,7 +22,7 @@ a key whose Secret is gone is replaced on the next seed rather than left broken.
 `make creds` prints each key with its bucket. For example:
 
 ```sh
-aws --endpoint-url https://s3.kosmos.local --region garage s3 ls
+aws --endpoint-url https://s3.talos-cloud.local --region garage s3 ls
 ```
 
 The console keeps using the admin token, so it sees every bucket — it is a
@@ -41,7 +41,7 @@ minted there and never by the portal. Three rules hold that surface together:
 - **Two names.** The global name is `user-<slug>--<label>`, which is what makes
   ownership and uniqueness legible across a single flat namespace; the label is
   also a **local alias** on the credential, so the member's client addresses
-  `s3.kosmos.local/<label>`. Garage resolves a local alias for the requesting key.
+  `s3.talos-cloud.local/<label>`. Garage resolves a local alias for the requesting key.
 - **The separator is the safety, not decoration.** A slug can never contain `--`
   (the seeder collapses every run of separators to one dash) and a label may not,
   so `user-<slug>--<label>` cannot equal any `user-<slug2>`. Without it, `ann`

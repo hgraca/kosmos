@@ -111,12 +111,12 @@ class MailExportTest(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as target:
                 config = [{
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'name': 'Ada',
                     'host': '127.0.0.1',
                     'port': server.server_address[1],
                     'sslMode': 'none',
-                    'user': 'ada@kosmos.local',
+                    'user': 'ada@talos-cloud.local',
                     'password': 'secret',
                 }]
                 result = subprocess.run(
@@ -125,8 +125,8 @@ class MailExportTest(unittest.TestCase):
                     capture_output=True,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr.decode())
-                inbox = os.path.join(target, 'ada@kosmos.local', 'INBOX')
-                sent = os.path.join(target, 'ada@kosmos.local', 'Sent_Items')
+                inbox = os.path.join(target, 'ada@talos-cloud.local', 'INBOX')
+                sent = os.path.join(target, 'ada@talos-cloud.local', 'Sent_Items')
                 self.assertEqual(
                     sorted(os.listdir(inbox)),
                     ['msg-1.eml', 'msg-2.eml'],
@@ -139,7 +139,7 @@ class MailExportTest(unittest.TestCase):
                     self.assertEqual(handle.read(), MESSAGES['1'])
                 with open(os.path.join(target, 'index.json'), encoding='utf-8') as handle:
                     index = json.load(handle)
-                self.assertEqual(index['accounts'][0]['email'], 'ada@kosmos.local')
+                self.assertEqual(index['accounts'][0]['email'], 'ada@talos-cloud.local')
                 self.assertEqual(index['accounts'][0]['folders'][0]['messages'], 2)
         finally:
             server.shutdown()
@@ -154,7 +154,7 @@ class MailExportTest(unittest.TestCase):
             with mock.patch('mail_export.imaplib.IMAP4_SSL') as secure:
                 secure.return_value.login.return_value = ('OK', [b''])
                 mail_export.connect({
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': 'mail.example',
                     'port': 993,
                     'sslMode': 'ssl',
@@ -167,7 +167,7 @@ class MailExportTest(unittest.TestCase):
                 plain.return_value.login.return_value = ('OK', [b''])
                 plain.return_value.starttls.return_value = ('OK', [b''])
                 mail_export.connect({
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': 'mail.example',
                     'port': 143,
                     'sslMode': 'tls',
@@ -179,7 +179,7 @@ class MailExportTest(unittest.TestCase):
                 plain.return_value.starttls.return_value = ('NO', [b'no starttls'])
                 with self.assertRaises(RuntimeError):
                     mail_export.connect({
-                        'email': 'ada@kosmos.local',
+                        'email': 'ada@talos-cloud.local',
                         'host': 'mail.example',
                         'port': 143,
                         'sslMode': 'tls',
@@ -194,7 +194,7 @@ class MailExportTest(unittest.TestCase):
             with mock.patch('mail_export.imaplib.IMAP4_SSL') as secure:
                 secure.return_value.login.return_value = ('OK', [b''])
                 mail_export.connect({
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': 'mail.example',
                     'port': 993,
                     'sslMode': '',
@@ -205,7 +205,7 @@ class MailExportTest(unittest.TestCase):
             with mock.patch('mail_export.imaplib.IMAP4') as plain:
                 plain.return_value.login.return_value = ('OK', [b''])
                 mail_export.connect({
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': 'mail.example',
                     'port': 143,
                     'sslMode': 'none',
@@ -216,15 +216,15 @@ class MailExportTest(unittest.TestCase):
                 plain.return_value.starttls.assert_not_called()
 
     def test_shared_inbox_mail_is_filtered_to_the_member(self):
-        member = {'ada@kosmos.local'}
+        member = {'ada@talos-cloud.local'}
         self.assertTrue(
-            mail_export.belongs_to(b'From: a@x\r\nTo: ada@kosmos.local\r\n\r\nbody', member),
+            mail_export.belongs_to(b'From: a@x\r\nTo: ada@talos-cloud.local\r\n\r\nbody', member),
         )
         self.assertTrue(
-            mail_export.belongs_to(b'From: ada@kosmos.local\r\nTo: bob@x\r\n\r\nbody', member),
+            mail_export.belongs_to(b'From: ada@talos-cloud.local\r\nTo: bob@x\r\n\r\nbody', member),
         )
         self.assertFalse(
-            mail_export.belongs_to(b'From: a@x\r\nTo: bob@kosmos.local\r\n\r\nbody', member),
+            mail_export.belongs_to(b'From: a@x\r\nTo: bob@talos-cloud.local\r\n\r\nbody', member),
         )
 
     def test_xoauth2_accounts_authenticate_with_the_bearer_token(self):
@@ -233,7 +233,7 @@ class MailExportTest(unittest.TestCase):
             with mock.patch('mail_export.imaplib.IMAP4_SSL') as secure:
                 secure.return_value.authenticate.return_value = ('OK', [b''])
                 mail_export.connect({
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': 'mail.example',
                     'port': 993,
                     'sslMode': 'ssl',
@@ -254,11 +254,11 @@ class MailExportTest(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as target:
                 config = [{
-                    'email': 'ada@kosmos.local',
+                    'email': 'ada@talos-cloud.local',
                     'host': '127.0.0.1',
                     'port': server.server_address[1],
                     'sslMode': 'none',
-                    'user': 'ada@kosmos.local',
+                    'user': 'ada@talos-cloud.local',
                     'password': 'wrong',
                 }]
                 result = subprocess.run(

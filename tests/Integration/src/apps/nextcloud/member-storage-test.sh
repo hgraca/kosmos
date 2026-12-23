@@ -43,7 +43,7 @@ fi
 
 echo "      - checking the seeder pre-provisions the account through user_oidc"
 grep -Fq 'user_oidc:providers --output=json' "$SEED" ||
-  fail "the seeder must resolve the kosmos provider's numeric id"
+  fail "the seeder must resolve the talos-cloud provider's numeric id"
 grep -Fq '/ocs/v2.php/apps/user_oidc/api/v1/user' "$SEED" ||
   fail "the seeder must call user_oidc's provisioning API"
 grep -Fq 'OCS-APIRequest: true' "$SEED" ||
@@ -56,7 +56,7 @@ grep -Fq -- '--arg quota "${quota_bytes}"' "$SEED" ||
   fail "provisioning must take the quota value from the policy file"
 grep -Fq 'nextcloud-credentials' "$SEED" ||
   fail "provisioning authenticates as the instance's admin from its Secret"
-if grep -Fq '/tmp/kosmos-ocs-auth' "$SEED"; then
+if grep -Fq '/tmp/talos-cloud-ocs-auth' "$SEED"; then
   fail "the admin password must not be staged in a pod file"
 fi
 grep -Fq 'explode("\n", $raw, 3)' "$SEED" ||
@@ -154,7 +154,7 @@ grep -Fq 'files:scan --path=' "$SEED" ||
   fail "the bucket must be scanned before deciding a skeleton file is missing"
 grep -Fq 'files:put' "$SEED" ||
   fail "a missing skeleton file must be written through Nextcloud's own file API"
-grep -Fq 'kosmos_skeleton_seeded' "$SEED" ||
+grep -Fq 'talos-cloud_skeleton_seeded' "$SEED" ||
   fail "the seeded state must be recorded on the mount so edits are left alone"
 
 echo "    - the drive's Garage backing is valid"

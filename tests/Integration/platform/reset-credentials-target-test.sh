@@ -40,13 +40,13 @@ if ! grep -Eq 'src/scripts/reset-credentials\.sh' <<<"$reset_target_body"; then
 fi
 
 echo "      - checking the target hands the environment to the reset script"
-# The script decides what a credential may be from KOSMOS_ENV; a target that
+# The script decides what a credential may be from TALOS_CLOUD_ENV; a target that
 # leaves it out makes a shared reset read as local.
-if ! grep -Eq 'KOSMOS_ENV="\$\(KOSMOS_ENV\)"' <<<"$reset_target_body"; then
-  fail "Makefile reset-credentials target must pass KOSMOS_ENV to the reset script"
+if ! grep -Eq 'TALOS_CLOUD_ENV="\$\(TALOS_CLOUD_ENV\)"' <<<"$reset_target_body"; then
+  fail "Makefile reset-credentials target must pass TALOS_CLOUD_ENV to the reset script"
 fi
-if ! grep -Fq 'export KOSMOS_ENV' "$RESET_SCRIPT"; then
-  fail "the reset script must export KOSMOS_ENV to the per-app hooks it runs"
+if ! grep -Fq 'export TALOS_CLOUD_ENV' "$RESET_SCRIPT"; then
+  fail "the reset script must export TALOS_CLOUD_ENV to the per-app hooks it runs"
 fi
 
 # ─── Test 2: Script exists and is executable ────────────────────────────────

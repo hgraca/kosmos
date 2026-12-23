@@ -14,7 +14,7 @@
 # first cluster read, so the two never fence each other's work.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -50,7 +50,7 @@ fi
 lease_lock_init
 
 psql_sql() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
         psql -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
 }
 
@@ -59,10 +59,10 @@ psql_sql() {
 # indistinguishable from one that is working.
 stage_file() { # <local-file> <pod-path>
     local src="$1" dst="$2" pod
-    pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+    pod="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
         -l app.kubernetes.io/name=postgresql -o jsonpath='{.items[0].metadata.name}')"
     [ -n "$pod" ] || fail "no postgres pod to copy into"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$src" "${pod}:${dst}" >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" cp "$src" "${pod}:${dst}" >/dev/null ||
         fail "could not copy ${src} into the pod"
 }
 
@@ -70,7 +70,7 @@ stage_dump() {
     # `kubectl cp` takes a pod, not a workload: the StatefulSet's pod is named for
     # its ordinal, which is stable, but it is looked up rather than assumed.
     local pod staged
-    pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+    pod="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
         -l app.kubernetes.io/name=postgresql -o jsonpath='{.items[0].metadata.name}')"
     [ -n "$pod" ] || fail "no postgres pod to copy the dump into"
     # `pg_dumpall --clean` emits `DROP ROLE postgres`, and a session cannot drop
@@ -81,7 +81,7 @@ stage_dump() {
     grep -vE '^(DROP ROLE (IF EXISTS )?postgres;|CREATE ROLE postgres;)' \
         "$SOURCE/postgres.dump" >"$staged" ||
         fail "could not read the dump"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$staged" \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" cp "$staged" \
         "${pod}:/tmp/restore.dump" >/dev/null || fail "could not copy the dump into the pod"
     rm -f "$staged"
 }
@@ -105,7 +105,7 @@ if [ "$MODE" = "--verify" ]; then
     SCRATCH_DIR="$(mktemp -d)"
 
     # pg_dumpall 17 names a database that needs quoting through a conninfo string:
-    # `\connect -reuse-previous=on "dbname='kosmos-core'"`. Only names this platform
+    # `\connect -reuse-previous=on "dbname='talos-cloud-core'"`. Only names this platform
     # creates are parsed: quotes are stripped, not decoded.
     CONNECT_DB_FN='
         function connect_db(line,   rest) {
@@ -143,13 +143,13 @@ if [ "$MODE" = "--verify" ]; then
         psql_sql -c "DROP DATABASE IF EXISTS \"${scratch}\"" >/dev/null
         psql_sql -c "CREATE DATABASE \"${scratch}\"" >/dev/null
         stage_file "$SCRATCH_DIR/${db}.sql" /tmp/restore-section.sql
-        if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
+        if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
             psql -U postgres -d "${scratch}" -v ON_ERROR_STOP=1 -q -f /tmp/restore-section.sql \
             >/dev/null 2>&1; then
             psql_sql -c "DROP DATABASE IF EXISTS \"${scratch}\"" >/dev/null || true
             fail "the ${db} section does not restore into a fresh database"
         fi
-        tables="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
+        tables="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
             psql -U postgres -d "${scratch}" -tAc \
             "select count(*) from information_schema.tables where table_schema = 'public'" |
             tr -d '[:space:]')"
@@ -159,7 +159,7 @@ if [ "$MODE" = "--verify" ]; then
         tables_total=$((tables_total + ${tables:-0}))
     done <<<"$databases"
 
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
         rm -f /tmp/restore-section.sql >/dev/null 2>&1 || true
     [ "$tables_total" -gt 0 ] || fail "the dump restored no tables at all"
     printf 'Verified: %s database(s), %s tables, each into a scratch copy and dropped.\n' \
@@ -177,7 +177,7 @@ lease_lock_acquire ||
 printf '==> Stopping the writers\n'
 wait_drive_pods_ready() { # <why>
     local waited=0
-    until "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready pod \
+    until "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=condition=Ready pod \
         -l app.kubernetes.io/name=nextcloud --timeout=10s >/dev/null 2>&1; do
         [ "${waited}" -lt 300 ] || fail "$1 never became ready"
         sleep 3
@@ -189,28 +189,28 @@ wait_drive_pods_ready() { # <why>
 # and the seeder keeps reconciling the realm into the database every minute.
 suspend_seeder() {
     local err was_suspended
-    if err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get cronjob seeder 2>&1 >/dev/null)"; then
+    if err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get cronjob seeder 2>&1 >/dev/null)"; then
         # What it was before decides what "putting it back" means: a seeder
         # somebody had already suspended stays suspended.
-        was_suspended="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get cronjob seeder \
+        was_suspended="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get cronjob seeder \
             -o jsonpath='{.spec.suspend}' 2>/dev/null)" ||
             fail "could not read the seeder's state; refusing to restore under it"
         SEEDER_SUSPENDED=yes
         if [ "${was_suspended}" = true ]; then SEEDER_WAS_SUSPENDED=yes; fi
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch cronjob/seeder --type merge \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch cronjob/seeder --type merge \
             -p '{"spec":{"suspend":true}}' >/dev/null ||
             fail "could not suspend the seeder; it would keep writing to the database"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod -l app.kubernetes.io/name=seeder \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod -l app.kubernetes.io/name=seeder \
             --ignore-not-found >/dev/null ||
             fail "could not stop the running seeder; it would keep writing to the database"
         # Suspending stops the next run; a pod already running still writes, and
         # its delete is asynchronous.
-        if ! seeder_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+        if ! seeder_pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
             -l app.kubernetes.io/name=seeder -o name 2>/dev/null)"; then
             fail "could not ask whether a seeder is running; refusing to restore under it"
         fi
         if [ -n "${seeder_pods}" ]; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
                 -l app.kubernetes.io/name=seeder --timeout=120s >/dev/null ||
                 fail "the running seeder did not stop; it would keep writing to the database"
         fi
@@ -222,7 +222,7 @@ suspend_seeder() {
     esac
 }
 resume_seeder() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch cronjob/seeder --type merge \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch cronjob/seeder --type merge \
         -p '{"spec":{"suspend":false}}' >/dev/null 2>&1
 }
 
@@ -244,9 +244,9 @@ cleanup_restore_helpers() {
         printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
         held="$(drive_fence_held)"
         for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
-            if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
-                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
+            if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
+                "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete "pod/${helper}" \
                     --timeout=120s >/dev/null 2>&1 || true
             fi
         done
@@ -260,15 +260,15 @@ cleanup_restore_helpers() {
     # The helpers hold ReadWriteOnce claims, and each run owns its own names: they
     # go whether or not this run still holds the lock.
     for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
         helper_pods=""
-        if ! helper_pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
+        if ! helper_pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
             LEASE_HOLD=yes
             HOLD_REASON="${HOLD_REASON:-helper pods}"
             continue
         fi
         if [ -n "${helper_pods}" ]; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${helper}" \
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete "pod/${helper}" \
                 --timeout=120s >/dev/null 2>&1 || {
                 LEASE_HOLD=yes
                 HOLD_REASON="${HOLD_REASON:-helper pods}"
@@ -294,7 +294,7 @@ cleanup_restore_helpers() {
             HOLD_REASON="${reason}"
         elif [ "${WRITERS_STOPPED}" = yes ]; then
             for entry in ${WRITER_REPLICAS}; do
-                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "${entry%%=*}" \
+                "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "${entry%%=*}" \
                     --replicas="${entry##*=}" >/dev/null 2>&1 || true
             done
             # The drive itself is the fence's to start, and the seeder goes back
@@ -331,7 +331,7 @@ cleanup_restore_helpers() {
             if [ "${workload}" = "statefulset/garage" ] && [ "${garage_stop_safe}" = no ]; then
                 continue
             fi
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
         done
         # Scaling is asynchronous: a terminating pod keeps writing until it goes,
         # and the lock must not pass to the next run before then.
@@ -341,7 +341,7 @@ cleanup_restore_helpers() {
                 continue
             fi
             pods=""
-            if ! pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+            if ! pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
                 -l "app.kubernetes.io/name=${writer}" -o name 2>/dev/null)"; then
                 # A failed read is not "no pod": the lock is left to expire rather
                 # than pass to a run while a writer may still be running.
@@ -351,7 +351,7 @@ cleanup_restore_helpers() {
                 continue
             fi
             if [ -n "${pods}" ]; then
-                "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+                "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
                     -l "app.kubernetes.io/name=${writer}" --timeout=180s >/dev/null 2>&1 || {
                     LEASE_HOLD=yes
                     HOLD_REASON="${HOLD_REASON:-writers may still be running}"
@@ -391,13 +391,13 @@ SEEDER_WAS_SUSPENDED=no
 HELPER_SUFFIX="$(date +%s)-$$"
 trap cleanup_restore_helpers EXIT
 
-ready_replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud \
+ready_replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
     --ignore-not-found -o jsonpath='{.status.readyReplicas}')" ||
     fail "could not read the drive's state; refusing to restore blind"
 # Before anything is stopped: a backup this platform cannot take, or a database
 # somebody else closed, refuses the run — and a refusal must change nothing.
 drive_deployed=0
-if ! drive_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud 2>&1 >/dev/null)"; then
+if ! drive_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud 2>&1 >/dev/null)"; then
     case "$drive_err" in
         *"not found"* | *NotFound*) ;; # a backup that predates the drive
         *) fail "could not ask whether the drive is deployed: ${drive_err}" ;;
@@ -422,7 +422,7 @@ elif [ -e "$SOURCE/sites-audit.tar" ] && [ ! -s "$SOURCE/sites-audit.tar" ]; the
     fail "sites-audit.tar is empty: the backup is damaged, not old"
 fi
 garage_deployed=0
-if ! garage_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get statefulset/garage 2>&1 >/dev/null)"; then
+if ! garage_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get statefulset/garage 2>&1 >/dev/null)"; then
     case "$garage_err" in
         *"not found"* | *NotFound*) ;;
         *) fail "could not ask whether Garage is deployed: ${garage_err}" ;;
@@ -445,7 +445,7 @@ if [ -e "$SOURCE/garage-secrets.json" ]; then
     fi
     # Every item must be a Garage-owned Secret in this namespace: the file is
     # applied with the operator's credentials, so nothing else may ride along.
-    jq -e --arg ns "$KOSMOS_NAMESPACE" '
+    jq -e --arg ns "$TALOS_CLOUD_NAMESPACE" '
         .kind == "List" and (.items | type == "array") and (.items | length > 0)
         and ([ .items[]
             | select(
@@ -456,7 +456,7 @@ if [ -e "$SOURCE/garage-secrets.json" ]; then
               ) ] | length) == (.items | length)
         and ([ .items[].metadata.name ] | unique | length) == (.items | length)
     ' "$SOURCE/garage-secrets.json" >/dev/null 2>&1 ||
-        fail "garage-secrets.json is not a valid list of Garage Secrets for ${KOSMOS_NAMESPACE}"
+        fail "garage-secrets.json is not a valid list of Garage Secrets for ${TALOS_CLOUD_NAMESPACE}"
 fi
 drive_fence_check_database
 suspend_seeder
@@ -467,7 +467,7 @@ if [ "$garage_deployed" -eq 1 ]; then
     # Garage's clients stop before it and come back after it, so nothing talks
     # to a store whose metadata and credentials are being replaced.
     for workload in deployment/sites-storage deployment/garage-webui; do
-        if ! garage_client_err="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$workload" 2>&1 >/dev/null)"; then
+        if ! garage_client_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "$workload" 2>&1 >/dev/null)"; then
             case "${garage_client_err}" in
             *"not found"* | *NotFound*) ;;
             *) fail "could not ask whether ${workload} is deployed: ${garage_client_err}" ;;
@@ -481,7 +481,7 @@ fi
 for workload in "${stopped_workloads[@]}"; do
     # Its own scale is recorded first: a workload somebody had scaled down is put
     # back down, not started by this run's cleanup.
-    if ! replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$workload" \
+    if ! replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "$workload" \
         -o jsonpath='{.spec.replicas}' 2>/dev/null)"; then
         fail "could not read ${workload}'s scale; refusing to stop it blind"
     fi
@@ -505,7 +505,7 @@ for workload in "${stopped_workloads[@]}"; do
                 fail "could not record the Garage stop on its StatefulSet"
         fi
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
 done
 # The drive is the one writer that stays up: the fence is the whole of its
 # safety — maintenance mode for the web side, the crontab for its worker, and a
@@ -517,7 +517,7 @@ drive_fence_up --database --allow-stop
 # committing while the dump is applied puts its rows back afterwards.
 for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage garage-webui garage; do
     if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
         -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
         fail "${writer} did not stop; refusing to restore under a writer"
 done
@@ -529,34 +529,34 @@ printf '==> Forgejo data\n'
 # reference: an override that names `busybox` undoes the digest above.
 forgejo_busybox="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/forgejo/k8s/forgejo.yaml | head -1)"
 [ -n "$forgejo_busybox" ] || fail "the forgejo manifests name no pinned busybox to run the restore with"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "forgejo-restore-${HELPER_SUFFIX}" --restart=Never \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" run "forgejo-restore-${HELPER_SUFFIX}" --restart=Never \
     --image="$forgejo_busybox" \
     --overrides="{\"spec\":{\"containers\":[{\"name\":\"forgejo-restore\",\"image\":\"$forgejo_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"forgejo-data-pvc\"}}]}}" \
     >/dev/null || fail "could not start the restore pod"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/forgejo-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=condition=Ready "pod/forgejo-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
     fail "the restore pod never became ready"
 restore_written=1
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "forgejo-restore-${HELPER_SUFFIX}" -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "forgejo-restore-${HELPER_SUFFIX}" -- \
     sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; tar xzf - -C /data' <"$SOURCE/forgejo-data.tar" ||
     fail "extracting the forge data failed"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "forgejo-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "forgejo-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
 
 # Only when the backup carries it: one taken before the audit trail existed has
 # no archive. The rest of the sites volume is rebuilt, so only the audit trail
 # is restored, through a helper mounting the same claim.
 if [ -s "$SOURCE/sites-audit.tar" ]; then
     printf '==> Portal audit trail\n'
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "sites-audit-restore-${HELPER_SUFFIX}" --restart=Never \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" run "sites-audit-restore-${HELPER_SUFFIX}" --restart=Never \
         --image="$forgejo_busybox" \
         --overrides="{\"spec\":{\"containers\":[{\"name\":\"sites-audit-restore\",\"image\":\"$forgejo_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"sites-data-pvc\"}}]}}" \
         >/dev/null || fail "could not start the audit restore pod"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/sites-audit-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=condition=Ready "pod/sites-audit-restore-${HELPER_SUFFIX}" --timeout=120s >/dev/null ||
         fail "the audit restore pod never became ready"
     restore_written=1
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$SOURCE/sites-audit.tar" \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" cp "$SOURCE/sites-audit.tar" \
         "sites-audit-restore-${HELPER_SUFFIX}:/tmp/sites-audit.tar" >/dev/null ||
         fail "could not copy the audit archive into the pod"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "sites-audit-restore-${HELPER_SUFFIX}" -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "sites-audit-restore-${HELPER_SUFFIX}" -- \
         sh -ec 'umask 077
             tar tzf /tmp/sites-audit.tar > /tmp/sites-audit.list || exit 1
             if grep -Ev "^audit(/|$)" /tmp/sites-audit.list | grep -q .; then echo "the audit archive has an entry outside audit/" >&2; exit 1; fi
@@ -574,7 +574,7 @@ if [ -s "$SOURCE/sites-audit.tar" ]; then
             rm -rf "$work"; rm -f /tmp/sites-audit.tar /tmp/sites-audit.list
             if [ -d /data/audit ]; then chmod 700 /data/audit; find /data/audit -type f -exec chmod 600 {} +; fi' ||
         fail "extracting the audit trail failed"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "sites-audit-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "sites-audit-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
 fi
 
 # Only when the backup carries it: one taken before the drive existed has no
@@ -593,46 +593,46 @@ if [ -s "$SOURCE/nextcloud-data.tar" ]; then
         printf '    the drive does not run: extracting through the volume\n'
         nextcloud_busybox="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/nextcloud/k8s/helmchart.yaml | head -1)"
         [ -n "$nextcloud_busybox" ] || fail "the nextcloud manifests name no pinned busybox"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=0 >/dev/null ||
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/nextcloud --replicas=0 >/dev/null ||
             fail "could not stop the drive for the extraction"
         # ReadWriteOnce: the claim is not free until the old pod has let go, and a
         # helper that asks too early never becomes ready.
-        if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+        if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
             -l app.kubernetes.io/name=nextcloud -o name 2>/dev/null)" ]; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
                 -l app.kubernetes.io/name=nextcloud --timeout=180s >/dev/null ||
                 fail "the drive's pod did not stop before the extraction"
         fi
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" run "nextcloud-restore-${HELPER_SUFFIX}" --restart=Never \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" run "nextcloud-restore-${HELPER_SUFFIX}" --restart=Never \
             --image="$nextcloud_busybox" \
             --overrides="{\"spec\":{\"containers\":[{\"name\":\"nextcloud-restore\",\"image\":\"$nextcloud_busybox\",\"command\":[\"sh\",\"-c\",\"sleep 1800\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/www\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"nextcloud-data-pvc\"}}]}}" \
             >/dev/null || fail "could not start the extraction pod"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=condition=Ready "pod/nextcloud-restore-${HELPER_SUFFIX}" --timeout=180s >/dev/null ||
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=condition=Ready "pod/nextcloud-restore-${HELPER_SUFFIX}" --timeout=180s >/dev/null ||
             fail "the extraction pod never became ready"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$SOURCE/nextcloud-data.tar" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" cp "$SOURCE/nextcloud-data.tar" \
             "nextcloud-restore-${HELPER_SUFFIX}:/tmp/nextcloud-data.tar" >/dev/null ||
             fail "could not copy the archive into the extraction pod"
         restore_written=1
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "nextcloud-restore-${HELPER_SUFFIX}" -- \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "nextcloud-restore-${HELPER_SUFFIX}" -- \
             sh -ec 'cd /www && find data custom_apps themes -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar xzf /tmp/nextcloud-data.tar -C /www --exclude="config/*" && tar xzf /tmp/nextcloud-data.tar -C /www config/config.php && chown -R 33:33 /www && rm -f /tmp/nextcloud-data.tar' ||
             fail "extracting the drive failed"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod "nextcloud-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "nextcloud-restore-${HELPER_SUFFIX}" --ignore-not-found >/dev/null
     else
-        drive_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+        drive_pod="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
             -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].metadata.name}')"
         [ -n "$drive_pod" ] || fail "the drive reports a ready replica but has no pod"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" cp "$SOURCE/nextcloud-data.tar" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" cp "$SOURCE/nextcloud-data.tar" \
             "${drive_pod}:/tmp/nextcloud-data.tar" -c nextcloud >/dev/null ||
             fail "could not copy the archive into the drive's pod"
         # `kubectl cp` keeps the source mode, and a 0600 archive is unreadable to
         # the user that extracts it.
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
             chmod 644 /tmp/nextcloud-data.tar >/dev/null 2>&1 || true
         restore_written=1
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
             runuser -u www-data -- sh -ec 'cd /var/www/html && find data custom_apps themes -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar xzf /tmp/nextcloud-data.tar -C /var/www/html --exclude="config/*" && tar xzf /tmp/nextcloud-data.tar -C /var/www/html config/config.php' ||
             fail "extracting the drive failed"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "$drive_pod" -c nextcloud -- \
             rm -f /tmp/nextcloud-data.tar >/dev/null 2>&1 || true
     fi
 fi
@@ -645,13 +645,13 @@ if [ "$garage_deployed" -eq 1 ] && [ -s "$SOURCE/garage-data.tar" ]; then
     garage_restore_helper="garage-restore-${HELPER_SUFFIX}"
     garage_volume_pod_start "${garage_restore_helper}"
     restore_written=1
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "${garage_restore_helper}" -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "${garage_restore_helper}" -- \
         sh -ec 'find /var/lib/garage/meta /var/lib/garage/data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + && tar xzf - -C /var/lib/garage && chown -R 1000:1000 /var/lib/garage' \
         <"$SOURCE/garage-data.tar" ||
         fail "extracting Garage's volumes failed"
     garage_volume_pod_delete "${garage_restore_helper}" ||
         fail "the Garage restore helper pod did not go"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" apply -f "$SOURCE/garage-secrets.json" >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" apply -f "$SOURCE/garage-secrets.json" >/dev/null ||
         fail "restoring Garage's secrets failed"
 fi
 
@@ -662,7 +662,7 @@ fi
 # can use, and one that went away must not be copied through.
 if [ "${drive_deployed:-0}" -eq 1 ]; then
     drive_fence_reapply_web
-    ready_replicas="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud \
+    ready_replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
         --ignore-not-found -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" ||
         fail "could not read the drive's state before its extraction"
 fi
@@ -672,10 +672,10 @@ printf '==> Postgres\n'
 # it drops and recreates every database, and a surviving connection blocks the
 # drop.
 stage_dump
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
     psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.dump ||
     fail "restoring the dump failed"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/postgresql -- rm -f /tmp/restore.dump >/dev/null 2>&1 || true
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- rm -f /tmp/restore.dump >/dev/null 2>&1 || true
 # The dump drops and recreates the database, which comes back open; this is for
 # the path where it did not need recreating. The drive must not restart on a
 # database that refuses connections, so the fence goes back before it does.
@@ -696,18 +696,18 @@ if [ "$garage_deployed" -eq 1 ]; then
         done
         [ -n "${saved}" ] || continue
         [ "${saved}" != 0 ] || continue
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas="${saved}" >/dev/null ||
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas="${saved}" >/dev/null ||
             fail "could not restart ${workload} on the restored Garage credentials"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
             fail "${workload} did not come back on the restored Garage credentials"
     done
 fi
 for workload in deployment/sites-sync deployment/sites-sessions \
     deployment/sites deployment/forgejo deployment/keycloak; do
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true
 done
 for workload in statefulset/postgresql deployment/forgejo deployment/keycloak; do
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
         fail "$workload did not come back"
 done
 # The drive always comes back through a fresh pod: its directories were replaced
@@ -716,24 +716,24 @@ done
 if [ "${drive_deployed:-0}" -eq 1 ]; then
     # The lost-cluster path stops the drive for its extraction, so it is scaled
     # back here — before the wait, or the wait has nothing to wait for.
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" scale deployment/nextcloud --replicas=1 >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/nextcloud --replicas=1 >/dev/null ||
         fail "could not start the drive on the restored files"
     # The first pod exists only to be replaced, and the database is already open:
     # its worker is fenced before its schedule can fire, not after it is deleted.
     wait_drive_pods_ready "the drive on the restored files"
     drive_fence_forget_worker
     drive_fence_up worker
-    old_drive_pod="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+    old_drive_pod="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
         -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)" ||
         fail "could not read the drive's pod before restarting it"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pod -l app.kubernetes.io/name=nextcloud \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod -l app.kubernetes.io/name=nextcloud \
         --ignore-not-found >/dev/null ||
         fail "could not restart the drive on the restored files"
     # The replacement writes its crontab from the image as it starts, and the
     # database fence is already released: its worker is fenced as soon as that
     # pod answers, not after a rollout that can take minutes.
     if [ -n "${old_drive_pod}" ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete "pod/${old_drive_pod}" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete "pod/${old_drive_pod}" \
             --timeout=180s >/dev/null ||
             fail "the drive's old pod did not go"
     fi
@@ -743,7 +743,7 @@ if [ "${drive_deployed:-0}" -eq 1 ]; then
     drive_fence_forget_worker
     drive_fence_up worker
     drive_fence_reconcile_web
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
         fail "the drive did not come back on the restored files"
 fi
 

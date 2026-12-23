@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The feedback board: suggestions and bug reports in kosmos-core, screenshots in
+# The feedback board: suggestions and bug reports in talos-cloud-core, screenshots in
 # Garage through the storage service, and the mails that tell each side.
 
 set -euo pipefail
@@ -192,7 +192,7 @@ grep -Fq 'sendFeedbackAuthorMail' <<<"$comments_block" ||
 grep -Fq 'sendFeedbackAdminMail' <<<"$comments_block" ||
   fail "an author comment must mail the admin"
 
-echo "      - checking only kosmos-admins set a status"
+echo "      - checking only talos-cloud-admins set a status"
 status_block="$(awk '/const feedbackStatus =/{flag=1} flag{print} flag && /^  }$/{exit}' "$SERVER")"
 [ -n "$status_block" ] || fail "could not extract the feedback status block"
 [ "$(grep -cF 'if (!isAdmin(session))' <<<"$status_block" || true)" -ge 1 ] ||
@@ -236,9 +236,9 @@ grep -Fq '`${typePrefix(feedback.type)} New report: ${feedback.title}`' "$MAIL" 
   fail "the admin report subject must carry the type prefix"
 grep -Fq '`${typePrefix(feedback.type)} New comment: ${feedback.title}`' "$MAIL" ||
   fail "the admin comment subject must carry the type prefix"
-grep -Fq '`Your ${noun} has a new reply - Kosmos`' "$MAIL" ||
+grep -Fq '`Your ${noun} has a new reply - Talos Cloud`' "$MAIL" ||
   fail "the author reply subject must carry no admin prefix"
-grep -Fq '`Your ${noun} is now ${feedback.status} - Kosmos`' "$MAIL" ||
+grep -Fq '`Your ${noun} is now ${feedback.status} - Talos Cloud`' "$MAIL" ||
   fail "the author status subject must carry no admin prefix"
 grep -Fq 'function escapeHtml' "$MAIL" || fail "the mail must escape member text"
 grep -Fq 'function headerValue' src/apps/sites/mail.js ||

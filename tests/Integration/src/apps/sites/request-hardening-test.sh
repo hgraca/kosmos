@@ -18,8 +18,8 @@ fail() {
 
 echo "    - validating the request-hardening contract"
 
-SITE="https://kosmos.local"
-TENANT="https://user1.kosmos.local"
+SITE="https://talos-cloud.local"
+TENANT="https://user1.talos-cloud.local"
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
 
@@ -56,7 +56,7 @@ location="$(curl -sS -D - -o /dev/null --max-time 10 \
     -H 'Sec-Fetch-Dest: document' -H 'Sec-Fetch-Site: same-origin' \
     "$SITE/admin/auth/logout" 2>/dev/null | grep -i '^location:' | tr -d '\r' || true)"
 case "$location" in
-    *"auth.kosmos.local/realms/kosmos/protocol/openid-connect/logout"*) : ;;
+    *"auth.talos-cloud.local/realms/talos-cloud/protocol/openid-connect/logout"*) : ;;
     *) fail "a document navigation of the CMS logout must reach the issuer, observed: ${location:-none}" ;;
 esac
 
@@ -117,17 +117,17 @@ code="$(status_of -X POST -H "Origin: $TENANT" -d 'current=x&password=aaaaaaaaaa
 [ "$code" = "403" ] || fail "a password change from a tenant origin: expected 403, observed $code"
 
 echo "      - the CMS proxy refuses what the CMS does not call"
-code="$(status_of "$SITE/admin/api/repos/kosmos/website/hooks")"
+code="$(status_of "$SITE/admin/api/repos/talos-cloud/website/hooks")"
 [ "$code" = "401" ] || fail "an anonymous hooks call: expected 401, observed $code"
 
 echo "      - the anonymous entry points are throttled"
-before="$(kubectl --kubeconfig ".kube/config" -n kosmos exec deploy/sites -- \
+before="$(kubectl --kubeconfig ".kube/config" -n talos-cloud exec deploy/sites -- \
     ls -1 /data/signup/requests 2>/dev/null | wc -l | tr -d ' ' || true)"
 for _ in $(seq 1 6); do
     code="$(status_of -X POST -d 'name=&local=&password=' "$SITE/signup")"
 done
 [ "$code" = "429" ] || fail "the sixth sign-up from one client: expected 429, observed $code"
-after="$(kubectl --kubeconfig ".kube/config" -n kosmos exec deploy/sites -- \
+after="$(kubectl --kubeconfig ".kube/config" -n talos-cloud exec deploy/sites -- \
     ls -1 /data/signup/requests 2>/dev/null | wc -l | tr -d ' ' || true)"
 # The seeder CronJob settles and removes requests throughout the minute, so the
 # count can shrink on its own. A refusal must never make it grow.

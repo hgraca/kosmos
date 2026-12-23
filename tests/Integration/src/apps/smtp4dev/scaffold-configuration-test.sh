@@ -16,8 +16,8 @@ for path in \
   "$ROOT/ENVIRONMENTS" \
   "$ROOT/Dockerfile" \
   "$ROOT/scripts/build-image.sh" \
-  "$ROOT/app/kosmos-theme.css" \
-  "src/design-system/js/kosmos-theme-cookie.js" \
+  "$ROOT/app/talos-cloud-theme.css" \
+  "src/design-system/js/talos-cloud-theme-cookie.js" \
   "$ROOT/k8s/smtp4dev.yaml" \
   "$ROOT/k8s/ingress.yaml" \
   "$ROOT/k8s/network-policy.yaml"; do
@@ -47,26 +47,26 @@ fi
 if [ ! -f "src/scripts/app-applies.sh" ]; then
   fail "the shared rule lives in src/scripts/app-applies.sh"
 fi
-if ! grep -Fq 'KOSMOS_ENV' Makefile; then
-  fail "the Makefile must define KOSMOS_ENV"
+if ! grep -Fq 'TALOS_CLOUD_ENV' Makefile; then
+  fail "the Makefile must define TALOS_CLOUD_ENV"
 fi
 grep -Fq 'smtp4dev_available()' src/scripts/app-applies.sh ||
   fail "the shared rule must name smtp4dev_available"
 
 echo "      - checking the image is pinned and built from a pinned upstream"
-grep -Fq 'image: docker.io/library/kosmos-smtp4dev:' "$ROOT/k8s/smtp4dev.yaml" ||
+grep -Fq 'image: docker.io/library/talos-cloud-smtp4dev:' "$ROOT/k8s/smtp4dev.yaml" ||
   fail "smtp4dev must run the module's derived image"
 grep -Eq '^FROM rnwood/smtp4dev:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' "$ROOT/Dockerfile" ||
   fail "the Dockerfile must pin the upstream image tag and digest"
-grep -Fq 'docker.io/library/kosmos-smtp4dev:3.16.1' "$ROOT/scripts/build-image.sh" ||
+grep -Fq 'docker.io/library/talos-cloud-smtp4dev:3.16.1' "$ROOT/scripts/build-image.sh" ||
   fail "the build must tag the reference the Deployment renders"
 grep -Fq 'src/design-system/build.mjs' "$ROOT/scripts/build-image.sh" ||
   fail "the theme's token sheet must be generated from the design system"
-grep -Fq 'src/design-system/js/kosmos-theme-cookie.js' "$ROOT/scripts/build-image.sh" ||
+grep -Fq 'src/design-system/js/talos-cloud-theme-cookie.js' "$ROOT/scripts/build-image.sh" ||
   fail "the shared cookie reader must be copied into the build by build-image.sh"
 
 echo "      - checking the generated assets are not committed"
-for generated in "$ROOT/build/kosmos-tokens.css" "$ROOT/build/kosmos-theme.js"; do
+for generated in "$ROOT/build/talos-cloud-tokens.css" "$ROOT/build/talos-cloud-theme.js"; do
   git check-ignore -q "$generated" || fail "$generated is generated and must be ignored"
 done
 

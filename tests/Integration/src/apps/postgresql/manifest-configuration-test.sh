@@ -61,8 +61,8 @@ echo "      - checking persistence is a manual-class hostPath volume"
 if ! grep -Fq 'storageClassName: manual' "$STORAGE"; then
   fail "postgresql storage must use the manual storage class"
 fi
-if ! grep -Fq '${KOSMOS_PROJECT_ROOT}/storage/databases/postgresql' "$STORAGE"; then
-  fail "postgresql must persist under \${KOSMOS_PROJECT_ROOT}/storage/databases/postgresql"
+if ! grep -Fq '${TALOS_CLOUD_PROJECT_ROOT}/storage/databases/postgresql' "$STORAGE"; then
+  fail "postgresql must persist under \${TALOS_CLOUD_PROJECT_ROOT}/storage/databases/postgresql"
 fi
 if ! grep -Fq 'storage: 10Gi' "$STORAGE"; then
   fail "postgresql volume must be sized 10Gi"

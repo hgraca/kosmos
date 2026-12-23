@@ -24,7 +24,7 @@ fi
 
 echo "      - checking the instance is given the connector it carries"
 HOOK="src/apps/nextcloud/k8s/helmchart.yaml"
-grep -Fq 'custom_apps/kosmos_theme' "$HOOK" || fail "the theme app is copied the same way"
+grep -Fq 'custom_apps/talos_cloud_theme' "$HOOK" || fail "the theme app is copied the same way"
 awk '/before-starting:/,/extraEnv:/' "$HOOK" | grep -Fq 'eurooffice' ||
   fail "the entrypoint syncs apps on install only, so a later one never arrives without the hook"
 
@@ -32,7 +32,7 @@ echo "      - checking the drive trusts the name the server calls it by"
 # The document server fetches documents from the Service, so its Host header is
 # `nextcloud`. An untrusted host is a 400, which surfaces in the editor as a
 # failed download rather than as a domain problem.
-grep -Fq "trusted_domains' => array (0 => 'cloud.kosmos.local', 1 => 'nextcloud')" "$HOOK" ||
+grep -Fq "trusted_domains' => array (0 => 'cloud.talos-cloud.local', 1 => 'nextcloud')" "$HOOK" ||
   fail "the Service name must be trusted, or the office cannot fetch a document"
 
 echo "      - checking the seed enables the connector and points it at the server"

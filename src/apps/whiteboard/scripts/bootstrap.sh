@@ -2,7 +2,7 @@
 # Waits for the Whiteboard collaboration server to answer.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -12,9 +12,9 @@ fail() {
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$KOSMOS_NAMESPACE" deployment whiteboard || fail "whiteboard deployment did not appear"
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment whiteboard || fail "whiteboard deployment did not appear"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/whiteboard --timeout=300s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/whiteboard --timeout=300s >/dev/null ||
     fail "the whiteboard collaboration server did not become ready"
 
-echo "Whiteboard is ready at https://whiteboard.kosmos.local"
+echo "Whiteboard is ready at https://whiteboard.talos-cloud.local"

@@ -1,12 +1,12 @@
 ---
-// The document a Kosmos site serves at /admin/: the session shim that signs the
+// The document a Talos Cloud site serves at /admin/: the session shim that signs the
 // editor in before Decap starts, and the pinned bundle. A site supplies its own
 // preview below — the stylesheet and the template are per-site.
 interface Props {
   title?: string;
 }
 
-const { title = 'Content — Kosmos' } = Astro.props;
+const { title = 'Content — Talos Cloud' } = Astro.props;
 ---
 
 <!doctype html>
@@ -27,14 +27,14 @@ const { title = 'Content — Kosmos' } = Astro.props;
       browser never holds the client secret.
 
       The fetch cannot finish before the bundle parses, so Decap's own init is
-      held off (CMS_MANUAL_INIT) until `kosmosSession` settles; the script below
+      held off (CMS_MANUAL_INIT) until `talos-cloudSession` settles; the script below
       the slot calls init.
     -->
     <script is:inline>
       window.CMS_MANUAL_INIT = true;
       // Resolves false when the shim has started a navigation: init would only
       // race the redirect with requests the session no longer covers.
-      window.kosmosSession = (async () => {
+      window.talos-cloudSession = (async () => {
         const leave = (path) => {
           window.location.replace(path);
           return false;
@@ -46,9 +46,9 @@ const { title = 'Content — Kosmos' } = Astro.props;
           // session behind — the next load would sign the same person straight
           // back in. The marker says a session was seeded here before, which is
           // what tells "signed out" apart from "just signed in".
-          const seeded = localStorage.getItem('kosmos-cms-session') === '1';
+          const seeded = localStorage.getItem('talos-cloud-cms-session') === '1';
           if (seeded && !localStorage.getItem('decap-cms-user') && response.ok) {
-            localStorage.removeItem('kosmos-cms-session');
+            localStorage.removeItem('talos-cloud-cms-session');
             // A navigation, not a fetch: the server answers with a redirect to
             // the provider's logout and back here, and the browser has to follow
             // it rather than swallow it.
@@ -66,7 +66,7 @@ const { title = 'Content — Kosmos' } = Astro.props;
               'decap-cms-user',
               JSON.stringify({ token, backendName: 'forgejo' }),
             );
-            localStorage.setItem('kosmos-cms-session', '1');
+            localStorage.setItem('talos-cloud-cms-session', '1');
           }
           return true;
         } catch (error) {
@@ -81,7 +81,7 @@ const { title = 'Content — Kosmos' } = Astro.props;
       // A site registers its preview in the slot above, so it lands before this:
       // CMS_MANUAL_INIT holds Decap off until the session is seeded, and a shim
       // that started a redirect starts nothing at all.
-      Promise.resolve(window.kosmosSession).then((ready) => ready !== false && CMS.init());
+      Promise.resolve(window.talos-cloudSession).then((ready) => ready !== false && CMS.init());
     </script>
   </body>
 </html>

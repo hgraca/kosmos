@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: garage
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: garage
 spec:
@@ -23,7 +23,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: garage-config
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: garage
 data:
@@ -53,7 +53,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: garage
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: garage
 spec:

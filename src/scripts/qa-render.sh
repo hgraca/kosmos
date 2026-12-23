@@ -22,13 +22,13 @@ case "$SLUG" in
 esac
 
 NAMESPACE="qa-${SLUG}"
-IMAGE="kosmos-sites:${NAMESPACE}"
-PLATFORM_NS="${KOSMOS_NAMESPACE:-kosmos}"
-DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+IMAGE="talos-cloud-sites:${NAMESPACE}"
+PLATFORM_NS="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 DOMAIN_RE="$(printf '%s' "$DOMAIN" | sed 's/\./\\./g')"
 
 sed -E \
-  -e "s/\\\$\\{KOSMOS_NAMESPACE\\}/${NAMESPACE}/g" \
+  -e "s/\\\$\\{TALOS_CLOUD_NAMESPACE\\}/${NAMESPACE}/g" \
   -e "s/(^|[^.A-Za-z0-9_-])www\.\\\$\\{PLATFORM_DOMAIN\\}/\1www.${SLUG}.${DOMAIN}/g" \
   -e "s/(^|[^.A-Za-z0-9_-])\\\$\\{PLATFORM_DOMAIN\\}/\1${SLUG}.${DOMAIN}/g" \
   -e "s/(^|[^.A-Za-z0-9_-])www\.${DOMAIN_RE}/\1www.${SLUG}.${DOMAIN}/g" \
@@ -54,7 +54,7 @@ awk -v ns="$NAMESPACE" -v pns="$PLATFORM_NS" -v slug="$SLUG" -v image="$IMAGE" '
   }
 
   # A rebuilt image is a new tag, and a new tag is what restarts a pod.
-  $0 ~ /(image|value): kosmos-sites:local$/ { sub(/kosmos-sites:local$/, image) }
+  $0 ~ /(image|value): talos-cloud-sites:local$/ { sub(/talos-cloud-sites:local$/, image) }
 
   name == "NAMESPACE" && $0 ~ ("^[ \t]*value: " pns "[ \t]*$") { sub(/value: .*/, "value: " ns) }
   # The ref the publish writes for this instance, which is its namespace.

@@ -1,11 +1,11 @@
-# The dashboard host goes through the proxy, so a signed-in kosmos-admin lands on
+# The dashboard host goes through the proxy, so a signed-in talos-cloud-admin lands on
 # the dashboard with no prompt. The route lives in this namespace to reference its
 # own Service; TLS comes from the cluster-wide tlsStore default certificate.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: traefik-dashboard-sso
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: oauth2-proxy
 spec:

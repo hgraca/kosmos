@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+    <id>talos_cloud_theme</id>
+    <name>Talos Cloud theme</name>
+    <summary>Draws Nextcloud from the Talos Cloud design tokens</summary>
+    <description>Loads the platform's generated token sheet, the channel triplets Nextcloud's overlays are built from, and the shared theme cookie, so the drive is the same product as every other Talos Cloud surface.</description>
+    <version>1.0.0</version>
+    <licence>agpl</licence>
+    <author>Talos Cloud</author>
+    <namespace>TalosCloudTheme</namespace>
+    <category>theming</category>
+    <dependencies>
+        <nextcloud min-version="32" max-version="36"/>
+    </dependencies>
+</info>

@@ -7,43 +7,43 @@ fail() {
   exit 1
 }
 
-echo "    - validating the kosmos_theme app"
+echo "    - validating the talos_cloud_theme app"
 
-APP="src/apps/nextcloud/app/kosmos_theme"
+APP="src/apps/nextcloud/app/talos_cloud_theme"
 INFO="$APP/appinfo/info.xml"
 BOOT="$APP/lib/AppInfo/Application.php"
-CSS="$APP/css/kosmos.css"
-JS="src/design-system/js/kosmos-theme-cookie.js"
+CSS="$APP/css/talos-cloud.css"
+JS="src/design-system/js/talos-cloud-theme-cookie.js"
 
 for file in "$INFO" "$BOOT" "$CSS" "$JS"; do
   [ -f "$file" ] || fail "missing $file"
 done
-grep -Fq 'src/design-system/js/kosmos-theme-cookie.js' src/apps/nextcloud/scripts/build-image.sh ||
+grep -Fq 'src/design-system/js/talos-cloud-theme-cookie.js' src/apps/nextcloud/scripts/build-image.sh ||
   fail "the shared cookie reader must be copied into the app by build-image.sh"
-grep -Fq '${APP_DIR}/kosmos_theme/js/kosmos-theme.js' src/apps/nextcloud/scripts/build-image.sh ||
+grep -Fq '${APP_DIR}/talos_cloud_theme/js/talos-cloud-theme.js' src/apps/nextcloud/scripts/build-image.sh ||
   fail "the reader must land at the path the app registers"
 
 echo "      - checking the app declares itself to Nextcloud"
-grep -Fq '<id>kosmos_theme</id>' "$INFO" || fail "the app id must match its directory"
-grep -Fq '<namespace>KosmosTheme</namespace>' "$INFO" || fail "the namespace roots the boot class"
+grep -Fq '<id>talos_cloud_theme</id>' "$INFO" || fail "the app id must match its directory"
+grep -Fq '<namespace>TalosCloudTheme</namespace>' "$INFO" || fail "the namespace roots the boot class"
 grep -Eq '<nextcloud min-version="3[0-9]"' "$INFO" || fail "the app must declare the versions it runs on"
 
 echo "      - checking the boot class adds the sheet, the triplets, the mapping and the reader"
 grep -Fq 'implements IBootstrap' "$BOOT" || fail "an app that adds assets boots through IBootstrap"
-grep -Fq "addStyle(self::APP_ID, 'kosmos-tokens')" "$BOOT" || fail "the token sheet must be loaded"
-grep -Fq "addStyle(self::APP_ID, 'kosmos-rgb')" "$BOOT" || fail "the channel triplets must be loaded"
-grep -Fq "addStyle(self::APP_ID, 'kosmos')" "$BOOT" || fail "the mapping must be loaded"
-grep -Fq "addScript(self::APP_ID, 'kosmos-theme')" "$BOOT" || fail "the cookie reader must be loaded"
+grep -Fq "addStyle(self::APP_ID, 'talos-cloud-tokens')" "$BOOT" || fail "the token sheet must be loaded"
+grep -Fq "addStyle(self::APP_ID, 'talos-cloud-rgb')" "$BOOT" || fail "the channel triplets must be loaded"
+grep -Fq "addStyle(self::APP_ID, 'talos-cloud')" "$BOOT" || fail "the mapping must be loaded"
+grep -Fq "addScript(self::APP_ID, 'talos-cloud-theme')" "$BOOT" || fail "the cookie reader must be loaded"
 
 echo "      - checking the reader applies the platform's choice"
-grep -Fq 'kosmos-theme=' "$JS" || fail "the reader must read the shared cookie"
-grep -Fq "setAttribute('data-kosmos'" "$JS" || fail "the token sheet switches on data-kosmos"
+grep -Fq 'talos-cloud-theme=' "$JS" || fail "the reader must read the shared cookie"
+grep -Fq "setAttribute('data-talos-cloud'" "$JS" || fail "the token sheet switches on data-talos-cloud"
 grep -Fq "setAttribute('data-mode'" "$JS" || fail "the token sheet switches on data-mode"
 for variant_file in src/design-system/tokens/variants/*.json; do
   variant="$(basename "$variant_file" .json)"
   grep -Fq "'$variant'" "$JS" || fail "the reader must accept the $variant variant"
 done
-default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/kosmos.tokens.json)"
+default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/talos-cloud.tokens.json)"
 grep -Fq "var variant = '${default_variant}';" "$JS" ||
   fail "the reader's default must be the design system's default variant"
 
@@ -91,8 +91,8 @@ header_rule="$(awk '/^#body-user #header \{/{capture=1} capture{print} capture &
 [ -n "$header_rule" ] || fail "the dashboard header rule must be scoped to #body-user #header"
 grep -Fq -- '--color-header: var(--background);' <<<"$header_rule" ||
   fail "the dashboard header gradient must use the page token"
-panel_rule="$(awk '/^:root\[data-kosmos\] \.panel \{/{capture=1} capture{print} capture && /^\}/{exit}' "$CSS")"
-[ -n "$panel_rule" ] || fail "the panel rule must be scoped to :root[data-kosmos] .panel"
+panel_rule="$(awk '/^:root\[data-talos-cloud\] \.panel \{/{capture=1} capture{print} capture && /^\}/{exit}' "$CSS")"
+[ -n "$panel_rule" ] || fail "the panel rule must be scoped to :root[data-talos-cloud] .panel"
 for decl in 'background-color: var(--surface-raised);' 'border: 1px solid var(--border);' 'border-radius: var(--radius-lg);' 'box-shadow: var(--shadow-raised);'; do
   grep -Fq -- "$decl" <<<"$panel_rule" || fail "the panel rule must declare $decl"
 done
@@ -110,23 +110,23 @@ node tests/Integration/src/apps/nextcloud/theme-reader-test.mjs "$JS" >/dev/null
   fail "the reader must preserve Nextcloud's high-contrast and supplementary themes"
 
 echo "      - checking the selector outranks the theming app"
-grep -Fq ':root[data-kosmos],' "$CSS" ||
+grep -Fq ':root[data-talos-cloud],' "$CSS" ||
   fail "the mapping must key on the attribute, or the theming app's :root wins"
-grep -Fq ':root[data-kosmos] body {' "$CSS" ||
+grep -Fq ':root[data-talos-cloud] body {' "$CSS" ||
   fail "the mapping must also land on body to outrank its [data-theme-*] block"
 grep -Fq ":root[data-mode='dark'] body {" "$CSS" ||
   fail "the mode filter variables must also outrank body[data-theme-*]"
 
-echo "      - checking a new account finds a Kosmos note, not Nextcloud's"
-grep -Fq "COPY app/skeleton /usr/share/kosmos/skeleton" src/apps/nextcloud/Dockerfile ||
+echo "      - checking a new account finds a Talos Cloud note, not Nextcloud's"
+grep -Fq "COPY app/skeleton /usr/share/talos-cloud/skeleton" src/apps/nextcloud/Dockerfile ||
   fail "the skeleton must be in the image"
-grep -Fq "skeletondirectory' => '/usr/share/kosmos/skeleton'" src/apps/nextcloud/k8s/helmchart.yaml ||
+grep -Fq "skeletondirectory' => '/usr/share/talos-cloud/skeleton'" src/apps/nextcloud/k8s/helmchart.yaml ||
   fail "the instance must be pointed at it"
 [ -s "src/apps/nextcloud/app/skeleton/Welcome.md" ] || fail "the skeleton carries a note"
 
 echo "      - checking the generated assets are not committed"
-for generated in "$APP/css/kosmos-tokens.css" "$APP/css/kosmos-rgb.css" "$APP/js/kosmos-theme.js"; do
+for generated in "$APP/css/talos-cloud-tokens.css" "$APP/css/talos-cloud-rgb.css" "$APP/js/talos-cloud-theme.js"; do
   git check-ignore -q "$generated" || fail "$generated is generated by build-image.sh and must be ignored"
 done
 
-echo "    - kosmos_theme is valid"
+echo "    - talos_cloud_theme is valid"

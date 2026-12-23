@@ -15,7 +15,7 @@ personal data transmitted, stored or otherwise processed (Art. 4(12)).
 | Role                           | Contact                                                                                                   | State                                          |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | Controller                     | see [controller.md](controller.md)                                                                        | operator confirmation pending                  |
-| Privacy / incident intake      | `privacy@kosmos.nl`                                                                                       | seeded example — operator confirmation pending |
+| Privacy / incident intake      | `privacy@talos-cloud.eu`                                                                                       | seeded example — operator confirmation pending |
 | Data Protection Officer        | none designated (see [controller.md](controller.md))                                                      | operator/legal confirmation pending            |
 | Supervisory authority          | `Autoriteit Persoonsgegevens, Postbus 93374, 2509 AJ Den Haag, https://www.autoriteitpersoonsgegevens.nl` | seeded example — operator confirmation pending |
 | Backup contact / incident lead | `TODO(operator)`                                                                                          | `TODO(operator)`                               |
@@ -41,7 +41,7 @@ the controller decides on notifications and signs the register entry.
   (timestamp, actor, subject, action, outcome; no passwords or tokens); swept by
   S6 Task 7.
 - **Seeder CronJob failures** — inspect the `seeder` jobs and pod logs in the
-  `kosmos` namespace; a failed seed leaves its pod behind for two runs.
+  `talos-cloud` namespace; a failed seed leaves its pod behind for two runs.
 - **Container/pod logs** — startup and operational errors in the `sites`,
   `keycloak`, `nextcloud` and `forgejo` pods.
 

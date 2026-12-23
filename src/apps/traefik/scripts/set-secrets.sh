@@ -4,17 +4,17 @@
 #
 # The CrowdSec bouncer key is minted here too: Traefik mounts it from a secret
 # in its own namespace and the LAPI registers the same bouncer from the copy in
-# kosmos. It is generated once and kept; a key change restarts both pods so the
+# talos-cloud. It is generated once and kept; a key change restarts both pods so the
 # LAPI registers it and the bouncer rereads the mounted file.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 USER="${TRAEFIK_DASHBOARD_USER:-admin}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # Development runs on guessable credentials: password equals username.
-if [ "$KOSMOS_ENV" = "local" ]; then
+if [ "$TALOS_CLOUD_ENV" = "local" ]; then
     PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-${USER}}"
 else
     PASSWORD="${TRAEFIK_DASHBOARD_PASSWORD:-}"
@@ -77,7 +77,7 @@ stored_bouncer_key() {
         printf '%s' "$key"
         return 0
     fi
-    read_secret_value "$KOSMOS_NAMESPACE" crowdsec-keys BOUNCER_KEY_traefik
+    read_secret_value "$TALOS_CLOUD_NAMESPACE" crowdsec-keys BOUNCER_KEY_traefik
 }
 
 previous_key=""
@@ -98,7 +98,7 @@ fi
 # Secrets are written on every run; a crash between the restarts and this marker
 # makes the next run restart again instead of leaving the pods on a stale key.
 applied_sha=""
-if applied_sha="$(read_secret_value "$KOSMOS_NAMESPACE" crowdsec-bouncer-applied key-sha256)"; then
+if applied_sha="$(read_secret_value "$TALOS_CLOUD_NAMESPACE" crowdsec-bouncer-applied key-sha256)"; then
     :
 else
     status=$?
@@ -117,11 +117,11 @@ fi
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f -
 
 # The same key in both namespaces that read it: the bouncer mounts it in
-# kube-system, the LAPI registers the bouncer from the copy in kosmos.
+# kube-system, the LAPI registers the bouncer from the copy in talos-cloud.
 "${KUBECTL[@]}" -n kube-system create secret generic crowdsec-bouncer-key \
     --from-literal="BOUNCER_KEY_traefik=${bouncer_key}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f -
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic crowdsec-keys \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic crowdsec-keys \
     --from-literal="BOUNCER_KEY_traefik=${bouncer_key}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f -
 
@@ -130,15 +130,15 @@ if [ "$rotated" -eq 1 ]; then
     # restarts to register this key; Traefik restarts to reread the mounted file.
     # Wait for each rollout before recording the marker: a blocked rollout must
     # leave it stale so the next run retries instead of claiming success.
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment crowdsec-lapi >/dev/null 2>&1; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/crowdsec-lapi >/dev/null
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/crowdsec-lapi --timeout=120s >/dev/null
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment crowdsec-lapi >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/crowdsec-lapi >/dev/null
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/crowdsec-lapi --timeout=120s >/dev/null
     fi
     if "${KUBECTL[@]}" -n kube-system get deployment traefik >/dev/null 2>&1; then
         "${KUBECTL[@]}" -n kube-system rollout restart deployment/traefik >/dev/null
         "${KUBECTL[@]}" -n kube-system rollout status deployment/traefik --timeout=120s >/dev/null
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic crowdsec-bouncer-applied \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic crowdsec-bouncer-applied \
         --from-literal="key-sha256=${desired_sha}" \
         --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
     echo "Rotated the CrowdSec bouncer key and restarted the LAPI and Traefik"

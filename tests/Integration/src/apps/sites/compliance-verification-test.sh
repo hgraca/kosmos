@@ -32,8 +32,8 @@ for page in privacy terms cookies imprint; do
     fail "the portal footer must list its legal links"
   grep -Fq "href: '/${page}'" src/design-system/components/molecules/SiteFooter/SiteFooter.astro ||
     fail "the portal footer is missing the /${page} link"
-  grep -Fq "https://kosmos.local/${page}" src/apps/sites/template/src/pages/index.astro ||
-    fail "tenant footer must link https://kosmos.local/${page}"
+  grep -Fq "https://talos-cloud.local/${page}" src/apps/sites/template/src/pages/index.astro ||
+    fail "tenant footer must link https://talos-cloud.local/${page}"
 done
 
 echo "      - checking the privacy notice Art. 13 elements and terms single source"
@@ -63,7 +63,7 @@ grep -Fq 'termsVersion' src/apps/sites/signup.js ||
 
 echo "      - checking no page loads an external origin"
 violations="$(grep -rhoiE "((src|href)[[:space:]]*[:=][[:space:]]*['\"\`]|\\[['\"](src|href)['\"]\\][[:space:]]*=[[:space:]]*['\"\`])https?://[^'\"\`]+" src/design-system/components src/apps/sites/platform/src src/apps/sites/template/src |
-  grep -viE "^((src|href)[[:space:]]*[:=][[:space:]]*['\"\`]|\\[['\"](src|href)['\"]\\][[:space:]]*=[[:space:]]*['\"\`])https?://(([a-z0-9-]+|\\$\\{[^}]+\\})\\.)?kosmos\\.local([/#?]|$)" || true)"
+  grep -viE "^((src|href)[[:space:]]*[:=][[:space:]]*['\"\`]|\\[['\"](src|href)['\"]\\][[:space:]]*=[[:space:]]*['\"\`])https?://(([a-z0-9-]+|\\$\\{[^}]+\\})\\.)?talos-cloud\\.local([/#?]|$)" || true)"
 if [ -n "${violations}" ]; then
   fail "a page still references an external origin: ${violations}"
 fi
@@ -100,7 +100,7 @@ grep -Fq '"eventsExpiration": 7776000' src/apps/keycloak/config/realm.json &&
   grep -Eq '^\| *Keycloak authentication / admin events.*90 days' "$LEGAL/retention-schedule.md" ||
   fail "Keycloak events expiry must match the 90-day schedule row"
 grep -Fq "interval '12 months'" src/scripts/seed-platform.sh &&
-  grep -Eq '^\| *`kosmos-core\.tester_signups`.*12 months' "$LEGAL/retention-schedule.md" ||
+  grep -Eq '^\| *`talos-cloud-core\.tester_signups`.*12 months' "$LEGAL/retention-schedule.md" ||
   fail "tester retention schedule row must match the 12-month sweep"
 grep -Fq -- '-mmin +$((24 * 60))' src/scripts/seed-platform.sh &&
   grep -Eq '^\| *Sign-up request files.*24 h' "$LEGAL/retention-schedule.md" ||
@@ -118,7 +118,7 @@ grep -Fq 'security.md' "$LEGAL/README.md" || fail "README must index security.md
 grep -Fq '**Removed:** the `unpkg.com` Decap CMS bundle request is gone since S8' \
   "$LEGAL/processors-and-transfers.md" ||
   fail "the processor register must record the unpkg.com Decap CMS removal"
-for cookie in kosmos_cms 'kosmos_cms_<ref>' kosmos_login_state kosmos-theme _oauth2_proxy; do
+for cookie in talos-cloud_cms 'talos-cloud_cms_<ref>' talos-cloud_login_state talos-cloud-theme _oauth2_proxy; do
   grep -Fq "$cookie" src/apps/sites/platform/src/legal/cookies.mjs ||
     fail "cookie policy is missing: $cookie"
 done

@@ -6,7 +6,7 @@
 
 ## Contact channel
 
-`privacy@kosmos.nl` (seeded example — **operator confirmation pending**) is the
+`privacy@talos-cloud.eu` (seeded example — **operator confirmation pending**) is the
 planned privacy contact. **The `/privacy` and `/imprint` pages that will publish
 it do not exist yet** (S2 Tasks 1 and 3); until S2 lands, a request can be
 recorded by the operator directly into the live register and answered through

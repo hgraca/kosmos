@@ -113,7 +113,7 @@ kubectl() {
   esac
 }
 KUBECTL=(kubectl)
-KOSMOS_NAMESPACE=kosmos
+TALOS_CLOUD_NAMESPACE=talos-cloud
 fail() {
   printf 'FENCE FAILED: %s\n' "$1" >&2
   exit 1

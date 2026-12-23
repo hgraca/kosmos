@@ -16,7 +16,7 @@ MIDDLEWARES="src/apps/traefik/k8s/security-middlewares.yaml"
 echo "      - checking the blocklist denies curated ranges"
 blocklist="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-blocklist/ {print}' "$MIDDLEWARES")"
 [ -n "$blocklist" ] || fail "security-blocklist middleware is missing"
-grep -Fq 'namespace: ${KOSMOS_NAMESPACE}' <<<"$blocklist" ||
+grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$blocklist" ||
   fail "security-blocklist must live in the platform namespace — Traefik resolves a middleware only in its route's namespace"
 grep -Fq 'ipDenyList:' <<<"$blocklist" ||
   fail "security-blocklist must carry an ipDenyList — Traefik has no built-in deny list"
@@ -36,8 +36,8 @@ done
 echo "      - checking the reputation filter downloads public lists safely"
 reputation="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-reputation/ {print}' "$MIDDLEWARES")"
 [ -n "$reputation" ] || fail "security-reputation middleware is missing"
-grep -Fq 'namespace: ${KOSMOS_NAMESPACE}' <<<"$reputation" ||
-  fail "security-reputation must live in kosmos, like the other edge middlewares"
+grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$reputation" ||
+  fail "security-reputation must live in talos-cloud, like the other edge middlewares"
 grep -Fq 'threatdb:' <<<"$reputation" ||
   fail "security-reputation must use the threatdb plugin"
 grep -Fq 'url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset' <<<"$reputation" ||
@@ -48,7 +48,7 @@ grep -Eq 'excludePrivateIPs:[[:space:]]*true' <<<"$reputation" ||
   fail "private addresses must bypass the lists"
 grep -Eq 'failClosed:[[:space:]]*false' <<<"$reputation" ||
   fail "an unreachable feed must fail open, not take the platform down"
-for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+for var in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
   grep -Fq "\${$var}" <<<"$reputation" ||
     fail "the reputation filter must allow $var so internal traffic is never blocked"
 done
@@ -59,8 +59,8 @@ fi
 echo "      - checking the CrowdSec bouncer rides the stream from the LAPI"
 crowdsec="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-crowdsec/ {print}' "$MIDDLEWARES")"
 [ -n "$crowdsec" ] || fail "security-crowdsec middleware is missing"
-grep -Fq 'namespace: ${KOSMOS_NAMESPACE}' <<<"$crowdsec" ||
-  fail "security-crowdsec must live in kosmos, like the other edge middlewares"
+grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' <<<"$crowdsec" ||
+  fail "security-crowdsec must live in talos-cloud, like the other edge middlewares"
 grep -Fq 'crowdsecMode: stream' <<<"$crowdsec" ||
   fail "stream mode keeps the request path off the LAPI"
 grep -Eq 'updateMaxFailure:[[:space:]]*-1' <<<"$crowdsec" ||
@@ -69,8 +69,8 @@ grep -Eq 'streamStartupBlock:[[:space:]]*false' <<<"$crowdsec" ||
   fail "streamStartupBlock must be false: the edge must start while the LAPI is down"
 grep -Fq 'crowdsecLapiScheme: http' <<<"$crowdsec" ||
   fail "the in-cluster LAPI speaks plain http"
-grep -Fq 'crowdsecLapiHost: crowdsec-service.${KOSMOS_NAMESPACE}.svc.cluster.local:8080' <<<"$crowdsec" ||
-  fail "the bouncer must reach the LAPI Service in kosmos on 8080"
+grep -Fq 'crowdsecLapiHost: crowdsec-service.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:8080' <<<"$crowdsec" ||
+  fail "the bouncer must reach the LAPI Service in talos-cloud on 8080"
 grep -Fq 'crowdsecLapiPath: /' <<<"$crowdsec" ||
   fail "the LAPI is served at the root path"
 grep -Fq 'crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik' <<<"$crowdsec" ||
@@ -78,7 +78,7 @@ grep -Fq 'crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik' <<<"$c
 if grep -Eq 'crowdsecLapiKey:' <<<"$crowdsec"; then
   fail "the bouncer key must never be inlined in the middleware"
 fi
-for var in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+for var in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
   grep -Fq "\${$var}" <<<"$crowdsec" ||
     fail "the bouncer must trust $var so internal traffic is never banned"
 done

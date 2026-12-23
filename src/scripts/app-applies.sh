@@ -6,7 +6,7 @@
 # guard and every mail transport ask this one rule.
 
 app_applies() { # <app>
-    local env="${KOSMOS_ENV:-local}"
+    local env="${TALOS_CLOUD_ENV:-local}"
     local dir="src/apps/$1"
 
     if [ -f "$dir/DISABLED" ]; then

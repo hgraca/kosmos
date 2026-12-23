@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Points the kosmos realm at the Kosmos login theme and its environment-dependent
+# Points the talos-cloud realm at the Talos Cloud login theme and its environment-dependent
 # attributes, and restarts Keycloak when the theme files change.
 #
 # The realm import only runs for a realm that does not exist yet, so an existing
@@ -9,41 +9,41 @@
 # ConfigMap content, and a changed hash rolls the deployment.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-THEME="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"
+THEME="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"
 
 fail() {
     echo "Keycloak login theme: $*" >&2
     exit 1
 }
 
-echo "Wiring the Kosmos themes"
+echo "Wiring the Talos Cloud themes"
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$KOSMOS_NAMESPACE" deployment keycloak || fail "keycloak deployment did not appear"
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment keycloak || fail "keycloak deployment did not appear"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
     fail "keycloak did not become ready"
 
-theme_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-theme -o json |
+theme_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-theme -o json |
     jq -S -c '.data' | sha256sum | cut -c1-16)"
 [ -n "$theme_hash" ] || fail "could not hash the keycloak-theme configmap"
 
-running_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment keycloak \
-    -o jsonpath='{.spec.template.metadata.annotations.kosmos-theme-hash}' 2>/dev/null || true)"
+running_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment keycloak \
+    -o jsonpath='{.spec.template.metadata.annotations.talos-cloud-theme-hash}' 2>/dev/null || true)"
 
 # Restart before the realm points at the theme: a running process cannot see
 # files that appeared in its themes directory.
 if [ "$theme_hash" != "$running_hash" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment keycloak --type merge -p \
-        "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-theme-hash\":\"${theme_hash}\"}}}}}" >/dev/null
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment keycloak --type merge -p \
+        "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-theme-hash\":\"${theme_hash}\"}}}}}" >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/keycloak --timeout=300s >/dev/null ||
         fail "keycloak did not restart with the new theme"
 fi
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- \
     bash -c "test -f /opt/keycloak/themes/${THEME}/login/theme.properties" ||
     fail "the ${THEME} theme is not mounted in the pod"
 
@@ -56,7 +56,7 @@ fi
 # shellcheck source=src/apps/keycloak/scripts/realm-attributes.sh
 . src/apps/keycloak/scripts/realm-attributes.sh
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
@@ -84,7 +84,7 @@ fi
 # Only the session service may use the password grant: the flow below stops
 # running the OTP step, so any other client with the grant would let a password
 # alone sign in for a member who enrolled a second factor.
-grant_clients="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
+grant_clients="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
@@ -95,7 +95,7 @@ grant_clients="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak
 
 while IFS=$'\t' read -r client_uuid client_id; do
     [ -n "${client_uuid}" ] || continue
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
         export HOME=/tmp
         K=/opt/keycloak/bin/kcadm.sh
         "$K" config credentials --server http://localhost:8080 --realm master \
@@ -109,7 +109,7 @@ done < <(jq -r '.[] | select(.directAccessGrantsEnabled == true and .clientId !=
 # `sites-sessions`. The default direct grant flow carries a conditional OTP step
 # that refuses a correct password for every member with TOTP, which no API client
 # can satisfy; the grant is for verifying the password, not signing in.
-grant_executions="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
+grant_executions="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
@@ -120,7 +120,7 @@ grant_executions="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycl
 
 otp_flow="$(jq -c '.[] | select(.authenticationFlow == true and .requirement == "CONDITIONAL") | .requirement = "DISABLED"' <<<"$grant_executions" | head -n1)"
 if [ -n "$otp_flow" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/keycloak -- env THEME="$THEME" bash -c '
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/keycloak -- env THEME="$THEME" bash -c '
         export HOME=/tmp
         K=/opt/keycloak/bin/kcadm.sh
         "$K" config credentials --server http://localhost:8080 --realm master \
@@ -131,4 +131,4 @@ if [ -n "$otp_flow" ]; then
 fi
 
 
-echo "Kosmos themes in place"
+echo "Talos Cloud themes in place"

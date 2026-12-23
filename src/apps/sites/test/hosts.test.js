@@ -7,40 +7,40 @@ const assert = require('node:assert/strict');
 const { platformHosts, platformRef, platformScope, cookieName } = require('../hosts');
 
 test('no configured hosts means the shared instance: the bare domain and www', () => {
-  assert.deepEqual([...platformHosts()], ['kosmos.local', 'www.kosmos.local']);
-  assert.deepEqual([...platformHosts('')], ['kosmos.local', 'www.kosmos.local']);
+  assert.deepEqual([...platformHosts()], ['talos-cloud.local', 'www.talos-cloud.local']);
+  assert.deepEqual([...platformHosts('')], ['talos-cloud.local', 'www.talos-cloud.local']);
 });
 
 test('a branch instance names its own hosts', () => {
-  assert.deepEqual([...platformHosts('feat-x.kosmos.local,www.feat-x.kosmos.local')], [
-    'feat-x.kosmos.local',
-    'www.feat-x.kosmos.local',
+  assert.deepEqual([...platformHosts('feat-x.talos-cloud.local,www.feat-x.talos-cloud.local')], [
+    'feat-x.talos-cloud.local',
+    'www.feat-x.talos-cloud.local',
   ]);
 });
 
 test('the host list tolerates the spaces and case a manifest may carry', () => {
-  assert.deepEqual([...platformHosts(' Feat-X.Kosmos.Local , www.Feat-X.kosmos.local ')],
-    ['feat-x.kosmos.local', 'www.feat-x.kosmos.local']);
+  assert.deepEqual([...platformHosts(' Feat-X.Talos-Cloud.Local , www.Feat-X.talos-cloud.local ')],
+    ['feat-x.talos-cloud.local', 'www.feat-x.talos-cloud.local']);
 });
 
 test('the shared instance scopes its session to the domain', () => {
-  assert.equal(platformScope(platformHosts()), 'kosmos.local');
+  assert.equal(platformScope(platformHosts()), 'talos-cloud.local');
 });
 
 test('a branch instance scopes its session to its own host', () => {
   assert.equal(
-    platformScope(platformHosts('feat-x.kosmos.local,www.feat-x.kosmos.local')),
-    'feat-x.kosmos.local',
+    platformScope(platformHosts('feat-x.talos-cloud.local,www.feat-x.talos-cloud.local')),
+    'feat-x.talos-cloud.local',
   );
 });
 
 test('the shared instance keeps the shared session cookie', () => {
-  assert.equal(cookieName(), 'kosmos_cms');
-  assert.equal(cookieName('HEAD'), 'kosmos_cms');
+  assert.equal(cookieName(), 'talos-cloud_cms');
+  assert.equal(cookieName('HEAD'), 'talos-cloud_cms');
 });
 
 test('a branch instance keeps a session cookie of its own', () => {
-  assert.equal(cookieName('qa-feat-x'), 'kosmos_cms_qa_feat_x');
+  assert.equal(cookieName('qa-feat-x'), 'talos-cloud_cms_qa_feat_x');
   assert.notEqual(cookieName('qa-feat-x'), cookieName('HEAD'));
 });
 
@@ -62,11 +62,11 @@ test('the namespace is the account label, and the platform agrees with the seede
   const { slugFor } = require('../hosts');
   const { hostnameOf } = await import('../platform/src/lib/hostname.mjs');
 
-  for (const login of ['user1@kosmos.local', 'aaaa.dddd@kosmos.local', 'AAAA.DDDD@kosmos.local', 'kosmos-admin@kosmos.local']) {
+  for (const login of ['user1@talos-cloud.local', 'aaaa.dddd@talos-cloud.local', 'AAAA.DDDD@talos-cloud.local', 'talos-cloud-admin@talos-cloud.local']) {
     assert.equal(slugFor(login), hostnameOf(login.split('@')[0]), login);
   }
-  assert.equal(slugFor('aaaa.dddd@kosmos.local'), 'aaaa-dddd');
-  assert.equal(slugFor('a_b@kosmos.local'), 'a-b');
+  assert.equal(slugFor('aaaa.dddd@talos-cloud.local'), 'aaaa-dddd');
+  assert.equal(slugFor('a_b@talos-cloud.local'), 'a-b');
   assert.equal(slugFor(''), '');
   assert.equal(slugFor(undefined), '');
 });
@@ -90,7 +90,7 @@ test('the portal offers a site editor only on a personal site host', () => {
 
   assert.equal(SITE_HOST_OK('user1'), true);
   assert.equal(SITE_HOST_OK('aaaa-dddd'), true);
-  for (const host of ['', 'a', '-x', 'a_b', 'a'.repeat(64), 'git', 'admin', 'kosmos', 'alice-org']) {
+  for (const host of ['', 'a', '-x', 'a_b', 'a'.repeat(64), 'git', 'admin', 'talos-cloud', 'alice-org']) {
     assert.equal(SITE_HOST_OK(host), false, host);
   }
 });
@@ -111,7 +111,7 @@ test('the seeder reduces a login to the same label the portal does', async () =>
   assert.ok(start > -1 && end > start, 'the seeder must still define slugify_name');
   const definition = script.slice(start, end + 2);
 
-  for (const login of ['user1@kosmos.local', 'aaaa.dddd@kosmos.local', 'AAAA.DDDD@kosmos.local', 'a_b@kosmos.local', 'kosmos-admin@kosmos.local']) {
+  for (const login of ['user1@talos-cloud.local', 'aaaa.dddd@talos-cloud.local', 'AAAA.DDDD@talos-cloud.local', 'a_b@talos-cloud.local', 'talos-cloud-admin@talos-cloud.local']) {
     const local = login.split('@')[0];
     const seeded = execFileSync('bash', ['-c', `${definition}\nslugify_name "${local}"`], { encoding: 'utf8' }).trim();
     assert.equal(seeded, slugFor(login), login);

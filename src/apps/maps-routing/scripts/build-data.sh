@@ -21,7 +21,7 @@ case "$common_dir" in
     /*) ;;
     *) common_dir="$(cd "$common_dir" && pwd)" ;;
 esac
-ROOT="${KOSMOS_PROJECT_ROOT:-$(dirname "$common_dir")}"
+ROOT="${TALOS_CLOUD_PROJECT_ROOT:-$(dirname "$common_dir")}"
 DATA_DIR="${ROOT}/storage/maps-routing"
 mkdir -p "$DATA_DIR"
 if [ ! -w "$DATA_DIR" ]; then

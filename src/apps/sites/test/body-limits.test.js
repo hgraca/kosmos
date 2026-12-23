@@ -2,7 +2,7 @@
 // body first — a cap that only rejects after buffering is the defect it replaces.
 // `server` refuses to load without a realm issuer; the modules under test do
 // not care which one it is.
-process.env.KC_ISSUER ??= 'https://auth.kosmos.local/realms/kosmos';
+process.env.KC_ISSUER ??= 'https://auth.talos-cloud.local/realms/talos-cloud';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

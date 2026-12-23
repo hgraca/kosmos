@@ -4,13 +4,13 @@
 // forge token.
 // `server` refuses to load without a realm issuer; the modules under test do
 // not care which one it is.
-process.env.KC_ISSUER ??= 'https://auth.kosmos.local/realms/kosmos';
+process.env.KC_ISSUER ??= 'https://auth.talos-cloud.local/realms/talos-cloud';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { isAdminApiRoute } = require('../server');
 
-const REPO = 'repos/kosmos/website';
+const REPO = 'repos/talos-cloud/website';
 
 test('the six endpoints Decap calls are admitted', () => {
   assert.equal(isAdminApiRoute('GET', REPO), true, 'the repository, for permissions');
@@ -73,9 +73,9 @@ test('the contents endpoint admits a batch and a single file, never a bare read'
 });
 
 test('a path that leaves the repository is not a route', () => {
-  assert.equal(isAdminApiRoute('GET', 'repos/kosmos/website/../admin/users'), false);
+  assert.equal(isAdminApiRoute('GET', 'repos/talos-cloud/website/../admin/users'), false);
   assert.equal(isAdminApiRoute('GET', 'users'), false);
-  assert.equal(isAdminApiRoute('POST', 'orgs/kosmos/teams'), false);
+  assert.equal(isAdminApiRoute('POST', 'orgs/talos-cloud/teams'), false);
 });
 
 test('a tree path cannot climb out of the repository', () => {

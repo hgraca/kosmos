@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: nextcloud-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: nextcloud
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: nextcloud-allow-http-from-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: nextcloud
 spec:
@@ -48,7 +48,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: nextcloud-allow-office-from-euro-office
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: nextcloud
 spec:
@@ -74,7 +74,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: nextcloud-allow-runtime-dependencies-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: nextcloud
 spec:
@@ -162,7 +162,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: nextcloud-allow-imap-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: nextcloud
 spec:
@@ -185,10 +185,10 @@ spec:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
-              - ${KOSMOS_CLUSTER_CIDR}
-              - ${KOSMOS_SERVICE_CIDR}
-              - ${KOSMOS_NODE_CIDR}
-              - ${KOSMOS_EDGE_CIDR}
+              - ${TALOS_CLOUD_CLUSTER_CIDR}
+              - ${TALOS_CLOUD_SERVICE_CIDR}
+              - ${TALOS_CLOUD_NODE_CIDR}
+              - ${TALOS_CLOUD_EDGE_CIDR}
               - 0.0.0.0/8
               - 10.0.0.0/8
               - 100.64.0.0/10

@@ -4,12 +4,12 @@
 demo_repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 demo_tofu_dir="$demo_repo_root/src/platform/tofu/demo"
 demo_kubeconfig="${KUBECONFIG_PATH:-$demo_repo_root/.kube/demo.config}"
-demo_domain="${KOSMOS_PUBLIC_DOMAIN:-talos-cloud.eu}"
+demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 
 demo_require_demo_env() {
-  export KOSMOS_ENV=demo
-  export KOSMOS_PUBLIC_DOMAIN="$demo_domain"
-  export KOSMOS_ISSUER="https://auth.${demo_domain}/realms/kosmos"
+  export TALOS_CLOUD_ENV=demo
+  export TALOS_CLOUD_PUBLIC_DOMAIN="$demo_domain"
+  export TALOS_CLOUD_ISSUER="https://auth.${demo_domain}/realms/talos-cloud"
 }
 
 # Refuse a token that is unset or still a template placeholder.
@@ -100,14 +100,14 @@ demo_valid_ipv6() { # <addr> <prefix>
   fi
 }
 
-# Render KOSMOS_DEMO_OPERATOR_CIDRS (space-separated) as an HCL string list.
+# Render TALOS_CLOUD_DEMO_OPERATOR_CIDRS (space-separated) as an HCL string list.
 demo_operator_cidrs_hcl() {
-  if [ -z "${KOSMOS_DEMO_OPERATOR_CIDRS:-}" ]; then
-    printf 'ERROR: KOSMOS_DEMO_OPERATOR_CIDRS is required (see .env.dist)\n' >&2
+  if [ -z "${TALOS_CLOUD_DEMO_OPERATOR_CIDRS:-}" ]; then
+    printf 'ERROR: TALOS_CLOUD_DEMO_OPERATOR_CIDRS is required (see .env.dist)\n' >&2
     return 1
   fi
   local token out=""
-  for token in $KOSMOS_DEMO_OPERATOR_CIDRS; do
+  for token in $TALOS_CLOUD_DEMO_OPERATOR_CIDRS; do
     if ! demo_valid_cidr "$token"; then
       printf 'ERROR: invalid operator CIDR: %s\n' "$token" >&2
       return 1

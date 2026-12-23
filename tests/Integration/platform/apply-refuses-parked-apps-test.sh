@@ -14,7 +14,7 @@ HELPER="src/scripts/app-applies.sh"
 
 echo "      - checking the shared rule reads both markers"
 applies() { # <app> <env>
-  (KOSMOS_ENV="$2" bash -c '. "$1"; app_applies "$2"' _ "$HELPER" "$1")
+  (TALOS_CLOUD_ENV="$2" bash -c '. "$1"; app_applies "$2"' _ "$HELPER" "$1")
 }
 if ! applies keycloak local; then
   fail "an app with neither marker must apply everywhere"
@@ -33,7 +33,7 @@ echo "      - checking the public apply path is guarded before any setup"
 # The check must come before certificates and the shared cluster secret, or a
 # refused app still changes the cluster on its way out.
 guard_line="$(grep -n 'require-app-applies APP=' Makefile | cut -d: -f1 | head -1 || true)"
-cert_line="$(grep -n '! -f .certs/kosmos.local-cert.pem' Makefile | cut -d: -f1 | head -1 || true)"
+cert_line="$(grep -n '! -f .certs/talos-cloud.local-cert.pem' Makefile | cut -d: -f1 | head -1 || true)"
 if [ -z "$guard_line" ] || [ -z "$cert_line" ]; then
   fail "the apply target must check the app and set up the certificates"
 fi
@@ -45,7 +45,7 @@ echo "      - checking the apply target refuses a parked app"
 # The environment is a command-line variable so a checkout's .env cannot
 # disagree with the value under test.
 refused() { # <app> <env> <file>
-  if out="$(make --no-print-directory KOSMOS_ENV="$2" .apply APP="$1" 2>&1)"; then
+  if out="$(make --no-print-directory TALOS_CLOUD_ENV="$2" .apply APP="$1" 2>&1)"; then
     fail "make apply APP=$1 must be refused in $2"
   fi
   case "$out" in

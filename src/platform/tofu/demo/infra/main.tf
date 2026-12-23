@@ -1,6 +1,6 @@
 locals {
   labels = {
-    project    = "kosmos"
+    project    = "talos-cloud"
     env        = "demo"
     managed_by = "opentofu"
   }

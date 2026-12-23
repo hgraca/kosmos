@@ -39,7 +39,7 @@ test('no platform, template or design-system page loads an external origin', () 
         } catch {
           host = '';
         }
-        if (host && host !== 'kosmos.local' && !host.endsWith('.kosmos.local')) {
+        if (host && host !== 'talos-cloud.local' && !host.endsWith('.talos-cloud.local')) {
           external.push(`${path.relative(ROOT, file)}: ${url}`);
         }
       }

@@ -15,15 +15,15 @@ ACCOUNT="src/apps/keycloak/k8s/ingressroute-account.yaml"
 
 # Keycloak's host and routes render from the issuer, so no override can leave
 # them publishing a different address.
-make_issuer="$(sed -n 's/^KOSMOS_ISSUER ?= //p' Makefile)"
-[ -n "$make_issuer" ] || fail "the Makefile must declare a KOSMOS_ISSUER default"
+make_issuer="$(sed -n 's/^TALOS_CLOUD_ISSUER ?= //p' Makefile)"
+[ -n "$make_issuer" ] || fail "the Makefile must declare a TALOS_CLOUD_ISSUER default"
 case "$make_issuer" in
 *://*/realms/*) ;;
-*) fail "KOSMOS_ISSUER's default must be an absolute realm issuer: ${make_issuer}" ;;
+*) fail "TALOS_CLOUD_ISSUER's default must be an absolute realm issuer: ${make_issuer}" ;;
 esac
-for derived in KOSMOS_ISSUER_ORIGIN KOSMOS_ISSUER_HOST KOSMOS_ISSUER_REALM KOSMOS_ISSUER_PREFIX KOSMOS_ISSUER_HTTP_PATH; do
+for derived in TALOS_CLOUD_ISSUER_ORIGIN TALOS_CLOUD_ISSUER_HOST TALOS_CLOUD_ISSUER_REALM TALOS_CLOUD_ISSUER_PREFIX TALOS_CLOUD_ISSUER_HTTP_PATH; do
   if ! grep -Eq "^${derived} :=" Makefile; then
-    fail "the Makefile must derive ${derived} from KOSMOS_ISSUER"
+    fail "the Makefile must derive ${derived} from TALOS_CLOUD_ISSUER"
   fi
 done
 
@@ -34,7 +34,7 @@ fi
 
 echo "      - checking the realm is imported at startup"
 if ! grep -Fq -- '--import-realm' "$WORKLOAD"; then
-  fail "keycloak must start with --import-realm so the kosmos realm exists"
+  fail "keycloak must start with --import-realm so the talos-cloud realm exists"
 fi
 if ! grep -Fq 'name: keycloak-realm' "$WORKLOAD"; then
   fail "the rendered realm ConfigMap must be mounted"
@@ -61,10 +61,10 @@ if grep -A1 -Fq 'name: KC_BOOTSTRAP_ADMIN_PASSWORD' "$WORKLOAD" | grep -Fq 'valu
 fi
 
 echo "      - checking the issuer stays the public URL"
-if ! grep -Fq 'value: ${KOSMOS_ISSUER_ORIGIN}${KOSMOS_ISSUER_PREFIX}' "$WORKLOAD"; then
+if ! grep -Fq 'value: ${TALOS_CLOUD_ISSUER_ORIGIN}${TALOS_CLOUD_ISSUER_PREFIX}' "$WORKLOAD"; then
   fail "KC_HOSTNAME must render the issuer's origin and sub-path"
 fi
-if ! grep -Fq 'value: ${KOSMOS_ISSUER_HTTP_PATH}' "$WORKLOAD"; then
+if ! grep -Fq 'value: ${TALOS_CLOUD_ISSUER_HTTP_PATH}' "$WORKLOAD"; then
   fail "KC_HTTP_RELATIVE_PATH must render the issuer's prefix"
 fi
 if ! grep -Fq 'value: xforwarded' "$WORKLOAD"; then
@@ -96,7 +96,7 @@ if ! grep -Fq 'cpu: 1000m' "$WORKLOAD" || ! grep -Fq 'memory: 1Gi' "$WORKLOAD"; 
 fi
 
 echo "      - checking the ingress"
-if ! grep -Fq 'host: ${KOSMOS_ISSUER_HOST}' "$INGRESS"; then
+if ! grep -Fq 'host: ${TALOS_CLOUD_ISSUER_HOST}' "$INGRESS"; then
   fail "ingress must render the issuer's host"
 fi
 if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then
@@ -106,13 +106,13 @@ fi
 # literal there would be the drift this refactor removes.
 route_count="$(grep -c -- '- match:' "$ACCOUNT" || true)"
 host_rules="$(grep -cF 'Host(`' "$ACCOUNT" || true)"
-issuer_rules="$(grep -cF 'Host(`${KOSMOS_ISSUER_HOST}`)' "$ACCOUNT" || true)"
+issuer_rules="$(grep -cF 'Host(`${TALOS_CLOUD_ISSUER_HOST}`)' "$ACCOUNT" || true)"
 [ "$route_count" -eq "$host_rules" ] && [ "$host_rules" -eq "$issuer_rules" ] ||
   fail "every account-console route must render the issuer's host"
-if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`)' "$ACCOUNT"; then
+if ! grep -Fq 'PathPrefix(`${TALOS_CLOUD_ISSUER_PREFIX}/realms/${TALOS_CLOUD_ISSUER_REALM}/account`)' "$ACCOUNT"; then
   fail "the account-console route must render the issuer's prefix and realm"
 fi
-if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/master/account`)' "$ACCOUNT"; then
+if ! grep -Fq 'PathPrefix(`${TALOS_CLOUD_ISSUER_PREFIX}/realms/master/account`)' "$ACCOUNT"; then
   fail "the master account route must render the issuer's prefix"
 fi
 
@@ -120,20 +120,20 @@ fi
 # values they read are the issuer's, prefix included, which is what a prefixed
 # deployment is broken by when a derivation drifts.
 echo "      - checking a prefixed issuer renders"
-prefixed="https://auth.kosmos.local/id/realms/kosmos"
-derived="$(make -s KOSMOS_ISSUER="$prefixed" --eval='issuer-probe: ; @printf "%s|%s|%s|%s\n" "$(KOSMOS_ISSUER_ORIGIN)" "$(KOSMOS_ISSUER_HOST)" "$(KOSMOS_ISSUER_REALM)" "$(KOSMOS_ISSUER_PREFIX)"' issuer-probe)"
-[ "$derived" = "https://auth.kosmos.local|auth.kosmos.local|kosmos|/id" ] ||
+prefixed="https://auth.talos-cloud.local/id/realms/talos-cloud"
+derived="$(make -s TALOS_CLOUD_ISSUER="$prefixed" --eval='issuer-probe: ; @printf "%s|%s|%s|%s\n" "$(TALOS_CLOUD_ISSUER_ORIGIN)" "$(TALOS_CLOUD_ISSUER_HOST)" "$(TALOS_CLOUD_ISSUER_REALM)" "$(TALOS_CLOUD_ISSUER_PREFIX)"' issuer-probe)"
+[ "$derived" = "https://auth.talos-cloud.local|auth.talos-cloud.local|talos-cloud|/id" ] ||
   fail "a prefixed issuer must derive origin|host|realm|prefix, got: ${derived}"
 IFS='|' read -r origin host realm prefix <<<"$derived"
 render_with_issuer() {
-  KOSMOS_ISSUER_ORIGIN="$origin" KOSMOS_ISSUER_HOST="$host" \
-    KOSMOS_ISSUER_REALM="$realm" KOSMOS_ISSUER_PREFIX="$prefix" \
-    envsubst '$KOSMOS_ISSUER_ORIGIN $KOSMOS_ISSUER_HOST $KOSMOS_ISSUER_REALM $KOSMOS_ISSUER_PREFIX' <"$1"
+  TALOS_CLOUD_ISSUER_ORIGIN="$origin" TALOS_CLOUD_ISSUER_HOST="$host" \
+    TALOS_CLOUD_ISSUER_REALM="$realm" TALOS_CLOUD_ISSUER_PREFIX="$prefix" \
+    envsubst '$TALOS_CLOUD_ISSUER_ORIGIN $TALOS_CLOUD_ISSUER_HOST $TALOS_CLOUD_ISSUER_REALM $TALOS_CLOUD_ISSUER_PREFIX' <"$1"
 }
-if ! render_with_issuer "$WORKLOAD" | grep -Fq 'value: https://auth.kosmos.local/id'; then
+if ! render_with_issuer "$WORKLOAD" | grep -Fq 'value: https://auth.talos-cloud.local/id'; then
   fail "KC_HOSTNAME must render the issuer's origin and prefix"
 fi
-if ! render_with_issuer "$ACCOUNT" | grep -Fq 'PathPrefix(`/id/realms/kosmos/account`)'; then
+if ! render_with_issuer "$ACCOUNT" | grep -Fq 'PathPrefix(`/id/realms/talos-cloud/account`)'; then
   fail "the account-console route must render the prefixed issuer path"
 fi
 

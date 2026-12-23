@@ -3,12 +3,12 @@
 # the same values `make seed` uses on the workstation.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \
     KEYCLOAK_REALM_ADMIN_USERNAME \
-    KOSMOS_ISSUER \
+    TALOS_CLOUD_ISSUER \
     OAUTH2_PROXY_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
@@ -21,11 +21,11 @@ done
 refuse_template_secret KEYCLOAK_ADMIN_PASSWORD || exit 1
 refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic seeder-env \
-    --from-literal=KOSMOS_ENV="${KOSMOS_ENV}" \
-    --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}" \
-    --from-literal=KOSMOS_ISSUER="${KOSMOS_ISSUER}" \
-    --from-literal=KOSMOS_CORE_POSTGRESQL_DATABASE="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic seeder-env \
+    --from-literal=TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV}" \
+    --from-literal=FORGEJO_URL="${FORGEJO_URL:-https://git.talos-cloud.local}" \
+    --from-literal=TALOS_CLOUD_ISSUER="${TALOS_CLOUD_ISSUER}" \
+    --from-literal=TALOS_CLOUD_CORE_POSTGRESQL_DATABASE="${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" \
     --from-literal=KEYCLOAK_POSTGRESQL_DATABASE="${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" \
     --from-literal=KEYCLOAK_ADMIN_USERNAME="${KEYCLOAK_ADMIN_USERNAME}" \
     --from-literal=KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" \

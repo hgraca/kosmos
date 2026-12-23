@@ -1,4 +1,4 @@
-# Nextcloud on the upstream chart, pointed at everything Kosmos already runs.
+# Nextcloud on the upstream chart, pointed at everything Talos Cloud already runs.
 #
 # The chart's own MariaDB, Redis, nginx and ingress are all switched off: the
 # database is the shared instance, the cache and the sessions are Valkey, the
@@ -14,13 +14,13 @@ metadata:
   namespace: kube-system
 spec:
   chart: https://github.com/nextcloud/helm/releases/download/nextcloud-9.4.6/nextcloud-9.4.6.tgz
-  targetNamespace: kosmos
+  targetNamespace: talos-cloud
   valuesContent: |-
     fullnameOverride: nextcloud
     replicaCount: 1
     image:
       registry: docker.io
-      repository: library/kosmos-nextcloud
+      repository: library/talos-cloud-nextcloud
       flavor: apache
       tag: "35-apache"
       pullPolicy: IfNotPresent
@@ -29,9 +29,9 @@ spec:
     nextcloud:
       strategy:
         type: Recreate
-      host: cloud.kosmos.local
+      host: cloud.talos-cloud.local
       trustedDomains:
-        - cloud.kosmos.local
+        - cloud.talos-cloud.local
         # The office server fetches every document from the Service, so the
         # Host header it sends is the Service name. Without this the drive
         # answers 400 and the editor reports a failed download.
@@ -45,8 +45,8 @@ spec:
       # image's smtp.config.php then writes no transport at all.
       mail:
         enabled: true
-        fromAddress: kosmos
-        domain: kosmos.local
+        fromAddress: talos-cloud
+        domain: talos-cloud.local
         smtp:
           secure: ""
           port: 1025
@@ -73,8 +73,8 @@ spec:
             mkdir -p "/var/www/html/apps/$app"
             rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
           done
-          mkdir -p /var/www/html/custom_apps/kosmos_theme
-          rsync -a --delete /usr/src/nextcloud/custom_apps/kosmos_theme/ /var/www/html/custom_apps/kosmos_theme/
+          mkdir -p /var/www/html/custom_apps/talos_cloud_theme
+          rsync -a --delete /usr/src/nextcloud/custom_apps/talos_cloud_theme/ /var/www/html/custom_apps/talos_cloud_theme/
       extraEnv:
         # LibreSign needs a UTF-8 locale for Java.
         - name: LANG
@@ -130,11 +130,11 @@ spec:
       # prefix is parsed as. The rest is what a new account starts from, which
       # the seeder sets.
       configs:
-        kosmos.config.php: |-
+        talos-cloud.config.php: |-
           <?php
           $CONFIG = array (
-            'trusted_domains' => array (0 => 'cloud.kosmos.local', 1 => 'nextcloud'),
-            'overwrite.cli.url' => 'https://cloud.kosmos.local',
+            'trusted_domains' => array (0 => 'cloud.talos-cloud.local', 1 => 'nextcloud'),
+            'overwrite.cli.url' => 'https://cloud.talos-cloud.local',
             'overwriteprotocol' => 'https',
             // Nextcloud ships `en` (US) and `en_GB`; there is no English-EU one.
             'default_language' => 'en_GB',
@@ -144,7 +144,7 @@ spec:
             'default_phone_region' => 'PT',
             // Read once, when a new account's files are initialised: a note that
             // names the platform instead of Nextcloud's own welcome files.
-            'skeletondirectory' => '/usr/share/kosmos/skeleton',
+            'skeletondirectory' => '/usr/share/talos-cloud/skeleton',
             'filelocking.enabled' => true,
             // The cache and the lock keys carry this prefix, and the Valkey ACL
             // grants the app its own prefix and nothing else.

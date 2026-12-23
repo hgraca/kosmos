@@ -36,25 +36,25 @@ echo "      - checking the dashboard default is Upcoming events then Mail"
 grep -Fq 'occ config:app:set dashboard layout --value=calendar,mail' "$SEED" ||
   fail "the dashboard default must be calendar,mail (events left, mail right)"
 
-echo "      - checking the Kosmos account is provisioned, not editable"
+echo "      - checking the Talos Cloud account is provisioned, not editable"
 grep -Fq 'occ config:app:set mail allow_new_mail_accounts --type=boolean --value=true' "$SEED" ||
   fail "the seed must keep members free to add their own mail accounts"
 grep -Fq '. src/scripts/app-applies.sh' "$SEED" ||
   fail "the seed must use the shared app-applies rule to know when smtp4dev runs"
 grep -Fq 'smtp4dev_available' "$SEED" ||
-  fail "the Kosmos mail provisioning belongs to the environments with smtp4dev"
+  fail "the Talos Cloud mail provisioning belongs to the environments with smtp4dev"
 grep -Fq 'mail:provisioning:list --json' "$SEED" ||
   fail "the seed must read the existing provisioning configuration"
 grep -Fq 'mail:provisioning:create' "$SEED" ||
-  fail "the seed must create the Kosmos mail provisioning configuration"
+  fail "the seed must create the Talos Cloud mail provisioning configuration"
 grep -Fq 'mail:provisioning:update' "$SEED" ||
   fail "the seed must converge an existing provisioning configuration"
 grep -Fq -- "--provisioning-domain='*'" "$SEED" ||
   fail "the provisioning config must match every member"
 grep -Fq -- "--email-template='%USERID%'" "$SEED" ||
-  fail "the provisioned email must be the member's issued Kosmos address"
+  fail "the provisioned email must be the member's issued Talos Cloud address"
 grep -Fq -- "--imap-user='%USERID%'" "$SEED" ||
-  fail "the provisioned IMAP login must be the issued Kosmos address"
+  fail "the provisioned IMAP login must be the issued Talos Cloud address"
 grep -Fq -- '--imap-host=smtp4dev' "$SEED" ||
   fail "the provisioned account must read smtp4dev's IMAP host"
 grep -Fq -- '--imap-port=1143' "$SEED" ||
@@ -62,7 +62,7 @@ grep -Fq -- '--imap-port=1143' "$SEED" ||
 grep -Fq -- '--imap-ssl-mode=none' "$SEED" ||
   fail "the provisioned account must read smtp4dev's IMAP without TLS"
 grep -Fq -- "--smtp-user='%USERID%'" "$SEED" ||
-  fail "the provisioned SMTP login must be the issued Kosmos address"
+  fail "the provisioned SMTP login must be the issued Talos Cloud address"
 grep -Fq -- '--smtp-host=smtp4dev' "$SEED" ||
   fail "the provisioned account must send through smtp4dev's SMTP host"
 grep -Fq -- '--smtp-port=1025' "$SEED" ||

@@ -48,7 +48,7 @@ grep -Fq 'unpkg.com' "$SEEDER" && fail "the seeder runbook still names unpkg.com
 
 echo "      - checking no source page loads an external origin"
 if grep -rnE '(src|href)="https?://' src/design-system/components src/apps/sites/platform/src src/apps/sites/template/src |
-  grep -vE 'kosmos\.local' >/dev/null; then
+  grep -vE 'talos-cloud\.local' >/dev/null; then
   fail "a page still references an external origin"
 fi
 

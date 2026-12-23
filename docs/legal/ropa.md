@@ -7,8 +7,8 @@
 
 ## Contractual requirement (Art. 13(2)(e))
 
-Creating a Kosmos account requires a name, the issued login address
-(`first.last@kosmos.local`), a recovery email address and a password. Providing
+Creating a Talos Cloud account requires a name, the issued login address
+(`first.last@talos-cloud.local`), a recovery email address and a password. Providing
 that data is a contractual requirement to enter the service contract and to keep
 the account; without it the account cannot be created or provided. The issued
 address is suggested from the name and editable by the person before submission;
@@ -17,7 +17,7 @@ the recovery address is the person's own.
 ## Activities
 
 **Hosting provider.** Every activity runs on infrastructure operated by the
-hosting provider recorded in `kosmos-core.compliance_profile.hosting_launch_scope`
+hosting provider recorded in `talos-cloud-core.compliance_profile.hosting_launch_scope`
 (**operator confirmation pending** — `TODO(operator)`). The provider's role,
 location, transfer mechanism and DPA are unresolved in
 [processors-and-transfers.md](processors-and-transfers.md); recipient and
@@ -29,9 +29,9 @@ components until that classification is confirmed.
 - **Purpose:** create and authenticate accounts, single sign-on across the suite,
   group membership and authorisation, second-factor enrolment.
 - **Data subjects:** members (including platform administrators).
-- **Personal data:** username (the issued address `first.last@kosmos.local`),
-  recovery email address, first and last name, groups (`kosmos-users`,
-  `kosmos-admins`, organisation groups), realm roles, `enabled`, `emailVerified`,
+- **Personal data:** username (the issued address `first.last@talos-cloud.local`),
+  recovery email address, first and last name, groups (`talos-cloud-users`,
+  `talos-cloud-admins`, organisation groups), realm roles, `enabled`, `emailVerified`,
   password hash, TOTP secret when enrolled, required actions, creation timestamp,
   OIDC sessions. Terms acceptance version and timestamp (`terms_version`,
   `terms_accepted_at`) are planned to be stored as Keycloak attributes in S3
@@ -67,8 +67,8 @@ components until that classification is confirmed.
   with the shared `signup-key`, deleted by the seeder when read), request status
   and timestamps; server-side session record (login, email, OIDC subject and
   session id, group claims, owner slug, ID token, issue time);
-  cookies (`kosmos_cms`, `kosmos_cms_state`, `kosmos_login_state_*`,
-  `kosmos-theme`).
+  cookies (`talos-cloud_cms`, `talos-cloud_cms_state`, `talos-cloud_login_state_*`,
+  `talos-cloud-theme`).
 - **Lawful basis:** Art. 6(1)(b) contract (steps requested before entering the
   contract and performance of it).
 - **Recipients / processors:** the in-cluster seeder reads the request and
@@ -93,10 +93,10 @@ components until that classification is confirmed.
   the Nextcloud image (Calendar, Contacts, Mail, Deck, Tasks, Notes, Forms,
   Polls, Appointments, Collectives, Tables, Cospend, Memories, Passwords,
   LibreSign, Whiteboard, Talk and related apps). Document editing runs through
-  the self-hosted Euro-Office document server (`office.kosmos.local`, Nextcloud
+  the self-hosted Euro-Office document server (`office.talos-cloud.local`, Nextcloud
   Office connector); real-time collaboration runs through the self-hosted
-  Whiteboard websocket server (`whiteboard.kosmos.local`) and the Talk
-  high-performance backend/SFU and TURN services (`signaling.kosmos.local`).
+  Whiteboard websocket server (`whiteboard.talos-cloud.local`) and the Talk
+  high-performance backend/SFU and TURN services (`signaling.talos-cloud.local`).
 - **Data subjects:** members and the people they share with.
 - **Personal data:** OIDC account (uid = username, display name, email, groups),
   profile and settings, files and object metadata, quotas, group folders, shares,
@@ -110,10 +110,10 @@ components until that classification is confirmed.
 - **Lawful basis:** Art. 6(1)(b) contract.
 - **Recipients / processors:** self-hosted Nextcloud, Garage S3, the shared
   `nextcloud` database, Valkey cache, the Euro-Office document server
-  (`office.kosmos.local`, database `eurooffice`, hostPath PV
+  (`office.talos-cloud.local`, database `eurooffice`, hostPath PV
   `storage/euro-office`), the Whiteboard websocket server
-  (`whiteboard.kosmos.local`) and the Talk HPB/SFU/TURN services
-  (`signaling.kosmos.local`). Hosting provider: external recipient, role/DPA
+  (`whiteboard.talos-cloud.local`) and the Talk HPB/SFU/TURN services
+  (`signaling.talos-cloud.local`). Hosting provider: external recipient, role/DPA
   `TODO(operator)` — see [processors-and-transfers.md](processors-and-transfers.md).
 - **Third-country transfers:** none.
 - **Retention:** while the account exists; account removal (PR #60) deletes the
@@ -129,7 +129,7 @@ components until that classification is confirmed.
 
 ### 4. Mail — Nextcloud Mail and smtp4dev
 
-- **Purpose:** the Kosmos mailbox (Nextcloud Mail against the local smtp4dev in
+- **Purpose:** the Talos Cloud mailbox (Nextcloud Mail against the local smtp4dev in
   `local`), platform notification email (account, share, forge and tester
   messages), and members connecting their own external IMAP/SMTP accounts in
   Nextcloud Mail.
@@ -138,20 +138,20 @@ components until that classification is confirmed.
   settings (stored encrypted in Nextcloud), delivery metadata; for member-added
   accounts the configured IMAP/SMTP server, port, username and encrypted
   password, and the message content synced from that provider.
-- **Lawful basis:** Art. 6(1)(b) contract for the Kosmos mailbox, service notices
+- **Lawful basis:** Art. 6(1)(b) contract for the Talos Cloud mailbox, service notices
   and member-added accounts the member connects (the member instructs the
   connection; `TODO(operator/legal)` confirm the framing); the tester-list
   confirmation mail rests on the consent in activity 7.
-- **Recipients / processors:** Kosmos mailbox — in `local` the self-hosted
+- **Recipients / processors:** Talos Cloud mailbox — in `local` the self-hosted
   smtp4dev service (in-memory, local only); no external mail provider is
-  configured by Kosmos today and `TODO(operator)` for the production transport.
+  configured by Talos Cloud today and `TODO(operator)` for the production transport.
   Member-added accounts — the external IMAP/SMTP provider the member configures;
   Nextcloud (and the export path, `src/apps/nextcloud/README.md` "User data
   export") connects to the server the member names. That provider is chosen by
-  the member, not a Kosmos processor. Hosting provider: external recipient,
+  the member, not a Talos Cloud processor. Hosting provider: external recipient,
   role/DPA `TODO(operator)` — see
   [processors-and-transfers.md](processors-and-transfers.md).
-- **Third-country transfers:** Kosmos mailbox — none today; a production mail
+- **Third-country transfers:** Talos Cloud mailbox — none today; a production mail
   provider must be added to [processors-and-transfers.md](processors-and-transfers.md)
   first. Member-added accounts — if the member chooses a provider outside the
   EEA, the data flows between Nextcloud and that provider on the member's
@@ -168,7 +168,7 @@ components until that classification is confirmed.
   access tokens and SSH keys; member and organisation websites source.
 - **Data subjects:** members and organisation members.
 - **Personal data:** forge user (`username` from the login's local part, `email`
-  = recovery address, administrator flag from `kosmos-admins`, OIDC source),
+  = recovery address, administrator flag from `talos-cloud-admins`, OIDC source),
   personal organisation `<user>-org`, repositories (`<user>/site`, org
   `<org>/website`), commits and issues, access tokens, SSH keys.
 - **Lawful basis:** Art. 6(1)(b) contract.
@@ -202,7 +202,7 @@ components until that classification is confirmed.
 - **Security measures:** per-owner site isolation and build Jobs; signed cookies;
   Origin checks on writes; TLS through Traefik.
 
-### 7. Tester sign-up list — `kosmos-core.tester_signups`
+### 7. Tester sign-up list — `talos-cloud-core.tester_signups`
 
 - **Purpose:** record interest in the tester launch and send the confirmation
   mail.
@@ -220,7 +220,7 @@ components until that classification is confirmed.
 - **Third-country transfers:** none.
 - **Retention:** default 12 months (proposed; operator confirms) enforced by the
   S6 Task 3 sweep; currently stored indefinitely (gap).
-- **Security measures:** row stored in the `kosmos-core` database; request
+- **Security measures:** row stored in the `talos-cloud-core` database; request
   throttled; no other fields collected.
 
 ### 8. Backups and restores — `make backup`
@@ -292,7 +292,7 @@ components until that classification is confirmed.
 - **Security measures:** signed session for the portal; one-time download token;
   immutable atomic request files on the shared volume.
 
-### 11. Operator compliance profile — `kosmos-core.compliance_profile`
+### 11. Operator compliance profile — `talos-cloud-core.compliance_profile`
 
 - **Purpose:** record the controller's legal identity and data-protection
   decisions used by this register set and the legal pages.
@@ -302,7 +302,7 @@ components until that classification is confirmed.
   representative details; `updated_at`, `updated_by` (administrator login).
 - **Lawful basis:** Art. 6(1)(f) legitimate interest (operating the service
   compliantly); Art. 30 requires the record itself.
-- **Recipients / processors:** self-hosted `kosmos-core` database; hosting
+- **Recipients / processors:** self-hosted `talos-cloud-core` database; hosting
   provider: external recipient, role/DPA `TODO(operator)` — see
   [processors-and-transfers.md](processors-and-transfers.md).
 - **Third-country transfers:** none.
@@ -310,7 +310,7 @@ components until that classification is confirmed.
 - **Security measures:** admin-only backoffice with origin check, rate limit and
   parameterised SQL (PR #65).
 
-### 12. Page-view usage statistics — `kosmos-core` usage tables
+### 12. Page-view usage statistics — `talos-cloud-core` usage tables
 
 - **Purpose:** measure how the platform and its applications are used over time
   (page views and distinct daily visitors per host and path) to operate, secure
@@ -328,8 +328,8 @@ components until that classification is confirmed.
   anonymously.
 - **Lawful basis:** Art. 6(1)(f) legitimate interest (service operation and
   improvement; see [lawful-bases.md](lawful-bases.md), assessment E).
-- **Recipients / processors:** stored in the in-cluster `kosmos-core` PostgreSQL;
-  readable only by members of `kosmos-admins` through `/backoffice/usage`. No
+- **Recipients / processors:** stored in the in-cluster `talos-cloud-core` PostgreSQL;
+  readable only by members of `talos-cloud-admins` through `/backoffice/usage`. No
   third-party analytics or tracking service is involved. Hosting provider:
   external recipient, role/DPA `TODO(operator)` — see
   [processors-and-transfers.md](processors-and-transfers.md).

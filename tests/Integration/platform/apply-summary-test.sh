@@ -14,7 +14,7 @@ CONSOLIDATED_SCRIPT="src/scripts/show-credentials.sh"
 
 # ─── Test 1: Makefile wiring ────────────────────────────────────────────────
 
-echo "      - checking apply target calls \$(MAKE) creds after 'Kosmos configs applied'"
+echo "      - checking apply target calls \$(MAKE) creds after 'Talos Cloud configs applied'"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
@@ -37,12 +37,12 @@ if ! grep -Eq '\$\(MAKE\) creds' <<<"$apply_target_body"; then
   fail "apply target does not call \$(MAKE) creds"
 fi
 
-# Verify $(MAKE) creds appears after the "Kosmos configs applied" message
-applied_line="$(grep -n 'Kosmos configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
+# Verify $(MAKE) creds appears after the "Talos Cloud configs applied" message
+applied_line="$(grep -n 'Talos Cloud configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 make_creds_line="$(grep -n '\$(MAKE) creds' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
 
 if [ -z "$applied_line" ]; then
-  fail "Makefile does not contain the 'Kosmos configs applied' message"
+  fail "Makefile does not contain the 'Talos Cloud configs applied' message"
 fi
 
 if [ -z "$make_creds_line" ]; then
@@ -50,7 +50,7 @@ if [ -z "$make_creds_line" ]; then
 fi
 
 if [ "$make_creds_line" -le "$applied_line" ]; then
-  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'Kosmos configs applied' (line $applied_line) in the apply target"
+  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'Talos Cloud configs applied' (line $applied_line) in the apply target"
 fi
 
 # ─── Test 2: URLs section exists in show-credentials.sh ─────────────────────
@@ -62,8 +62,8 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 required_urls=(
-  'https://git.kosmos.local'
-  'https://traefik.kosmos.local/dashboard/'
+  'https://git.talos-cloud.local'
+  'https://traefik.talos-cloud.local/dashboard/'
 )
 
 for url in "${required_urls[@]}"; do
@@ -73,8 +73,8 @@ for url in "${required_urls[@]}"; do
 done
 # The provider's address is the issuer's origin, so the script derives it rather
 # than carrying a copy that can drift from the manifests.
-if ! grep -Fq 'KOSMOS_ISSUER' "$CONSOLIDATED_SCRIPT"; then
-  fail "show-credentials.sh must take the provider URL from KOSMOS_ISSUER"
+if ! grep -Fq 'TALOS_CLOUD_ISSUER' "$CONSOLIDATED_SCRIPT"; then
+  fail "show-credentials.sh must take the provider URL from TALOS_CLOUD_ISSUER"
 fi
 
 # ─── Test 3: Script runtime output — URLs section present ───────────────────
@@ -93,8 +93,8 @@ chmod +x "$stub_bin_dir/kubectl"
 
 script_output="$({
   PATH="$stub_bin_dir:$PATH" \
-  KOSMOS_NAMESPACE="kosmos" \
-  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
+  TALOS_CLOUD_NAMESPACE="talos-cloud" \
+  TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
   "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
@@ -111,7 +111,7 @@ for url in "${required_urls[@]}"; do
 done
 # The provider address is the issuer's origin, derived: a wrong strip would
 # print the realm URL as the console.
-if ! grep -Eq 'Keycloak: +https://auth\.kosmos\.local$' <<<"$script_output"; then
+if ! grep -Eq 'Keycloak: +https://auth\.talos-cloud\.local$' <<<"$script_output"; then
   fail "show-credentials.sh must print the provider's origin, not the realm URL"
 fi
 
@@ -119,7 +119,7 @@ fi
 
 echo "      - checking a malformed issuer is refused"
 
-if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER="https://auth.example.com" \
+if out="$(PATH="$stub_bin_dir:$PATH" TALOS_CLOUD_ISSUER="https://auth.example.com" \
   "$CONSOLIDATED_SCRIPT" 2>&1)"; then
   fail "show-credentials.sh must refuse an issuer that names no realm"
 fi
@@ -127,7 +127,7 @@ case "$out" in
   *"must be a realm issuer"*) ;;
   *) fail "the refusal must name the issuer shape, got: $out" ;;
 esac
-if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER="/realms/kosmos" \
+if out="$(PATH="$stub_bin_dir:$PATH" TALOS_CLOUD_ISSUER="/realms/talos-cloud" \
   "$CONSOLIDATED_SCRIPT" 2>&1)"; then
   fail "show-credentials.sh must refuse an issuer with no scheme"
 fi
@@ -135,7 +135,7 @@ case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' \
+if out="$(PATH="$stub_bin_dir:$PATH" TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud?x=1' \
   "$CONSOLIDATED_SCRIPT" 2>&1)"; then
   fail "show-credentials.sh must refuse an issuer carrying a query"
 fi
@@ -143,7 +143,7 @@ case "$out" in
   *"query or fragment"*) ;;
   *) fail "the refusal must name the query rule, got: $out" ;;
 esac
-if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' \
+if out="$(PATH="$stub_bin_dir:$PATH" TALOS_CLOUD_ISSUER='ftp://auth.talos-cloud.local/realms/talos-cloud' \
   "$CONSOLIDATED_SCRIPT" 2>&1)"; then
   fail "show-credentials.sh must refuse a non-http(s) issuer"
 fi
@@ -151,7 +151,7 @@ case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(PATH="$stub_bin_dir:$PATH" KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' \
+if out="$(PATH="$stub_bin_dir:$PATH" TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/a/../realms/talos-cloud' \
   "$CONSOLIDATED_SCRIPT" 2>&1)"; then
   fail "show-credentials.sh must refuse dot segments"
 fi
@@ -162,12 +162,12 @@ esac
 # A prefix that itself contains /realms/ must survive the origin derivation.
 nested_output="$({
   PATH="$stub_bin_dir:$PATH" \
-  KOSMOS_NAMESPACE="kosmos" \
-  KOSMOS_ISSUER="https://auth.kosmos.local/realms/prefix/realms/kosmos" \
+  TALOS_CLOUD_NAMESPACE="talos-cloud" \
+  TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/prefix/realms/talos-cloud" \
   VALKEY_ADMIN_PASSWORD="valkey-admin-pass" \
   "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
-if ! grep -Eq 'Keycloak: +https://auth\.kosmos\.local/realms/prefix$' <<<"$nested_output"; then
+if ! grep -Eq 'Keycloak: +https://auth\.talos-cloud\.local/realms/prefix$' <<<"$nested_output"; then
   fail "the provider origin must strip only the final /realms/<realm> suffix"
 fi
 
@@ -196,7 +196,7 @@ fi
 echo "      - checking URLs section appears before credentials table in output"
 
 # Find the line number of the first URL and the header row
-first_url_line="$(grep -n 'https://auth\.kosmos\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
+first_url_line="$(grep -n 'https://auth\.talos-cloud\.local' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 header_line="$(grep -in 'application.*credential.*username.*password' <<<"$script_output" | head -1 | cut -d: -f1 || true)"
 
 if [ -z "$first_url_line" ]; then

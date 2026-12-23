@@ -10,7 +10,7 @@ const designSystem = findDesignSystem(dirname(fileURLToPath(import.meta.url)));
 
 export default defineConfig({
   output: 'static',
-  site: 'https://kosmos.local',
+  site: 'https://talos-cloud.local',
   vite: {
     resolve: {
       alias: designSystem ? { '@design-system': designSystem } : {},

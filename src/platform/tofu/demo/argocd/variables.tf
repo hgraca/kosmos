@@ -12,7 +12,7 @@ variable "hetzner_dns_token" {
 variable "repo_url" {
   description = "Git repository Argo CD reconciles from."
   type        = string
-  default     = "https://github.com/hgraca/kosmos.git"
+  default     = "https://github.com/hgraca/talos-cloud.git"
 }
 
 variable "repo_token" {

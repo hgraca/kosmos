@@ -8,14 +8,14 @@
 # root leaves config and data files the web server cannot touch afterwards.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 DISCOVERY="${ISSUER%/}/.well-known/openid-configuration"
 CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
 CLIENT_SECRET="${NEXTCLOUD_OIDC_CLIENT_SECRET:?NEXTCLOUD_OIDC_CLIENT_SECRET must be set (see .env.dist)}"
-THEME_APP="kosmos_theme"
+THEME_APP="talos_cloud_theme"
 BRAND="src/design-system/assets/brand"
 
 fail() {
@@ -29,26 +29,26 @@ refuse_template_secret NEXTCLOUD_OIDC_CLIENT_SECRET || exit 1
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
     fail "nextcloud did not become ready"
 
 # Config files are mounted, and a mount reaches a running pod minutes late — long
 # after this script would have used them. The deployment carries the hash of the
 # config it started with, and a changed hash rolls it, the way the keycloak app
 # rolls on its theme.
-config_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap nextcloud-config -o json |
+config_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap nextcloud-config -o json |
     jq -S -c '.data' | sha256sum | cut -c1-16)"
-running_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud \
-    -o jsonpath='{.spec.template.metadata.annotations.kosmos-config-hash}' 2>/dev/null || true)"
+running_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
+    -o jsonpath='{.spec.template.metadata.annotations.talos-cloud-config-hash}' 2>/dev/null || true)"
 if [ "$config_hash" != "$running_hash" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment nextcloud --type merge -p \
-        "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-config-hash\":\"${config_hash}\"}}}}}" >/dev/null
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment nextcloud --type merge -p \
+        "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-config-hash\":\"${config_hash}\"}}}}}" >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
         fail "nextcloud did not restart with its new configuration"
 fi
 
 occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
@@ -69,7 +69,7 @@ for app in user_oidc files_external calendar contacts mail user_migration "$THEM
 done
 
 # Nextcloud's onboarding splash carries its own ads;
-# every member signs in to Kosmos instead.
+# every member signs in to Talos Cloud instead.
 if app_enabled firstrunwizard; then
     occ app:disable firstrunwizard >/dev/null || fail "could not disable the first-run wizard"
     echo "    disabled firstrunwizard"
@@ -85,10 +85,10 @@ occ config:app:set files_external user_mounting_backends --type=string --value="
 
 echo "==> Pointing the sign-in at the platform's identity"
 # `--mapping-uid=preferred_username` is deliberate: the realm's username is the
-# address Kosmos issued, and it is the login everywhere in the platform. The
+# address Talos Cloud issued, and it is the login everywhere in the platform. The
 # alternative — a claim carrying the local part — would be absent for exactly the
 # people who sign up, which is the flow this must not break.
-occ user_oidc:provider kosmos \
+occ user_oidc:provider talos-cloud \
     --clientid="$CLIENT_ID" \
     --clientsecret="$CLIENT_SECRET" \
     --discoveryuri="$DISCOVERY" \
@@ -106,22 +106,22 @@ occ config:app:set user_oidc allow_multiple_user_backends --type=string --value=
     fail "could not make the provider the only door"
 
 echo "==> Dressing the instance"
-occ theming:config name "Kosmos" >/dev/null || fail "could not set the instance name"
+occ theming:config name "Talos Cloud" >/dev/null || fail "could not set the instance name"
 occ theming:config url "https://${PLATFORM_DOMAIN}" >/dev/null || fail "could not set the instance URL"
-occ theming:config slogan "more than a cloud" >/dev/null || fail "could not set the slogan"
+occ theming:config slogan "The European Cloud SaaS" >/dev/null || fail "could not set the slogan"
 # The palette is the token sheet's job; the theming app would only compete with
 # it, so the user-facing picker that writes those colours is switched off.
 occ theming:config disable-user-theming yes >/dev/null || fail "could not pin the theme"
 
 # The theming app reads the image from the server's own filesystem, so the asset
 # is streamed into the pod and applied from there.
-for asset in logo:lockup/kosmos-logo.svg favicon:icon/favicon.svg; do
+for asset in logo:lockup/talos-cloud-logo.svg favicon:icon/favicon.svg; do
     key="${asset%%:*}"
     path="${asset#*:}"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -- \
-        sh -c "cat > /tmp/kosmos-${key}" < "${BRAND}/${path}" ||
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/nextcloud -- \
+        sh -c "cat > /tmp/talos-cloud-${key}" < "${BRAND}/${path}" ||
         fail "could not copy the ${key}"
-    occ theming:config "$key" "/tmp/kosmos-${key}" >/dev/null || fail "could not set the ${key}"
+    occ theming:config "$key" "/tmp/talos-cloud-${key}" >/dev/null || fail "could not set the ${key}"
 done
 
 echo "==> Setting the dashboard layout"
@@ -129,9 +129,9 @@ echo "==> Setting the dashboard layout"
 occ config:app:set dashboard layout --value=calendar,mail >/dev/null ||
     fail "could not set the dashboard layout"
 
-echo "==> Provisioning every member's Kosmos mail account"
+echo "==> Provisioning every member's Talos Cloud mail account"
 # Members may add their own IMAP accounts;
-# the Kosmos account is the platform's.
+# the Talos Cloud account is the platform's.
 occ config:app:set mail allow_new_mail_accounts --type=boolean --value=true >/dev/null ||
     fail "could not allow members to add their own mail accounts"
 if smtp4dev_available; then
@@ -160,9 +160,9 @@ if smtp4dev_available; then
     fi
     provisioning_id="$(jq -r 'map(select(.provisioningDomain == "*")) | .[0].id // empty' <<<"$provisionings")"
     if [ -z "$provisioning_id" ]; then
-        printf '%s\n' kosmos | occ mail:provisioning:create "${provisioning_args[@]}" >/dev/null ||
-            fail "could not create the Kosmos mail provisioning configuration"
-        echo "    configured the Kosmos mail provisioning"
+        printf '%s\n' talos-cloud | occ mail:provisioning:create "${provisioning_args[@]}" >/dev/null ||
+            fail "could not create the Talos Cloud mail provisioning configuration"
+        echo "    configured the Talos Cloud mail provisioning"
     elif ! jq -e '
         map(select(.provisioningDomain == "*")) | .[0] |
         .emailTemplate == "%USERID%" and .imapUser == "%USERID%" and .smtpUser == "%USERID%" and
@@ -172,9 +172,9 @@ if smtp4dev_available; then
         .sieveEnabled == false and (.masterUser // "") == "" and
         .ldapAliasesProvisioning == false' \
         <<<"$provisionings" >/dev/null 2>&1; then
-        printf '%s\n' kosmos | occ mail:provisioning:update "$provisioning_id" "${provisioning_args[@]}" >/dev/null ||
-            fail "could not update the Kosmos mail provisioning configuration"
-        echo "    updated the Kosmos mail provisioning"
+        printf '%s\n' talos-cloud | occ mail:provisioning:update "$provisioning_id" "${provisioning_args[@]}" >/dev/null ||
+            fail "could not update the Talos Cloud mail provisioning configuration"
+        echo "    updated the Talos Cloud mail provisioning"
     fi
 fi
 
@@ -247,21 +247,21 @@ occ files_fulltextsearch:configure '{"files_external":1,"files_group_folders":tr
 echo "==> Pointing LibreSign at the pinned binaries and its signing CA"
 # The helper binaries are baked into the image and match the signed hashes the
 # app ships, so no setup command downloads anything at apply time.
-occ config:app:set libresign java_path --value=/usr/share/kosmos/libresign/x86_64/linux/java/jdk-21.0.8+9-jre/bin/java >/dev/null ||
+occ config:app:set libresign java_path --value=/usr/share/talos-cloud/libresign/x86_64/linux/java/jdk-21.0.8+9-jre/bin/java >/dev/null ||
     fail "could not set the LibreSign Java path"
-occ config:app:set libresign pdftk_path --value=/usr/share/kosmos/libresign/x86_64/pdftk/pdftk.jar >/dev/null ||
+occ config:app:set libresign pdftk_path --value=/usr/share/talos-cloud/libresign/x86_64/pdftk/pdftk.jar >/dev/null ||
     fail "could not set the LibreSign PDFtk path"
-occ config:app:set libresign jsignpdf_path --value=/usr/share/kosmos/libresign/x86_64/jsignpdf/jsignpdf-3.1.0 >/dev/null ||
+occ config:app:set libresign jsignpdf_path --value=/usr/share/talos-cloud/libresign/x86_64/jsignpdf/jsignpdf-3.1.0 >/dev/null ||
     fail "could not set the LibreSign JSignPdf path"
 # The root CA signs every document; regenerating it on each apply would orphan
 # every signature made before.
 if [ -z "$(occ config:app:get libresign rootCert 2>/dev/null || true)" ]; then
-    occ libresign:configure:openssl --cn="Kosmos LibreSign Root CA" --o="Kosmos" --c="PT" >/dev/null ||
+    occ libresign:configure:openssl --cn="Talos Cloud LibreSign Root CA" --o="Talos Cloud" --c="PT" >/dev/null ||
         fail "could not generate the LibreSign root certificate"
 fi
 
 echo "==> Pointing Whiteboard at its collaboration server"
-whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret whiteboard-credentials \
+whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret whiteboard-credentials \
     --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
     fail "could not read whiteboard-credentials"
 [ -n "$whiteboard_jwt_raw" ] ||
@@ -275,13 +275,13 @@ occ config:app:set whiteboard jwt_secret_key --value="$whiteboard_jwt" --sensiti
 echo "==> Pointing Talk at its signaling server, TURN and STUN"
 TALK_SIGNALING_URL="wss://signaling.${PLATFORM_DOMAIN}"
 TALK_TURN_SERVER="signaling.${PLATFORM_DOMAIN}:3478"
-talk_signaling_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
+talk_signaling_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret talk-credentials \
     --ignore-not-found -o jsonpath='{.data.signaling-secret}')" ||
     fail "could not read talk-credentials"
 [ -n "$talk_signaling_raw" ] ||
     fail "talk-credentials is missing; apply the talk app first"
 talk_signaling_secret="$(printf '%s' "$talk_signaling_raw" | base64 -d)"
-talk_turn_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
+talk_turn_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret talk-credentials \
     -o jsonpath='{.data.turn-secret}')" || fail "could not read the Talk TURN secret"
 talk_turn_secret="$(printf '%s' "$talk_turn_raw" | base64 -d)"
 signaling_list="$(occ talk:signaling:list --output=json 2>/dev/null || true)"
@@ -332,7 +332,7 @@ echo "==> Pointing the office connector at the document server"
 OFFICE_PUBLIC="https://office.${PLATFORM_DOMAIN}/"
 OFFICE_INTERNAL="http://euro-office/"
 STORAGE_INTERNAL="http://nextcloud:8080/"
-office_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret euro-office-credentials \
+office_jwt_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret euro-office-credentials \
     --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
     fail "could not read euro-office-credentials"
 [ -n "$office_jwt_raw" ] ||

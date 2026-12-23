@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Re-issues the host certificate with every live branch instance's hosts in it.
 #
-# The wildcard covers `<slug>.kosmos.local`, so the apex of a branch is already
-# served; `www.<slug>.kosmos.local` is two labels deep and has to be named. The
+# The wildcard covers `<slug>.talos-cloud.local`, so the apex of a branch is already
+# served; `www.<slug>.talos-cloud.local` is two labels deep and has to be named. The
 # set comes from the cluster, not from arguments, so a teardown cannot leave a
 # stale name behind and a second run cannot forget one.
 #
@@ -16,7 +16,7 @@ COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/nul
 [ -n "$COMMON_DIR" ] || { echo "ERROR: not inside a git checkout" >&2; exit 1; }
 ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 PLATFORM_DOMAIN_RE="${PLATFORM_DOMAIN//./\\.}"
 CERT="${ROOT}/.certs/${PLATFORM_DOMAIN}-cert.pem"
 KEY="${ROOT}/.certs/${PLATFORM_DOMAIN}-key.pem"

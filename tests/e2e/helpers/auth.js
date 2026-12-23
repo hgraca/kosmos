@@ -1,4 +1,4 @@
-// Sign-in helpers for the Kosmos e2e suite.
+// Sign-in helpers for the Talos Cloud e2e suite.
 //
 // Every login goes through Keycloak: the applications either have no local
 // accounts at all (Forgejo) or none that the suite may use. Credentials come
@@ -9,13 +9,13 @@ const { expect } = require('@playwright/test');
 
 // A developer's own cluster runs on guessable credentials: every password is its
 // username. Anything shared takes the password from `.env`.
-const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
+const isLocal = (process.env.TALOS_CLOUD_ENV || 'local') === 'local';
 
 function passwordFor(username, envVar) {
   return isLocal ? username : process.env[envVar];
 }
 
-// The login is the address Kosmos issued; the forge username and the hostname are
+// The login is the address Talos Cloud issued; the forge username and the hostname are
 // its local part, which keeps dots that a slug would replace with dashes.
 function localPart(login) {
   return String(login || '').split('@')[0];
@@ -31,13 +31,13 @@ function slugFor(login) {
 }
 
 function credentials(kind) {
-  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'kosmos-admin@kosmos.local';
+  const realmAdmin = process.env.KEYCLOAK_REALM_ADMIN_USERNAME || 'talos-cloud-admin@talos-cloud.local';
   const consoleAdmin = process.env.KEYCLOAK_ADMIN_USERNAME || 'admin';
-  const user = process.env.KEYCLOAK_USER_USERNAME || 'user1@kosmos.local';
-  const user2 = process.env.KEYCLOAK_USER2_USERNAME || 'user2@kosmos.local';
+  const user = process.env.KEYCLOAK_USER_USERNAME || 'user1@talos-cloud.local';
+  const user2 = process.env.KEYCLOAK_USER2_USERNAME || 'user2@talos-cloud.local';
 
   const map = {
-    // The platform administrator: a user of the kosmos realm.
+    // The platform administrator: a user of the talos-cloud realm.
     admin: { username: realmAdmin, password: passwordFor(realmAdmin, 'KEYCLOAK_REALM_ADMIN_PASSWORD') },
     user: { username: user, password: passwordFor(user, 'KEYCLOAK_USER_PASSWORD') },
     // A second ordinary member, to prove one account cannot write on another's.
@@ -71,7 +71,7 @@ async function openSignIn(page) {
   // The popup starts blank and navigates to the provider, so wait for the form
   // rather than for its first load: the login form is server-rendered, and
   // waiting for every asset makes a slow load look like a failed sign-in.
-  await popup.waitForURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
+  await popup.waitForURL(/auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/, {
     waitUntil: 'domcontentloaded',
     timeout: 60_000,
   });
@@ -80,7 +80,7 @@ async function openSignIn(page) {
 
 /**
  * Signs in at the portal, the way a person does: the `Sign In` button on
- * `kosmos.local` opens the identity provider in a popup, and the popup hands the
+ * `talos-cloud.local` opens the identity provider in a popup, and the popup hands the
  * result back to the page that opened it.
  *
  * Every persona starts here: the portal is the front door, and one sign-in is
@@ -90,7 +90,7 @@ async function openSignIn(page) {
  * @param {{username: string, password: string}} user
  */
 async function signInAtPortal(page, user) {
-  await page.goto('https://kosmos.local/');
+  await page.goto('https://talos-cloud.local/');
 
   // The header asks the server whether a session exists; wait for that answer
   // to paint one of the two header states before deciding whether this browser
@@ -154,14 +154,14 @@ async function loginViaKeycloak(page, user) {
 
   // Forge sends anonymous visits to the provider;
   // the portal session answers silently if present.
-  await page.goto('https://git.kosmos.local/');
+  await page.goto('https://git.talos-cloud.local/');
   if (await page.locator('#username').count()) {
     await page.fill('#username', user.username);
     await page.fill('#password', user.password);
     await page.click('#kc-login');
   }
 
-  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/^https:\/\/git\.talos-cloud\.local\/$/, { timeout: 30_000 });
   await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 }
 
@@ -170,8 +170,8 @@ async function loginViaKeycloak(page, user) {
  * the forge lands a signed-in user on the dashboard.
  */
 async function expectSignedIn(page) {
-  await page.goto('https://git.kosmos.local/');
-  await expect(page).toHaveURL(/^https:\/\/git\.kosmos\.local\/$/);
+  await page.goto('https://git.talos-cloud.local/');
+  await expect(page).toHaveURL(/^https:\/\/git\.talos-cloud\.local\/$/);
   await expect(page.getByRole('link', { name: /^sign in$/i })).toHaveCount(0);
 }
 
@@ -183,7 +183,7 @@ async function expectSignedIn(page) {
  *
  * @param {import('@playwright/test').Page} page
  * @param {{username: string, password: string}} user
- * @param {string} siteHost  e.g. "user1.kosmos.local"
+ * @param {string} siteHost  e.g. "user1.talos-cloud.local"
  */
 async function loginToCms(page, user, siteHost) {
   await page.goto(`https://${siteHost}/admin/`);

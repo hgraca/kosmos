@@ -1,7 +1,7 @@
 # oauth2-proxy
 
 Puts the platform's admin surfaces behind Keycloak: Traefik's dashboard and the
-Garage Web UI answer only to members of the `kosmos-admins` group.
+Garage Web UI answer only to members of the `talos-cloud-admins` group.
 
 Image: `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` (MIT)
 
@@ -47,11 +47,11 @@ Generate the cookie key with:
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 ```
 
-The group check is `--keycloak-group=kosmos-admins` + `--allowed-group=kosmos-admins`,
+The group check is `--keycloak-group=talos-cloud-admins` + `--allowed-group=talos-cloud-admins`,
 so a signed-in user outside that group is refused, not merely redirected.
 
 ## Trust
 
-The issuer is `https://auth.kosmos.local`, signed by the local mkcert CA, so the
+The issuer is `https://auth.talos-cloud.local`, signed by the local mkcert CA, so the
 pod mounts `mkcert-ca` and points `SSL_CERT_FILE` at it — the same pattern as
 Forgejo and the sites server.

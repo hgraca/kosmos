@@ -42,7 +42,7 @@ fi
 
 echo "      - checking the UI is routed"
 if ! grep -Fq 'host: smtp4dev.${PLATFORM_DOMAIN}' "$INGRESS"; then
-  fail "ingress must route smtp4dev.kosmos.local"
+  fail "ingress must route smtp4dev.talos-cloud.local"
 fi
 if ! grep -Fq 'number: 8080' "$INGRESS"; then
   fail "ingress must target the web UI port"
@@ -50,15 +50,15 @@ fi
 
 echo "      - checking the theme is injected into the derived image"
 DOCKERFILE="src/apps/smtp4dev/Dockerfile"
-for asset in app/kosmos-theme.css build/kosmos-theme.js build/kosmos-tokens.css; do
+for asset in app/talos-cloud-theme.css build/talos-cloud-theme.js build/talos-cloud-tokens.css; do
   grep -Fq "$asset" "$DOCKERFILE" || fail "the image must carry $asset"
 done
 grep -Fq 'index.html' "$DOCKERFILE" ||
   fail "the theme must be linked from the static index.html"
 grep -Fq '</head>' "$DOCKERFILE" || fail "the build must guard the head injection"
-CSS="src/apps/smtp4dev/app/kosmos-theme.css"
-JS="src/design-system/js/kosmos-theme-cookie.js"
-grep -Fq ':root[data-kosmos]' "$CSS" ||
+CSS="src/apps/smtp4dev/app/talos-cloud-theme.css"
+JS="src/design-system/js/talos-cloud-theme-cookie.js"
+grep -Fq ':root[data-talos-cloud]' "$CSS" ||
   fail "the mapping must key on the attribute the cookie reader sets"
 grep -Fq -- '--el-color-primary: var(--primary)' "$CSS" ||
   fail "the mapping must point Element Plus at the tokens"
@@ -69,14 +69,14 @@ grep -Fq -- '--el-text-color-primary: var(--foreground)' "$CSS" ||
 if grep -nE '#[0-9a-fA-F]{3,8}\b|(rgba?|hsla?|oklch|oklab)\([0-9]|:\s*(white|black|red|blue|green)\b' "$CSS"; then
   fail "the mapping must read the tokens, never a literal colour"
 fi
-grep -Fq 'kosmos-theme=' "$JS" || fail "the reader must read the shared cookie"
-grep -Fq "setAttribute('data-kosmos'" "$JS" || fail "the reader must set data-kosmos"
+grep -Fq 'talos-cloud-theme=' "$JS" || fail "the reader must read the shared cookie"
+grep -Fq "setAttribute('data-talos-cloud'" "$JS" || fail "the reader must set data-talos-cloud"
 grep -Fq "setAttribute('data-mode'" "$JS" || fail "the reader must set data-mode"
 for variant_file in src/design-system/tokens/variants/*.json; do
   variant="$(basename "$variant_file" .json)"
   grep -Fq "'$variant'" "$JS" || fail "the reader must accept the $variant variant"
 done
-default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/kosmos.tokens.json)"
+default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/talos-cloud.tokens.json)"
 grep -Fq "var variant = '${default_variant}';" "$JS" ||
   fail "the reader's default must be the design system's default variant"
 
@@ -145,7 +145,7 @@ repo_root="$PWD"
 mkdir -p "$probe/src/apps/smtp4dev"
 printf 'local\n' >"$probe/src/apps/smtp4dev/ENVIRONMENTS"
 probe_available() {
-  (cd "$probe" && KOSMOS_ENV=local bash -c '. "$1"; smtp4dev_available' _ "$repo_root/src/scripts/app-applies.sh")
+  (cd "$probe" && TALOS_CLOUD_ENV=local bash -c '. "$1"; smtp4dev_available' _ "$repo_root/src/scripts/app-applies.sh")
 }
 if ! probe_available; then
   fail "an inbox the environment declares must report a transport"

@@ -8,7 +8,7 @@
 
 - External traffic is TLS through Traefik (mkcert in local, platform CA).
 - Keycloak `sslRequired: external` — TLS is terminated at Traefik for
-  `auth.kosmos.local`; internal HTTP is cluster-only.
+  `auth.talos-cloud.local`; internal HTTP is cluster-only.
 - **Accepted risk (local only):** PostgreSQL runs over plain TCP in-cluster.
   Accepted for the single-node local k3d cluster; **must** move to TLS for
   staging and production (the same review applies to other in-cluster plaintext

@@ -27,7 +27,7 @@ fi
 # ============================================================================
 # Test 2: Service kind is present and uses headless clusterIP: None
 #         Headless service is required for StatefulSet stable pod DNS
-#         (e.g., garage-0.garage.kosmos.svc.cluster.local)
+#         (e.g., garage-0.garage.talos-cloud.svc.cluster.local)
 # ============================================================================
 echo "      - checking Service kind is present"
 if ! grep -Eq 'kind:[[:space:]]*Service([[:space:]]|$)' "$MANIFEST"; then

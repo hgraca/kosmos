@@ -78,7 +78,7 @@ const fields = [
 ---
 
 <BackofficeLayout
-  title="Compliance — Kosmos backoffice"
+  title="Compliance — Talos Cloud backoffice"
   description="Record the operator's legal identity and data-protection decisions."
   section="Backoffice"
   items={items}
@@ -247,11 +247,11 @@ const fields = [
 
     const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
       if (!session) {
-        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        showForbidden('Sign in as a Talos Cloud administrator to use the backoffice.');
         return;
       }
       if (!session.admin) {
-        showForbidden('This page is only available to members of kosmos-admins.');
+        showForbidden('This page is only available to members of talos-cloud-admins.');
         return;
       }
       const login = String(session.user || '');

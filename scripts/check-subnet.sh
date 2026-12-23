@@ -11,7 +11,7 @@
 set -euo pipefail
 
 cidr="${1:-}"
-cluster="${2:-kosmos}"
+cluster="${2:-talos-cloud}"
 if [ -z "${cidr}" ]; then
     echo "ERROR: usage: check-subnet.sh <a.b.0.0/16>" >&2
     exit 1

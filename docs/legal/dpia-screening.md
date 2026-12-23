@@ -2,7 +2,7 @@
 
 > **Status:** DRAFT — pending legal review.
 > **Recorded decision:** `DPIA niet vereist` — part of
-> `kosmos-core.compliance_profile.lawful_basis_dpia_signoff` (**seeded example,
+> `talos-cloud-core.compliance_profile.lawful_basis_dpia_signoff` (**seeded example,
 > operator confirmation pending**).
 
 Art. 35(1) requires a Data Protection Impact Assessment where a processing
@@ -61,7 +61,7 @@ presented and whether any age assurance is required.
 
 ## No automated decision-making or profiling
 
-Kosmos makes no decisions about members based solely on automated processing
+Talos Cloud makes no decisions about members based solely on automated processing
 (Art. 22) and carries out no profiling or behavioural monitoring. No third-party
 analytics or tracking scripts run. First-party cookieless usage statistics
 (activity 12 in [ropa.md](ropa.md)) count page views per host and path with a

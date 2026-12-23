@@ -14,24 +14,24 @@ echo "    - validating the single platform-name declaration"
 
 declared="$(sed -n 's/^PLATFORM_NAME=//p' .env.dist)"
 [ -n "$declared" ] || fail ".env.dist must declare PLATFORM_NAME as the one source of the name"
-if grep -Eq '^KOSMOS_ISSUER=' .env.dist; then
+if grep -Eq '^TALOS_CLOUD_ISSUER=' .env.dist; then
   fail ".env.dist must not restate the issuer: it derives from PLATFORM_NAME"
 fi
 
 echo "      - checking the Makefile derives domain, issuer, namespace and cluster"
 # A make that invoked this test exports the derived values it computed; clear
 # them so the override is the only input.
-out="$(env -u KOSMOS_ISSUER -u KOSMOS_ISSUER_REALM -u KOSMOS_NAMESPACE -u KOSMOS_ENV \
-  -u KOSMOS_PUBLIC_DOMAIN -u PLATFORM_DOMAIN -u K3D_CLUSTER \
+out="$(env -u TALOS_CLOUD_ISSUER -u TALOS_CLOUD_ISSUER_REALM -u TALOS_CLOUD_NAMESPACE -u TALOS_CLOUD_ENV \
+  -u TALOS_CLOUD_PUBLIC_DOMAIN -u PLATFORM_DOMAIN -u K3D_CLUSTER \
   make --no-print-directory PLATFORM_NAME=example \
-  --eval='_show: ; @printf "%s|%s|%s|%s|%s\n" "$(PLATFORM_NAME)" "$(PLATFORM_DOMAIN)" "$(KOSMOS_ISSUER)" "$(KOSMOS_NAMESPACE)" "$(K3D_CLUSTER)"' \
+  --eval='_show: ; @printf "%s|%s|%s|%s|%s\n" "$(PLATFORM_NAME)" "$(PLATFORM_DOMAIN)" "$(TALOS_CLOUD_ISSUER)" "$(TALOS_CLOUD_NAMESPACE)" "$(K3D_CLUSTER)"' \
   _show)"
 [ "$out" = "example|example.local|https://auth.example.local/realms/example|example|example" ] ||
   fail "the Makefile must derive domain, issuer, namespace and cluster from PLATFORM_NAME (got: $out)"
 
 echo "      - checking load-env.sh derives the same for a script run without make"
 out="$(env -i PATH="$PATH" HOME="$HOME" PLATFORM_NAME=example \
-  bash -c '. src/scripts/load-env.sh .; printf "%s|%s|%s\n" "$PLATFORM_DOMAIN" "$KOSMOS_ISSUER" "$KOSMOS_NAMESPACE"')"
+  bash -c '. src/scripts/load-env.sh .; printf "%s|%s|%s\n" "$PLATFORM_DOMAIN" "$TALOS_CLOUD_ISSUER" "$TALOS_CLOUD_NAMESPACE"')"
 [ "$out" = "example.local|https://auth.example.local/realms/example|example" ] ||
   fail "load-env.sh must derive domain, issuer and namespace from PLATFORM_NAME (got: $out)"
 
@@ -39,8 +39,8 @@ echo "      - checking the realm template renders its name and domain from the d
 rendered="$(mktemp)"
 trap 'rm -f "$rendered"' EXIT
 env -i PATH="$PATH" HOME="$HOME" \
-  KOSMOS_ENV=local \
-  PLATFORM_NAME=example KOSMOS_ISSUER_REALM=example PLATFORM_DOMAIN=example.local \
+  TALOS_CLOUD_ENV=local \
+  PLATFORM_NAME=example TALOS_CLOUD_ISSUER_REALM=example PLATFORM_DOMAIN=example.local \
   KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=admin \
   KEYCLOAK_ADMIN_EMAIL=admin@example.local \
   KEYCLOAK_REALM_ADMIN_USERNAME=example-admin KEYCLOAK_REALM_ADMIN_PASSWORD=realm-secret \
@@ -82,10 +82,10 @@ grep -Fq 'Domains=~example.local' <<<"$out" ||
   fail "systemd-resolved must delegate the derived domain"
 
 echo "      - checking the namespace and host manifests read the derived values"
-grep -Fq 'name: ${KOSMOS_NAMESPACE}' src/platform/k8s/namespace.yaml ||
-  fail "the namespace manifest must take its name from KOSMOS_NAMESPACE"
-grep -Fq '.${KOSMOS_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/security-middlewares.yaml ||
-  fail "service DNS names must take the namespace from KOSMOS_NAMESPACE"
+grep -Fq 'name: ${TALOS_CLOUD_NAMESPACE}' src/platform/k8s/namespace.yaml ||
+  fail "the namespace manifest must take its name from TALOS_CLOUD_NAMESPACE"
+grep -Fq '.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/security-middlewares.yaml ||
+  fail "service DNS names must take the namespace from TALOS_CLOUD_NAMESPACE"
 grep -Fq '${PLATFORM_DOMAIN}' src/apps/sites/k8s/sites.yaml ||
   fail "ingress and env hostnames must take the domain from PLATFORM_DOMAIN"
 

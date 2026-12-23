@@ -35,7 +35,7 @@ fi
 echo "      - checking the server reaches Nextcloud by its public URL and trusts the platform CA"
 grep -A1 'name: NEXTCLOUD_URL' <<<"$workload" | grep -Fq 'value: https://cloud.${PLATFORM_DOMAIN}' ||
   fail "NEXTCLOUD_URL must be the browser's origin, which is the server's CORS allow-list"
-grep -A1 'name: NODE_EXTRA_CA_CERTS' <<<"$workload" | grep -Fq 'value: /etc/ssl/certs/kosmos-rootCA.pem' ||
+grep -A1 'name: NODE_EXTRA_CA_CERTS' <<<"$workload" | grep -Fq 'value: /etc/ssl/certs/talos-cloud-rootCA.pem' ||
   fail "Node must trust the platform's mkcert CA for its HTTPS calls"
 grep -Fq 'name: mkcert-ca' <<<"$workload" || fail "the CA ConfigMap must be mounted"
 
@@ -60,13 +60,13 @@ fi
 
 echo "      - checking the collaboration server is served on the platform's hostname"
 grep -Fq 'host: whiteboard.${PLATFORM_DOMAIN}' "$INGRESS" ||
-  fail "the collaboration server answers at whiteboard.kosmos.local"
+  fail "the collaboration server answers at whiteboard.talos-cloud.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: whiteboard' <<<"$backend" || fail "the route's backend must be the module's Service"
 grep -Fq 'number: 3002' <<<"$backend" || fail "the backend port is the server's 3002"
 grep -Fq 'traefik.ingress.kubernetes.io/router.entrypoints: websecure' "$INGRESS" ||
   fail "the route is TLS-only, like every other host"
-grep -Fq 'kosmos-security-headers@kubernetescrd' "$INGRESS" ||
+grep -Fq 'talos-cloud-security-headers@kubernetescrd' "$INGRESS" ||
   fail "the route carries the platform's security headers"
 
 echo "    - the whiteboard manifests are valid"

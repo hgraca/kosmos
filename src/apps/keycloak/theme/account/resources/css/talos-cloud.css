@@ -1,5 +1,5 @@
 /*
- * Kosmos account console theme.
+ * Talos Cloud account console theme.
  *
  * The account console is a React application built on PatternFly 5, and it reads
  * its entire palette from `--pf-v5-*` custom properties. So this file maps those
@@ -7,7 +7,7 @@
  * mapping repaints every screen, and the palette still comes from one place.
  *
  * tokens.css is generated at apply time from src/design-system/tokens;
- * js/kosmos-theme.js sets `data-kosmos` and `data-mode` from the visitor's
+ * js/talos-cloud-theme.js sets `data-talos-cloud` and `data-mode` from the visitor's
  * choice, which is what makes the mapping resolve per variant and mode.
  */
 
@@ -20,7 +20,7 @@
   /*
    * Surfaces. PatternFly names its ramp twice — `light-*` for content on dark
    * chrome and `dark-*` for dark chrome itself — and components remap between
-   * the two. Kosmos has no dark chrome, so both families land on the same
+   * the two. Talos Cloud has no dark chrome, so both families land on the same
    * tokens: the masthead is a quiet surface, not a black bar.
    */
   --pf-v5-global--BackgroundColor--100: var(--background);
@@ -122,7 +122,7 @@ body {
 }
 
 .pf-v5-c-masthead__brand::after {
-  content: "Kosmos";
+  content: "Talos Cloud";
   font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 0.2em;

@@ -36,24 +36,24 @@ grep -Fq 'app.kubernetes.io/name: traefik' <<<"$ingress_doc" ||
   fail "Traefik is the only legitimate browser-facing source"
 grep -Fq 'port: 8081' <<<"$ingress_doc" ||
   fail "browsers and the drive reach the signaling server on its 8081"
-grep -Fq 'cidr: ${KOSMOS_NODE_CIDR}' <<<"$ingress_doc" ||
+grep -Fq 'cidr: ${TALOS_CLOUD_NODE_CIDR}' <<<"$ingress_doc" ||
   fail "the kubelet probes from the node network and must be admitted on 8081"
 egress_doc="$(policy_doc talk-allow-runtime-dependencies-egress)"
 traefik_peer="$(sed -n '/app.kubernetes.io\/name: traefik/,/^    - to:/p' <<<"$egress_doc")"
 grep -Fq 'app.kubernetes.io/name: traefik' <<<"$egress_doc" ||
   fail "egress must admit the ingress that fronts Nextcloud"
 grep -Fq 'port: 443' <<<"$traefik_peer" || fail "egress must admit HTTPS through Traefik"
-grep -Fq 'port: 53' <<<"$egress_doc" || fail "the backend resolves cloud.kosmos.local by name"
+grep -Fq 'port: 53' <<<"$egress_doc" || fail "the backend resolves cloud.talos-cloud.local by name"
 
 echo "      - checking the TURN ingress admits the edge range only on the TURN ports"
 turn_doc="$(policy_doc talk-turn-allow-turn-ingress)"
 grep -Fq 'app.kubernetes.io/name: talk-turn' <<<"$turn_doc" ||
   fail "the TURN rule must select the coturn pod"
 grep -Fq 'ipBlock:' <<<"$turn_doc" || fail "TURN traffic arrives from the edge network, not a namespace"
-grep -Fq 'cidr: ${KOSMOS_EDGE_CIDR}' <<<"$turn_doc" ||
+grep -Fq 'cidr: ${TALOS_CLOUD_EDGE_CIDR}' <<<"$turn_doc" ||
   fail "the TURN ingress must admit the declared edge range"
-grep -Fq 'cidr: ${KOSMOS_NODE_CIDR}' <<<"$turn_doc" &&
-  grep -Fq 'cidr: ${KOSMOS_CLUSTER_CIDR}' <<<"$turn_doc" ||
+grep -Fq 'cidr: ${TALOS_CLOUD_NODE_CIDR}' <<<"$turn_doc" &&
+  grep -Fq 'cidr: ${TALOS_CLOUD_CLUSTER_CIDR}' <<<"$turn_doc" ||
   fail "the TURN ingress must admit node and cluster SNATed sources"
 grep -Fq 'port: 3478' <<<"$turn_doc" || fail "the TURN ingress must open the listening port"
 for port in $(seq 49160 49191); do

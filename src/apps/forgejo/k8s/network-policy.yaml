@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: forgejo-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: forgejo
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: forgejo-allow-http-from-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: forgejo
 spec:
@@ -40,9 +40,9 @@ spec:
     # network rather than a namespace; authentication is the SSH key itself.
     - from:
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
         - ipBlock:
-            cidr: ${KOSMOS_CLUSTER_CIDR}
+            cidr: ${TALOS_CLOUD_CLUSTER_CIDR}
       ports:
         - port: 22
           protocol: TCP
@@ -51,7 +51,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: forgejo-allow-runtime-dependencies-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: forgejo
 spec:

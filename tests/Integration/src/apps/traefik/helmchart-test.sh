@@ -104,10 +104,10 @@ if [ ! -f "$SSO_ROUTE" ]; then
   fail "Missing $SSO_ROUTE — the dashboard host must be served through the proxy"
 fi
 if ! grep -Fq 'traefik.${PLATFORM_DOMAIN}' "$SSO_ROUTE"; then
-  fail "the SSO route must answer on traefik.kosmos.local"
+  fail "the SSO route must answer on traefik.talos-cloud.local"
 fi
 if grep -Fq 'api.traefik.${PLATFORM_DOMAIN}' "$SSO_ROUTE"; then
-  fail "api.traefik.kosmos.local has no consumer — an unused route is attack surface"
+  fail "api.traefik.talos-cloud.local has no consumer — an unused route is attack surface"
 fi
 if ! grep -Fq 'oauth2-proxy-traefik' "$SSO_ROUTE"; then
   fail "the SSO route must target the dashboard's own proxy instance"
@@ -162,7 +162,7 @@ fi
 if ! grep -Fq 'dualOutput: true' <<<"$file_content"; then
   fail "dualOutput must keep the stdio JSON log CrowdSec parses"
 fi
-if ! grep -Fq 'sites-usage-ingest.kosmos.svc.cluster.local:8092' <<<"$file_content"; then
+if ! grep -Fq 'sites-usage-ingest.talos-cloud.svc.cluster.local:8092' <<<"$file_content"; then
   fail "the OTLP endpoint must be the portal's internal ingest service"
 fi
 echo "      - checking the bouncer key is mounted, never inlined"
@@ -173,9 +173,9 @@ if ! grep -A4 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'mountPath: 
   fail "the key must mount at the path the bouncer middleware reads"
 fi
 echo "      - checking cross-namespace middleware references are allowed"
-# The trailing Middlewares live in kosmos; this controller is in kube-system.
+# The trailing Middlewares live in talos-cloud; this controller is in kube-system.
 if ! grep -A4 'kubernetesCRD:' <<<"$file_content" | grep -Eq 'allowCrossNamespace:[[:space:]]*true'; then
-  fail "providers.kubernetesCRD.allowCrossNamespace must be true — the entrypoint references kosmos middlewares"
+  fail "providers.kubernetesCRD.allowCrossNamespace must be true — the entrypoint references talos-cloud middlewares"
 fi
 echo "      - checking the load balancer hands Traefik the client address"
 if ! grep -A5 '^[[:space:]]*service:' <<<"$file_content" | grep -Eq 'externalTrafficPolicy:[[:space:]]*Local'; then
@@ -216,7 +216,7 @@ if grep -rq --include="*.yaml" --include="*.yml" 'traefik.containo.us' src/apps/
 fi
 
 # ─── Test 9: headers stay per host; only IP filters ride the entrypoint ──────
-# `auth.kosmos.local` already sends a year-long HSTS, `no-referrer` and a real
+# `auth.talos-cloud.local` already sends a year-long HSTS, `no-referrer` and a real
 # CSP. A headers middleware at the entrypoint would replace all three and leave
 # the identity provider weaker than it found it, so the headers are attached per
 # host instead. IP-filter middlewares write no header, so they may ride the
@@ -229,19 +229,19 @@ else
   fail "the websecure entrypoint must carry the IP-filter middlewares so every host is covered"
 fi
 if grep -Eq '^[[:space:]]*-[[:space:]]*[^#]*security-headers' <<<"$websecure"; then
-  fail "security-headers must stay per host: at websecure it would override auth.kosmos.local's own headers"
+  fail "security-headers must stay per host: at websecure it would override auth.talos-cloud.local's own headers"
 fi
 for mw in \
-  kosmos-security-blocklist@kubernetescrd \
-  kosmos-security-reputation@kubernetescrd \
-  kosmos-security-crowdsec@kubernetescrd; do
+  talos-cloud-security-blocklist@kubernetescrd \
+  talos-cloud-security-reputation@kubernetescrd \
+  talos-cloud-security-crowdsec@kubernetescrd; do
   if ! grep -Fq -- "$mw" <<<"$websecure"; then
     fail "the websecure entrypoint must carry $mw so every host is filtered by default"
   fi
 done
-block_line="$(grep -n 'kosmos-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
-reputation_line="$(grep -n 'kosmos-security-reputation@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
-crowd_line="$(grep -n 'kosmos-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+block_line="$(grep -n 'talos-cloud-security-blocklist@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+reputation_line="$(grep -n 'talos-cloud-security-reputation@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
+crowd_line="$(grep -n 'talos-cloud-security-crowdsec@kubernetescrd' <<<"$websecure" | cut -d: -f1 | head -1)"
 if [ "$block_line" -gt "$reputation_line" ] || [ "$reputation_line" -gt "$crowd_line" ]; then
   fail "the chain must run blocklist, reputation, crowdsec: cheaper checks first"
 fi
@@ -250,8 +250,8 @@ if [ ! -f "$MIDDLEWARE" ]; then
   fail "Missing $MIDDLEWARE"
 fi
 echo "      - checking the per-host middleware exists where its routes live"
-if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*\$\{KOSMOS_NAMESPACE\}'; then
-  fail "security-headers must live in kosmos — Traefik resolves a middleware only in its route's namespace"
+if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*\$\{TALOS_CLOUD_NAMESPACE\}'; then
+  fail "security-headers must live in talos-cloud — Traefik resolves a middleware only in its route's namespace"
 fi
 for key in 'stsSeconds' 'contentTypeNosniff' 'referrerPolicy'; do
   if ! grep -Fq "$key" "$MIDDLEWARE"; then

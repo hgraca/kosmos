@@ -28,7 +28,7 @@ grep -Fq "from '@design-system/components/templates/BaseLayoutWithHeader'" "$PAG
 for component in Container Card Button TextField TextArea Notice Link; do
   grep -Fq "$component" "$PAGE" || fail "About must use the design-system $component"
 done
-for marker in 'About Kosmos' 'The company' 'Mission' 'Vision' 'Values' 'Contact us'; do
+for marker in 'About Talos Cloud' 'The company' 'Mission' 'Vision' 'Values' 'Contact us'; do
   grep -Fq "$marker" "$PAGE" || fail "About page is missing: $marker"
 done
 grep -Fq 'IMPRINT' "$PAGE" || fail "About page must read the company details"
@@ -61,7 +61,7 @@ grep -Fq 'name: PUBLIC_CONTROLLER_CONTACT' src/apps/sites/k8s/sync.yaml ||
   fail "the sync Deployment must receive the contact address"
 grep -Fq 'PUBLIC_CONTROLLER_CONTACT' Makefile ||
   fail "the Makefile must pass the contact address through envsubst"
-grep -Fq 'PUBLIC_CONTROLLER_CONTACT=hallo@kosmos.nl' .env.dist ||
+grep -Fq 'PUBLIC_CONTROLLER_CONTACT=hallo@talos-cloud.eu' .env.dist ||
   fail ".env.dist must declare the default contact address"
 
 echo "      - checking the executable contact route test exists"

@@ -5,7 +5,7 @@
 # the template the build reads.
 backend:
   name: forgejo
-  repo: kosmos/website
+  repo: talos-cloud/website
   branch: main
   # The CMS talks to the site server, which forwards to the forge with its own
   # token and refuses anything outside this site. The browser never holds a forge
@@ -137,7 +137,7 @@ collections:
                 widget: list
                 fields:
                   - { name: feature, label: Feature, widget: string }
-                  - { name: kosmos, label: Kosmos, widget: string }
+                  - { name: talos-cloud, label: Talos Cloud, widget: string }
                   - { name: google, label: Google Workspace, widget: string }
                   - { name: microsoft, label: Microsoft 365, widget: string }
           - name: commitments

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL \
     KEYCLOAK_POSTGRESQL_USERNAME KEYCLOAK_POSTGRESQL_PASSWORD; do
@@ -22,8 +22,8 @@ esac
 . src/scripts/template-secrets.sh
 refuse_template_secret KEYCLOAK_POSTGRESQL_PASSWORD || exit 1
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic keycloak-db-credentials --from-literal=username="${KEYCLOAK_POSTGRESQL_USERNAME}" --from-literal=password="${KEYCLOAK_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic keycloak-db-credentials --from-literal=username="${KEYCLOAK_POSTGRESQL_USERNAME}" --from-literal=password="${KEYCLOAK_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic keycloak-bootstrap-credentials --from-literal=username="${KEYCLOAK_ADMIN_USERNAME}" --from-literal=password="${KEYCLOAK_ADMIN_PASSWORD}" --from-literal=email="${KEYCLOAK_ADMIN_EMAIL}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic keycloak-bootstrap-credentials --from-literal=username="${KEYCLOAK_ADMIN_USERNAME}" --from-literal=password="${KEYCLOAK_ADMIN_PASSWORD}" --from-literal=email="${KEYCLOAK_ADMIN_EMAIL}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Keycloak secrets"

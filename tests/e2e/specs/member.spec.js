@@ -19,7 +19,7 @@ const { listBucket, s3Credentials } = require('../helpers/s3');
 test('a member reaches their own surfaces and is refused the admin ones', async ({ page }) => {
   const member = credentials('user');
   const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
-  const local = (process.env.KOSMOS_ENV || 'local') === 'local';
+  const local = (process.env.TALOS_CLOUD_ENV || 'local') === 'local';
 
   // ── signed in at the portal ────────────────────────────────────────────────
   await signInAtPortal(page, member);
@@ -44,7 +44,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
     await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toHaveAttribute(
       'href',
-      'https://smtp4dev.kosmos.local/',
+      'https://smtp4dev.talos-cloud.local/',
     );
     await expect(page.getByRole('link', { name: 'Dev inbox', exact: true })).toHaveAttribute(
       'target',
@@ -54,7 +54,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // The site tile opens the member's own editor on their own host.
   await expect(page.getByRole('link', { name: 'Site', exact: true })).toHaveAttribute(
     'href',
-    `https://${slug}.kosmos.local/admin/`,
+    `https://${slug}.talos-cloud.local/admin/`,
   );
   await expect(page.getByRole('link', { name: 'Site', exact: true })).toHaveAttribute(
     'target',
@@ -98,7 +98,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(Math.round(gitBox.x)).toBeGreaterThan(Math.round(cloudBox.x));
   if (inboxBox) expect(Math.round(gitBox.x)).toBe(Math.round(inboxBox.x));
   await page.getByRole('link', { name: 'Account', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/account$/);
   // The header names the app the person is on inside the menu trigger button.
   const currentApp = page.locator('[data-current-app]');
   await expect(currentApp).toBeVisible();
@@ -129,11 +129,11 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // Following an in-portal link closes it, so going back does not raise it again.
   await openAccountMenu(page);
   await page.getByRole('link', { name: 'Storage', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/storage$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/storage$/);
   await expect(page.locator('[data-current-app]')).toHaveAttribute('data-current-app', 'storage');
   await expect(page.locator('[data-current-app]')).toHaveText('Storage');
   await page.goBack();
-  await expect(page).toHaveURL(/kosmos\.local\/account$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/account$/);
   await expect(menu).toBeHidden();
   // The label is part of the trigger: clicking it opens the menu too.
   await currentApp.click();
@@ -143,14 +143,14 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // The feedback tile opens the member's feedback board, named in the trigger.
   await openAccountMenu(page);
   await page.getByRole('link', { name: 'Feedback', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/feedback$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/feedback$/);
   await expect(page.locator('[data-current-app]')).toHaveAttribute('data-current-app', 'feedback');
   await expect(page.locator('[data-current-app]')).toHaveText('Feedback');
   await expect(page.locator('[data-feedback-content]')).toBeVisible();
   // Back to the account page for the rest of the member checks.
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
   await expect(page.locator('[data-address]')).toBeVisible();
-  // Two addresses, two attributes: the username is the address Kosmos issued,
+  // Two addresses, two attributes: the username is the address Talos Cloud issued,
   // and `email` is the person's own, where a reset mail goes.
   await expect(page.locator('[data-address]')).toHaveText(member.username);
   // The configured address, not merely something non-empty: a page that showed
@@ -183,46 +183,46 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
 
   // ── the forge: own repository and own organisation, no instance admin ──────
   await loginViaKeycloak(page, member);
-  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
+  await expect(page).toHaveURL(/git\.talos-cloud\.local\/$/);
 
-  const org = await page.goto(`https://git.kosmos.local/org/${localPart(member.username)}-org/dashboard`);
+  const org = await page.goto(`https://git.talos-cloud.local/org/${localPart(member.username)}-org/dashboard`);
   expect(org.status()).toBe(200);
   await expect(page).not.toHaveURL(/user\/login/);
 
-  const admin = await page.goto('https://git.kosmos.local/admin');
+  const admin = await page.goto('https://git.talos-cloud.local/admin');
   expect(admin.status()).toBe(403);
   await expect(page.locator('body')).not.toContainText(/site administration/i);
 
   // ── own site's CMS ─────────────────────────────────────────────────────────
-  await loginToCms(page, member, `${slug}.kosmos.local`);
+  await loginToCms(page, member, `${slug}.talos-cloud.local`);
 
   // Editing is what the CMS is for. The browser holds no forge credential: the
   // site server performs the write with its own, refusing anything outside this
   // site — so both halves are asserted here.
-  const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`);
+  const session = await page.request.get(`https://${slug}.talos-cloud.local/admin/auth/session`);
   expect(session.status()).toBe(200);
-  const api = `https://${slug}.kosmos.local/admin/api/repos/${localPart(member.username)}/site/contents`;
+  const api = `https://${slug}.talos-cloud.local/admin/api/repos/${localPart(member.username)}/site/contents`;
   // A write must prove it came from this site.
-  const write = { origin: `https://${slug}.kosmos.local` };
+  const write = { origin: `https://${slug}.talos-cloud.local` };
 
   // Without that proof the proxy refuses it, before the repository is touched.
-  const refused = await page.request.post(`${api}/kosmos-probe.md`, {
+  const refused = await page.request.post(`${api}/talos-cloud-probe.md`, {
     data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: no origin' },
     failOnStatusCode: false,
   });
   expect(refused.status()).toBe(403);
   // A refused write leaves nothing behind.
-  const absent = await page.request.get(`${api}/kosmos-probe.md`);
+  const absent = await page.request.get(`${api}/talos-cloud-probe.md`);
   expect(absent.status()).toBe(404);
 
-  const created = await page.request.post(`${api}/kosmos-write-probe.md`, {
+  const created = await page.request.post(`${api}/talos-cloud-write-probe.md`, {
     data: { content: Buffer.from('# probe\n').toString('base64'), message: 'test: write probe' },
     headers: write,
     failOnStatusCode: false,
   });
   expect([200, 201]).toContain(created.status());
 
-  const removed = await page.request.delete(`${api}/kosmos-write-probe.md`, {
+  const removed = await page.request.delete(`${api}/talos-cloud-write-probe.md`, {
     data: { message: 'test: drop the probe', sha: (await created.json()).content.sha },
     headers: write,
     failOnStatusCode: false,
@@ -231,7 +231,7 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
 
   // The proxy refuses a repository this session does not own.
   const foreign = await page.request.put(
-    `https://${slug}.kosmos.local/admin/api/repos/kosmos-admin/site/contents/probe.md`,
+    `https://${slug}.talos-cloud.local/admin/api/repos/talos-cloud-admin/site/contents/probe.md`,
     {
       data: { content: Buffer.from('x').toString('base64'), message: 'test: nope' },
       headers: write,
@@ -241,9 +241,9 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(foreign.status()).toBe(403);
 
   // ── admin panels: signed in, still refused ─────────────────────────────────
-  for (const url of ['https://garage.kosmos.local/', 'https://traefik.kosmos.local/dashboard/']) {
+  for (const url of ['https://garage.talos-cloud.local/', 'https://traefik.talos-cloud.local/dashboard/']) {
     await page.goto(url);
-    await expect(page).toHaveURL(/oauth2\/callback|garage\.kosmos\.local\/$|traefik\.kosmos\.local/, {
+    await expect(page).toHaveURL(/oauth2\/callback|garage\.talos-cloud\.local\/$|traefik\.talos-cloud\.local/, {
       timeout: 20_000,
     });
     await expect(page.locator('body')).toContainText(/403|forbidden/i);
@@ -261,17 +261,17 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   expect(other.status()).toBe(403);
 
   // ── the backoffice: signed in, still refused ───────────────────────────────
-  const vouchers = await page.request.get('https://kosmos.local/backoffice/vouchers');
+  const vouchers = await page.request.get('https://talos-cloud.local/backoffice/vouchers');
   expect(vouchers.status()).toBe(403);
-  await page.goto('https://kosmos.local/backoffice');
+  await page.goto('https://talos-cloud.local/backoffice');
   await expect(page.locator('[data-forbidden]')).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('[data-forbidden]')).toContainText(/kosmos-admins/i);
+  await expect(page.locator('[data-forbidden]')).toContainText(/talos-cloud-admins/i);
   await expect(page.locator('[data-vouchers-content]')).toBeHidden();
 });
 
 // Without a session the backoffice answers 401, not the 403 a member sees.
 test('the backoffice refuses an unauthenticated request', async ({ request }) => {
-  const response = await request.get('https://kosmos.local/backoffice/vouchers', {
+  const response = await request.get('https://talos-cloud.local/backoffice/vouchers', {
     failOnStatusCode: false,
   });
   expect(response.status()).toBe(401);
@@ -289,7 +289,7 @@ test('the site tile hides when the session reports no usable slug', async ({ pag
       body: JSON.stringify({ signedIn: true, user: member.username, email: '', slug: '' }),
     }),
   );
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
     timeout: 20_000,
   });
@@ -316,7 +316,7 @@ test('the dev inbox tile follows the session dev flag', async ({ page }) => {
       }),
     );
   await answer(false);
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
     timeout: 20_000,
   });
@@ -345,7 +345,7 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
   await signInAtPortal(page, member);
   await openAccountMenu(page);
   await page.getByRole('link', { name: 'Storage', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/storage$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/storage$/);
   await openAccountMenu(page);
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: 'Account', exact: true })).not.toHaveAttribute('aria-current', 'page');
@@ -359,30 +359,30 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
   await expect(card).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open your drive in Nextcloud' })).toHaveAttribute(
     'href',
-    'https://cloud.kosmos.local/apps/files/',
+    'https://cloud.talos-cloud.local/apps/files/',
   );
 
   // This fixture assumes the member owns nothing but their default bucket, so a
   // bucket called `photos` here is a dead run's, not a person's. A name is never
   // adopted, so converging means removing it first. The delete carries an Origin
   // because anything but a read must prove it came from the platform's own page.
-  const fromPage = { origin: 'https://kosmos.local' };
+  const fromPage = { origin: 'https://talos-cloud.local' };
   const dropBucket = () =>
-    page.request.delete(`https://kosmos.local/account/storage/buckets/${label}`, {
+    page.request.delete(`https://talos-cloud.local/account/storage/buckets/${label}`, {
       headers: fromPage,
       failOnStatusCode: false,
     });
   await dropBucket();
   // A key outlives the bucket it was granted on, and a run that failed between
   // minting and removing would leave one behind: the list is swept, not assumed.
-  const before = await page.request.get('https://kosmos.local/account/storage/buckets', {
+  const before = await page.request.get('https://talos-cloud.local/account/storage/buckets', {
     headers: fromPage,
   });
   const listed = before.ok() ? await before.json() : { buckets: [] };
   for (const bucket of listed.buckets || []) {
     for (const stale of bucket.credentials || []) {
       if (bucket.label !== label && stale.label !== 'default') continue;
-      await page.request.delete(`https://kosmos.local/account/storage/credentials/${stale.accessKeyId}`, {
+      await page.request.delete(`https://talos-cloud.local/account/storage/credentials/${stale.accessKeyId}`, {
         headers: fromPage,
         failOnStatusCode: false,
       });

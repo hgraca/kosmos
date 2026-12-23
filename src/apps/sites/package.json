@@ -1,8 +1,8 @@
 {
-  "name": "kosmos-sites",
+  "name": "talos-cloud-sites",
   "private": true,
   "version": "0.1.0",
-  "description": "Serves the Kosmos sites and the portal's own routes.",
+  "description": "Serves the Talos Cloud sites and the portal's own routes.",
   "engines": {
     "node": ">=24"
   },

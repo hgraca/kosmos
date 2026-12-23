@@ -7,7 +7,7 @@ PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e ci-un
 	reset-credentials certificates set-certificates-secret set-secrets set-configs demo-up demo-down
 
 .PHONY: $(PROJECT_TARGETS) \
-	seed .wait-traefik .apply .delete .cluster-health-check .ensure-kosmos-namespace \
+	seed .wait-traefik .apply .delete .cluster-health-check .ensure-talos-cloud-namespace \
 	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script \
 	.require-app-applies .require-real-secrets
 
@@ -23,7 +23,7 @@ EXEC_SHELL=/bin/bash
 # The platform's name: the one declaration `.env.dist` sets, and the local
 # domain, the issuer default, the realm, the namespace and the cluster all
 # derive from it. The default keeps a checkout working before the file is read.
-PLATFORM_NAME ?= kosmos
+PLATFORM_NAME ?= talos-cloud
 PLATFORM_DOMAIN ?= $(PLATFORM_NAME).local
 
 # Freeze command-line values before any $(shell).
@@ -42,64 +42,64 @@ endif
 export
 $(foreach key,$(ENV_FILE_KEYS),$(if $(_ENV_PRESENT_$(key)),$(eval override $(key) := $$(_ENV_SAVED_$(key)))))
 # local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
-KOSMOS_ENV ?= local
+TALOS_CLOUD_ENV ?= local
 # The public domain the demo serves on; every other environment stays on
 # `<name>.local` (mkcert and dnsmasq) until it gets a public domain of its own.
-KOSMOS_PUBLIC_DOMAIN ?= talos-cloud.eu
+TALOS_CLOUD_PUBLIC_DOMAIN ?= talos-cloud.eu
 # The domain is data that reaches a shell regex: read it raw, quote it for the
 # shell, and refuse anything outside a bare hostname grammar.
-KOSMOS_PUBLIC_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_PUBLIC_DOMAIN))
-KOSMOS_PUBLIC_DOMAIN_VALID := $(shell printf '%s\n' '$(KOSMOS_PUBLIC_DOMAIN_SH)' | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$$' && echo yes)
-ifeq ($(KOSMOS_PUBLIC_DOMAIN_VALID),)
-$(error KOSMOS_PUBLIC_DOMAIN must be a bare domain name: $(value KOSMOS_PUBLIC_DOMAIN))
+TALOS_CLOUD_PUBLIC_DOMAIN_SH := $(subst ','\'',$(value TALOS_CLOUD_PUBLIC_DOMAIN))
+TALOS_CLOUD_PUBLIC_DOMAIN_VALID := $(shell printf '%s\n' '$(TALOS_CLOUD_PUBLIC_DOMAIN_SH)' | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$$' && echo yes)
+ifeq ($(TALOS_CLOUD_PUBLIC_DOMAIN_VALID),)
+$(error TALOS_CLOUD_PUBLIC_DOMAIN must be a bare domain name: $(value TALOS_CLOUD_PUBLIC_DOMAIN))
 endif
 # The GitOps layer publishes Argo CD on argocd.talos-cloud.eu, so the demo
 # domain is fixed there too: another domain would provision DNS for one host
 # while the Ingress routes and requests a certificate for another.
-ifeq ($(KOSMOS_ENV),demo)
-ifneq ($(value KOSMOS_PUBLIC_DOMAIN),talos-cloud.eu)
-$(error the demo publishes argocd.talos-cloud.eu from gitops/demo/apps/argocd.yaml, so KOSMOS_PUBLIC_DOMAIN must be talos-cloud.eu: $(value KOSMOS_PUBLIC_DOMAIN))
+ifeq ($(TALOS_CLOUD_ENV),demo)
+ifneq ($(value TALOS_CLOUD_PUBLIC_DOMAIN),talos-cloud.eu)
+$(error the demo publishes argocd.talos-cloud.eu from gitops/demo/apps/argocd.yaml, so TALOS_CLOUD_PUBLIC_DOMAIN must be talos-cloud.eu: $(value TALOS_CLOUD_PUBLIC_DOMAIN))
 endif
 endif
 # The issuer's host must belong to the environment's domain.
-KOSMOS_ISSUER_DOMAIN := $(if $(filter demo,$(KOSMOS_ENV)),$(KOSMOS_PUBLIC_DOMAIN),$(PLATFORM_DOMAIN))
-KOSMOS_ISSUER_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_ISSUER_DOMAIN))
-KOSMOS_ISSUER_DOMAIN_RE := $(subst .,\.,$(KOSMOS_ISSUER_DOMAIN_SH))
+TALOS_CLOUD_ISSUER_DOMAIN := $(if $(filter demo,$(TALOS_CLOUD_ENV)),$(TALOS_CLOUD_PUBLIC_DOMAIN),$(PLATFORM_DOMAIN))
+TALOS_CLOUD_ISSUER_DOMAIN_SH := $(subst ','\'',$(value TALOS_CLOUD_ISSUER_DOMAIN))
+TALOS_CLOUD_ISSUER_DOMAIN_RE := $(subst .,\.,$(TALOS_CLOUD_ISSUER_DOMAIN_SH))
 # The realm's public issuer. `.env` wins when it sets one; the default derives
 # from the platform's name, so a checkout without one still renders a value.
-KOSMOS_ISSUER ?= https://auth.$(KOSMOS_ISSUER_DOMAIN)/realms/$(PLATFORM_NAME)
+TALOS_CLOUD_ISSUER ?= https://auth.$(TALOS_CLOUD_ISSUER_DOMAIN)/realms/$(PLATFORM_NAME)
 # Expand once and freeze: a recursive default or an override reaches the shell
 # as plain text, never as a Make expression.
-override KOSMOS_ISSUER := $(KOSMOS_ISSUER)
-export KOSMOS_ISSUER
+override TALOS_CLOUD_ISSUER := $(TALOS_CLOUD_ISSUER)
+export TALOS_CLOUD_ISSUER
 # Refuse a malformed issuer here: it must never reach a rendered manifest.
 # The value is quoted for the shell (a single quote is escaped) so an override
 # can never become a command.
-KOSMOS_ISSUER_SH := $(subst ','\'',$(KOSMOS_ISSUER))
-KOSMOS_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(KOSMOS_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/$(PLATFORM_NAME)$$
-KOSMOS_ISSUER_VALID := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | grep -Eq '$(KOSMOS_ISSUER_RE)' && echo yes)
-ifeq ($(KOSMOS_ISSUER_VALID),)
-$(error KOSMOS_ISSUER must be https://<host>.$(KOSMOS_ISSUER_DOMAIN)[/<prefix>]/realms/$(PLATFORM_NAME): $(value KOSMOS_ISSUER))
+TALOS_CLOUD_ISSUER_SH := $(subst ','\'',$(TALOS_CLOUD_ISSUER))
+TALOS_CLOUD_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(TALOS_CLOUD_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/$(PLATFORM_NAME)$$
+TALOS_CLOUD_ISSUER_VALID := $(shell printf '%s\n' '$(TALOS_CLOUD_ISSUER_SH)' | grep -Eq '$(TALOS_CLOUD_ISSUER_RE)' && echo yes)
+ifeq ($(TALOS_CLOUD_ISSUER_VALID),)
+$(error TALOS_CLOUD_ISSUER must be https://<host>.$(TALOS_CLOUD_ISSUER_DOMAIN)[/<prefix>]/realms/$(PLATFORM_NAME): $(value TALOS_CLOUD_ISSUER))
 endif
 # Still one declaration: Keycloak's host and the routes are derived from it, so
 # an override cannot leave them publishing the old address.
-KOSMOS_ISSUER_REALM := $(lastword $(subst /, ,$(value KOSMOS_ISSUER)))
+TALOS_CLOUD_ISSUER_REALM := $(lastword $(subst /, ,$(value TALOS_CLOUD_ISSUER)))
 # Scheme and host only; the path prefix travels separately.
-KOSMOS_ISSUER_ORIGIN := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*#\1#')
-KOSMOS_ISSUER_HOST := $(lastword $(subst ://, ,$(KOSMOS_ISSUER_ORIGIN)))
-KOSMOS_ISSUER_PATH := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://[^/]+##')
-KOSMOS_ISSUER_PREFIX := $(patsubst %/realms/$(KOSMOS_ISSUER_REALM),%,$(KOSMOS_ISSUER_PATH))
+TALOS_CLOUD_ISSUER_ORIGIN := $(shell printf '%s\n' '$(TALOS_CLOUD_ISSUER_SH)' | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*#\1#')
+TALOS_CLOUD_ISSUER_HOST := $(lastword $(subst ://, ,$(TALOS_CLOUD_ISSUER_ORIGIN)))
+TALOS_CLOUD_ISSUER_PATH := $(shell printf '%s\n' '$(TALOS_CLOUD_ISSUER_SH)' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://[^/]+##')
+TALOS_CLOUD_ISSUER_PREFIX := $(patsubst %/realms/$(TALOS_CLOUD_ISSUER_REALM),%,$(TALOS_CLOUD_ISSUER_PATH))
 # Keycloak serves under the prefix the proxy forwards unchanged.
-KOSMOS_ISSUER_HTTP_PATH := $(if $(KOSMOS_ISSUER_PREFIX),$(KOSMOS_ISSUER_PREFIX),/)
+TALOS_CLOUD_ISSUER_HTTP_PATH := $(if $(TALOS_CLOUD_ISSUER_PREFIX),$(TALOS_CLOUD_ISSUER_PREFIX),/)
 
-KOSMOS_NAMESPACE ?= $(PLATFORM_NAME)
+TALOS_CLOUD_NAMESPACE ?= $(PLATFORM_NAME)
 # The forge's OIDC source name: registration and the
 # proxy login redirect both carry it.
-FORGEJO_IDENTITY_NAME ?= Kosmos
+FORGEJO_IDENTITY_NAME ?= TalosCloud
 export FORGEJO_IDENTITY_NAME
 # Root is the main checkout, never the worktree.
-KOSMOS_GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
-KOSMOS_PROJECT_ROOT ?= $(if $(KOSMOS_GIT_COMMON_DIR),$(abspath $(KOSMOS_GIT_COMMON_DIR)/..),$(CURDIR))
+TALOS_CLOUD_GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
+TALOS_CLOUD_PROJECT_ROOT ?= $(if $(TALOS_CLOUD_GIT_COMMON_DIR),$(abspath $(TALOS_CLOUD_GIT_COMMON_DIR)/..),$(CURDIR))
 
 # The platform site's own Astro project, and where its dev server listens.
 SITE_PROJECT ?= src/apps/sites/platform
@@ -124,10 +124,10 @@ K3D_SUBNET ?= 198.18.0.0/16
 
 # The cluster's address ranges, named once because a NetworkPolicy has to state
 # them and a k3s or k3d change moves them silently.
-KOSMOS_CLUSTER_CIDR ?= 10.42.0.0/16
-KOSMOS_SERVICE_CIDR ?= 10.43.0.0/16
-KOSMOS_NODE_CIDR ?= 172.31.0.0/16
-KOSMOS_EDGE_CIDR ?= 198.18.0.0/15
+TALOS_CLOUD_CLUSTER_CIDR ?= 10.42.0.0/16
+TALOS_CLOUD_SERVICE_CIDR ?= 10.43.0.0/16
+TALOS_CLOUD_NODE_CIDR ?= 172.31.0.0/16
+TALOS_CLOUD_EDGE_CIDR ?= 198.18.0.0/15
 
 # The Talk TURN server's host port mappings: its UDP listener and a bounded
 # relay range, one mapping each because every relay port also needs a Service
@@ -175,7 +175,7 @@ up:
 			$(K3D_LAN_PORT_MAPS) \
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			$(foreach mapping,$(TALK_TURN_PORT_MAPS),--port "$(K3D_API_HOST):$(mapping)") \
-			--volume "$(KOSMOS_PROJECT_ROOT)/storage:$(KOSMOS_PROJECT_ROOT)/storage@server:0" \
+			--volume "$(TALOS_CLOUD_PROJECT_ROOT)/storage:$(TALOS_CLOUD_PROJECT_ROOT)/storage@server:0" \
 			--k3s-arg "--disable=traefik@server:0" \
 			--k3s-arg "--kubelet-arg=image-gc-high-threshold=95@server:0" \
 			--k3s-arg "--kubelet-arg=image-gc-low-threshold=90@server:0" \
@@ -200,7 +200,7 @@ up:
 	kubectl --kubeconfig ".kube/config" wait --for=condition=Ready node --all --timeout=180s
 	# The namespace needs a live API, so it comes after the wait: on a restart the
 	# API takes a few seconds longer than the container reports "started".
-	$(MAKE) .ensure-kosmos-namespace
+	$(MAKE) .ensure-talos-cloud-namespace
 	$(MAKE) .wait-traefik
 	$(MAKE) wait-ready
 	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
@@ -215,7 +215,7 @@ up:
 	# A cluster created from nothing holds no pods, so up finishes the job; a
 	# restarted cluster keeps them and skips this. A probe that fails must fail
 	# up, or an unreachable API would read as an empty cluster.
-	@workloads="$$(kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" get pods --no-headers 2>/dev/null)" \
+	@workloads="$$(kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" get pods --no-headers 2>/dev/null)" \
 		|| { printf "Cannot read the cluster's workloads\n"; exit 1; }; \
 	if [ -z "$$workloads" ]; then \
 		printf "\n==> Cluster is empty; applying manifests and seeding\n"; \
@@ -239,7 +239,7 @@ bootstrap:
 	# `make up` self-sufficient: a fresh cluster has an ingress before any apply.
 	# The pod mounts the CrowdSec bouncer key, so the secret must exist before the
 	# chart does — a fresh cluster has no apply loop before this point.
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/traefik/scripts/set-secrets.sh
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/traefik/scripts/set-secrets.sh
 	kubectl --kubeconfig ".kube/config" apply -f src/apps/traefik/k8s/helmchart.yaml
 	# HelmController must pull the chart, render templates, and create the
 	# Deployment. This polling loop (up to 180s) is necessary for boot resilience.
@@ -327,13 +327,13 @@ purge:
 	rm -rf .kube
 	# The node writes its persistent data as root through the bind mount, so the
 	# host user cannot remove it. A throwaway container can, without root on the host.
-	docker run --rm -v "$(KOSMOS_PROJECT_ROOT)/storage:/storage" busybox:latest sh -c 'rm -rf /storage/*'
+	docker run --rm -v "$(TALOS_CLOUD_PROJECT_ROOT)/storage:/storage" busybox:latest sh -c 'rm -rf /storage/*'
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
 
 # The demo server runs on the public domain, so its environment and issuer are
 # derived once here and handed to the scripts and the secret guard.
-DEMO_ENV_VARS := KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$(KOSMOS_PUBLIC_DOMAIN)" KOSMOS_ISSUER="https://auth.$(KOSMOS_PUBLIC_DOMAIN)/realms/kosmos"
+DEMO_ENV_VARS := TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$(TALOS_CLOUD_PUBLIC_DOMAIN)" TALOS_CLOUD_ISSUER="https://auth.$(TALOS_CLOUD_PUBLIC_DOMAIN)/realms/talos-cloud"
 
 # Provisions the ephemeral Hetzner demo server with OpenTofu (k3s + Argo CD) and
 # waits for the GitOps root application; see src/platform/tofu/demo/README.md.
@@ -348,7 +348,7 @@ demo-down:
 # placeholder is refused, whatever script would have written it. The "generate
 # and keep" secrets are excepted: their placeholder is the documented signal.
 .require-real-secrets:
-	@env_name="$(KOSMOS_ENV)"; env_name="$${env_name:-local}"; \
+	@env_name="$(TALOS_CLOUD_ENV)"; env_name="$${env_name:-local}"; \
 	if [ "$$env_name" != "local" ]; then \
 		offenders="$$(env | grep -E '^[A-Z0-9_]+_(PASSWORD|SECRET|TOKEN|KEY)=CHANGE_ME' | cut -d= -f1 | grep -vxE 'EURO_OFFICE_JWT_SECRET|CROWDSEC_BOUNCER_KEY|TALK_SIGNALING_SECRET|TALK_TURN_SECRET|TALK_INTERNAL_SECRET|WHITEBOARD_JWT_SECRET' | sort)"; \
 		if [ -n "$$offenders" ]; then \
@@ -362,7 +362,7 @@ apply: .require-real-secrets
 ifneq ($(strip $(APP)),)
 	$(MAKE) .require-app-applies APP="$(APP)"
 endif
-	if [[ ! -f .certs/kosmos.local-cert.pem ]]; then $(MAKE) certificates; fi
+	if [[ ! -f .certs/talos-cloud.local-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
 	# postgresql, valkey, talk and whiteboard are named before the glob because
@@ -386,8 +386,8 @@ endif
 	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
 	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
 	# URL is the public Keycloak host, which only resolves after that refresh.
-	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
-	@printf "Kosmos configs applied\n"
+	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
+	@printf "Talos Cloud configs applied\n"
 	$(MAKE) creds
 
 host-dns:
@@ -431,13 +431,13 @@ info:
 # The cluster is disposable; its data is not. These are the four stores a manifest
 # cannot bring back: the databases, the forge, the drive and Garage's object store.
 backup:
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/backup.sh $(if $(DEST),$(DEST),)
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" src/scripts/backup.sh $(if $(DEST),$(DEST),)
 
 restore:
 ifndef BACKUP
 	$(error BACKUP is required: make restore BACKUP=storage/backups/<stamp> [VERIFY=1])
 endif
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/restore.sh $(if $(VERIFY),--verify,--all) "$(BACKUP)"
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" src/scripts/restore.sh $(if $(VERIFY),--verify,--all) "$(BACKUP)"
 
 creds:
 	@if [ ! -x "src/scripts/show-credentials.sh" ]; then printf "Missing consolidated credentials script\n"; exit 1; fi; \
@@ -445,22 +445,22 @@ creds:
 
 reset-credentials: .require-real-secrets
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/scripts/reset-credentials.sh
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/reset-credentials.sh
 
 .require-app-applies:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	if ! ( . src/scripts/app-applies.sh && app_applies "$(APP)" ); then printf "refused: %s is not applied in %s (see src/apps/%s/DISABLED and ENVIRONMENTS)\n" "$(APP)" "$(KOSMOS_ENV)" "$(APP)"; exit 1; fi
+	if ! ( . src/scripts/app-applies.sh && app_applies "$(APP)" ); then printf "refused: %s is not applied in %s (see src/apps/%s/DISABLED and ENVIRONMENTS)\n" "$(APP)" "$(TALOS_CLOUD_ENV)" "$(APP)"; exit 1; fi
 
 .apply: .require-app-applies
 	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
 	@printf "Applying manifests for $(APP)... "
-	$(MAKE) .ensure-kosmos-namespace
+	$(MAKE) .ensure-talos-cloud-namespace
 	mkdir -p storage/logs
 	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" PLATFORM_NAME="$(PLATFORM_NAME)" PLATFORM_DOMAIN="$(PLATFORM_DOMAIN)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" PUBLIC_CONTROLLER_CONTACT="$(PUBLIC_CONTROLLER_CONTACT)" PUBLIC_PRIVACY_CONTACT="$(PUBLIC_PRIVACY_CONTACT)" KOSMOS_ENV="$(KOSMOS_ENV)" KEYCLOAK_REALM_ADMIN_USERNAME="$(KEYCLOAK_REALM_ADMIN_USERNAME)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$K3D_API_HOST $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH $$PLATFORM_NAME $$PLATFORM_DOMAIN $$KOSMOS_NAMESPACE $$FORGEJO_IDENTITY_NAME $$PUBLIC_CONTROLLER_CONTACT $$PUBLIC_PRIVACY_CONTACT $$KOSMOS_ENV $$KEYCLOAK_REALM_ADMIN_USERNAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do TALOS_CLOUD_PROJECT_ROOT="$(TALOS_CLOUD_PROJECT_ROOT)" TALOS_CLOUD_CLUSTER_CIDR="$(TALOS_CLOUD_CLUSTER_CIDR)" TALOS_CLOUD_SERVICE_CIDR="$(TALOS_CLOUD_SERVICE_CIDR)" TALOS_CLOUD_NODE_CIDR="$(TALOS_CLOUD_NODE_CIDR)" TALOS_CLOUD_EDGE_CIDR="$(TALOS_CLOUD_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" TALOS_CLOUD_ISSUER="$(TALOS_CLOUD_ISSUER)" TALOS_CLOUD_ISSUER_REALM="$(TALOS_CLOUD_ISSUER_REALM)" TALOS_CLOUD_ISSUER_ORIGIN="$(TALOS_CLOUD_ISSUER_ORIGIN)" TALOS_CLOUD_ISSUER_HOST="$(TALOS_CLOUD_ISSUER_HOST)" TALOS_CLOUD_ISSUER_PREFIX="$(TALOS_CLOUD_ISSUER_PREFIX)" TALOS_CLOUD_ISSUER_HTTP_PATH="$(TALOS_CLOUD_ISSUER_HTTP_PATH)" PLATFORM_NAME="$(PLATFORM_NAME)" PLATFORM_DOMAIN="$(PLATFORM_DOMAIN)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" PUBLIC_CONTROLLER_CONTACT="$(PUBLIC_CONTROLLER_CONTACT)" PUBLIC_PRIVACY_CONTACT="$(PUBLIC_PRIVACY_CONTACT)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" KEYCLOAK_REALM_ADMIN_USERNAME="$(KEYCLOAK_REALM_ADMIN_USERNAME)" envsubst '$$TALOS_CLOUD_PROJECT_ROOT $$TALOS_CLOUD_CLUSTER_CIDR $$TALOS_CLOUD_SERVICE_CIDR $$TALOS_CLOUD_NODE_CIDR $$TALOS_CLOUD_EDGE_CIDR $$K3D_API_HOST $$TALOS_CLOUD_ISSUER $$TALOS_CLOUD_ISSUER_REALM $$TALOS_CLOUD_ISSUER_ORIGIN $$TALOS_CLOUD_ISSUER_HOST $$TALOS_CLOUD_ISSUER_PREFIX $$TALOS_CLOUD_ISSUER_HTTP_PATH $$PLATFORM_NAME $$PLATFORM_DOMAIN $$TALOS_CLOUD_NAMESPACE $$FORGEJO_IDENTITY_NAME $$PUBLIC_CONTROLLER_CONTACT $$PUBLIC_PRIVACY_CONTACT $$TALOS_CLOUD_ENV $$KEYCLOAK_REALM_ADMIN_USERNAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
@@ -478,20 +478,20 @@ certificates:
 	# Installing the CA needs root on Linux. When the trust store already accepts
 	# it, this is a no-op — and that is the only reason an apply ever needed sudo.
 	if ! openssl verify "$$(mkcert -CAROOT)/rootCA.pem" >/dev/null 2>&1; then mkcert -install; fi
-	mkcert -cert-file ".certs/kosmos.local-cert.pem" -key-file ".certs/kosmos.local-key.pem" *.kosmos.local kosmos.local localhost2 127.0.0.2
+	mkcert -cert-file ".certs/talos-cloud.local-cert.pem" -key-file ".certs/talos-cloud.local-key.pem" *.talos-cloud.local talos-cloud.local localhost2 127.0.0.2
 
 set-certificates-secret:
-	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/kosmos.local-cert.pem" --key=".certs/kosmos.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-	kubectl --kubeconfig ".kube/config" -n "$(KOSMOS_NAMESPACE)" create configmap mkcert-ca --from-file=rootCA.pem="$$(mkcert -CAROOT)/rootCA.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/talos-cloud.local-cert.pem" --key=".certs/talos-cloud.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+	kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" create configmap mkcert-ca --from-file=rootCA.pem="$$(mkcert -CAROOT)/rootCA.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	@printf "Added certificates as a secret\n"
 
-.ensure-kosmos-namespace:
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" envsubst '$$KOSMOS_NAMESPACE' < src/platform/k8s/namespace.yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
+.ensure-talos-cloud-namespace:
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" envsubst '$$TALOS_CLOUD_NAMESPACE' < src/platform/k8s/namespace.yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
 
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
-	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" src/apps/valkey/scripts/set-app-secrets.sh; fi
+	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
 set-secrets: .require-real-secrets
 	$(MAKE) .apply-app-secrets APP="$(APP)"
@@ -500,7 +500,7 @@ set-secrets: .require-real-secrets
 	@if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi; \
 	for script_name in set-config.sh set-configs.sh set-php-config.sh; do \
 		script_path="src/apps/$(APP)/scripts/$$script_name"; \
-		if [ -x "$$script_path" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" "$$script_path"; break; fi; \
+		if [ -x "$$script_path" ]; then APP="$(APP)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" "$$script_path"; break; fi; \
 	done
 
 set-configs: .require-real-secrets
@@ -514,17 +514,17 @@ set-configs: .require-real-secrets
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
-# Publishes the platform project and the design system into kosmos/website. Seeding
+# Publishes the platform project and the design system into talos-cloud/website. Seeding
 # runs once per site, so this is the path a later site change takes to the cluster.
 sites-publish:
 	@if [ ! -x "src/scripts/publish-platform-site.sh" ]; then printf "Missing publish script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" src/scripts/publish-platform-site.sh publish $(if $(CONTENT),--with-content,)
 
 # Rebuilds the image this app runs and replaces the pods that run it. The tag is
 # pulled never, so without the restart a source change stays invisible.
 sites-rebuild:
 	@if [ ! -x "src/apps/sites/scripts/rebuild.sh" ]; then printf "Missing rebuild script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" K3D_CLUSTER="$(K3D_CLUSTER)" \
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" K3D_CLUSTER="$(K3D_CLUSTER)" \
 		src/apps/sites/scripts/rebuild.sh
 
 # A branch's website on a port of its own, for a look before it merges. The
@@ -561,7 +561,7 @@ sites-dev-status:
 #
 # `make qa <branch>` or `make qa BRANCH=<branch>`: the branch is put in a
 # worktree if it has none, its own namespace and hosts are created, and its site
-# is built, published onto the branch's ref and served at `<branch>.kosmos.local`
+# is built, published onto the branch's ref and served at `<branch>.talos-cloud.local`
 # while the shared instance keeps serving its own. `make qa-down <branch>` takes
 # all of it away again; `make qa-list` shows what is up.
 qa_targets := qa qa-down qa-list
@@ -578,12 +578,12 @@ endif
 qa:
 	@branch="$${QA_BRANCH:-$$QA_BRANCH_GOAL}"; \
 	if [ -z "$$branch" ]; then printf 'usage: make qa <branch> | make qa BRANCH=<branch>\n'; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/qa-branch.sh "$$branch"
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" src/scripts/qa-branch.sh "$$branch"
 
 qa-down:
 	@branch="$${QA_BRANCH:-$$QA_BRANCH_GOAL}"; \
 	if [ -z "$$branch" ]; then printf 'usage: make qa-down <branch> | make qa-down BRANCH=<branch>\n'; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" src/scripts/qa-down.sh "$$branch"
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" src/scripts/qa-down.sh "$$branch"
 
 qa-list:
 	@src/scripts/qa-list.sh
@@ -609,7 +609,7 @@ endif
 seed: .require-real-secrets
 ifeq ($(strip $(APP)),)
 	@if [ ! -x "src/scripts/seed-platform.sh" ]; then printf "Missing platform seed script\n"; exit 1; fi; \
-	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" DELETION_DIR="$(KOSMOS_PROJECT_ROOT)/storage/sites/deletions" KOSMOS_ENV="$(KOSMOS_ENV)" src/scripts/seed-platform.sh
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" DELETION_DIR="$(TALOS_CLOUD_PROJECT_ROOT)/storage/sites/deletions" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/seed-platform.sh
 else
 	$(MAKE) .apply-app-seed APP="$(APP)"
 endif
@@ -617,5 +617,5 @@ endif
 .run-app-script:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	if [ -z "$(SCRIPT)" ]; then printf "SCRIPT is required\n"; exit 1; fi
-	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" KOSMOS_ENV="$(KOSMOS_ENV)" "$$script"; fi
+	script="src/apps/$(APP)/scripts/$(SCRIPT)"; if [ -x "$$script" ]; then APP="$(APP)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" "$$script"; fi
 	true

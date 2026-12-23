@@ -4,7 +4,7 @@
 // The browser script is plain ES5; running it against a fake DOM pins the
 // attributes it writes, including the accessibility themes it must preserve.
 //
-//   node theme-reader-test.mjs <kosmos-theme.js>
+//   node theme-reader-test.mjs <talos-cloud-theme.js>
 
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +12,7 @@ import vm from 'node:vm';
 
 const [, , readerFile] = process.argv;
 if (!readerFile) {
-  console.error('usage: theme-reader-test.mjs <kosmos-theme.js>');
+  console.error('usage: theme-reader-test.mjs <talos-cloud-theme.js>');
   process.exit(1);
 }
 const code = await readFile(readerFile, 'utf8');
@@ -57,19 +57,19 @@ function run(cookie, bodyAttributes = { 'data-theme-default': '' }) {
   };
 }
 
-let result = run('kosmos-theme=slate:light');
-assert.equal(result.root.getAttribute('data-kosmos'), 'slate');
+let result = run('talos-cloud-theme=slate:light');
+assert.equal(result.root.getAttribute('data-talos-cloud'), 'slate');
 assert.equal(result.root.getAttribute('data-mode'), 'light');
 assert.deepEqual(result.attributes, ['data-theme-light']);
 assert.equal(result.body['data-themes'], 'light');
 
-result = run('kosmos-theme=nord:dark');
-assert.equal(result.root.getAttribute('data-kosmos'), 'nord');
+result = run('talos-cloud-theme=nord:dark');
+assert.equal(result.root.getAttribute('data-talos-cloud'), 'nord');
 assert.equal(result.root.getAttribute('data-mode'), 'dark');
 assert.deepEqual(result.attributes, ['data-theme-dark']);
 assert.equal(result.body['data-themes'], 'dark');
 
-result = run('kosmos-theme=slate:light', {
+result = run('talos-cloud-theme=slate:light', {
   'data-theme-light-highcontrast': '',
   'data-theme-opendyslexic': '',
   'data-theme-reduced-motion': '',
@@ -82,7 +82,7 @@ assert.deepEqual(result.attributes, [
 ]);
 assert.equal(result.body['data-themes'], 'light-highcontrast,opendyslexic,reduced-motion');
 
-result = run('kosmos-theme=slate:dark', {
+result = run('talos-cloud-theme=slate:dark', {
   'data-theme-dark-highcontrast': '',
   'data-theme-reduced-motion': '',
   'data-themes': 'dark-highcontrast,reduced-motion',

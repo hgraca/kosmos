@@ -15,7 +15,7 @@ fail() {
 
 echo "    - probing the first-run wizard on the seeded instance"
 
-apps="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-kosmos}" exec -i -c nextcloud deployment/nextcloud -- \
+apps="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE:-talos-cloud}" exec -i -c nextcloud deployment/nextcloud -- \
   runuser -u www-data -- php /var/www/html/occ app:list --output=json 2>/dev/null)" ||
   fail "could not read the instance's app list"
 

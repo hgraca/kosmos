@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 fail() {
   echo "GARAGE SEED FAILED: $1" >&2
@@ -22,15 +22,15 @@ fail() {
 # The StatefulSet was applied in the same pass, so the pod may not exist yet;
 # a wait on a missing pod fails immediately instead of waiting.
 for _ in $(seq 1 60); do
-  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get pod garage-0 >/dev/null 2>&1 && break
+  kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" get pod garage-0 >/dev/null 2>&1 && break
   sleep 2
 done
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" \
   wait --for=jsonpath='{.status.phase}'=Running pod/garage-0 --timeout=120s >/dev/null
 
 # Helper to run garage CLI inside the pod
 garage_exec() {
-  kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
+  kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/garage -- /garage "$@"
 }
 
 # Discover node ID (outputs: full 64-char hex node ID)

@@ -19,7 +19,7 @@ const {
 const RID = 'a'.repeat(24);
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-export-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-export-'));
 }
 
 function requestFile(dir, slug, requestId = RID) {
@@ -49,7 +49,7 @@ function request(dir, slug, { requestId = RID, subject = 'sub-1', status = 'queu
     requestFile(dir, slug, requestId),
     JSON.stringify({
       slug,
-      login: `${slug}@kosmos.local`,
+      login: `${slug}@talos-cloud.local`,
       subject,
       requestId,
       status,
@@ -65,7 +65,7 @@ function result(dir, requestId, { status = 'ready', readyAt = Date.now(), error 
     JSON.stringify({
       requestId,
       slug: 'user1',
-      login: 'user1@kosmos.local',
+      login: 'user1@talos-cloud.local',
       subject: 'sub-1',
       status,
       ...(error ? { error } : {}),
@@ -85,9 +85,9 @@ function ready(dir, slug, { readyAt = Date.now(), archive = true, subject = 'sub
 }
 
 test('a login is one the platform seed could serve', () => {
-  assert.equal(validLogin('ada.lovelace@kosmos.local'), true);
-  assert.equal(validLogin('user1@kosmos.local'), true);
-  for (const bad of ['a/../b@kosmos.local', 'Ada@kosmos.local', 'a@kosmos.local', '', 'a b@kosmos.local']) {
+  assert.equal(validLogin('ada.lovelace@talos-cloud.local'), true);
+  assert.equal(validLogin('user1@talos-cloud.local'), true);
+  for (const bad of ['a/../b@talos-cloud.local', 'Ada@talos-cloud.local', 'a@talos-cloud.local', '', 'a b@talos-cloud.local']) {
     assert.equal(validLogin(bad), false, bad);
   }
 });
@@ -102,11 +102,11 @@ test('a slug is one DNS label and nothing that escapes the export folder', () =>
 
 test('queuing writes one immutable request and reports it preparing', () => {
   const dir = scratch();
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), { status: 'preparing' });
   const { file, body: saved } = onlyRequest(dir);
   assert.match(path.basename(file), /^user1\.[0-9a-f]{24}\.json$/);
   assert.equal(saved.slug, 'user1');
-  assert.equal(saved.login, 'user1@kosmos.local');
+  assert.equal(saved.login, 'user1@talos-cloud.local');
   assert.equal(saved.subject, 'sub-1');
   assert.match(saved.requestId, /^[0-9a-f]{24}$/);
   assert.equal(path.basename(file), `user1.${saved.requestId}.json`);
@@ -133,9 +133,9 @@ test('the newest request wins deterministically when two bodies coexist', () => 
 
 test('a second click while one is queued keeps the first request', () => {
   const dir = scratch();
-  queue(dir, 'user1', 'user1@kosmos.local', 'sub-1');
+  queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1');
   const { file, body: first } = onlyRequest(dir);
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), { status: 'preparing' });
   const after = onlyRequest(dir);
   assert.equal(after.file, file);
   assert.deepEqual(after.body, first);
@@ -153,7 +153,7 @@ test('a ready archive stays ready until it is claimed or expires', () => {
   });
   assert.equal(archiveFor(dir, 'user1', Date.now(), 'sub-1'), archive);
 
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), {
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), {
     status: 'ready',
     filename: 'user1.zip',
     readyAt: at,
@@ -180,7 +180,7 @@ test('an expired request whose result was swept reports none', () => {
   saved.requestedAt = Date.now() - TTL_MS - 1000;
   fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepEqual(status(dir, 'user1', Date.now(), 'sub-1'), { status: 'none' });
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), { status: 'preparing' });
   const next = onlyRequest(dir);
   assert.notEqual(next.body.requestId, RID);
   assert.notEqual(next.file, file);
@@ -199,7 +199,7 @@ test('a stale preparation is failed and retryable', () => {
     status: 'failed',
     error: 'the export stalled. Try again.',
   });
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), { status: 'preparing' });
   const next = onlyRequest(dir);
   assert.notEqual(next.body.requestId, RID);
   assert.notEqual(next.file, file);
@@ -211,7 +211,7 @@ test('a queue replacement removes the old immutable request and its files', () =
   const old = Date.now() - TTL_MS - 1000;
   const archive = ready(dir, 'user1', { requestId: RID, readyAt: old });
   assert.ok(fs.existsSync(archive));
-  queue(dir, 'user1', 'user1@kosmos.local', 'sub-1');
+  queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1');
   const { file, body } = onlyRequest(dir);
   assert.notEqual(body.requestId, RID);
   assert.equal(fs.existsSync(requestFile(dir, 'user1', RID)), false);
@@ -245,7 +245,7 @@ test('a failed export reports its reason and can be retried', () => {
     status: 'failed',
     error: 'mail unreachable',
   });
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-1'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-1'), { status: 'preparing' });
   const { file, body: saved } = onlyRequest(dir);
   assert.equal(saved.status, 'queued');
   assert.notEqual(saved.requestId, RID);
@@ -274,7 +274,7 @@ test('another account subject cannot see, claim or replace an active export', ()
   assert.equal(claimArchive(dir, 'user1', 'sub-2'), null);
   assert.equal(fs.existsSync(archive), true);
 
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-2'), { status: 'none' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-2'), { status: 'none' });
   assert.equal(fs.existsSync(archive), true);
   const { body: saved } = onlyRequest(dir);
   assert.equal(saved.subject, 'sub-1');
@@ -287,13 +287,13 @@ test('another account subject cannot see, claim or replace an active export', ()
     JSON.stringify({
       requestId: RID,
       slug: 'user1',
-      login: 'user1@kosmos.local',
+      login: 'user1@talos-cloud.local',
       subject: 'sub-1',
       status: 'ready',
       readyAt: old,
     }),
   );
-  assert.deepEqual(queue(dir, 'user1', 'user1@kosmos.local', 'sub-2'), { status: 'preparing' });
+  assert.deepEqual(queue(dir, 'user1', 'user1@talos-cloud.local', 'sub-2'), { status: 'preparing' });
   assert.equal(fs.existsSync(archive), false);
   const next = onlyRequest(dir);
   assert.equal(next.body.subject, 'sub-2');

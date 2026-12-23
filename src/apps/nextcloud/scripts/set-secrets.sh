@@ -8,8 +8,8 @@
 # `NEXTCLOUD_VALKEY_PASSWORD`.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # NEXTCLOUD_VALKEY_PASSWORD is here because the chart reads its cache Secret and
@@ -29,7 +29,7 @@ done
 # placeholder rather than publishing the break-glass admin's password.
 case "${NEXTCLOUD_ADMIN_PASSWORD}" in
     CHANGE_ME_*)
-        if [ "$KOSMOS_ENV" = "local" ]; then
+        if [ "$TALOS_CLOUD_ENV" = "local" ]; then
             NEXTCLOUD_ADMIN_PASSWORD="${NEXTCLOUD_ADMIN_USERNAME}"
         else
             echo "ERROR: NEXTCLOUD_ADMIN_PASSWORD still holds the template value" >&2
@@ -57,7 +57,7 @@ if smtp4dev_available; then
     smtp_host="smtp4dev"
 fi
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic nextcloud-credentials \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic nextcloud-credentials \
     --from-literal=nextcloud-username="${NEXTCLOUD_ADMIN_USERNAME}" \
     --from-literal=nextcloud-password="${NEXTCLOUD_ADMIN_PASSWORD}" \
     --from-literal=smtp-host="${smtp_host}" \
@@ -65,7 +65,7 @@ fi
     --from-literal=smtp-password="" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic nextcloud-db-credentials \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic nextcloud-db-credentials \
     --from-literal=host="postgresql:5432" \
     --from-literal=database="${NEXTCLOUD_POSTGRESQL_DATABASE}" \
     --from-literal=username="${NEXTCLOUD_POSTGRESQL_USERNAME}" \

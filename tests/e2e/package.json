@@ -1,8 +1,8 @@
 {
-  "name": "kosmos-e2e",
+  "name": "talos-cloud-e2e",
   "private": true,
   "version": "1.0.0",
-  "description": "Playwright end-to-end tests for Kosmos",
+  "description": "Playwright end-to-end tests for Talos Cloud",
   "scripts": {
     "test": "playwright test --config=playwright.config.js"
   },

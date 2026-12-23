@@ -8,7 +8,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: talk-startup
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 data:
@@ -29,7 +29,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: talk
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -45,7 +45,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: talk
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -77,7 +77,7 @@ spec:
           # the TURN REST API section and starts the bundled services.
           args:
             - /bin/sh
-            - /etc/kosmos/entrypoint.sh
+            - /etc/talos-cloud/entrypoint.sh
           ports:
             - name: http
               containerPort: 8081
@@ -159,7 +159,7 @@ spec:
               mountPath: /usr/local/share/ca-certificates
               readOnly: true
             - name: startup
-              mountPath: /etc/kosmos
+              mountPath: /etc/talos-cloud
               readOnly: true
             # Replaces the vendor config so Janus allocates its media relay on
             # coturn; scripts/set-config.sh renders the TURN REST API key in.
@@ -190,7 +190,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: talk-turn
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -337,7 +337,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: talk-turn
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:

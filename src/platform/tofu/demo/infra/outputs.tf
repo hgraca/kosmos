@@ -10,7 +10,7 @@ output "domain" {
 
 output "issuer_url" {
   description = "Keycloak issuer URL for this deployment."
-  value       = "https://auth.${var.domain}/realms/kosmos"
+  value       = "https://auth.${var.domain}/realms/talos-cloud"
 }
 
 output "kubeconfig_path" {

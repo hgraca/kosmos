@@ -10,7 +10,7 @@ export const TERMS_SECTIONS = [
   },
   {
     heading: '2. Your content',
-    body: 'You own the content you store in Kosmos. You grant us the limited permission needed to host, process, transmit and display it solely to provide and maintain the service and to comply with the law. You must have the rights needed to upload it.',
+    body: 'You own the content you store in Talos Cloud. You grant us the limited permission needed to host, process, transmit and display it solely to provide and maintain the service and to comply with the law. You must have the rights needed to upload it.',
   },
   {
     heading: '3. Acceptable use',
@@ -22,11 +22,11 @@ export const TERMS_SECTIONS = [
   },
   {
     heading: '5. Availability and changes',
-    body: 'Kosmos is in development. The service may change, be interrupted or be withdrawn, and pre-release features are provided as they are.',
+    body: 'Talos Cloud is in development. The service may change, be interrupted or be withdrawn, and pre-release features are provided as they are.',
   },
   {
     heading: '6. Ending your use',
-    body: 'You may stop using Kosmos or remove your account at any time. We may suspend or remove an account that breaches these terms or puts the platform or its users at risk.',
+    body: 'You may stop using Talos Cloud or remove your account at any time. We may suspend or remove an account that breaches these terms or puts the platform or its users at risk.',
   },
   {
     heading: '7. Liability',

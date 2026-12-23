@@ -10,10 +10,10 @@ const { execFileSync } = require('node:child_process');
 
 // The suite runs from tests/e2e; the cluster credentials live at the repo root.
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
-const DAV = 'https://cloud.kosmos.local/remote.php/dav/files';
+const DAV = 'https://cloud.talos-cloud.local/remote.php/dav/files';
 
 function kubectl(args, options = {}) {
-  return execFileSync('kubectl', ['--kubeconfig', KUBECONFIG, '-n', 'kosmos', ...args], {
+  return execFileSync('kubectl', ['--kubeconfig', KUBECONFIG, '-n', 'talos-cloud', ...args], {
     encoding: 'utf8',
     ...options,
   });

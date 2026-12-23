@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The forge's look is the Kosmos design system's, not Forgejo's. The variant and
+# The forge's look is the Talos Cloud design system's, not Forgejo's. The variant and
 # the mode come from the choice the site already mirrored into the shared
-# `kosmos-theme` cookie; the palette comes from the generated tokens, and this
+# `talos-cloud-theme` cookie; the palette comes from the generated tokens, and this
 # app's stylesheet only maps Forgejo's variable names onto them. These checks
 # lock the wiring that keeps those three pieces together.
 
@@ -16,7 +16,7 @@ echo "    - validating the forgejo theme"
 
 THEME="src/apps/forgejo/theme"
 HEADER="$THEME/header.tmpl"
-MAPPING="$THEME/kosmos.css"
+MAPPING="$THEME/talos-cloud.css"
 SCRIPT="src/apps/forgejo/scripts/set-config.sh"
 CONFIG="src/apps/forgejo/config/app.ini.template"
 VARIANTS="src/design-system/tokens/variants"
@@ -26,13 +26,13 @@ for f in "$HEADER" "$MAPPING" "$SCRIPT" "$CONFIG"; do
 done
 
 echo "      - checking the hook lands after Forgejo's own stylesheets"
-grep -Fq 'kosmos-tokens.css' "$HEADER" || fail "the header hook must link the generated tokens"
-grep -Fq 'kosmos.css' "$HEADER" || fail "the header hook must link the mapping"
-grep -Fq 'data-kosmos' "$HEADER" || fail "the hook must set data-kosmos before paint"
+grep -Fq 'talos-cloud-tokens.css' "$HEADER" || fail "the header hook must link the generated tokens"
+grep -Fq 'talos-cloud.css' "$HEADER" || fail "the header hook must link the mapping"
+grep -Fq 'data-talos-cloud' "$HEADER" || fail "the hook must set data-talos-cloud before paint"
 grep -Fq 'data-mode' "$HEADER" || fail "the hook must set data-mode before paint"
 
 echo "      - checking the choice arrives on the same transport the site writes"
-grep -Fq 'kosmos-theme' "$HEADER" || fail "the hook must read the kosmos-theme cookie"
+grep -Fq 'talos-cloud-theme' "$HEADER" || fail "the hook must read the talos-cloud-theme cookie"
 grep -Fq "document.cookie" "$HEADER" || fail "the cookie is the only way the choice crosses origins"
 grep -Fq 'prefers-color-scheme' "$HEADER" || fail "a visit without a cookie must follow the operating system"
 
@@ -69,7 +69,7 @@ echo "      - checking the generated stylesheet is built, not committed"
 [ ! -e "$THEME/tokens.css" ] || fail "the tokens must be generated at apply time, not committed"
 grep -Fq 'build.mjs --out' "$SCRIPT" || fail "set-config.sh must generate the tokens from the design system"
 grep -Fq 'forgejo-theme' "$SCRIPT" || fail "set-config.sh must publish the theme ConfigMap"
-for key in header.tmpl kosmos-tokens.css kosmos.css; do
+for key in header.tmpl talos-cloud-tokens.css talos-cloud.css; do
   grep -Fq -- "--from-file=$key" "$SCRIPT" || fail "the theme ConfigMap must carry $key"
 done
 

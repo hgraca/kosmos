@@ -10,15 +10,15 @@ const { title, description } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en" data-kosmos="slate" data-mode="light">
+<html lang="en" data-talos-cloud="slate" data-mode="light">
   <head>
     <script is:inline>
       // Apply the saved choice before paint. `auto` uses the last resolved mode
       // here; the runtime below recomputes it against the sun once it loads.
       try {
-        var saved = JSON.parse(localStorage.getItem('kosmos-theme') || '{}');
+        var saved = JSON.parse(localStorage.getItem('talos-cloud-theme') || '{}');
         var root = document.documentElement;
-        if (saved.variant) root.dataset.kosmos = saved.variant;
+        if (saved.variant) root.dataset.talos-cloud = saved.variant;
         if (saved.mode) {
           root.dataset.modeChoice = saved.mode;
           root.dataset.mode = saved.mode === 'auto' ? saved.resolved || 'light' : saved.mode;

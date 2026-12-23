@@ -1,7 +1,7 @@
 // Nextcloud is one product with the rest of the platform.
 //
 // Signed out, the drive offers no password form: the identity provider is the
-// only door. Signed in, it is drawn from the Kosmos tokens — the palette the
+// only door. Signed in, it is drawn from the Talos Cloud tokens — the palette the
 // platform's cookie carries — and a brand-new account lands on a usable drive
 // rather than an empty one.
 const { test, expect } = require('@playwright/test');
@@ -9,13 +9,13 @@ const { credentials, slugFor } = require('../helpers/auth');
 const { unlockFile } = require('../helpers/nextcloud');
 const { listBucket, s3Credentials, putObject, deleteObject } = require('../helpers/s3');
 
-const PROVIDER = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
+const PROVIDER = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
 test('the drive signs a member in through the platform identity', async ({ page, context }) => {
   const member = credentials('user');
 
   // ── signed out: the front door is the provider, not a form ─────────────────
-  await page.goto('https://cloud.kosmos.local/');
+  await page.goto('https://cloud.talos-cloud.local/');
   await page.waitForLoadState('domcontentloaded');
   await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
 
@@ -24,7 +24,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
   await page.click('#kc-login');
 
   // ── the drive itself, on the platform's hostname ───────────────────────────
-  await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
   await expect(page.locator('body')).toContainText(/Files|All files/i, { timeout: 30_000 });
 
   // ── drawn from the tokens: the surface is the token sheet's, not theirs ────
@@ -49,7 +49,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
     const panel = getComputedStyle(document.querySelector('.panel'));
     const searchField = document.querySelector('.unified-search-input__field');
     return {
-      variant: root.getAttribute('data-kosmos'),
+      variant: root.getAttribute('data-talos-cloud'),
       mode: root.getAttribute('data-mode'),
       surface: style.getPropertyValue('--color-main-background').trim(),
       blur: style.getPropertyValue('--color-main-background-blur').trim(),
@@ -98,7 +98,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
   expect(resolved.wallpaper, "Nextcloud's own wallpaper must not paint").toBe('none');
   expect(resolved.bodyWallpaper, 'the body must not keep a wallpaper variable').toBe('none');
   expect(resolved.bodyBackgroundImage, 'the page must paint from the token background').toBe('none');
-  expect(resolved.bodyThemes, 'Nextcloud must follow the Kosmos mode').toBe(
+  expect(resolved.bodyThemes, 'Nextcloud must follow the Talos Cloud mode').toBe(
     resolved.mode === 'dark' ? 'dark' : 'light',
   );
   expect(resolved.bodyThemeAttributes, 'the chosen mode must be exposed to Nextcloud').toEqual([
@@ -131,7 +131,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
 
   // ── the visitor's dark choice wins over a light operating system ──────────
   await page.evaluate(() => {
-    document.cookie = 'kosmos-theme=slate:dark; path=/; domain=kosmos.local';
+    document.cookie = 'talos-cloud-theme=slate:dark; path=/; domain=talos-cloud.local';
   });
   await page.reload();
   await expect(page.locator('body')).toContainText(/Recommended files|Upcoming events/i, {
@@ -170,7 +170,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
     };
   });
   expect(dark.mode).toBe('dark');
-  expect(dark.bodyThemes, 'dark-mode icons must follow the Kosmos cookie').toBe('dark');
+  expect(dark.bodyThemes, 'dark-mode icons must follow the Talos Cloud cookie').toBe('dark');
   expect(dark.bodyThemeAttributes).toEqual(['data-theme-dark']);
   expect(dark.bodySurface, 'dark body must not keep Nextcloud theme variables').toBe(
     dark.tokenBackground,
@@ -188,7 +188,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
   ).not.toBe(resolved.searchFieldBg);
 
   // ── a new account is ready to use: the drive carries its own folder set ───
-  await page.goto('https://cloud.kosmos.local/apps/files/');
+  await page.goto('https://cloud.talos-cloud.local/apps/files/');
   await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
 
   await context.clearCookies();
@@ -199,13 +199,13 @@ test('the drive signs a member in through the platform identity', async ({ page,
 test('the dashboard opens on Upcoming events and Mail side by side', async ({ page, context }) => {
   const member = credentials('user');
 
-  await page.goto('https://cloud.kosmos.local/');
+  await page.goto('https://cloud.talos-cloud.local/');
   await page.waitForLoadState('domcontentloaded');
   await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
   await page.fill('#username', member.username);
   await page.fill('#password', member.password);
   await page.click('#kc-login');
-  await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
 
   await expect(page.locator('.panel')).toHaveCount(2, { timeout: 30_000 });
   const panels = await page.locator('.panel').evaluateAll((elements) =>
@@ -230,39 +230,39 @@ test('the dashboard opens on Upcoming events and Mail side by side', async ({ pa
 // Local only: smtp4dev and the seeded Mail accounts exist only in a developer's
 // cluster, so outside local the Mail app stays on its setup screen.
 test('the Mail app and its dashboard widget read the dev inbox', async ({ page, context }) => {
-  test.skip((process.env.KOSMOS_ENV || 'local') !== 'local', 'mail is wired in local only');
+  test.skip((process.env.TALOS_CLOUD_ENV || 'local') !== 'local', 'mail is wired in local only');
   const member = credentials('user');
 
-  await page.goto('https://cloud.kosmos.local/');
+  await page.goto('https://cloud.talos-cloud.local/');
   await page.waitForLoadState('domcontentloaded');
   await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
   await page.fill('#username', member.username);
   await page.fill('#password', member.password);
   await page.click('#kc-login');
-  await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
 
   const mailPanel = page.locator('.panel', { hasText: 'Important mail' });
   await expect(mailPanel).toBeVisible({ timeout: 30_000 });
   await expect(mailPanel).not.toContainText('Set up an account');
 
   // The Mail app opens on the account's inbox, not on the setup form.
-  await page.goto('https://cloud.kosmos.local/apps/mail/');
+  await page.goto('https://cloud.talos-cloud.local/apps/mail/');
   await expect(page).toHaveURL(/\/apps\/mail\/box\/(priority|\d+)/, { timeout: 30_000 });
   await expect(page.locator('body')).toContainText('Inbox', { timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText('Connect your mail account');
 
-  // The Kosmos account is the platform's: provisioning hides its server
+  // The Talos Cloud account is the platform's: provisioning hides its server
   // settings and delete action and restores it if it disappears.
   const token = await page.evaluate(() => document.head.dataset.requesttoken);
-  const response = await page.request.get('https://cloud.kosmos.local/apps/mail/api/accounts', {
+  const response = await page.request.get('https://cloud.talos-cloud.local/apps/mail/api/accounts', {
     headers: { requesttoken: token },
   });
   expect(response.ok(), 'the Mail account list must answer').toBe(true);
   const accounts = await response.json();
-  const kosmos = accounts.find(
+  const talos-cloud = accounts.find(
     (account) => account.emailAddress === member.username && account.provisioningId !== null,
   );
-  expect(kosmos, 'the member must have the Kosmos mail account').toBeTruthy();
+  expect(talos-cloud, 'the member must have the Talos Cloud mail account').toBeTruthy();
 
   // ── the account's server settings and delete action are unavailable ───────
   const caption = page.locator('.app-navigation-caption', { hasText: member.username });
@@ -278,13 +278,13 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
 
   // ── removing the account leaves the next load to provision it again ───────
   const deleted = await page.request.delete(
-    `https://cloud.kosmos.local/apps/mail/api/accounts/${kosmos.accountId}`,
+    `https://cloud.talos-cloud.local/apps/mail/api/accounts/${talos-cloud.accountId}`,
     { headers: { requesttoken: token } },
   );
   expect(deleted.ok(), 'the Mail API must accept the account removal').toBe(true);
   // Mail's middleware re-provisions on this GET,
   // so no seeder pass is needed.
-  const restoredResponse = await page.request.get('https://cloud.kosmos.local/apps/mail/api/accounts', {
+  const restoredResponse = await page.request.get('https://cloud.talos-cloud.local/apps/mail/api/accounts', {
     headers: { requesttoken: token },
   });
   expect(restoredResponse.ok(), 'the Mail account list must answer again').toBe(true);
@@ -292,9 +292,9 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
     (account) =>
       account.emailAddress === member.username &&
       account.provisioningId !== null &&
-      account.accountId !== kosmos.accountId,
+      account.accountId !== talos-cloud.accountId,
   );
-  expect(restored, 'the Kosmos mail account must be recreated on the next request').toBeTruthy();
+  expect(restored, 'the Talos Cloud mail account must be recreated on the next request').toBeTruthy();
   await context.clearCookies();
 });
 
@@ -319,8 +319,8 @@ test('a document opens in the platform office', async ({ page, context }) => {
     }
     // The open editor holds a lock on the document; leaving the page ends the
     // session, and the lock is released a moment later.
-    await page.goto('https://cloud.kosmos.local/apps/files/').catch(() => {});
-    const url = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}/${encodeURIComponent(createdDocument)}`;
+    await page.goto('https://cloud.talos-cloud.local/apps/files/').catch(() => {});
+    const url = `https://cloud.talos-cloud.local/remote.php/dav/files/${encodeURIComponent(member.username)}/${encodeURIComponent(createdDocument)}`;
     const attemptDelete = () =>
       page.request.delete(url, { headers: { requesttoken: requestToken } });
     let removal = await attemptDelete();
@@ -345,47 +345,47 @@ test('a document opens in the platform office', async ({ page, context }) => {
   let failure = null;
   try {
     // ── the editors answer on their own host, with nothing sent ──────────────
-    const health = await page.request.get('https://office.kosmos.local/healthcheck');
+    const health = await page.request.get('https://office.talos-cloud.local/healthcheck');
     expect(health.ok(), 'the document server must answer its health endpoint').toBe(true);
     expect((await health.text()).trim(), 'healthcheck answers true when the editors are up').toBe('true');
 
     // ── signed in, a new document is created and opened ─────────────────────
-    await page.goto('https://cloud.kosmos.local/');
+    await page.goto('https://cloud.talos-cloud.local/');
     await page.waitForLoadState('domcontentloaded');
     await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
     await page.fill('#username', member.username);
     await page.fill('#password', member.password);
     await page.click('#kc-login');
-    await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
+    await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
 
     // The connector's own create-and-open route, which is what the file list's
     // "New document" entry calls: it writes an empty document into the drive and
     // redirects to the editor page for it.
-    await page.goto(`https://cloud.kosmos.local/apps/eurooffice/new?name=${documentName}&dir=/`);
+    await page.goto(`https://cloud.talos-cloud.local/apps/eurooffice/new?name=${documentName}&dir=/`);
     await page.waitForURL(/\/apps\/eurooffice\/\d+/, { timeout: 120_000 }).catch(async (error) => {
       const shown = await page.locator('body').innerText().catch(() => '');
       throw new Error(
         `the new-document page did not open the editor (${page.url()}): ${shown.trim().slice(0, 300)} :: ${error.message}`,
       );
     });
-    expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.kosmos.local');
+    expect(new URL(page.url()).host, 'the editor page belongs to the drive').toBe('cloud.talos-cloud.local');
     // The document exists from here on, so its name and the token that deletes it
     // are recorded before any assertion can fail; the title only names it once
     // the editor has loaded.
     createdDocument = documentName;
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
-    await expect(page).toHaveTitle(`${documentName} - Kosmos`, { timeout: 30_000 });
+    await expect(page).toHaveTitle(`${documentName} - Talos Cloud`, { timeout: 30_000 });
 
     // ── the editor itself is the office host's, and it bootstrapped ─────────
-    const editor = page.locator('iframe[src*="office.kosmos.local"]');
+    const editor = page.locator('iframe[src*="office.talos-cloud.local"]');
     await expect(editor).toBeVisible({ timeout: 90_000 });
     const editorSrc = await editor.getAttribute('src');
-    expect(editorSrc, 'the editor is loaded from the platform office').toContain('office.kosmos.local');
+    expect(editorSrc, 'the editor is loaded from the platform office').toContain('office.talos-cloud.local');
 
     // The iframe being on the page proves nothing on its own: the editor is a
     // separate application, and it reports its own failure inside the frame.
     // `#viewport` and the toolbar are what a bootstrapped document editor draws.
-    const editorFrame = page.frameLocator('iframe[src*="office.kosmos.local"]');
+    const editorFrame = page.frameLocator('iframe[src*="office.talos-cloud.local"]');
     await expect(editorFrame.locator('#viewport')).toBeVisible({ timeout: 60_000 });
     const loaded = page.frames().find((f) => f.url().includes('/web-apps/apps/documenteditor/'));
     expect(loaded, 'the frame is the document editor for the file opened').toBeTruthy();
@@ -419,18 +419,18 @@ test("the drive stores a member's files in their own Garage bucket", async ({ pa
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const fromDrive = `e2e-drive-probe-${runId}.txt`;
   const fromS3 = `e2e-s3-probe-${runId}.txt`;
-  const davBase = `https://cloud.kosmos.local/remote.php/dav/files/${encodeURIComponent(member.username)}`;
+  const davBase = `https://cloud.talos-cloud.local/remote.php/dav/files/${encodeURIComponent(member.username)}`;
   let requestToken = null;
 
   try {
-    await page.goto('https://cloud.kosmos.local/');
+    await page.goto('https://cloud.talos-cloud.local/');
     await page.waitForLoadState('domcontentloaded');
     await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
     await page.fill('#username', member.username);
     await page.fill('#password', member.password);
     await page.click('#kc-login');
-    await page.waitForURL(/^https:\/\/cloud\.kosmos\.local\//, { timeout: 60_000 });
-    await page.goto('https://cloud.kosmos.local/apps/files/');
+    await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+    await page.goto('https://cloud.talos-cloud.local/apps/files/');
     await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
     expect(requestToken, 'the files page carries a request token').toBeTruthy();

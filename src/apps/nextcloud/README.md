@@ -3,7 +3,7 @@
 The platform's drive, calendar and contacts: one sign-in through Keycloak, the
 platform's hostname, and the platform's design tokens.
 
-    https://cloud.kosmos.local
+    https://cloud.talos-cloud.local
 
 ## How it is deployed
 
@@ -18,7 +18,7 @@ already running rather than deploy its own stack:
 | `redis` (cache)              | the Valkey app                           | distributed cache, transactional locking and PHP sessions   |
 | `ingress`                    | disabled                                 | `k8s/ingress.yaml` carries Traefik and the security headers |
 | `persistence`                | `existingClaim: nextcloud-data-pvc`      | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud` |
-| `image`                      | `library/kosmos-nextcloud:35-apache`     | built by `scripts/build-image.sh`                           |
+| `image`                      | `library/talos-cloud-nextcloud:35-apache`     | built by `scripts/build-image.sh`                           |
 | `cronjob`                    | sidecar                                  | background jobs, without a second PVC mount                 |
 
 `k8s/helmchart.yaml` is applied **as-is** — the Makefile does not run `envsubst`
@@ -30,7 +30,7 @@ over chart files — so no value in it may carry a `${…}` placeholder.
 Every app-store app arrives pinned inside the image; installing one at run time
 would reach `apps.nextcloud.com` from a sovereignty-first platform, the same
 objection that keeps Decap's bundle off an unpkg CDN. `scripts/seed.sh` enables
-them, and `kosmos_theme` is ours.
+them, and `talos_cloud_theme` is ours.
 
 - **`user_oidc`** v8.13.0, the OIDC backend.
 - **`calendar`** v6.6.7 and **`contacts`** v8.10.1, the groupware the drive is
@@ -42,8 +42,8 @@ them, and `kosmos_theme` is ours.
 - **the extensions**, listed under [Extensions](#extensions).
 - **the runtime tools**, `ffmpeg`, `libimage-exiftool-perl`, `poppler-utils`
   and `catdoc`, plus LibreSign's pinned helper binaries under
-  `/usr/share/kosmos/libresign` (see [Extra services](#extra-services)).
-- **`kosmos_theme`**, the app in `app/kosmos_theme`, with the token sheet
+  `/usr/share/talos-cloud/libresign` (see [Extra services](#extra-services)).
+- **`talos_cloud_theme`**, the app in `app/talos_cloud_theme`, with the token sheet
   generated from `src/design-system` and the channel triplets Nextcloud's
   overlays are built from.
 
@@ -106,7 +106,7 @@ an existing instance by the chart's before-starting hook, and enabled by
 | `previewgenerator`    | 5.15.0  | minimal preview sizes, five-minute job cap, cron background mode |
 
 **Group folders** are admin-managed: create them in the Group folders settings
-and grant them to the `kosmos-users` or `kosmos-admins` groups `user_oidc`
+and grant them to the `talos-cloud-users` or `talos-cloud-admins` groups `user_oidc`
 provisions. Their data lives on the instance volume (`__groupfolders`), not in
 the member's Garage bucket, so the seed pins `groupfolders.quota.default` to the
 bucket-quota policy rather than leaving them unlimited. No folder is seeded.
@@ -148,12 +148,12 @@ exists in the admin UI but is not read by the 1.8.0 frontend — upstream commit
 `864b2a63` dropped the MapLibre branch during the Leaflet port — so the seed
 leaves it empty. Directions go to the self-hosted OSRM engines in
 `src/apps/maps-routing`: `osrmCarURL`, `osrmBikeURL` and `osrmFootURL` all carry
-`https://routing.kosmos.local/route/v1`, and the plugin appends the profile
+`https://routing.talos-cloud.local/route/v1`, and the plugin appends the profile
 (`car`, `bicycle`, `foot`) and coordinates; the seed pins `osrmDEMO=0` so the
 public demo server is never offered.
 
 **Diagramming** is the diagrams.net editor. The seed points `DrawioUrl` at the
-self-hosted editor in `src/apps/drawio` (`https://drawio.kosmos.local`) and pins
+self-hosted editor in `src/apps/drawio` (`https://drawio.talos-cloud.local`) and pins
 `DrawioOffline=yes`, which turns off the editor's remote operations and features
 (and forces the editor UI to English). Real-time collaboration is not available
 on a self-hosted editor; that is a diagrams.net-hosted feature.
@@ -174,9 +174,9 @@ configuration and services are here:
 | `fulltextsearch`       | 35.0.1  | `nextcloud-releases/fulltextsearch`       | core framework; cron-sidecar indexing                                  |
 | `files_fulltextsearch` | 35.0.2  | `nextcloud-releases/files_fulltextsearch` | Files provider: the external drive and group folders are indexed       |
 | `fulltextsearch_pgsql` | 1.8.1   | `surfcu/fulltextsearch_pgsql`             | PostgreSQL platform; `poppler-utils` and `catdoc` extract text         |
-| `libresign`            | 15.0.12 | `LibreSign/libresign`                     | pinned helper binaries under `/usr/share/kosmos/libresign`; signing CA |
-| `whiteboard`           | 2.1.3   | `nextcloud-releases/whiteboard`           | collaboration server at `whiteboard.kosmos.local`                      |
-| `spreed`               | 25.0.9  | `nextcloud-releases/spreed`               | Talk HPB and TURN/STUN at `signaling.kosmos.local`                     |
+| `libresign`            | 15.0.12 | `LibreSign/libresign`                     | pinned helper binaries under `/usr/share/talos-cloud/libresign`; signing CA |
+| `whiteboard`           | 2.1.3   | `nextcloud-releases/whiteboard`           | collaboration server at `whiteboard.talos-cloud.local`                      |
+| `spreed`               | 25.0.9  | `nextcloud-releases/spreed`               | Talk HPB and TURN/STUN at `signaling.talos-cloud.local`                     |
 
 **Memories** reads the drive's photos through the existing cron sidecar and
 Valkey; the image carries `ffmpeg`/`ffprobe` and `exiftool` (`libimage-exiftool-perl`).
@@ -197,20 +197,20 @@ run.
 
 **LibreSign** verifies its helper binaries against the signed metadata it ships,
 so the image carries the exact pinned releases (a JRE 21.0.8+9, PDFtk 3.3.3
-and JSignPdf 3.1.0) under `/usr/share/kosmos/libresign/x86_64`; the seed points
+and JSignPdf 3.1.0) under `/usr/share/talos-cloud/libresign/x86_64`; the seed points
 the app at those paths and never invokes `libresign:install`. The signing root
 CA is generated with `libresign:configure:openssl` the first time only — the
 seed skips it once `rootCert` exists, since regenerating it would orphan every
 signature made before.
 
 **Whiteboard** needs the collaboration server in `src/apps/whiteboard` at
-`whiteboard.kosmos.local`: the seed writes the backend URL into the app and
+`whiteboard.talos-cloud.local`: the seed writes the backend URL into the app and
 shares the JWT from `whiteboard-credentials` with it, marked sensitive.
 
 **Talk** (`spreed`) needs the high-performance backend and TURN service in
-`src/apps/talk` at `signaling.kosmos.local` — the browser opens the signaling
+`src/apps/talk` at `signaling.talos-cloud.local` — the browser opens the signaling
 websocket over `wss://` through Traefik, and TURN/STUN answers on
-`signaling.kosmos.local:3478` through the k3d host mappings. The seed points
+`signaling.talos-cloud.local:3478` through the k3d host mappings. The seed points
 Talk at both with the secrets from `talk-credentials`, and removes the upstream
 default external STUN server.
 
@@ -229,12 +229,12 @@ Keycloak is the only door. The realm declares a confidential `nextcloud` client
 (PKCE S256, scopes `profile email groups`), and `scripts/seed.sh` registers the
 provider on every apply:
 
-- discovery at `${KOSMOS_ISSUER}/.well-known/openid-configuration`;
+- discovery at `${TALOS_CLOUD_ISSUER}/.well-known/openid-configuration`;
 - `--mapping-uid=preferred_username`, because the realm's username **is** the
-  address Kosmos issued, and it is the login everywhere else in the platform.
+  address Talos Cloud issued, and it is the login everywhere else in the platform.
   A claim carrying only the local part would be absent for exactly the people who
   sign up, which is the flow that must not break;
-- `--group-provisioning=1`, so `kosmos-users` and `kosmos-admins` arrive;
+- `--group-provisioning=1`, so `talos-cloud-users` and `talos-cloud-admins` arrive;
 - `allow_multiple_user_backends=0`, so no password form is offered. The local
   form stays reachable at `?direct=1` to break the glass if the provider is
   unreachable, and `occ` never needs it.
@@ -248,24 +248,24 @@ a password — outside the realm's groups, its MFA and its brute-force protectio
 and `?direct=1` is the only way to reach it while the provider is the only door.
 It exists because a drive whose identity provider is unreachable otherwise has no
 way in at all, and `occ` does not need it. It is a platform administrator's
-account in the same sense `kosmos-admin` is, and `make creds` prints it. Anything
+account in the same sense `talos-cloud-admin` is, and `make creds` prints it. Anything
 that signs in as it can read every member's files: treat it as the operator
 account it is, and change its password outside `local`.
 
 ## The look
 
-`kosmos_theme` is a small Nextcloud app — the only supported way to add assets
+`talos_cloud_theme` is a small Nextcloud app — the only supported way to add assets
 to the instance's own chrome. Its boot class adds, in order:
 
 | File                | What it is                                                     |
 | ------------------- | -------------------------------------------------------------- |
-| `kosmos-tokens.css` | generated from `src/design-system` — every variant, both modes |
-| `kosmos-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`     |
-| `kosmos.css`        | Nextcloud's `--color-…` variables repointed at the tokens      |
-| `kosmos-theme.js`   | the shared `kosmos-theme` cookie → `data-kosmos` / `data-mode` |
+| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes |
+| `talos-cloud-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`     |
+| `talos-cloud.css`        | Nextcloud's `--color-…` variables repointed at the tokens      |
+| `talos-cloud-theme.js`   | the shared `talos-cloud-theme` cookie → `data-talos-cloud` / `data-mode` |
 
 Nextcloud's light/dark switch is deliberately not consulted: one product means
-one place where the look is chosen. The mapping keys on `:root[data-kosmos]` and
+one place where the look is chosen. The mapping keys on `:root[data-talos-cloud]` and
 lands on body too, so it outranks the theming app's own `:root` and body
 `[data-theme-*]` blocks whatever order the stylesheets land in; it removes
 Nextcloud's default wallpaper (`--image-background: none`) so the page paints
@@ -273,7 +273,7 @@ from `--background`, maps the remaining surfaces, status tints/text, borders,
 radii, placeholders and font face from the tokens, and draws dashboard widgets
 as raised cards. The cookie reader replaces the server-set `data-theme-default`
 with the chosen mode's `data-theme-light`/`dark` and `data-themes`, so the rules
-and icons Nextcloud keys on those attributes follow the Kosmos mode instead of
+and icons Nextcloud keys on those attributes follow the Talos Cloud mode instead of
 the operating system. Components that query `prefers-color-scheme` directly
 still see the operating system's mode — a Nextcloud limitation. The theming app
 still supplies the instance name, the logo, the favicon and the slogan, and
@@ -307,11 +307,11 @@ Three addresses, and none of them is the others:
 
 | Key                         | Value                          | Who uses it                                                      |
 | --------------------------- | ------------------------------ | ---------------------------------------------------------------- |
-| `DocumentServerUrl`         | `https://office.kosmos.local/` | the browser, to load the editor                                  |
+| `DocumentServerUrl`         | `https://office.talos-cloud.local/` | the browser, to load the editor                                  |
 | `DocumentServerInternalUrl` | `http://euro-office/`          | this app, for its connection check and fonts                     |
 | `StorageUrl`                | `http://nextcloud:8080/`       | the document server, to fetch and save files through the Service |
 
-`trusted_domains` therefore carries `nextcloud` beside `cloud.kosmos.local`:
+`trusted_domains` therefore carries `nextcloud` beside `cloud.talos-cloud.local`:
 the document server fetches documents with the Service name as its Host header,
 and an untrusted host answers 400 — which surfaces in the editor as a failed
 download, not as a domain problem.
@@ -347,7 +347,7 @@ The drive's files are the member's own Garage bucket `user-<slug>`: the
 `amazons3::accesskey` credentials) at `/`. `ConfigAdapter` maps `/` onto the
 user's `files/` root, so the mount shadows the local home folder and the bucket's
 objects are what the drive shows. The same files stay reachable with the
-member's S3 key at `https://s3.kosmos.local`. Only the seeded default bucket is
+member's S3 key at `https://s3.talos-cloud.local`. Only the seeded default bucket is
 mounted; buckets the member creates on `/storage` stay S3-only. Files that lived
 in the local home before the mount are shadowed rather than migrated — local
 installs start fresh. Group folders are the exception: their contents stay on
@@ -370,7 +370,7 @@ the call, since the provisioning API copies the skeleton over existing files),
 converges the member's mount idempotently (creating it, or updating drifted
 configuration and verifying it answers when it changed), and seeds any missing
 skeleton files into the bucket once per mount through `files:put`, recorded as a
-`kosmos_skeleton_seeded` mount option. Existing accounts are never
+`talos-cloud_skeleton_seeded` mount option. Existing accounts are never
 re-provisioned and the marker keeps the skeleton from being copied again once it
 has landed — a member's edits or deletions are left alone. Personal external
 mounts stay off:
@@ -429,7 +429,7 @@ delivers mail; a shared instance has no mail server yet (see the roadmap).
 Where smtp4dev runs, `scripts/seed.sh` configures Nextcloud Mail's account
 provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev's
 IMAP (`smtp4dev:1143`, no TLS) and SMTP (`smtp4dev:1025`, no TLS), with the
-issued Kosmos address as the account email and login. It uses the provisioning
+issued Talos Cloud address as the account email and login. It uses the provisioning
 master-password option because `user_oidc` members have no Nextcloud login
 password. A provisioned account hides its server settings and delete action in
 Mail and is recreated on the next Mail request if removed, while
@@ -451,7 +451,7 @@ their own dashboard keeps that choice; the default is the platform's.
 ## User data export
 
 The account page's export assembles a ZIP containing the member's account record,
-website repository, Nextcloud data, Garage buckets and Kosmos mailbox. The
+website repository, Nextcloud data, Garage buckets and Talos Cloud mailbox. The
 Nextcloud slice is `occ user:export` from `user_migration` v10.5.0, pinned and
 baked into the image like every other app and enabled by `scripts/seed.sh`: it
 exports the profile, settings, files, calendars, contacts and whatever migrators
@@ -485,7 +485,7 @@ large mailbox cannot fill its writable layer.
 
 `unroundedcorners` v1.1.6 squares the interface's corners: buttons, fields,
 menus and the app's own cards take a 4px radius, overriding the radii
-`kosmos_theme` maps from the tokens. The theme's dashboard panel keeps the
+`talos_cloud_theme` maps from the tokens. The theme's dashboard panel keeps the
 container radius, which its own rule sets from the token directly.
 
 ## Account deletion

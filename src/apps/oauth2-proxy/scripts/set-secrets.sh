@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 for var in OAUTH2_PROXY_CLIENT_SECRET OAUTH2_PROXY_COOKIE_SECRET; do
     if [ -z "${!var:-}" ]; then
@@ -22,6 +22,6 @@ case "${OAUTH2_PROXY_COOKIE_SECRET}" in
         ;;
 esac
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic oauth2-proxy-secrets --from-literal=client-secret="${OAUTH2_PROXY_CLIENT_SECRET}" --from-literal=cookie-secret="${OAUTH2_PROXY_COOKIE_SECRET}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic oauth2-proxy-secrets --from-literal=client-secret="${OAUTH2_PROXY_CLIENT_SECRET}" --from-literal=cookie-secret="${OAUTH2_PROXY_COOKIE_SECRET}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added oauth2-proxy secrets"

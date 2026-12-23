@@ -1,5 +1,5 @@
 /*
- * Theme runtime for Kosmos applications.
+ * Theme runtime for Talos Cloud applications.
  *
  * One place resolves the visitor's choice — `light`, `dark`, or `auto` — and
  * applies it to the root element. `auto` follows the sun at the visitor's
@@ -10,9 +10,9 @@
  * it reaches the identity pages at their own hostname; see `shareChoice`.
  */
 
-const STORAGE_KEY = 'kosmos-theme';
-const PLACE_KEY = 'kosmos-theme-place';
-const COOKIE_NAME = 'kosmos-theme';
+const STORAGE_KEY = 'talos-cloud-theme';
+const PLACE_KEY = 'talos-cloud-theme-place';
+const COOKIE_NAME = 'talos-cloud-theme';
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const RECHECK_MS = 15 * 60 * 1000;
 const MODES = ['light', 'dark', 'auto'];
@@ -153,11 +153,11 @@ function paintPicker(choice) {
 
 export function applyTheme(choice, place) {
   const root = document.documentElement;
-  if (choice.variant) root.dataset.kosmos = choice.variant;
+  if (choice.variant) root.dataset.talos-cloud = choice.variant;
   const resolved = resolveMode(choice.mode, place);
   root.dataset.modeChoice = choice.mode;
   root.dataset.mode = resolved;
-  shareChoice(root.dataset.kosmos || 'slate', resolved);
+  shareChoice(root.dataset.talos-cloud || 'slate', resolved);
   if (choice.mode === 'auto') write(STORAGE_KEY, { ...choice, resolved });
   return resolved;
 }
@@ -170,7 +170,7 @@ export function initTheme() {
 
   let choice = readChoice();
   // Record the variant in force, so a later reload keeps it rather than the markup default.
-  if (!choice.variant) choice = { ...choice, variant: document.documentElement.dataset.kosmos };
+  if (!choice.variant) choice = { ...choice, variant: document.documentElement.dataset.talos-cloud };
   applyTheme(choice, read(PLACE_KEY));
   paintPicker(choice);
 

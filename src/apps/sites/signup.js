@@ -11,7 +11,7 @@ const path = require('node:path');
 // Hosts the platform already answers on, plus names the forge and the seed
 // reserve. The site's hostname is the local part of the address, so these are taken.
 const RESERVED_HOSTS = new Set([
-  'kosmos',
+  'talos-cloud',
   'www',
   'auth',
   'git',
@@ -28,8 +28,8 @@ const RESERVED_HOSTS = new Set([
   'api',
   'sso',
   'seed-bootstrap',
-  'kosmos-ops',
-  'kosmos-admin',
+  'talos-cloud-ops',
+  'talos-cloud-admin',
 ]);
 
 const EMAIL =
@@ -125,7 +125,7 @@ function suggestEmail(name, domain, held) {
 }
 
 // The person's own address, where a password reset is sent. It has to be one a
-// mail server will accept, and it cannot be one of ours: the address Kosmos
+// mail server will accept, and it cannot be one of ours: the address Talos Cloud
 // issues is the login, and mailing it would be mailing ourselves.
 function recoveryProblem(recovery, domain) {
   const address = String(recovery || '').trim().toLowerCase();

@@ -1,4 +1,4 @@
-// Persona: Platform admin — `kosmos-admin`, the `kosmos-admins` group.
+// Persona: Platform admin — `talos-cloud-admin`, the `talos-cloud-admins` group.
 //
 // The only non-realm persona that reaches the administration surfaces: the
 // storage console, the ingress dashboard and the forge's instance admin. It
@@ -22,12 +22,12 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await signInAtPortal(page, admin);
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible();
 
-  // ── the backoffice: only kosmos-admins see the tile and its data ───────────
+  // ── the backoffice: only talos-cloud-admins see the tile and its data ───────────
   await openAccountMenu(page);
   const backofficeTile = page.getByRole('link', { name: 'Backoffice', exact: true });
   await expect(backofficeTile).toBeVisible();
   await backofficeTile.click();
-  await expect(page).toHaveURL(/kosmos\.local\/backoffice$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/backoffice$/);
   await expect(page.getByRole('heading', { name: 'Vouchers', exact: true })).toBeVisible();
   await expect(page.locator('[data-current-app]')).toHaveText('Backoffice');
 
@@ -88,14 +88,14 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
 
   // An invalid filter answers 400 with a sentence, not a bare field key.
   const badFilter = await page.request.get(
-    'https://kosmos.local/backoffice/vouchers?id=not-a-uuid',
+    'https://talos-cloud.local/backoffice/vouchers?id=not-a-uuid',
   );
   expect(badFilter.status()).toBe(400);
   expect((await badFilter.json()).error).toContain('voucher id');
 
   // ── the compliance profile: info callouts, round-trip and narrow reflow ────
   await page.getByRole('link', { name: 'Compliance', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/backoffice\/compliance$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/backoffice\/compliance$/);
   await expect(page.getByRole('heading', { name: 'Compliance profile', exact: true })).toBeVisible();
   await expect(page.locator('[data-current-app]')).toHaveText('Backoffice');
   await expect(page.locator('[data-compliance-content]')).toBeVisible();
@@ -137,7 +137,7 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
 
   // Saving persists across a reload; the snapshot is restored and checked.
   const snapshot = await controllerField.inputValue();
-  const edited = `Kosmos B.V. (e2e ${Date.now()})`;
+  const edited = `Talos Cloud B.V. (e2e ${Date.now()})`;
   await controllerField.fill(edited);
   await page.getByRole('button', { name: 'Save profile' }).click();
   await expect(page.locator('[data-profile-note]')).toHaveText('Profile saved.');
@@ -152,7 +152,7 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
 
   // Back to the vouchers page for the sign-out wipe check.
   await page.getByRole('link', { name: 'Vouchers', exact: true }).click();
-  await expect(page).toHaveURL(/kosmos\.local\/backoffice$/);
+  await expect(page).toHaveURL(/talos-cloud\.local\/backoffice$/);
   await expect(page.getByRole('heading', { name: 'Vouchers', exact: true })).toBeVisible();
   await expect(page.locator('[data-vouchers-content]')).toBeVisible();
 
@@ -165,24 +165,24 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
 
   // ── the forge: instance administrator and org owner ───────────────────────
   await loginViaKeycloak(page, admin);
-  await expect(page).toHaveURL(/git\.kosmos\.local\/$/);
+  await expect(page).toHaveURL(/git\.talos-cloud\.local\/$/);
 
-  const instance = await page.goto('https://git.kosmos.local/admin');
+  const instance = await page.goto('https://git.talos-cloud.local/admin');
   expect(instance.status()).toBe(200);
   await expect(page.locator('body')).toContainText(/site administration/i);
 
   // An action, not just the panel: the user table is the instance administrator's
   // view, and it lists the accounts the seed created.
-  await page.goto('https://git.kosmos.local/admin/users');
+  await page.goto('https://git.talos-cloud.local/admin/users');
   await expect(page.locator('body')).toContainText(/user1/i, { timeout: 20_000 });
   await expect(page.locator('body')).toContainText(/user2/i);
 
-  await page.goto(`https://git.kosmos.local/org/${localPart(admin.username)}-org/dashboard`);
+  await page.goto(`https://git.talos-cloud.local/org/${localPart(admin.username)}-org/dashboard`);
   await expect(page).not.toHaveURL(/user\/login/);
 
   // ── own site's CMS, and the platform's own site ────────────────────────────
-  await loginToCms(page, admin, `${slugFor(admin.username)}.kosmos.local`);
-  await loginToCms(page, admin, 'kosmos.local');
+  await loginToCms(page, admin, `${slugFor(admin.username)}.talos-cloud.local`);
+  await loginToCms(page, admin, 'talos-cloud.local');
 
   // The platform page is one editable document: open it and expect its form, so
   // a collection the CMS cannot read fails here rather than on a first edit.
@@ -190,18 +190,18 @@ test('the platform admin reaches the panels and owns the forge', async ({ page }
   await expect(page.getByText(/key numbers/i).first()).toBeVisible({ timeout: 20_000 });
 
   // ── the storage console, through the group gate ────────────────────────────
-  await page.goto('https://garage.kosmos.local/');
+  await page.goto('https://garage.talos-cloud.local/');
   await expect(page.getByText(/dashboard/i).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText(/403|forbidden/i);
 
   // ── the ingress dashboard, through the same identity ───────────────────────
-  await page.goto('https://traefik.kosmos.local/dashboard/');
+  await page.goto('https://traefik.talos-cloud.local/dashboard/');
   await expect(page.getByText(/routers/i).first()).toBeVisible({ timeout: 30_000 });
 
   // ── but not the Keycloak console: that is the master realm's ───────────────
   // The console authenticates against `master`, where this account does not
   // exist, so the login is refused rather than granted.
-  await page.goto('https://auth.kosmos.local/admin/');
+  await page.goto('https://auth.talos-cloud.local/admin/');
   await page.fill('#username', admin.username);
   await page.fill('#password', admin.password);
   await page.click('#kc-login');

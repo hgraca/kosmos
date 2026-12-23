@@ -38,7 +38,7 @@ done
 
 echo "      - checking the bootstrap waits for both services"
 for deployment in talk talk-turn; do
-  grep -Fq "wait_for_workload \"\$KOSMOS_NAMESPACE\" deployment ${deployment}" "$ROOT/scripts/bootstrap.sh" ||
+  grep -Fq "wait_for_workload \"\$TALOS_CLOUD_NAMESPACE\" deployment ${deployment}" "$ROOT/scripts/bootstrap.sh" ||
     fail "the bootstrap must wait for the ${deployment} deployment to appear"
   grep -Fq "rollout status deployment/${deployment}" "$ROOT/scripts/bootstrap.sh" ||
     fail "the bootstrap must wait for the ${deployment} deployment to be ready"

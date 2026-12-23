@@ -25,19 +25,19 @@ if ! grep -q "^certificates:" <<< "$makefile_content"; then
   fail "Makefile does not contain a 'certificates' target"
 fi
 
-# Test 3: mkcert command includes wildcard *.kosmos.local
-echo "      - checking mkcert command includes wildcard *.kosmos.local"
-if ! grep -q '\*\.kosmos\.local' <<< "$makefile_content"; then
-  fail "certificates target mkcert command is missing the wildcard SAN '*.kosmos.local'"
+# Test 3: mkcert command includes wildcard *.talos-cloud.local
+echo "      - checking mkcert command includes wildcard *.talos-cloud.local"
+if ! grep -q '\*\.talos-cloud\.local' <<< "$makefile_content"; then
+  fail "certificates target mkcert command is missing the wildcard SAN '*.talos-cloud.local'"
 fi
 
-# Test 4: mkcert command includes bare domain kosmos.local as a separate SAN
-# The bare domain must appear as a standalone argument distinct from the wildcard *.kosmos.local.
-# We match a character that is NOT '*' followed by ' kosmos.local', which means
-# the token is preceded by a space (not an asterisk), ensuring it is 'kosmos.local' and not '*.kosmos.local'.
-echo "      - checking mkcert command includes bare domain kosmos.local as a separate SAN"
-if ! grep -qE '[^*] kosmos\.local' <<< "$makefile_content"; then
-  fail "certificates target mkcert command is missing the bare domain SAN 'kosmos.local' as a separate argument (wildcard *.kosmos.local does NOT cover the apex domain)"
+# Test 4: mkcert command includes bare domain talos-cloud.local as a separate SAN
+# The bare domain must appear as a standalone argument distinct from the wildcard *.talos-cloud.local.
+# We match a character that is NOT '*' followed by ' talos-cloud.local', which means
+# the token is preceded by a space (not an asterisk), ensuring it is 'talos-cloud.local' and not '*.talos-cloud.local'.
+echo "      - checking mkcert command includes bare domain talos-cloud.local as a separate SAN"
+if ! grep -qE '[^*] talos-cloud\.local' <<< "$makefile_content"; then
+  fail "certificates target mkcert command is missing the bare domain SAN 'talos-cloud.local' as a separate argument (wildcard *.talos-cloud.local does NOT cover the apex domain)"
 fi
 
 echo "    - traefik certificate SANs configuration is valid"

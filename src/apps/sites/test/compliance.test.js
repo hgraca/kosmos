@@ -14,9 +14,9 @@ const {
 } = require('../compliance');
 
 const ROW = {
-  controller_identity: 'Kosmos B.V.',
+  controller_identity: 'Talos Cloud B.V.',
   updated_at: '2026-12-18T00:00:00.000Z',
-  updated_by: 'kosmos-admin@kosmos.local',
+  updated_by: 'talos-cloud-admin@talos-cloud.local',
 };
 
 function fakePool({ rows = [] } = {}) {
@@ -75,9 +75,9 @@ test('eleven inputs are seeded with the Dutch examples', () => {
     assert.equal(typeof SEED[field], 'string', `${field} has a seed value`);
     assert.ok(SEED[field].length > 0, `${field} seed is not empty`);
   }
-  assert.match(SEED.controller_identity, /Kosmos B\.V\..*Amsterdam.*hallo@kosmos\.nl/);
+  assert.match(SEED.controller_identity, /Talos Cloud B\.V\..*Amsterdam.*hallo@talos-cloud\.eu/);
   assert.match(SEED.supervisory_authority, /Autoriteit Persoonsgegevens/);
-  assert.match(SEED.privacy_contact, /privacy@kosmos\.nl/);
+  assert.match(SEED.privacy_contact, /privacy@talos-cloud\.eu/);
 });
 
 test('the form body cap covers the validator worst case', () => {
@@ -86,8 +86,8 @@ test('the form body cap covers the validator worst case', () => {
 });
 
 test('a profile is trimmed and length-checked per field', () => {
-  const ok = validateProfile(validInput({ controller_identity: '  Kosmos B.V.  ' }));
-  assert.equal(ok.values.controller_identity, 'Kosmos B.V.');
+  const ok = validateProfile(validInput({ controller_identity: '  Talos Cloud B.V.  ' }));
+  assert.equal(ok.values.controller_identity, 'Talos Cloud B.V.');
   assert.equal(ok.values.dpo_decision, 'value for dpo_decision');
 
   assert.deepEqual(validateProfile(null), { error: 'profile' });
@@ -118,7 +118,7 @@ test('an empty profile reads as null', async () => {
 
 test('saving a profile is a parameterised upsert with the editor login', async () => {
   const pool = fakePool({ rows: [ROW] });
-  const answer = await saveProfile(pool, validInput(), '  kosmos-admin@kosmos.local  ');
+  const answer = await saveProfile(pool, validInput(), '  talos-cloud-admin@talos-cloud.local  ');
   assert.equal(pool.calls.length, 1);
   const [sql, params] = pool.calls[0];
   assert.match(sql, /INSERT INTO compliance_profile/);
@@ -126,7 +126,7 @@ test('saving a profile is a parameterised upsert with the editor login', async (
   assert.match(sql, /updated_at = now\(\)/);
   assert.match(sql, /RETURNING .*updated_at, updated_by/);
   assert.equal(params.length, FIELDS.length + 1);
-  assert.equal(params[11], 'kosmos-admin@kosmos.local');
+  assert.equal(params[11], 'talos-cloud-admin@talos-cloud.local');
   for (const field of FIELDS) {
     assert.equal(params[FIELDS.indexOf(field)], `value for ${field}`);
   }

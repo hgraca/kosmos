@@ -10,7 +10,7 @@ fail() {
 echo "    - validating the nextcloud sign-in wiring"
 
 echo "      - checking the client the drive signs in with exists in the realm"
-if [ "$(jq -r '[.clients[] | select(.clientId == "nextcloud")] | length' src/apps/keycloak/config/kosmos-realm.json)" -ne 1 ]; then
+if [ "$(jq -r '[.clients[] | select(.clientId == "nextcloud")] | length' src/apps/keycloak/config/talos-cloud-realm.json)" -ne 1 ]; then
   fail "the realm must declare the nextcloud client"
 fi
 
@@ -22,11 +22,11 @@ grep -Fq 'CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"' src/apps/nextcloud
 
 SEED="src/apps/nextcloud/scripts/seed.sh"
 echo "      - checking the provider is configured from the platform's issuer"
-grep -Fq 'user_oidc:provider kosmos' "$SEED" || fail "the provider must be registered on every apply"
+grep -Fq 'user_oidc:provider talos-cloud' "$SEED" || fail "the provider must be registered on every apply"
 grep -Fq 'DISCOVERY="${ISSUER%/}/.well-known/openid-configuration"' "$SEED" ||
   fail "the provider must discover from the realm's own issuer"
 grep -Fq -- '--mapping-uid=preferred_username' "$SEED" ||
-  fail "the realm's username is the address Kosmos issued"
+  fail "the realm's username is the address Talos Cloud issued"
 grep -Fq -- '--group-provisioning=1' "$SEED" || fail "the realm's groups must reach the drive"
 grep -Fq -- '--unique-uid=0' "$SEED" ||
   fail "a hashed uid would ignore the mapped value"

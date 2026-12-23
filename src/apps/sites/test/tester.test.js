@@ -1,5 +1,5 @@
 // Tester sign-ups: the address the landing page accepts, the row it keeps with
-// its creation date, and the Kosmos-styled mail that tells the person we will
+// its creation date, and the Talos Cloud-styled mail that tells the person we will
 // notify them when the testing phase starts.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -211,14 +211,14 @@ test('an already-notified legacy row receives one unsubscribe notice', async () 
   const pool = noticePool();
   const sent = [];
   const result = await recordTesterSignup(pool, async (message) => sent.push(message), 'tester@example.com', {
-    siteUrl: 'https://kosmos.local',
-    unsubscribeUrl: 'https://kosmos.local/tester-signups/unsubscribe?email=tester%40example.com&token=abc',
+    siteUrl: 'https://talos-cloud.local',
+    unsubscribeUrl: 'https://talos-cloud.local/tester-signups/unsubscribe?email=tester%40example.com&token=abc',
     consentVersion: '2026-12-18',
   });
   assert.deepEqual(result, { status: 'already' });
   assert.equal(sent.length, 1);
   assert.notEqual(sent[0].subject, testerEmail().subject);
-  assert.match(sent[0].text, /Unsubscribe: https:\/\/kosmos\.local\/tester-signups\/unsubscribe\?email=/);
+  assert.match(sent[0].text, /Unsubscribe: https:\/\/talos-cloud\.local\/tester-signups\/unsubscribe\?email=/);
   assert.match(sent[0].html, /Unsubscribe/);
   assert.equal(pool.state.consent_notice_at, 'recorded');
 });
@@ -370,12 +370,12 @@ test('a failed notified update is surfaced instead of treated as complete', asyn
 
 // ── the message ──────────────────────────────────────────────────────────────
 
-test('the mail says we will notify when the testing phase starts, in Kosmos style', () => {
+test('the mail says we will notify when the testing phase starts, in Talos Cloud style', () => {
   const { subject, text, html } = testerEmail();
   assert.match(subject, /tester/i);
   assert.match(text, /We will notify you when the testing phase starts\./);
   assert.match(html, /We will notify you when the testing phase starts\./);
-  assert.match(html, /Kosmos/);
+  assert.match(html, /Talos Cloud/);
   assert.match(html, /background:#fbfcfd/);
   assert.match(html, /background:#f4f6f8/);
   assert.match(html, /background:#215da5/);
@@ -383,21 +383,21 @@ test('the mail says we will notify when the testing phase starts, in Kosmos styl
 });
 
 test('the mail links to the instance that sent it', () => {
-  const { text, html } = testerEmail({ siteUrl: 'https://qa-feature.kosmos.local' });
-  assert.match(text, /Visit https:\/\/qa-feature\.kosmos\.local\//);
-  assert.match(html, /href="https:\/\/qa-feature\.kosmos\.local\/"/);
+  const { text, html } = testerEmail({ siteUrl: 'https://qa-feature.talos-cloud.local' });
+  assert.match(text, /Visit https:\/\/qa-feature\.talos-cloud\.local\//);
+  assert.match(html, /href="https:\/\/qa-feature\.talos-cloud\.local\/"/);
 });
 
 test('the MIME message carries both the text and the html alternative', () => {
   const message = testerEmail();
   const raw = buildMessage({
-    from: 'Kosmos <no-reply@kosmos.local>',
+    from: 'Talos Cloud <no-reply@talos-cloud.local>',
     to: 'tester@example.com',
     ...message,
   });
-  assert.match(raw, /^From: Kosmos <no-reply@kosmos\.local>$/m);
+  assert.match(raw, /^From: Talos Cloud <no-reply@talos-cloud\.local>$/m);
   assert.match(raw, /^To: tester@example\.com$/m);
-  assert.match(raw, /^Message-ID: <[0-9a-f]+@kosmos\.local>$/m);
+  assert.match(raw, /^Message-ID: <[0-9a-f]+@talos-cloud\.local>$/m);
   assert.match(raw, /Content-Type: multipart\/alternative/);
   assert.match(raw, /Content-Type: text\/plain; charset=utf-8/);
   assert.match(raw, /Content-Type: text\/html; charset=utf-8/);
@@ -405,7 +405,7 @@ test('the MIME message carries both the text and the html alternative', () => {
 
 test('a header value cannot break out into another header', () => {
   const raw = buildMessage({
-    from: 'Kosmos <no-reply@kosmos.local>',
+    from: 'Talos Cloud <no-reply@talos-cloud.local>',
     to: 'tester@example.com',
     subject: 'Hello\r\nBcc: someone@example.com\r\nX-Injected: yes',
     text: 'body',
@@ -429,7 +429,7 @@ test('deliver speaks SMTP and sends the message smtp4dev receives', async () => 
     await deliver({
       host: '127.0.0.1',
       port,
-      from: 'Kosmos <no-reply@kosmos.local>',
+      from: 'Talos Cloud <no-reply@talos-cloud.local>',
       to: 'tester@example.com',
       ...testerEmail(),
     });
@@ -437,11 +437,11 @@ test('deliver speaks SMTP and sends the message smtp4dev receives', async () => 
     server.close();
   }
   assert.match(received.commands[0], /^EHLO /);
-  assert.ok(received.commands.includes('MAIL FROM:<no-reply@kosmos.local>'));
+  assert.ok(received.commands.includes('MAIL FROM:<no-reply@talos-cloud.local>'));
   assert.ok(received.commands.includes('RCPT TO:<tester@example.com>'));
   assert.ok(received.commands.includes('DATA'));
   assert.ok(received.commands.includes('QUIT'));
-  assert.match(received.data, /^Subject: .*Kosmos/m);
+  assert.match(received.data, /^Subject: .*Talos Cloud/m);
   const decoded = [...received.data.matchAll(/Content-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/g)]
     .map((match) => Buffer.from(match[1].replace(/\r\n/g, ''), 'base64').toString('utf8'));
   assert.equal(decoded.length, 2);
@@ -456,7 +456,7 @@ test('a refused recipient rejects the send instead of pretending it left', async
       deliver({
         host: '127.0.0.1',
         port,
-        from: 'Kosmos <no-reply@kosmos.local>',
+        from: 'Talos Cloud <no-reply@talos-cloud.local>',
         to: 'tester@example.com',
         ...testerEmail(),
       }),
@@ -478,7 +478,7 @@ test('a peer that closes mid-session rejects instead of hanging', async () => {
       deliver({
         host: '127.0.0.1',
         port: server.address().port,
-        from: 'Kosmos <no-reply@kosmos.local>',
+        from: 'Talos Cloud <no-reply@talos-cloud.local>',
         to: 'tester@example.com',
         ...testerEmail(),
         timeoutMs: 2000,
@@ -491,6 +491,6 @@ test('a peer that closes mid-session rejects instead of hanging', async () => {
 });
 
 test('without a mail host the mailer stores nothing and says it did not send', async () => {
-  const send = createMailer({ host: '', from: 'Kosmos <no-reply@kosmos.local>' });
+  const send = createMailer({ host: '', from: 'Talos Cloud <no-reply@talos-cloud.local>' });
   assert.equal(await send('tester@example.com', testerEmail()), false);
 });

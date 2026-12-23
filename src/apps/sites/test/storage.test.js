@@ -45,7 +45,7 @@ test('no created bucket can collide with any account default bucket', () => {
 });
 
 test('a slug is short enough for the default bucket and never doubles a dash', () => {
-  for (const slug of ['ann', 'aaaa-dddd', 'kosmos-admin', 'a'.repeat(MAX_SLUG)]) {
+  for (const slug of ['ann', 'aaaa-dddd', 'talos-cloud-admin', 'a'.repeat(MAX_SLUG)]) {
     assert.equal(validSlug(slug), true, slug);
   }
   // `user-<slug>` must stay inside the 63 a bucket name may carry, and the

@@ -19,8 +19,8 @@ const suffix =
 ---
 
 <BaseLayoutWithHeader
-  title="Create your account — Kosmos"
-  description="One Kosmos account: your email, your website and your git."
+  title="Create your account — Talos Cloud"
+  description="One Talos Cloud account: your email, your website and your git."
 >
 
   <Container class="py-10 sm:py-14">
@@ -64,10 +64,10 @@ const suffix =
         title="Letters, digits, dots, dashes and underscores."
         hint="Generated from your name and yours to keep. Type over it if you prefer something else."
       >
-        <Fragment slot="suffix"><span class={suffix}>@kosmos.local</span></Fragment>
+        <Fragment slot="suffix"><span class={suffix}>@talos-cloud.local</span></Fragment>
         <p class="mt-1 text-xs text-foreground-muted">
           Your site will be at
-          <Code data-address>your-name.kosmos.local</Code>
+          <Code data-address>your-name.talos-cloud.local</Code>
         </p>
       </TextField>
 
@@ -79,7 +79,7 @@ const suffix =
         autocomplete="email"
         required
         maxlength={254}
-        hint="Where a password reset reaches you. It must not be a Kosmos address."
+        hint="Where a password reset reaches you. It must not be a Talos Cloud address."
       />
       <p class="text-xs text-foreground-muted" data-identity hidden></p>
 
@@ -112,8 +112,8 @@ const suffix =
     <Dialog id="terms-dialog" title="Terms of Service">
       <p>Version {TERMS_VERSION} · last updated {TERMS_LAST_UPDATED}</p>
       <p class="mt-2">
-        These terms govern your use of Kosmos. By creating an account you accept them for
-        yourself and, where you use Kosmos for an organisation, on its behalf.
+        These terms govern your use of Talos Cloud. By creating an account you accept them for
+        yourself and, where you use Talos Cloud for an organisation, on its behalf.
       </p>
       {
         TERMS_SECTIONS.map((section) => (
@@ -141,11 +141,11 @@ const suffix =
     let edited = false;
     let timer;
 
-    // Only the local part is typed; `@kosmos.local` is the platform's, shown
+    // Only the local part is typed; `@talos-cloud.local` is the platform's, shown
     // beside the field.
     const showAddress = () => {
       const slug = local.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      if (address) address.textContent = `${slug || 'your-name'}.kosmos.local`;
+      if (address) address.textContent = `${slug || 'your-name'}.talos-cloud.local`;
     };
 
     const suggest = async () => {

@@ -44,13 +44,13 @@ grep -Fq 'contractual requirement' "$LEGAL/privacy.mjs" ||
   fail "privacy notice must state the contractual requirement (Art. 13(2)(e))"
 
 echo "      - checking the cookie policy lists every cookie"
-for cookie in kosmos_cms 'kosmos_cms_<ref>' 'kosmos_cms_<ref>_state' \
-  kosmos_login_state kosmos-theme _oauth2_proxy _traefik_oauth2 Keycloak \
+for cookie in talos-cloud_cms 'talos-cloud_cms_<ref>' 'talos-cloud_cms_<ref>_state' \
+  talos-cloud_login_state talos-cloud-theme _oauth2_proxy _traefik_oauth2 Keycloak \
   Nextcloud Forgejo; do
   grep -Fq "$cookie" "$LEGAL/cookies.mjs" || fail "cookie policy is missing $cookie"
 done
-grep -Fq 'kosmos_cms_state_<ref>' "$LEGAL/cookies.mjs" &&
-  fail "the preview state cookie is kosmos_cms_<ref>_state, not kosmos_cms_state_<ref>"
+grep -Fq 'talos-cloud_cms_state_<ref>' "$LEGAL/cookies.mjs" &&
+  fail "the preview state cookie is talos-cloud_cms_<ref>_state, not talos-cloud_cms_state_<ref>"
 grep -Fq 'legalParts(point.text)' "$PAGES/index.astro" &&
   grep -Fq 'legalParts(item.answer)' "$PAGES/index.astro" ||
   fail "the landing page must render legal references as links"
@@ -74,12 +74,12 @@ grep -Fq 'href="/privacy"' "$SIGNUP" ||
   fail "sign-up must link the privacy notice"
 grep -Fq "from '../legal/terms.mjs'" "$PAGES/terms.astro" ||
   fail "/terms must render the shared terms"
-grep -Fq 'href="https://kosmos.local/privacy"' \
+grep -Fq 'href="https://talos-cloud.local/privacy"' \
   src/apps/sites/template/src/pages/index.astro ||
   fail "tenant template footer must link the absolute privacy URL"
 for path in privacy terms cookies imprint; do
-  grep -Fq "https://kosmos.local/${path}" src/apps/sites/template/src/pages/index.astro ||
-    fail "tenant template footer must link https://kosmos.local/${path}"
+  grep -Fq "https://talos-cloud.local/${path}" src/apps/sites/template/src/pages/index.astro ||
+    fail "tenant template footer must link https://talos-cloud.local/${path}"
 done
 
 echo "      - checking the footer and Keycloak login links"
@@ -91,7 +91,7 @@ grep -Fq '<SiteFooter />' "$DESIGN/templates/BaseLayoutWithHeader/BaseLayoutWith
   fail "BaseLayoutWithHeader must render SiteFooter"
 grep -Fq '<SiteFooter />' "$DESIGN/templates/BackofficeLayout/BackofficeLayout.astro" ||
   fail "BackofficeLayout must render SiteFooter"
-grep -Fq '<a href="https://kosmos.local/privacy">Privacy</a>' \
+grep -Fq '<a href="https://talos-cloud.local/privacy">Privacy</a>' \
   src/apps/keycloak/theme/login/footer.ftl ||
   fail "Keycloak login footer must link the privacy notice"
 grep -Fq 'login-footer.ftl' src/apps/keycloak/scripts/set-config.sh ||
@@ -102,7 +102,7 @@ grep -Fq 'path: login/footer.ftl' src/apps/keycloak/k8s/keycloak.yaml ||
   fail "keycloak.yaml must place the footer at login/footer.ftl"
 
 echo "      - checking the compliance claims are accurate"
-if grep -Fq 'GDPR by design' "$CONTENT" || grep -Fq 'Is Kosmos GDPR-compliant?' "$CONTENT"; then
+if grep -Fq 'GDPR by design' "$CONTENT" || grep -Fq 'Is Talos Cloud GDPR-compliant?' "$CONTENT"; then
   fail "remove the unsubstantiated GDPR claim"
 fi
 grep -Fq '/privacy' "$CONTENT" || fail "site copy must link /privacy"

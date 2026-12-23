@@ -7,7 +7,7 @@
 # something can exercise: a loop whose last command fails takes the whole seed
 # with it, silently.
 set -euo pipefail
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 kind="${1:-}"
 case "$kind" in

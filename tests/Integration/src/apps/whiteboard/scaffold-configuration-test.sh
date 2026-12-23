@@ -36,7 +36,7 @@ for dir in tofu migration; do
 done
 
 echo "      - checking the bootstrap waits for the collaboration server"
-grep -Fq 'wait_for_workload "$KOSMOS_NAMESPACE" deployment whiteboard' "$ROOT/scripts/bootstrap.sh" ||
+grep -Fq 'wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment whiteboard' "$ROOT/scripts/bootstrap.sh" ||
   fail "the bootstrap must wait for the whiteboard deployment to appear"
 grep -Fq 'rollout status deployment/whiteboard' "$ROOT/scripts/bootstrap.sh" ||
   fail "the bootstrap must wait for the whiteboard deployment to be ready"

@@ -6,14 +6,14 @@ get_secret_value() {
   local secret_key="$2"
   local secret_value
 
-  secret_value="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" get secret "$secret_name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d 2>/dev/null || true)"
+  secret_value="$(kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}" get secret "$secret_name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d 2>/dev/null || true)"
   printf '%s' "$secret_value"
 }
 
 secret_exists() {
   local secret_name="$1"
 
-  kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" get secret "$secret_name" >/dev/null 2>&1
+  kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}" get secret "$secret_name" >/dev/null 2>&1
 }
 
 value_or_fallback() {
@@ -65,11 +65,11 @@ keycloak_admin_username="$(value_or_fallback "$(get_secret_value "keycloak-boots
 keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-bootstrap-credentials" "password")" "${KEYCLOAK_ADMIN_PASSWORD:-}")"
 
 # Development passwords are the usernames themselves.
-if [ "${KOSMOS_ENV:-local}" = "local" ]; then
+if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
   keycloak_realm_admin_password="${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}"
   keycloak_admin_password="${KEYCLOAK_ADMIN_USERNAME:-realm-admin}"
-  keycloak_user_password="${KEYCLOAK_USER_USERNAME:-user1@kosmos.local}"
-  keycloak_user2_password="${KEYCLOAK_USER2_USERNAME:-user2@kosmos.local}"
+  keycloak_user_password="${KEYCLOAK_USER_USERNAME:-user1@talos-cloud.local}"
+  keycloak_user2_password="${KEYCLOAK_USER2_USERNAME:-user2@talos-cloud.local}"
 else
   keycloak_realm_admin_password="$(env_password "${KEYCLOAK_REALM_ADMIN_PASSWORD:-}")"
   keycloak_user_password="$(env_password "${KEYCLOAK_USER_PASSWORD:-}")"
@@ -94,37 +94,37 @@ else
 fi
 
 # The provider's address is the issuer's origin, not a second literal.
-auth_origin="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+auth_origin="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${auth_origin}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    echo "ERROR: KOSMOS_ISSUER must be an absolute URL: ${auth_origin}" >&2
+    echo "ERROR: TALOS_CLOUD_ISSUER must be an absolute URL: ${auth_origin}" >&2
     exit 1
 fi
 case "${auth_origin}" in
-*\?* | *\#*) echo "ERROR: KOSMOS_ISSUER must not carry a query or fragment: ${auth_origin}" >&2; exit 1 ;;
-*/./* | */../* | */. | */..) echo "ERROR: KOSMOS_ISSUER must not contain dot segments: ${auth_origin}" >&2; exit 1 ;;
+*\?* | *\#*) echo "ERROR: TALOS_CLOUD_ISSUER must not carry a query or fragment: ${auth_origin}" >&2; exit 1 ;;
+*/./* | */../* | */. | */..) echo "ERROR: TALOS_CLOUD_ISSUER must not contain dot segments: ${auth_origin}" >&2; exit 1 ;;
 esac
 case "${auth_origin}" in
 */realms/*) ;;
-*) echo "ERROR: KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${auth_origin}" >&2; exit 1 ;;
+*) echo "ERROR: TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${auth_origin}" >&2; exit 1 ;;
 esac
 realm="${auth_origin##*/realms/}"
 case "${realm}" in
-"" | */*) echo "ERROR: KOSMOS_ISSUER must end at the realm name: ${auth_origin}" >&2; exit 1 ;;
+"" | */*) echo "ERROR: TALOS_CLOUD_ISSUER must end at the realm name: ${auth_origin}" >&2; exit 1 ;;
 esac
 auth_origin="${auth_origin%/realms/${realm}}"
 
 printf 'Service URLs:\n'
 
-printf '  Garage Web UI:     https://garage.kosmos.local (SSO — kosmos-admins only)\n'
+printf '  Garage Web UI:     https://garage.talos-cloud.local (SSO — talos-cloud-admins only)\n'
 printf '  Keycloak:          %s\n' "$auth_origin"
-printf '  Forgejo:           https://git.kosmos.local\n'
-printf '  Nextcloud:         https://cloud.kosmos.local (SSO — the Keycloak account)\n'
-printf '  Office:            https://office.kosmos.local (loaded by the drive, JWT-authorised)\n'
-printf '  Diagramming:       https://drawio.kosmos.local (loaded by the drive, offline editor)\n'
-printf '  Maps routing:      https://routing.kosmos.local (OSRM — car, bicycle, foot)\n'
-printf '  Whiteboard:        https://whiteboard.kosmos.local (loaded by the drive, JWT-authorised)\n'
-printf '  Talk signaling:    wss://signaling.kosmos.local (HPB; TURN/STUN on signaling.kosmos.local:3478)\n'
-printf '  Traefik Dashboard: https://traefik.kosmos.local/dashboard/\n'
+printf '  Forgejo:           https://git.talos-cloud.local\n'
+printf '  Nextcloud:         https://cloud.talos-cloud.local (SSO — the Keycloak account)\n'
+printf '  Office:            https://office.talos-cloud.local (loaded by the drive, JWT-authorised)\n'
+printf '  Diagramming:       https://drawio.talos-cloud.local (loaded by the drive, offline editor)\n'
+printf '  Maps routing:      https://routing.talos-cloud.local (OSRM — car, bicycle, foot)\n'
+printf '  Whiteboard:        https://whiteboard.talos-cloud.local (loaded by the drive, JWT-authorised)\n'
+printf '  Talk signaling:    wss://signaling.talos-cloud.local (HPB; TURN/STUN on signaling.talos-cloud.local:3478)\n'
+printf '  Traefik Dashboard: https://traefik.talos-cloud.local/dashboard/\n'
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
@@ -138,16 +138,16 @@ print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 # admin is the platform user every application signs in as.
 print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}" "$keycloak_realm_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
-print_row "Keycloak" "Member" "${KEYCLOAK_USER_USERNAME:-user1@kosmos.local}" "$keycloak_user_password"
-print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@kosmos.local}" "$keycloak_user2_password"
+print_row "Keycloak" "Member" "${KEYCLOAK_USER_USERNAME:-user1@talos-cloud.local}" "$keycloak_user_password"
+print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@talos-cloud.local}" "$keycloak_user2_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 
 # One S3 key per user, scoped to a bucket of their own. The secret lives in
 # `garage-s3-<slug>`, so a new user adds a row without touching this script.
-s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" \
+s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}" \
     get secrets -o name 2>/dev/null | sed -n 's|^secret/garage-s3-||p' | sort || true)"
 if [ -n "$s3_slugs" ]; then
-  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.kosmos.local:\n'
+  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.talos-cloud.local:\n'
   while read -r slug; do
     [ -n "$slug" ] || continue
     printf '  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" bucket)" "user-$slug")"

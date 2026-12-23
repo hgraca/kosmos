@@ -1,5 +1,5 @@
 ---
-name: Kosmos
+name: Talos Cloud
 description: European cloud, one account across open-source apps
 colors:
   background: "oklch(97.5% 0.008 240)"
@@ -99,13 +99,13 @@ components:
     padding: "1.25rem"
 ---
 
-# Design System: Kosmos
+# Design System: Talos Cloud
 
 ## Overview
 
 **Creative North Star: "The Public Utility"**
 
-Kosmos should read like infrastructure a country relies on: calm, accountable,
+Talos Cloud should read like infrastructure a country relies on: calm, accountable,
 and unremarkable in the way a good utility is unremarkable. Nothing on the page
 shouts for attention; the page earns trust by being orderly, legible and
 consistent across every app a person meets. The audience is deciding whether to

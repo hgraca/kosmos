@@ -5,8 +5,8 @@ for signaling and SFU media relaying, and a TURN/STUN server for calls that
 cannot connect directly. The Talk app (`spreed`) is pinned in the Nextcloud
 image; this module runs the processes it needs beside it.
 
-    wss://signaling.kosmos.local        (HPB signaling)
-    signaling.kosmos.local:3478/udp     (TURN and STUN)
+    wss://signaling.talos-cloud.local        (HPB signaling)
+    signaling.talos-cloud.local:3478/udp     (TURN and STUN)
 
 ## Two pods, one hostname
 
@@ -22,7 +22,7 @@ its relay sockets bind the pod IP while `external-ip=<K3D_API_HOST>/<pod-ip>`
 tells clients to use the platform alias (127.0.0.2 by default), which k3d
 publishes to the node.
 
-The hostname is shared by port: Traefik terminates TLS on `signaling.kosmos.local:443`
+The hostname is shared by port: Traefik terminates TLS on `signaling.talos-cloud.local:443`
 and routes the websocket to the `talk` Service on 8081; the k3d host mappings
 forward `3478/udp` and the bounded relay range `49160-49191/udp` to the
 `talk-turn` LoadBalancer Service. TURN is offered over UDP only: with both
@@ -67,7 +67,7 @@ writes the Secret and restarts both deployments; `scripts/set-config.sh` renders
 config changes. Run a full `make apply` so the drive's seed picks up the new
 signaling and TURN secrets as well.
 
-The backend calls Nextcloud through its public host (`NC_DOMAIN=cloud.kosmos.local`),
+The backend calls Nextcloud through its public host (`NC_DOMAIN=cloud.talos-cloud.local`),
 so it trusts the platform's mkcert CA: the `mkcert-ca` ConfigMap is mounted at
 `/usr/local/share/ca-certificates`, which the container's start script adds to
 its TLS bundle. `SKIP_CERT_VERIFY` is pinned false.
@@ -80,7 +80,7 @@ Raw manifests — the vendors publish images and no chart:
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `k8s/workload.yaml`       | both Deployments and Services, the startup wrapper, the secret wiring and the TURN config                                                                       |
 | `config/janus.jcfg`       | Janus with the TURN REST API; `scripts/set-config.sh` renders it into the `talk-janus-config` Secret                                                            |
-| `k8s/ingress.yaml`        | `signaling.kosmos.local`, Traefik, TLS                                                                                                                          |
+| `k8s/ingress.yaml`        | `signaling.talos-cloud.local`, Traefik, TLS                                                                                                                          |
 | `k8s/network-policy.yaml` | deny-all; `talk`: Traefik and node probes in on 8081, `talk-turn` media in, Traefik, DNS and TURN 3478/udp out; `talk-turn`: edge, node, cluster and `talk` in on 3478/udp and the relay range, UDP relay egress out |
 
 Both images are the vendors' as shipped, pinned by tag and digest. The
@@ -93,17 +93,17 @@ plain port the platform publishes.
 `scripts/seed.sh` of `apps/nextcloud` reads `talk-credentials` and converges the
 Talk app:
 
-- `talk:signaling:add wss://signaling.kosmos.local <signaling-secret>` after
+- `talk:signaling:add wss://signaling.talos-cloud.local <signaling-secret>` after
   removing any other stored signaling server;
-- `talk:turn:add turn signaling.kosmos.local:3478 udp --secret=...` after
+- `talk:turn:add turn signaling.talos-cloud.local:3478 udp --secret=...` after
   removing any other stored TURN entry;
-- `talk:stun:add signaling.kosmos.local:3478` after removing any other stored
+- `talk:stun:add signaling.talos-cloud.local:3478` after removing any other stored
   STUN server, including the upstream default `stun.nextcloud.com:443`.
 
 ## Verifying it
 
 ```sh
-curl -s https://signaling.kosmos.local/api/v1/welcome   # {"nextcloud-spreed-signaling":"Welcome",...}
+curl -s https://signaling.talos-cloud.local/api/v1/welcome   # {"nextcloud-spreed-signaling":"Welcome",...}
 make creds                                              # the signaling URL beside the rest
 ```
 

@@ -9,14 +9,14 @@ export const PRIVACY_SECTIONS = [
   {
     heading: 'Who we are',
     paragraphs: [
-      `The controller is Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland (${CONTROLLER_CONTACT}). For privacy and data-subject requests contact ${PRIVACY_CONTACT}.`,
-      'No Data Protection Officer is designated: Kosmos is not a public authority and does not carry out large-scale systematic monitoring or large-scale processing of special-category data. Privacy requests reach the contact above.',
+      `The controller is Talos Cloud B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland (${CONTROLLER_CONTACT}). For privacy and data-subject requests contact ${PRIVACY_CONTACT}.`,
+      'No Data Protection Officer is designated: Talos Cloud is not a public authority and does not carry out large-scale systematic monitoring or large-scale processing of special-category data. Privacy requests reach the contact above.',
     ],
   },
   {
     heading: 'What we process and why',
     paragraphs: [
-      'We process account and identity data (your issued Kosmos address, recovery email address, name, groups, password and optional second factor) to create and sign you in, and to run the service.',
+      'We process account and identity data (your issued Talos Cloud address, recovery email address, name, groups, password and optional second factor) to create and sign you in, and to run the service.',
       'We process what you store and share in the drive and collaboration apps, mail, the git forge and your websites and CMS in order to provide those services.',
       'We process tester sign-up email addresses to send the tester confirmation. We process security and audit logs (sign-in and administration events, deletion/export request actions, operational logs) to keep the service secure and to demonstrate compliance.',
     ],

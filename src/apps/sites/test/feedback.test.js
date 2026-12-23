@@ -170,8 +170,8 @@ test('screenshots are recognised by their bytes, not their name', () => {
 });
 
 test('the author display name is the local part of the login', () => {
-  assert.equal(localPart('user1@kosmos.local'), 'user1');
-  assert.equal(localPart('aaaa.dddd@kosmos.local'), 'aaaa.dddd');
+  assert.equal(localPart('user1@talos-cloud.local'), 'user1');
+  assert.equal(localPart('aaaa.dddd@talos-cloud.local'), 'aaaa.dddd');
   assert.equal(localPart(''), '');
 });
 
@@ -183,7 +183,7 @@ test('creating feedback stores the report and its screenshots in one statement',
           {
             id: ID,
             type: 'bug',
-            author_login: 'user1@kosmos.local',
+            author_login: 'user1@talos-cloud.local',
             title: 'Upload fails',
             description: 'It fails.',
             status: 'new',
@@ -202,7 +202,7 @@ test('creating feedback stores the report and its screenshots in one statement',
     description: 'It fails.',
     severity: 'major',
     authorSub: SUB,
-    authorLogin: 'user1@kosmos.local',
+    authorLogin: 'user1@talos-cloud.local',
     attachments: [
       { id: ID, objectKey: `${ID}.png`, filename: 'shot.png', contentType: 'image/png', size: 128 },
     ],
@@ -221,7 +221,7 @@ test('creating feedback stores the report and its screenshots in one statement',
   assert.equal(params[0][14], '7');
   assert.equal(params[1], 'bug');
   assert.equal(params[2], SUB);
-  assert.equal(params[3], 'user1@kosmos.local');
+  assert.equal(params[3], 'user1@talos-cloud.local');
   assert.deepEqual(params.slice(7), [
     [ID],
     [`${ID}.png`],
@@ -246,7 +246,7 @@ test('a refused report insert leaves nothing else to clean up', async () => {
       description: 'd',
       severity: 'minor',
       authorSub: SUB,
-      authorLogin: 'user1@kosmos.local',
+      authorLogin: 'user1@talos-cloud.local',
       attachments: [{ id: ID, objectKey: `${ID}.png`, filename: 'a.png', contentType: 'image/png', size: 1 }],
     }),
     /insert refused/,
@@ -257,7 +257,7 @@ test('a refused report insert leaves nothing else to clean up', async () => {
 test('a report without screenshots sends empty attachment arrays', async () => {
   const pool = fakePool((sql) => {
     if (sql.startsWith('WITH report AS (')) {
-      return { rows: [{ id: ID, type: 'suggestion', author_login: 'user1@kosmos.local' }] };
+      return { rows: [{ id: ID, type: 'suggestion', author_login: 'user1@talos-cloud.local' }] };
     }
     return { rows: [] };
   });
@@ -267,7 +267,7 @@ test('a report without screenshots sends empty attachment arrays', async () => {
     description: 'd',
     severity: null,
     authorSub: SUB,
-    authorLogin: 'user1@kosmos.local',
+    authorLogin: 'user1@talos-cloud.local',
   });
   assert.equal(pool.calls.length, 1);
   assert.deepEqual(pool.calls[0][1].slice(7), [[], [], [], [], []]);
@@ -284,7 +284,7 @@ test('an erased subject can no longer create a report', async () => {
     description: 'd',
     severity: null,
     authorSub: SUB,
-    authorLogin: 'user1@kosmos.local',
+    authorLogin: 'user1@talos-cloud.local',
   });
   assert.deepEqual(answer, { erased: true });
   assert.equal(pool.calls.length, 1);
@@ -300,7 +300,7 @@ test('the list pages newest first, 30 per page, and filters by type', async () =
           {
             id: ID,
             type: 'suggestion',
-            author_login: 'user1@kosmos.local',
+            author_login: 'user1@talos-cloud.local',
             title: 't',
             status: 'new',
             severity: null,
@@ -365,7 +365,7 @@ test('reading one report returns its thread and attachment names', async () => {
             id: ID,
             type: 'bug',
             author_sub: SUB,
-            author_login: 'user1@kosmos.local',
+            author_login: 'user1@talos-cloud.local',
             title: 'Upload fails',
             description: 'It fails.',
             status: 'approved',
@@ -381,7 +381,7 @@ test('reading one report returns its thread and attachment names', async () => {
         rows: [
           {
             id: '0193a5c4-7b1e-7c2a-8f00-000000000001',
-            author_login: 'kosmos-admin@kosmos.local',
+            author_login: 'talos-cloud-admin@talos-cloud.local',
             author_admin: true,
             body: 'Looking into it.',
             created_at: '2026-01-02T00:00:00.000Z',
@@ -398,9 +398,9 @@ test('reading one report returns its thread and attachment names', async () => {
   assert.equal(answer.feedback.id, ID);
   assert.equal(answer.feedback.author, 'user1');
   assert.equal(answer.authorSub, SUB);
-  assert.equal(answer.authorLogin, 'user1@kosmos.local');
+  assert.equal(answer.authorLogin, 'user1@talos-cloud.local');
   assert.equal(answer.feedback.author_sub, undefined, 'the subject is not part of the public view');
-  assert.equal(answer.comments[0].author, 'kosmos-admin');
+  assert.equal(answer.comments[0].author, 'talos-cloud-admin');
   assert.equal(answer.comments[0].admin, true);
   assert.match(pool.calls[1][0], /FROM feedback_comments WHERE feedback_id = \$1 ORDER BY id/);
   assert.deepEqual(pool.calls[1][1], [ID]);
@@ -426,7 +426,7 @@ test('a comment is stored with its author and admin flag', async () => {
         rows: [
           {
             id: ID,
-            author_login: 'user1@kosmos.local',
+            author_login: 'user1@talos-cloud.local',
             author_admin: false,
             body: 'More details.',
             created_at: '2026-01-02T00:00:00.000Z',
@@ -440,7 +440,7 @@ test('a comment is stored with its author and admin flag', async () => {
   assert.equal(pool.calls.length, 0);
   const answer = await addComment(pool, ID, {
     authorSub: SUB,
-    authorLogin: 'user1@kosmos.local',
+    authorLogin: 'user1@talos-cloud.local',
     authorAdmin: false,
     body: '  More details.  ',
   });
@@ -448,7 +448,7 @@ test('a comment is stored with its author and admin flag', async () => {
   assert.match(pool.calls[0][0], /WHERE NOT EXISTS \(SELECT 1 FROM feedback_erasures WHERE subject = \$3\)/);
   assert.equal(pool.calls[0][1][1], ID);
   assert.equal(pool.calls[0][1][2], SUB);
-  assert.equal(pool.calls[0][1][3], 'user1@kosmos.local');
+  assert.equal(pool.calls[0][1][3], 'user1@talos-cloud.local');
   assert.equal(pool.calls[0][1][4], false);
   assert.equal(pool.calls[0][1][5], 'More details.');
   assert.equal(answer.comment.author, 'user1');
@@ -459,7 +459,7 @@ test('an erased subject can no longer add a comment', async () => {
   const pool = fakePool(() => ({ rows: [] }));
   const answer = await addComment(pool, ID, {
     authorSub: SUB,
-    authorLogin: 'user1@kosmos.local',
+    authorLogin: 'user1@talos-cloud.local',
     authorAdmin: false,
     body: 'Late comment.',
   });
@@ -474,7 +474,7 @@ test('setting a status updates the report and refuses a bad value', async () => 
           {
             id: ID,
             type: 'suggestion',
-            author_login: 'user1@kosmos.local',
+            author_login: 'user1@talos-cloud.local',
             title: 't',
             description: 'd',
             status: 'approved',
@@ -498,7 +498,7 @@ test('setting a status updates the report and refuses a bad value', async () => 
   assert.equal(answer.changed, true);
   assert.equal(answer.feedback.status, 'approved');
   assert.equal(answer.feedback.author, 'user1');
-  assert.equal(answer.authorLogin, 'user1@kosmos.local');
+  assert.equal(answer.authorLogin, 'user1@talos-cloud.local');
   assert.deepEqual(await setStatus(pool, 'not-a-uuid', 'done'), { error: 'notFound' });
 });
 

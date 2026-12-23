@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The compliance profile backoffice: the operator's legal identity and
-# data-protection decisions kept in kosmos-core and edited only by kosmos-admins.
+# data-protection decisions kept in talos-cloud-core and edited only by talos-cloud-admins.
 
 set -euo pipefail
 
@@ -50,11 +50,11 @@ grep -Fq 'updated_by text' "$COMPLIANCE" ||
   fail "the row must record who saved it"
 grep -Fq 'ON CONFLICT (id) DO NOTHING' "$COMPLIANCE" ||
   fail "the example row must be seeded only when absent"
-grep -Fq 'Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland, hallo@kosmos.nl' "$COMPLIANCE" ||
+grep -Fq 'Talos Cloud B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland, hallo@talos-cloud.eu' "$COMPLIANCE" ||
   fail "the Dutch controller example must be seeded"
 grep -Fq 'Autoriteit Persoonsgegevens' "$COMPLIANCE" ||
   fail "the Dutch supervisory authority example must be seeded"
-grep -Fq 'privacy@kosmos.nl' "$COMPLIANCE" ||
+grep -Fq 'privacy@talos-cloud.eu' "$COMPLIANCE" ||
   fail "the privacy contact example must be seeded"
 grep -Fq 'MAX_LENGTH = 2000' "$COMPLIANCE" ||
   fail "each field must be length-bounded"
@@ -65,7 +65,7 @@ grep -Fq 'FORM_BODY_LIMIT,' "$COMPLIANCE" ||
 grep -Fq 'ON CONFLICT (id) DO UPDATE SET' "$COMPLIANCE" ||
   fail "saving must upsert the singleton row in place"
 
-echo "      - checking the routes belong to the kosmos-admins group"
+echo "      - checking the routes belong to the talos-cloud-admins group"
 route_block="$(awk '/url\.pathname === .\/backoffice\/compliance\/profile./{flag=1} flag{print} flag && /^  }$/{exit}' "$SERVER")"
 [ -n "$route_block" ] || fail "could not extract the compliance route block"
 grep -Fq "url.pathname === '/backoffice/compliance/profile'" <<<"$route_block" ||

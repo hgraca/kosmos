@@ -92,12 +92,12 @@ grep -Fq 'servers = turn:talk-turn:3478?transport=udp' <<<"$startup_doc" ||
   fail "the MCU must be told the TURN service over UDP"
 grep -Fq 'exec dinit --system --container nats-server eturnal janus signaling' <<<"$startup_doc" ||
   fail "the wrapper must start the same bundled services as the image"
-grep -A2 'args:' <<<"$talk_doc" | grep -Fq '/etc/kosmos/entrypoint.sh' ||
+grep -A2 'args:' <<<"$talk_doc" | grep -Fq '/etc/talos-cloud/entrypoint.sh' ||
   fail "the container must run the TURN wrapper after the vendor start script"
 grep -Fq 'name: talk-startup' <<<"$talk_doc" ||
   fail "the wrapper ConfigMap must be mounted into the backend"
-grep -Fq 'mountPath: /etc/kosmos' <<<"$talk_doc" ||
-  fail "the wrapper is read from /etc/kosmos"
+grep -Fq 'mountPath: /etc/talos-cloud' <<<"$talk_doc" ||
+  fail "the wrapper is read from /etc/talos-cloud"
 grep -Fq 'mountPath: /etc/janus/janus.jcfg' <<<"$talk_doc" &&
   grep -Fq 'subPath: janus.jcfg' <<<"$talk_doc" &&
   grep -Fq 'secretName: talk-janus-config' <<<"$talk_doc" ||
@@ -187,13 +187,13 @@ fi
 
 echo "      - checking the backend is served on the platform's hostname"
 grep -Fq 'host: signaling.${PLATFORM_DOMAIN}' "$INGRESS" ||
-  fail "the signaling server answers at signaling.kosmos.local"
+  fail "the signaling server answers at signaling.talos-cloud.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: talk' <<<"$backend" || fail "the route's backend must be the module's Service"
 grep -Fq 'number: 8081' <<<"$backend" || fail "the backend port is the signaling server's 8081"
 grep -Fq 'traefik.ingress.kubernetes.io/router.entrypoints: websecure' "$INGRESS" ||
   fail "the route is TLS-only, like every other host"
-grep -Fq 'kosmos-security-headers@kubernetescrd' "$INGRESS" ||
+grep -Fq 'talos-cloud-security-headers@kubernetescrd' "$INGRESS" ||
   fail "the route carries the platform's security headers"
 
 echo "      - checking the relay range is one value across every place that repeats it"

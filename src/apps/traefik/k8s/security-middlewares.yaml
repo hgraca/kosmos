@@ -14,10 +14,10 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-blocklist
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: traefik
-    app.kubernetes.io/part-of: kosmos
+    app.kubernetes.io/part-of: talos-cloud
 spec:
   # Traefik has no built-in deny list (only `ipAllowList`), so the curated list
   # rides the `denyip` plugin — one `ipDenyList` of addresses or CIDRs.
@@ -26,7 +26,7 @@ spec:
       ipDenyList:
         # Seeded 2026-12-15 from FireHOL's level1 netset (attack sources):
         # https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset
-        # Never add a cluster range — KOSMOS_*_CIDR — here.
+        # Never add a cluster range — TALOS_CLOUD_*_CIDR — here.
         - 1.10.16.0/20
         - 2.56.192.0/22
         - 5.42.92.0/24
@@ -38,7 +38,7 @@ spec:
 # on the request path. A feed that is unreachable keeps the last good copy and
 # fails open — an outage of a list may not take the platform down.
 #
-# Private addresses never reach the list (excludePrivateIPs). KOSMOS_EDGE_CIDR
+# Private addresses never reach the list (excludePrivateIPs). TALOS_CLOUD_EDGE_CIDR
 # is allowed because the firehol_level1 feed is fullbogons and contains
 # 198.18.0.0/15 itself: locally the peer is the edge proxy, so allowlisting it
 # is what keeps the platform serving. In staging externalTrafficPolicy: Local
@@ -48,10 +48,10 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-reputation
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: traefik
-    app.kubernetes.io/part-of: kosmos
+    app.kubernetes.io/part-of: talos-cloud
 spec:
   plugin:
     threatdb:
@@ -63,10 +63,10 @@ spec:
           minEntries: 100
       excludePrivateIPs: true
       allowList:
-        - ${KOSMOS_CLUSTER_CIDR}
-        - ${KOSMOS_SERVICE_CIDR}
-        - ${KOSMOS_NODE_CIDR}
-        - ${KOSMOS_EDGE_CIDR}
+        - ${TALOS_CLOUD_CLUSTER_CIDR}
+        - ${TALOS_CLOUD_SERVICE_CIDR}
+        - ${TALOS_CLOUD_NODE_CIDR}
+        - ${TALOS_CLOUD_EDGE_CIDR}
       failClosed: false
       refreshInterval: 6h
       requestTimeout: 10s
@@ -80,10 +80,10 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-crowdsec
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: traefik
-    app.kubernetes.io/part-of: kosmos
+    app.kubernetes.io/part-of: talos-cloud
 spec:
   plugin:
     bouncer:
@@ -95,11 +95,11 @@ spec:
       # Do not hold Traefik's config load on the initial stream fetch.
       streamStartupBlock: false
       crowdsecLapiScheme: http
-      crowdsecLapiHost: crowdsec-service.${KOSMOS_NAMESPACE}.svc.cluster.local:8080
+      crowdsecLapiHost: crowdsec-service.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:8080
       crowdsecLapiPath: /
       crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik
       clientTrustedIPs:
-        - ${KOSMOS_CLUSTER_CIDR}
-        - ${KOSMOS_SERVICE_CIDR}
-        - ${KOSMOS_NODE_CIDR}
-        - ${KOSMOS_EDGE_CIDR}
+        - ${TALOS_CLOUD_CLUSTER_CIDR}
+        - ${TALOS_CLOUD_SERVICE_CIDR}
+        - ${TALOS_CLOUD_NODE_CIDR}
+        - ${TALOS_CLOUD_EDGE_CIDR}

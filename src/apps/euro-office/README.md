@@ -3,7 +3,7 @@
 The editors behind Nextcloud Office: Word, Excel and PowerPoint documents, in
 the browser, on our own infrastructure.
 
-    https://office.kosmos.local
+    https://office.talos-cloud.local
 
 It is a second process, not a Nextcloud app. The drive stores the files and
 decides who may open them; this pod renders and edits them. Neither works
@@ -29,7 +29,7 @@ would only be a chart of our own invention:
 | File                      | What it carries                                                 |
 | ------------------------- | --------------------------------------------------------------- |
 | `k8s/workload.yaml`       | the Deployment and the Service, the JWT and the database wiring |
-| `k8s/ingress.yaml`        | `office.kosmos.local`, Traefik, TLS                             |
+| `k8s/ingress.yaml`        | `office.talos-cloud.local`, Traefik, TLS                             |
 | `k8s/storage.yaml`        | a hostPath PV under `storage/euro-office` and its claim         |
 | `k8s/network-policy.yaml` | deny-all, the ingress in, two peers out                         |
 
@@ -43,14 +43,14 @@ The connector holds three, and they are not interchangeable:
 
 | Key in Nextcloud            | Value                          | Who uses it                                  |
 | --------------------------- | ------------------------------ | -------------------------------------------- |
-| `DocumentServerUrl`         | `https://office.kosmos.local/` | the browser, to load the editor              |
+| `DocumentServerUrl`         | `https://office.talos-cloud.local/` | the browser, to load the editor              |
 | `DocumentServerInternalUrl` | `http://euro-office/`          | Nextcloud, for its health check and fonts    |
 | `StorageUrl`                | `http://nextcloud:8080/`       | the document server, to fetch and save files |
 
 The public one is the only address a browser can use. The other two keep
 server-to-server traffic on the cluster network: no round trip back through
 Traefik, no TLS to the platform's own CA, and nothing that depends on the host
-resolving `*.kosmos.local`.
+resolving `*.talos-cloud.local`.
 
 ## The JWT
 
@@ -142,7 +142,7 @@ by the margin the office needs, which is what that file is for.
 ## Verifying it
 
 ```sh
-curl -s https://office.kosmos.local/healthcheck          # true
+curl -s https://office.talos-cloud.local/healthcheck          # true
 make creds                                               # the URL beside the rest
 make e2e FILE=specs/nextcloud.spec.js                    # a document opens
 ```

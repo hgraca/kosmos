@@ -11,8 +11,8 @@ fail() {
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 deletion_dir="${DELETION_DIR:-${project_root}/storage/sites/deletions}"
-namespace="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-core_db="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}"
+namespace="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+core_db="${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}"
 kubectl=(kubectl)
 if [ -f "${project_root}/.kube/config" ]; then
     kubectl=(kubectl --kubeconfig "${project_root}/.kube/config")
@@ -25,7 +25,7 @@ lock_pid=""
 lock_stop() {
     if [ -n "${lock_pid:-}" ]; then
         if [ -n "${lock_fd:-}" ]; then
-            printf "SELECT pg_advisory_unlock(hashtext('kosmos:deletion')::bigint);\n\\q\n" \
+            printf "SELECT pg_advisory_unlock(hashtext('talos-cloud:deletion')::bigint);\n\\q\n" \
                 >&${lock_fd} 2>/dev/null || true
             exec {lock_fd}>&- 2>/dev/null || true
         fi
@@ -42,7 +42,7 @@ lock_stop() {
 
 lock_start() {
     local fifo tries
-    lock_dir="$(mktemp -d "${TMPDIR:-/tmp}/kosmos-guard-lock.XXXXXX")" || return 1
+    lock_dir="$(mktemp -d "${TMPDIR:-/tmp}/talos-cloud-guard-lock.XXXXXX")" || return 1
     fifo="${lock_dir}/fifo"
     mkfifo "${fifo}" || { lock_stop; return 1; }
     : >"${lock_dir}/out"
@@ -52,7 +52,7 @@ lock_start() {
         <"${fifo}" >"${lock_dir}/out" 2>"${lock_dir}/err" &
     lock_pid=$!
     exec {lock_fd}<>"${fifo}"
-    printf "SELECT pg_advisory_lock(hashtext('kosmos:deletion')::bigint);\n\\echo GUARDLOCK\n" >&${lock_fd}
+    printf "SELECT pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint);\n\\echo GUARDLOCK\n" >&${lock_fd}
     tries=0
     while ! grep -q '^GUARDLOCK$' "${lock_dir}/out" 2>/dev/null; do
         if ! kill -0 "${lock_pid}" 2>/dev/null || [ "${tries}" -ge 120 ]; then

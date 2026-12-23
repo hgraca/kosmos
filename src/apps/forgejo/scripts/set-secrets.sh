@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 for var in FORGEJO_POSTGRESQL_USERNAME FORGEJO_POSTGRESQL_PASSWORD FORGEJO_SECRET_KEY FORGEJO_INTERNAL_TOKEN; do
     if [ -z "${!var:-}" ]; then
@@ -21,6 +21,6 @@ esac
 . src/scripts/template-secrets.sh
 refuse_template_secret FORGEJO_POSTGRESQL_PASSWORD || exit 1
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic forgejo-db-credentials --from-literal=username="${FORGEJO_POSTGRESQL_USERNAME}" --from-literal=password="${FORGEJO_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic forgejo-db-credentials --from-literal=username="${FORGEJO_POSTGRESQL_USERNAME}" --from-literal=password="${FORGEJO_POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Forgejo secrets"

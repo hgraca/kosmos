@@ -24,35 +24,35 @@ SLUG="$(qa_slug "$BRANCH")"
 [ -n "$SLUG" ] || fail "the branch name yields no hostname: ${BRANCH}"
 NAMESPACE="qa-${SLUG}"
 
-export KOSMOS_PROJECT_ROOT="$ROOT"
+export TALOS_CLOUD_PROJECT_ROOT="$ROOT"
 # An explicit issuer wins over the file: .env is the checkout's
 # default, not an override of what the caller already chose.
-issuer_set="${KOSMOS_ISSUER+x}"
-caller_issuer="${KOSMOS_ISSUER:-}"
+issuer_set="${TALOS_CLOUD_ISSUER+x}"
+caller_issuer="${TALOS_CLOUD_ISSUER:-}"
 # shellcheck source=src/scripts/load-env.sh
 . "${SCRIPT_DIR}/load-env.sh" "${ROOT}"
 # Restore when it was set at all, so an empty value stays empty.
-[ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
+[ -z "${issuer_set}" ] || export TALOS_CLOUD_ISSUER="${caller_issuer}"
 
 # Validated before anything is deleted: the realm step runs last, and a bad
 # issuer must not leave a half-torn-down instance behind.
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+    fail "TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}"
 fi
 case "${ISSUER}" in
-*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
-*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*\?* | *\#*) fail "TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" ;;
 */realms/*) ;;
-*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+*) fail "TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
 esac
 case "${ISSUER##*/realms/}" in
-"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+"" | */*) fail "TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
-WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
+WORKTREES="${TALOS_CLOUD_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 
 # ── 1. the instance itself ────────────────────────────────────────────────────
 # The slug is lossy, so the namespace is only this branch's when it says so:
@@ -145,9 +145,9 @@ fi
 # The ref is dropped with the credential the shared sync already holds: minting
 # one per teardown would leave a long-lived token behind every run.
 echo "==> dropping qa-${SLUG} from the forge"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/sites-sync -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/sites-sync -- \
     env "QA_REF=refs/heads/qa-${SLUG}" sh -c '
-    remote="https://${SYNC_USER}:${SYNC_TOKEN}@git.${PLATFORM_DOMAIN}/${PLATFORM_NAME:-kosmos}/website.git"
+    remote="https://${SYNC_USER}:${SYNC_TOKEN}@git.${PLATFORM_DOMAIN}/${PLATFORM_NAME:-talos-cloud}/website.git"
     if ! out="$(git ls-remote "$remote" "$QA_REF" 2>&1)"; then
         printf "%s\n" "$out" | sed "s#//[^@]*@#//***@#"
         exit 1
@@ -159,15 +159,15 @@ echo "==> dropping qa-${SLUG} from the forge"
     fi
 ' || fail "could not drop qa-${SLUG} from the forge"
 
-PUBLISH_WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish-${SLUG}}"
+PUBLISH_WORK="${PUBLISH_WORK:-/tmp/talos-cloud-website-publish-${SLUG}}"
 if [ -d "$PUBLISH_WORK" ]; then
     rm -rf "$PUBLISH_WORK" || fail "could not remove ${PUBLISH_WORK}"
 fi
 
-if docker image inspect "kosmos-sites:qa-${SLUG}" >/dev/null 2>&1; then
+if docker image inspect "talos-cloud-sites:qa-${SLUG}" >/dev/null 2>&1; then
     echo "==> removing the instance's image tag"
-    docker image rm --force "kosmos-sites:qa-${SLUG}" >/dev/null 2>&1 ||
-        echo "WARN: could not remove kosmos-sites:qa-${SLUG} from docker" >&2
+    docker image rm --force "talos-cloud-sites:qa-${SLUG}" >/dev/null 2>&1 ||
+        echo "WARN: could not remove talos-cloud-sites:qa-${SLUG} from docker" >&2
 fi
 
 echo "==> ${SLUG}.${PLATFORM_DOMAIN} is gone — ${BRANCH} is no longer served"

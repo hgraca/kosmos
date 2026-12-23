@@ -14,14 +14,14 @@ const apps = [
   { label: 'Account', href: '/account', app: 'account', icon: 'account', external: false, row: 1, dev: false, admin: false },
   { label: 'Storage', href: '/storage', app: 'storage', icon: 'storage', external: false, row: 1, dev: false, admin: false },
   // Dev-only: the session reveals these in local.
-  { label: 'Dev inbox', href: 'https://smtp4dev.kosmos.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true, admin: false },
+  { label: 'Dev inbox', href: 'https://smtp4dev.talos-cloud.local/', app: 'inbox', icon: 'inbox', external: true, row: 1, dev: true, admin: false },
   // The site editor lives on the member's own host:
   // the session fills in its href.
   { label: 'Site', href: '', app: 'site', icon: 'site', external: true, row: 2, dev: false, admin: false },
-  { label: 'Cloud', href: 'https://cloud.kosmos.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false, admin: false },
-  { label: 'Git', href: 'https://git.kosmos.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false, admin: false },
+  { label: 'Cloud', href: 'https://cloud.talos-cloud.local/', app: 'cloud', icon: 'cloud', external: true, row: 2, dev: false, admin: false },
+  { label: 'Git', href: 'https://git.talos-cloud.local/', app: 'git', icon: 'git', external: true, row: 2, dev: false, admin: false },
   { label: 'Feedback', href: '/feedback', app: 'feedback', icon: 'feedback', external: false, row: 3, dev: false, admin: false },
-  // Admin-only: the session reveals this to kosmos-admins.
+  // Admin-only: the session reveals this to talos-cloud-admins.
   { label: 'Backoffice', href: '/backoffice', app: 'backoffice', icon: 'admin', external: false, row: 3, dev: false, admin: true },
 ] as const;
 const appTile =
@@ -162,7 +162,7 @@ const currentApp = apps.find((app) => {
     const siteTile = menu?.querySelector<HTMLAnchorElement>('a[data-app="site"]');
     // Dev tiles wait for the session to say local.
     const devTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-dev]') ?? [];
-    // Admin tiles wait for the session to say the member is a kosmos-admin.
+    // Admin tiles wait for the session to say the member is a talos-cloud-admin.
     const adminTiles = menu?.querySelectorAll<HTMLAnchorElement>('a[data-admin]') ?? [];
 
     const setMenu = (open: boolean) => {
@@ -208,7 +208,7 @@ const currentApp = apps.find((app) => {
       if (member) member.hidden = !signedIn;
       if (siteTile) {
         siteTile.hidden = !slug;
-        if (slug) siteTile.href = `https://${slug}.kosmos.local/admin/`;
+        if (slug) siteTile.href = `https://${slug}.talos-cloud.local/admin/`;
       }
       for (const tile of devTiles) tile.hidden = !(signedIn && local);
       for (const tile of adminTiles) tile.hidden = !(signedIn && admin);
@@ -261,7 +261,7 @@ const currentApp = apps.find((app) => {
 
       show(false);
       // A page may be showing what the session owned; it clears itself.
-      window.dispatchEvent(new CustomEvent('kosmos-signed-out'));
+      window.dispatchEvent(new CustomEvent('talos-cloud-signed-out'));
       const frame = document.createElement('iframe');
       frame.hidden = true;
       frame.src = '/sso/signout';
@@ -275,7 +275,7 @@ const currentApp = apps.find((app) => {
       // A popup is placed in desktop coordinates: it needs
       // this screen's origin, not only its width.
       const { left, top } = popupPosition(window, width, height);
-      const popupName = `kosmos-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const popupName = `talos-cloud-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       popup = window.open(
         '/login/start',
         popupName,
@@ -288,7 +288,7 @@ const currentApp = apps.find((app) => {
     window.addEventListener('message', (event) => {
       if (event.origin !== window.location.origin) return;
       if (popup && event.source !== popup) return;
-      if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+      if (event.data && event.data.type === 'talos-cloud-signed-in') refresh();
     });
     // The popup posts before it closes; if it was dismissed instead, the
     // header still follows the session the moment this window is back.

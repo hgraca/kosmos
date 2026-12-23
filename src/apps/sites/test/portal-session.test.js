@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-function fakeWindow(origin = 'https://kosmos.local') {
+function fakeWindow(origin = 'https://talos-cloud.local') {
   const listeners = new Map();
   return {
     location: { origin },
@@ -80,7 +80,7 @@ test('signing out empties the page at once and voids an answer in flight', async
   );
   assert.equal(queue.length, 1);
 
-  window.dispatch('kosmos-signed-out');
+  window.dispatch('talos-cloud-signed-out');
   assert.deepEqual(shown, [null]);
   assert.equal(queue.length, 2);
 

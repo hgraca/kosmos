@@ -7,11 +7,11 @@ const path = require('node:path');
 const { ACTIONS, auditPath, record } = require('../audit');
 
 test('an audit entry is appended as one JSON line with whitelisted fields', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-audit-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-audit-'));
   try {
     assert.equal(
       record(dir, {
-        actor: 'user1@kosmos.local',
+        actor: 'user1@talos-cloud.local',
         subject: 'sub-1',
         action: 'deletion.request',
         outcome: 'pending',
@@ -20,11 +20,11 @@ test('an audit entry is appended as one JSON line with whitelisted fields', () =
       }),
       true,
     );
-    record(dir, { actor: 'user1@kosmos.local', action: 'export.request' });
+    record(dir, { actor: 'user1@talos-cloud.local', action: 'export.request' });
     const lines = fs.readFileSync(auditPath(dir), 'utf8').trim().split('\n');
     assert.equal(lines.length, 2);
     const first = JSON.parse(lines[0]);
-    assert.equal(first.actor, 'user1@kosmos.local');
+    assert.equal(first.actor, 'user1@talos-cloud.local');
     assert.equal(first.subject, 'sub-1');
     assert.equal(first.action, 'deletion.request');
     assert.equal(first.outcome, 'pending');
@@ -40,7 +40,7 @@ test('an audit entry is appended as one JSON line with whitelisted fields', () =
 });
 
 test('unknown actions and missing actors are refused', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-audit-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-audit-'));
   try {
     assert.equal(record(dir, { actor: 'someone', action: 'made.up' }), false);
     assert.equal(record(dir, { action: 'export.request' }), false);

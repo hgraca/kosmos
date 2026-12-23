@@ -15,7 +15,7 @@ COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/nul
 ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 PLATFORM_DOMAIN_RE="${PLATFORM_DOMAIN//./\\.}"
 
 # A failed listing is not an empty cluster: it would read as "nothing is up".

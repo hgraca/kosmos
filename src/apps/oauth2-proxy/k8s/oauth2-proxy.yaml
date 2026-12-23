@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: oauth2-proxy
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: oauth2-proxy
 spec:
@@ -31,7 +31,7 @@ spec:
             - -c
             - >-
               until wget -q -O /dev/null --no-check-certificate
-              ${KOSMOS_ISSUER}/.well-known/openid-configuration;
+              ${TALOS_CLOUD_ISSUER}/.well-known/openid-configuration;
               do echo "waiting for the issuer"; sleep 3; done
           # It waits on a URL and writes nothing, so it needs no privilege: the
           # image's default user is root for no reason but the default.
@@ -49,7 +49,7 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - --provider=keycloak-oidc
-            - --oidc-issuer-url=${KOSMOS_ISSUER}
+            - --oidc-issuer-url=${TALOS_CLOUD_ISSUER}
             - --client-id=oauth2-proxy
             - --email-domain=*
             - --http-address=0.0.0.0:4180
@@ -61,10 +61,10 @@ spec:
             - --cookie-refresh=10m
             # Proxy mode: the ingress points here, and an authenticated request
             # is forwarded to the console behind it.
-            - --upstream=http://garage-webui.${KOSMOS_NAMESPACE}.svc.cluster.local:3909/
+            - --upstream=http://garage-webui.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:3909/
             # Membership of this group is what grants access to the panels.
-            - --keycloak-group=kosmos-admins
-            - --allowed-group=kosmos-admins
+            - --keycloak-group=talos-cloud-admins
+            - --allowed-group=talos-cloud-admins
           env:
             - name: OAUTH2_PROXY_CLIENT_SECRET
               valueFrom:
@@ -134,7 +134,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: oauth2-proxy
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: oauth2-proxy
 spec:

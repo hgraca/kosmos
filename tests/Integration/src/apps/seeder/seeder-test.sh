@@ -69,7 +69,7 @@ mkdir -p "$probe/src/scripts" "$probe/src/apps/smtp4dev"
 cp src/scripts/app-applies.sh "$probe/src/scripts/"
 cp src/apps/smtp4dev/ENVIRONMENTS "$probe/src/apps/smtp4dev/"
 available() { # <env>
-  (cd "$probe" && KOSMOS_ENV="$1" bash -c '. src/scripts/app-applies.sh && smtp4dev_available') </dev/null
+  (cd "$probe" && TALOS_CLOUD_ENV="$1" bash -c '. src/scripts/app-applies.sh && smtp4dev_available') </dev/null
 }
 if ! available local; then
   fail "smtp4dev must be available in local inside the seeder layout"
@@ -116,7 +116,7 @@ if ! grep -Fq '"replicasets"' "$RBAC"; then
 fi
 
 echo "      - checking a branch instance's hosts can sign in"
-grep -Fq '${KOSMOS_DOMAIN}/qa' "$SEED" ||
+grep -Fq '${TALOS_CLOUD_DOMAIN}/qa' "$SEED" ||
   fail "the seed must list the branch instances' namespaces"
 grep -Fq 'qa-hosts.sh' "$SEED" ||
   fail "the branch URLs must come from the helper its own test exercises"
@@ -138,8 +138,8 @@ if ! grep -Fq 'create secret generic seeder-env' "$SECRETS"; then
 fi
 # The CronJob runs the same seed as a workstation with no .env to read, so the
 # issuer has to travel through the secret the manifest already mounts.
-if ! grep -Fq 'from-literal=KOSMOS_ISSUER="${KOSMOS_ISSUER}"' "$SECRETS"; then
-  fail "the in-cluster seed must receive KOSMOS_ISSUER, or it reconciles a stale host"
+if ! grep -Fq 'from-literal=TALOS_CLOUD_ISSUER="${TALOS_CLOUD_ISSUER}"' "$SECRETS"; then
+  fail "the in-cluster seed must receive TALOS_CLOUD_ISSUER, or it reconciles a stale host"
 fi
 if grep -Fq 'KEYCLOAK_ADMIN_PASSWORD:' "$CRONJOB"; then
   fail "no credential may be written into the manifest"

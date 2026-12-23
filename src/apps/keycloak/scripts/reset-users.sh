@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resets every declared realm user's password to the rendered template value:
-# the username under KOSMOS_ENV=local, the `.env` password elsewhere. The seeder
+# the username under TALOS_CLOUD_ENV=local, the `.env` password elsewhere. The seeder
 # leaves an existing user's password alone, so this is how the fixture
 # credentials are restored after a member changed one.
 #
@@ -10,31 +10,31 @@
 # authenticate against an existing Keycloak.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set}"
 case "${ISSUER}" in
 */realms/*) ;;
 *)
-    echo "FATAL: KOSMOS_ISSUER must be a realm issuer: ${ISSUER}" >&2
+    echo "FATAL: TALOS_CLOUD_ISSUER must be a realm issuer: ${ISSUER}" >&2
     exit 1
     ;;
 esac
 REALM="${ISSUER##*/realms/}"
-if [ "${REALM}" != "${PLATFORM_NAME:-kosmos}" ]; then
-    echo "FATAL: KOSMOS_ISSUER must name the imported realm ${PLATFORM_NAME:-kosmos}" >&2
+if [ "${REALM}" != "${PLATFORM_NAME:-talos-cloud}" ]; then
+    echo "FATAL: TALOS_CLOUD_ISSUER must name the imported realm ${PLATFORM_NAME:-talos-cloud}" >&2
     exit 1
 fi
 AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
 
-rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-users.XXXXXX.json")"
+rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-users.XXXXXX.json")"
 trap 'rm -f "$rendered"' EXIT
 src/apps/keycloak/scripts/render-realm.sh "$rendered"
 
-client_id="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get secret sites-sessions \
+client_id="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get secret sites-sessions \
     -o jsonpath='{.data.client-id}' | base64 -d)"
-client_secret="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get secret sites-sessions \
+client_secret="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get secret sites-sessions \
     -o jsonpath='{.data.client-secret}' | base64 -d)"
 if [ -z "${client_id}" ] || [ -z "${client_secret}" ]; then
     echo "FATAL: the sites-sessions secret carries no client credentials" >&2

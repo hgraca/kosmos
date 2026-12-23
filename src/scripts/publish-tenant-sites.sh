@@ -13,16 +13,16 @@
 # without a cluster; `publish` clones, stages, commits and pushes each repository
 # in the list (for example the owner/repo pairs the forge shows for tenants).
 set -euo pipefail
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SOURCE="${KOSMOS_PUBLISH_SOURCE:-$ROOT}"
+SOURCE="${TALOS_CLOUD_PUBLISH_SOURCE:-$ROOT}"
 DESIGN_SYSTEM="${SOURCE}/src/design-system"
 ADMIN_FILES="${SOURCE}/src/apps/sites/platform/public/admin"
-KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
-NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-FORGE_USER="${FORGEJO_SEED_USER:-kosmos-admin}"
-WORK="${PUBLISH_TENANT_WORK:-/tmp/kosmos-tenant-publish}"
+KUBECTL=(kubectl --kubeconfig "${TALOS_CLOUD_KUBECONFIG:-${ROOT}/.kube/config}")
+NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+FORGE_USER="${FORGEJO_SEED_USER:-talos-cloud-admin}"
+WORK="${PUBLISH_TENANT_WORK:-/tmp/talos-cloud-tenant-publish}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -123,13 +123,13 @@ case "${command}" in
     [ "${#@}" -ge 1 ] || usage
     token="$(forge_token)" ||
       fail "could not read sites-sync forge-token; run 'make seed' first"
-    export KOSMOS_PUBLISH_TOKEN="${token}"
+    export TALOS_CLOUD_PUBLISH_TOKEN="${token}"
     askpass="$(mktemp -d)"
     cat >"${askpass}/askpass.sh" <<'ASKPASS'
 #!/bin/sh
 case "$1" in
   *Username*) printf '%s\n' 'seed-bootstrap' ;;
-  *) printf '%s\n' "$KOSMOS_PUBLISH_TOKEN" ;;
+  *) printf '%s\n' "$TALOS_CLOUD_PUBLISH_TOKEN" ;;
 esac
 ASKPASS
     chmod 700 "${askpass}" "${askpass}/askpass.sh"

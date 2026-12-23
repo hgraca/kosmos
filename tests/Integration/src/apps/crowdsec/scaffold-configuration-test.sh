@@ -31,8 +31,8 @@ echo "      - checking the Makefile applies it through the shared gate"
 if ! grep -Fq 'app_applies' Makefile; then
   fail "the apply loop must decide with the shared app_applies rule"
 fi
-if ! grep -Fq 'KOSMOS_ENV' Makefile; then
-  fail "the Makefile must define KOSMOS_ENV"
+if ! grep -Fq 'TALOS_CLOUD_ENV' Makefile; then
+  fail "the Makefile must define TALOS_CLOUD_ENV"
 fi
 
 echo "      - checking the app owns no scripts it does not need"

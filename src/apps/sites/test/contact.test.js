@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const CONTACT = 'contact@kosmos.test';
+const CONTACT = 'contact@talos-cloud.test';
 
 let smtp;
 let sites;
@@ -65,7 +65,7 @@ function fakeSmtp() {
 // part and decode it so assertions read the text the recipient would see.
 function partsOf(raw) {
   const decoded = [];
-  for (const part of raw.split(/--kosmos-[0-9a-f]+\r?\n/)) {
+  for (const part of raw.split(/--talos-cloud-[0-9a-f]+\r?\n/)) {
     const split = part.search(/\r?\n\r?\n/);
     if (split === -1) continue;
     const headers = part.slice(0, split);
@@ -77,7 +77,7 @@ function partsOf(raw) {
   return decoded;
 }
 
-function post({ form, origin = 'https://kosmos.local', ip }) {
+function post({ form, origin = 'https://talos-cloud.local', ip }) {
   const body = new URLSearchParams(form).toString();
   return new Promise((resolve, reject) => {
     const request = http.request(
@@ -87,7 +87,7 @@ function post({ form, origin = 'https://kosmos.local', ip }) {
         method: 'POST',
         path: '/contact',
         headers: {
-          host: 'kosmos.local',
+          host: 'talos-cloud.local',
           origin,
           'content-type': 'application/x-www-form-urlencoded',
           'content-length': Buffer.byteLength(body),
@@ -108,13 +108,13 @@ function post({ form, origin = 'https://kosmos.local', ip }) {
 
 test.before(async () => {
   smtp = await fakeSmtp();
-  process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-contact-'));
+  process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-contact-'));
   process.env.MAIL_HOST = '127.0.0.1';
   process.env.MAIL_PORT = String(smtp.port);
-  process.env.MAIL_FROM = 'Kosmos <no-reply@kosmos.local>';
-  process.env.KC_ISSUER = 'https://auth.kosmos.local/realms/kosmos';
-  process.env.PLATFORM_ORG = 'kosmos';
-  process.env.PLATFORM_HOSTS = 'kosmos.local';
+  process.env.MAIL_FROM = 'Talos Cloud <no-reply@talos-cloud.local>';
+  process.env.KC_ISSUER = 'https://auth.talos-cloud.local/realms/talos-cloud';
+  process.env.PLATFORM_ORG = 'talos-cloud';
+  process.env.PLATFORM_HOSTS = 'talos-cloud.local';
   process.env.PUBLIC_CONTROLLER_CONTACT = CONTACT;
   ({ server } = require('../server'));
   sites = server;
@@ -148,7 +148,7 @@ test('a valid message is delivered to the configured address with escaped html',
   assert.deepEqual(smtp.received.rcpt, [`RCPT TO:<${CONTACT}>`]);
 
   // The header fields are flattened onto one line: no injected header.
-  assert.match(smtp.received.data, /^Subject: Kosmos contact from Ada <script>alert\(1\)<\/script>\r$/m);
+  assert.match(smtp.received.data, /^Subject: Talos Cloud contact from Ada <script>alert\(1\)<\/script>\r$/m);
   assert.doesNotMatch(smtp.received.data, /\r\nBcc:/);
 
   const parts = partsOf(smtp.received.data);
@@ -201,7 +201,7 @@ test('a non-ASCII name produces an RFC 2047 encoded subject', async () => {
   assert.ok(match, 'the subject is an encoded-word');
   assert.equal(
     Buffer.from(match[1], 'base64').toString('utf8'),
-    'Kosmos contact from Zoë Ångström',
+    'Talos Cloud contact from Zoë Ångström',
   );
 });
 

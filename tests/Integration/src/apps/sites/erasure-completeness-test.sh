@@ -25,7 +25,7 @@ grep -Fq 'emails_sql="lower('"'"'${esc_login}'"'"')"' "$SEED" ||
 grep -Fq 'emails_sql="${emails_sql}, lower('"'"'${esc_item}'"'"')"' "$SEED" ||
   fail "the executor must add every recorded address to the tester purge"
 grep -Fq 'SELECT count(*)::text || '"'"'|'"'"' || coalesce(max(u.email), '"'"''"'"') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '"'"'${REALM}'"'"' AND lower(u.username) = lower(' "$SEED" ||
-  fail "the executor must check user presence and recovery email inside the kosmos realm"
+  fail "the executor must check user presence and recovery email inside the talos-cloud realm"
 grep -Fq 'emails_file_path()' "$SEED" ||
   fail "the executor must read the former-address history"
 grep -Fq 'the address history for ${login} is malformed or unreadable' "$SEED" ||
@@ -94,13 +94,13 @@ grep -Fq 'ON CONFLICT (email_hash) DO UPDATE SET created_at = now()' src/apps/si
   grep -Fq 'ON CONFLICT (email_hash) DO UPDATE SET created_at = now()' src/scripts/guard-erasure.sh ||
   fail "erasure guard publication must refresh created_at on reuse"
 grep -Fq 'withDeletionGuardLock' src/apps/sites/server.js &&
-  grep -Fq "pg_try_advisory_lock(hashtext('kosmos:deletion')::bigint)" src/apps/sites/server.js &&
+  grep -Fq "pg_try_advisory_lock(hashtext('talos-cloud:deletion')::bigint)" src/apps/sites/server.js &&
   grep -Fq 'recordErasureGuard(knownEmails, client)' src/apps/sites/server.js &&
   grep -Fq 'forgiveErasureGuard(knownEmails, client)' src/apps/sites/server.js &&
   grep -Fq 'acquire_deletion_lock' "$SEED" &&
-  grep -Fq "pg_advisory_lock(hashtext('kosmos:deletion')::bigint)" "$SEED" &&
+  grep -Fq "pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint)" "$SEED" &&
   grep -Fq 'release_deletion_lock' "$SEED" &&
-  grep -Fq "pg_advisory_lock(hashtext('kosmos:deletion')::bigint)" src/scripts/guard-erasure.sh &&
+  grep -Fq "pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint)" src/scripts/guard-erasure.sh &&
   grep -Fq 'lock_start || fail "could not acquire the deletion lock"' src/scripts/guard-erasure.sh ||
   fail "guard publication, forgiveness and seeder passes must share the advisory lock"
 grep -Fq 'chown --reference="${deletion_dir}"' src/scripts/guard-erasure.sh &&
@@ -162,8 +162,8 @@ grep -Fq 'psql -U postgres -d "${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" -v ON_
   fail "the recovery-email lookup must stop on a SQL error"
 grep -Fq "to_regclass('public.tester_signups') IS NOT NULL" "$SEED" ||
   fail "deletion must tolerate a not-yet-created tester_signups table"
-grep -Fq 'KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core' "$SEED" ||
-  fail "the executor must use the configured Kosmos Core database name"
+grep -Fq 'TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core' "$SEED" ||
+  fail "the executor must use the configured Talos Cloud Core database name"
 grep -Fq 'KEYCLOAK_POSTGRESQL_DATABASE:-keycloak' "$SEED" ||
   fail "the executor must use the configured Keycloak database name"
 if grep -Fq 'SEED_TOMBSTONE' "$SEED" || grep -Fq '${deletion_dir}/${d_slug}.json' "$SEED"; then
@@ -237,7 +237,7 @@ grep -Fq 'return deletionProtected(DELETION_DIR, slug);' src/apps/sites/server.j
   fail "protected manual records must block portal writes"
 grep -Fq 'status: "protected"' "$README" ||
   fail "the operator procedure must keep the protected state until completion"
-grep -Fq 'kosmos-core.erasure_guard' "$README" ||
+grep -Fq 'talos-cloud-core.erasure_guard' "$README" ||
   fail "the operator procedure must record the erasure_guard table"
 guard_line="$(grep -n 'guard-erasure.sh' "$README" | head -1 | cut -d: -f1)"
 purge_line="$(grep -n 'delete any `tester_signups` rows' "$README" | head -1 | cut -d: -f1)"
@@ -270,19 +270,19 @@ stub_bin="$(mktemp -d)"
   printf '%s\n' 'exit 0'
 } > "${stub_bin}/kubectl"
 chmod +x "${stub_bin}/kubectl"
-guard_login_hash="$(printf '%s' 'user1@kosmos.local' | sha256sum | cut -d' ' -f1)"
+guard_login_hash="$(printf '%s' 'user1@talos-cloud.local' | sha256sum | cut -d' ' -f1)"
 guard_slug_hash="$(printf '%s' 'user1' | sha256sum | cut -d' ' -f1)"
 mkdir -p "${scratch_guard}/deletions"
 printf '{"status":"pending","slug":"user1","slugHash":"%s"}' "${guard_slug_hash}" \
     > "${scratch_guard}/deletions/${guard_slug_hash}.pending.json"
-if PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" KOSMOS_NAMESPACE=kosmos \
-    bash src/scripts/guard-erasure.sh user1@kosmos.local user1 user1@kosmos.local recovery@example.com >/dev/null 2>&1; then
+if PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" TALOS_CLOUD_NAMESPACE=talos-cloud \
+    bash src/scripts/guard-erasure.sh user1@talos-cloud.local user1 user1@talos-cloud.local recovery@example.com >/dev/null 2>&1; then
   cleanup_guard
   fail "guard-erasure.sh must refuse while a pending self-service deletion exists"
 fi
 rm -f "${scratch_guard}/deletions/${guard_slug_hash}.pending.json"
-if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" KOSMOS_NAMESPACE=kosmos \
-    bash src/scripts/guard-erasure.sh user1@kosmos.local user1 user1@kosmos.local recovery@example.com >/dev/null; then
+if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" TALOS_CLOUD_NAMESPACE=talos-cloud \
+    bash src/scripts/guard-erasure.sh user1@talos-cloud.local user1 user1@talos-cloud.local recovery@example.com >/dev/null; then
   cleanup_guard
   fail "guard-erasure.sh must publish the tombstone and guard rows"
 fi
@@ -299,7 +299,7 @@ grep -Fq 'erasure_guard' "${scratch_guard}/kubectl.log" && grep -Fq "${guard_log
   cleanup_guard
   fail "the guard helper must insert the address hashes into erasure_guard"
 }
-if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" KOSMOS_NAMESPACE=kosmos \
+if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" TALOS_CLOUD_NAMESPACE=talos-cloud \
     bash src/scripts/guard-erasure.sh complete "${guard_file}" >/dev/null; then
   cleanup_guard
   fail "guard-erasure.sh complete must finalize the protected tombstone"
@@ -307,13 +307,13 @@ fi
 grep -Fq 'LOCK TABLE tester_signups IN EXCLUSIVE MODE' src/scripts/guard-erasure.sh &&
   grep -Fq 'guard-erasure.sh purge' src/apps/seeder/README.md ||
   fail "the manual purge must use the exclusive tester_signups table lock"
-if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" KOSMOS_NAMESPACE=kosmos \
-    bash src/scripts/guard-erasure.sh purge 'User1@Kosmos.Local' recovery@example.com >/dev/null; then
+if ! PATH="${stub_bin}:${PATH}" DELETION_DIR="${scratch_guard}/deletions" TALOS_CLOUD_NAMESPACE=talos-cloud \
+    bash src/scripts/guard-erasure.sh purge 'User1@Talos-Cloud.Local' recovery@example.com >/dev/null; then
   cleanup_guard
   fail "guard-erasure.sh purge must delete tester rows under the table lock"
 fi
 grep -Fq 'LOCK TABLE tester_signups IN EXCLUSIVE MODE' "${scratch_guard}/kubectl.log" &&
-  grep -Fq "'user1@kosmos.local'" "${scratch_guard}/kubectl.log" &&
+  grep -Fq "'user1@talos-cloud.local'" "${scratch_guard}/kubectl.log" &&
   grep -Fq "'recovery@example.com'" "${scratch_guard}/kubectl.log" || {
   cleanup_guard
   fail "the manual purge must lock tester_signups and normalise addresses"

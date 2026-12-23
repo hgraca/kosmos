@@ -1,21 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Kosmos">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Talos Cloud">
   <style>
     svg {
-      --kosmos-ink: var(--foreground, oklch(25% 0.02 255));
-      --kosmos-primary: var(--primary, oklch(48% 0.13 255));
-      --kosmos-star: var(--warning, oklch(72% 0.14 85));
-      --kosmos-primary-foreground: var(--primary-foreground, oklch(99% 0.005 255));
-      --kosmos-muted: var(--foreground-muted, oklch(48% 0.02 255));
-      --kosmos-plate: var(--background, oklch(99% 0.002 250));
+      --talos-cloud-ink: var(--foreground, oklch(25% 0.02 255));
+      --talos-cloud-primary: var(--primary, oklch(48% 0.13 255));
+      --talos-cloud-star: var(--warning, oklch(72% 0.14 85));
+      --talos-cloud-primary-foreground: var(--primary-foreground, oklch(99% 0.005 255));
+      --talos-cloud-muted: var(--foreground-muted, oklch(48% 0.02 255));
+      --talos-cloud-plate: var(--background, oklch(99% 0.002 250));
     }
     @media (prefers-color-scheme: dark) {
       svg {
-        --kosmos-ink: var(--foreground, oklch(93% 0.01 250));
-        --kosmos-primary: var(--primary, oklch(70% 0.12 250));
-        --kosmos-star: var(--warning, oklch(80% 0.13 85));
-        --kosmos-primary-foreground: var(--primary-foreground, oklch(20% 0.03 255));
-        --kosmos-muted: var(--foreground-muted, oklch(72% 0.015 250));
-        --kosmos-plate: var(--background, oklch(24% 0.02 258));
+        --talos-cloud-ink: var(--foreground, oklch(93% 0.01 250));
+        --talos-cloud-primary: var(--primary, oklch(70% 0.12 250));
+        --talos-cloud-star: var(--warning, oklch(80% 0.13 85));
+        --talos-cloud-primary-foreground: var(--primary-foreground, oklch(20% 0.03 255));
+        --talos-cloud-muted: var(--foreground-muted, oklch(72% 0.015 250));
+        --talos-cloud-plate: var(--background, oklch(24% 0.02 258));
       }
     }
   </style>

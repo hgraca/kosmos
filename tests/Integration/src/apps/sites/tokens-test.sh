@@ -6,14 +6,14 @@
 set -euo pipefail
 
 fail() {
-  echo "KOSMOS TOKENS TEST FAILED: $1" >&2
+  echo "TALOS CLOUD TOKENS TEST FAILED: $1" >&2
   exit 1
 }
 
 echo "    - validating the design system"
 
 DS="src/design-system"
-CONTRACT="$DS/tokens/kosmos.tokens.json"
+CONTRACT="$DS/tokens/talos-cloud.tokens.json"
 VARIANTS="$DS/tokens/variants"
 BUILD="$DS/build.mjs"
 THEME="$DS/css/theme.css"
@@ -33,7 +33,7 @@ echo "      - checking every variant is complete and accessible"
 node "$BUILD" --check || fail "a variant fails validation or WCAG AA"
 
 echo "      - checking a document that names no variant still has colours"
-# Decap's preview frame has no root of ours to put data-kosmos on, and an email
+# Decap's preview frame has no root of ours to put data-talos-cloud on, and an email
 # or an embed is the same case: the contract's default variant must cover it.
 tmpcss="$(mktemp)"
 trap 'rm -f "$tmpcss"' EXIT

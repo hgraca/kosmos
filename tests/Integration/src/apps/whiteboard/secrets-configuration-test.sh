@@ -48,7 +48,7 @@ run_secrets() {
   : > "$TESTDIR/applied"
   PATH="$TESTDIR/bin:$PATH" \
     STUB_LOG="$TESTDIR/log" STUB_APPLIED="$TESTDIR/applied" \
-    KOSMOS_NAMESPACE=kosmos \
+    TALOS_CLOUD_NAMESPACE=talos-cloud \
     WHITEBOARD_JWT_SECRET="${CASE_JWT:-}" \
     STUB_STORED_JWT="${CASE_STORED_JWT:-}" STUB_GET_EXIT="${CASE_GET_EXIT:-0}" \
     STUB_DEPLOY_EXIT="${CASE_DEPLOY_EXIT:-1}" \

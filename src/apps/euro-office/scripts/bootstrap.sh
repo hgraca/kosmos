@@ -8,7 +8,7 @@
 # consumer.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -18,9 +18,9 @@ fail() {
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$KOSMOS_NAMESPACE" deployment euro-office || fail "euro-office deployment did not appear"
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment euro-office || fail "euro-office deployment did not appear"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/euro-office --timeout=1800s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/euro-office --timeout=1800s >/dev/null ||
     fail "the document server did not become ready"
 
-echo "Euro-Office is ready at https://office.kosmos.local"
+echo "Euro-Office is ready at https://office.talos-cloud.local"

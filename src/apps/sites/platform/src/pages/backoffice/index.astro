@@ -24,8 +24,8 @@ const states = [
 ---
 
 <BackofficeLayout
-  title="Vouchers — Kosmos backoffice"
-  description="Mint and query voucher codes for Kosmos members."
+  title="Vouchers — Talos Cloud backoffice"
+  description="Mint and query voucher codes for Talos Cloud members."
   section="Backoffice"
   items={items}
 >
@@ -356,11 +356,11 @@ const states = [
 
     const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
       if (!session) {
-        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        showForbidden('Sign in as a Talos Cloud administrator to use the backoffice.');
         return;
       }
       if (!session.admin) {
-        showForbidden('This page is only available to members of kosmos-admins.');
+        showForbidden('This page is only available to members of talos-cloud-admins.');
         return;
       }
       const login = String(session.user || '');

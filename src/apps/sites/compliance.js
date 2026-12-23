@@ -1,6 +1,6 @@
 // The compliance profile: the operator's legal identity and data-protection
-// decisions, kept in one row of the kosmos-core database. The portal writes it
-// only through the kosmos-admins backoffice.
+// decisions, kept in one row of the talos-cloud-core database. The portal writes it
+// only through the talos-cloud-admins backoffice.
 const FIELDS = [
   'controller_identity',
   'supervisory_authority',
@@ -23,7 +23,7 @@ const COLUMNS = FIELDS.join(', ');
 // Dutch example values seeded when the profile row is first created.
 const SEED = {
   controller_identity:
-    'Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland, hallo@kosmos.nl',
+    'Talos Cloud B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland, hallo@talos-cloud.eu',
   supervisory_authority:
     'Autoriteit Persoonsgegevens, Postbus 93374, 2509 AJ Den Haag, https://www.autoriteitpersoonsgegevens.nl',
   eu_representative: 'Gevestigd in Nederland — geen EU-vertegenwoordiger (Art. 27) nodig',
@@ -31,10 +31,10 @@ const SEED = {
     "Nederlands recht; geen Duitse §5 DDG-impressum; pagina's in Nederlands en Engels",
   imprint_fields:
     'B.V., KVK 12345678, btw NL123456789B01, vertegenwoordigd door Jan Jansen, +31 20 123 4567',
-  dpo_decision: 'Geen FG vereist; privacyverzoeken naar privacy@kosmos.nl',
+  dpo_decision: 'Geen FG vereist; privacyverzoeken naar privacy@talos-cloud.eu',
   retention_periods:
     'Back-ups 30d, testerlijst 12m, tombstones 30d, Keycloak-events 90d, aanmeldingen/exports 24u, auditlog 12m',
-  privacy_contact: 'privacy@kosmos.nl, beheerd door de ops-mailbox; mailto:-link op /privacy',
+  privacy_contact: 'privacy@talos-cloud.eu, beheerd door de ops-mailbox; mailto:-link op /privacy',
   legal_reviewer: 'In-house jurist / advocatenkantoor X; controle vóór eerste echte aanmelding',
   lawful_basis_dpia_signoff:
     'Akkoord: overeenkomst voor kern, toestemming voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist',

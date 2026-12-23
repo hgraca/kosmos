@@ -7,7 +7,7 @@
 # reaches the cluster without a restart.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 QUOTAS_FILE="src/apps/garage/config/bucket-quotas.json"
 
 if [ ! -f "$QUOTAS_FILE" ]; then
@@ -29,7 +29,7 @@ if ! jq -e '.byAccountType | type == "object"' "$QUOTAS_FILE" >/dev/null 2>&1; t
     exit 1
 fi
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap garage-bucket-quotas \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap garage-bucket-quotas \
     --from-file=bucket-quotas.json="$QUOTAS_FILE" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 

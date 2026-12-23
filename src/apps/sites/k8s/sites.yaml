@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: sites
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:
@@ -51,7 +51,7 @@ spec:
               mountPath: /data
       containers:
         - name: sites
-          image: kosmos-sites:local
+          image: talos-cloud-sites:local
           imagePullPolicy: Never
           ports:
             - name: http
@@ -68,8 +68,8 @@ spec:
               value: /data
             # This instance's environment: the signed-in menu
             # offers dev-only apps in local alone.
-            - name: KOSMOS_ENV
-              value: ${KOSMOS_ENV}
+            - name: TALOS_CLOUD_ENV
+              value: ${TALOS_CLOUD_ENV}
             # The platform's local domain, derived from PLATFORM_NAME.
             - name: PLATFORM_DOMAIN
               value: ${PLATFORM_DOMAIN}
@@ -93,7 +93,7 @@ spec:
                   optional: true
             # Required: the server refuses to boot without it.
             - name: KC_ISSUER
-              value: ${KOSMOS_ISSUER}
+              value: ${TALOS_CLOUD_ISSUER}
             # The CMS publishes through this server; the build Job holds no token.
             - name: FORGE_TOKEN
               valueFrom:
@@ -132,7 +132,7 @@ spec:
             # The internal port Traefik's OTLP access-log export reaches.
             - name: USAGE_INGEST_PORT
               value: "8092"
-            # Tester sign-ups live in the shared PostgreSQL's kosmos-core
+            # Tester sign-ups live in the shared PostgreSQL's talos-cloud-core
             # database; the portal reads the credentials only it holds.
             - name: CORE_DB_HOST
               valueFrom:
@@ -164,7 +164,7 @@ spec:
             - name: MAIL_PORT
               value: "1025"
             - name: MAIL_FROM
-              value: "Kosmos <no-reply@${PLATFORM_DOMAIN}>"
+              value: "Talos Cloud <no-reply@${PLATFORM_DOMAIN}>"
             # Signing up writes a request onto the volume the seeder also mounts;
             # this key seals the password on its way there. No identity-provider
             # credential lives in this pod.
@@ -275,7 +275,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: sites
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:
@@ -293,7 +293,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: sites-usage-ingest
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:

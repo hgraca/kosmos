@@ -3,12 +3,12 @@
 # never rotated here: an existing role keeps the password it was created with.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # One list: the variables a consumer needs, the template refusal and the
 # provisioning all read it, so a new consumer is declared in one place.
-consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE KOSMOS_CORE)
+consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE TALOS_CLOUD_CORE)
 
 for consumer in "${consumers[@]}"; do
     for suffix in DATABASE USERNAME PASSWORD; do
@@ -30,12 +30,12 @@ done
 
 # The StatefulSet is applied in the same pass, so it may not exist yet.
 for _ in $(seq 1 60); do
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get statefulset postgresql >/dev/null 2>&1; then
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get statefulset postgresql >/dev/null 2>&1; then
         break
     fi
     sleep 2
 done
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status statefulset/postgresql --timeout=180s
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status statefulset/postgresql --timeout=180s
 
 # Identifiers are interpolated into SQL, so they are restricted to plain names.
 sql_identifier() {
@@ -48,7 +48,7 @@ sql_identifier() {
     printf '%s' "$1"
 }
 
-# Database names may carry a hyphen (`kosmos-core`); %I quotes them in SQL.
+# Database names may carry a hyphen (`talos-cloud-core`); %I quotes them in SQL.
 sql_database() {
     case "$1" in
         '' | *[!A-Za-z0-9_-]*)
@@ -70,7 +70,7 @@ provision() {
     user="$(sql_identifier "$2")"
     password="$(sql_literal "$3")"
 
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
 DO \$\$
 BEGIN

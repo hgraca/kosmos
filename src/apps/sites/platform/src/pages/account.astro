@@ -17,8 +17,8 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
 ---
 
 <BaseLayoutWithHeader
-  title="Your account — Kosmos"
-  description="Your Kosmos address and the recovery address a password reset reaches."
+  title="Your account — Talos Cloud"
+  description="Your Talos Cloud address and the recovery address a password reset reaches."
 >
   <Container class="py-10 sm:py-14">
     <div class="mx-auto max-w-3xl" data-account-page>
@@ -34,7 +34,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
 
       <Card as="dl" data-account-panel hidden class="mt-8 grid gap-3 p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your Kosmos address</dt>
+          <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your Talos Cloud address</dt>
           <dd><Code data-address>—</Code></dd>
         </div>
         <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -318,7 +318,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       }
     };
 
-    // Two addresses, two attributes: the realm's username is the address Kosmos
+    // Two addresses, two attributes: the realm's username is the address Talos Cloud
     // issued and the login; `email` is the person's own, where a reset mail goes.
     const fill = (login: string, recovery: string) => {
       const address = q('[data-address]');
@@ -698,7 +698,7 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       const width = 520;
       const height = 720;
       const { left, top } = popupPosition(window, width, height);
-      const popupName = `kosmos-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const popupName = `talos-cloud-sign-in-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const popup = window.open(
         'about:blank',
         popupName,
@@ -743,18 +743,18 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
 
       if (
         event.data &&
-        event.data.type === 'kosmos-signed-in' &&
+        event.data.type === 'talos-cloud-signed-in' &&
         event.data.action === 'CONFIGURE_TOTP'
       ) {
         if (secondButton) secondButton.disabled = true;
         saySecond(outcomes.success);
         return;
       }
-      if (event.data && event.data.type === 'kosmos-action-cancelled') {
+      if (event.data && event.data.type === 'talos-cloud-action-cancelled') {
         cancelled();
         return;
       }
-      if (event.data && event.data.type === 'kosmos-action-failed') {
+      if (event.data && event.data.type === 'talos-cloud-action-failed') {
         saySecond(outcomes.failed);
         return;
       }

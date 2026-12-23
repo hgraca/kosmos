@@ -46,14 +46,14 @@ if ! grep -q "coredns-custom" <<< "$script_content"; then
 fi
 
 # ============================================================================
-# (3b) Script uses 'kosmos.server' as the ConfigMap data key
+# (3b) Script uses 'talos-cloud.server' as the ConfigMap data key
 #      (*.server files are imported by k3s CoreDNS as separate server blocks;
 #       *.override would cause a duplicate-plugin parse error)
 # ============================================================================
-echo "      - (3b) checking script uses 'kosmos.server' as the ConfigMap data key"
+echo "      - (3b) checking script uses 'talos-cloud.server' as the ConfigMap data key"
 
-if ! grep -q 'kosmos\.server' <<< "$script_content"; then
-  fail "Script must use 'kosmos.server' as the ConfigMap data key (*.server files are imported as separate CoreDNS server blocks by k3s)"
+if ! grep -q 'talos-cloud\.server' <<< "$script_content"; then
+  fail "Script must use 'talos-cloud.server' as the ConfigMap data key (*.server files are imported as separate CoreDNS server blocks by k3s)"
 fi
 
 # ============================================================================
@@ -79,7 +79,7 @@ if ! grep -Eq "kubectl.*(get).*(ingress|Ingress)|kubectl.*(ingress|Ingress).*(ge
   fail "Script must discover ingress hostnames dynamically via 'kubectl get ingress', not hardcode them"
 fi
 
-# Guard against hardcoded *.kosmos.local hostnames being listed statically as an array/list
+# Guard against hardcoded *.talos-cloud.local hostnames being listed statically as an array/list
 if grep -Eq "^\s*(hosts|HOSTS)\s*=\s*\(" <<< "$script_content"; then
   fail "Script must NOT define a hardcoded list of hostnames. Hostnames must be discovered dynamically from Ingress resources"
 fi

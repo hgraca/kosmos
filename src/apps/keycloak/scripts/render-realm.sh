@@ -12,8 +12,8 @@ TEMPLATE="src/apps/keycloak/config/realm.json"
 OUT="${1:-}"
 # The realm name and the platform's local domain are the template's two
 # placeholders; both come from the one PLATFORM_NAME declaration.
-REALM="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"
-DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+REALM="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"
+DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 if [ -z "$OUT" ]; then
     echo "render-realm.sh needs the output path" >&2
@@ -52,7 +52,7 @@ fi
 # Development runs on guessable credentials: every declared user's password is
 # its own username, so nothing in the environment has to be looked up. Any other
 # environment takes the secrets from .env.
-if [ "${KOSMOS_ENV:-local}" = "local" ]; then
+if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
     realm_admin_password="$KEYCLOAK_REALM_ADMIN_USERNAME"
     user_password="$KEYCLOAK_USER_USERNAME"
     user2_password="$KEYCLOAK_USER2_USERNAME"

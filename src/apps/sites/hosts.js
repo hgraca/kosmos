@@ -1,10 +1,10 @@
 // The hosts that answer with the platform's own site.
 //
-// `kosmos.local` and `www.kosmos.local` on the shared instance; a branch's
+// `talos-cloud.local` and `www.talos-cloud.local` on the shared instance; a branch's
 // instance answers on its own hosts, which is why the list is configuration
 // rather than a literal: the same image runs both. The domain itself comes
 // from the deployment's PLATFORM_DOMAIN, derived from the platform's name.
-const DEFAULT_DOMAIN = process.env.PLATFORM_DOMAIN || 'kosmos.local';
+const DEFAULT_DOMAIN = process.env.PLATFORM_DOMAIN || 'talos-cloud.local';
 
 function platformHosts(value, domain = DEFAULT_DOMAIN) {
   const hosts = String(value || '')
@@ -35,8 +35,8 @@ function platformRef(value) {
 // code the branch ships.
 function cookieName(ref) {
   const value = String(ref || '').trim();
-  if (!value || value === 'HEAD') return 'kosmos_cms';
-  return `kosmos_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
+  if (!value || value === 'HEAD') return 'talos-cloud_cms';
+  return `talos-cloud_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
 }
 
 // The DNS label an account answers on, and the lead of every bucket name it owns.

@@ -20,13 +20,13 @@ if [ ! -f "$DASHBOARD" ]; then
 fi
 
 echo "      - checking the proxy forwards to the console behind it"
-if ! grep -Fq -- '--upstream=http://garage-webui.${KOSMOS_NAMESPACE}.svc.cluster.local:3909/' "$DEPLOYMENT"; then
+if ! grep -Fq -- '--upstream=http://garage-webui.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:3909/' "$DEPLOYMENT"; then
   fail "oauth2-proxy must run in proxy mode with garage-webui as its upstream"
 fi
 
-echo "      - checking only kosmos-admins is admitted"
-if ! grep -Fq -- '--allowed-group=kosmos-admins' "$DEPLOYMENT"; then
-  fail "oauth2-proxy must restrict access to the kosmos-admins group"
+echo "      - checking only talos-cloud-admins is admitted"
+if ! grep -Fq -- '--allowed-group=talos-cloud-admins' "$DEPLOYMENT"; then
+  fail "oauth2-proxy must restrict access to the talos-cloud-admins group"
 fi
 
 echo "      - checking the provider is Keycloak OIDC against the realm"
@@ -34,10 +34,10 @@ if ! grep -Fq -- '--provider=keycloak-oidc' "$DEPLOYMENT"; then
   fail "oauth2-proxy must use the keycloak-oidc provider"
 fi
 for f in "$DEPLOYMENT" "$DASHBOARD"; do
-  if ! grep -Fq -- '--oidc-issuer-url=${KOSMOS_ISSUER}' "$f"; then
-    fail "$f must take its issuer URL from KOSMOS_ISSUER, not a second literal"
+  if ! grep -Fq -- '--oidc-issuer-url=${TALOS_CLOUD_ISSUER}' "$f"; then
+    fail "$f must take its issuer URL from TALOS_CLOUD_ISSUER, not a second literal"
   fi
-  if ! grep -Fq -- '${KOSMOS_ISSUER}/.well-known/openid-configuration' "$f"; then
+  if ! grep -Fq -- '${TALOS_CLOUD_ISSUER}/.well-known/openid-configuration' "$f"; then
     fail "$f must wait on the same address the proxy discovers"
   fi
 done
@@ -63,8 +63,8 @@ fi
 if ! grep -Fq -- '--redirect-url=https://traefik.${PLATFORM_DOMAIN}/oauth2/callback' "$DASHBOARD"; then
   fail "the dashboard proxy must declare its single callback URL"
 fi
-if ! grep -Fq -- '--allowed-group=kosmos-admins' "$DASHBOARD"; then
-  fail "the dashboard must stay restricted to kosmos-admins"
+if ! grep -Fq -- '--allowed-group=talos-cloud-admins' "$DASHBOARD"; then
+  fail "the dashboard must stay restricted to talos-cloud-admins"
 fi
 echo "      - checking the proxy is allowed to reach that API"
 if ! grep -Fq 'port: 8080' src/apps/oauth2-proxy/k8s/network-policy.yaml; then
@@ -99,9 +99,9 @@ if grep -rn "forwardAuth" --include="*.yaml" src/apps/ 2>/dev/null | grep -v nod
   fail "auth is proxy mode: a forwardAuth middleware is a second pattern nothing routes to"
 fi
 if [ -f src/apps/oauth2-proxy/k8s/middleware.yaml ]; then
-  fail "the unreferenced kosmos-sso middleware must stay deleted"
+  fail "the unreferenced talos-cloud-sso middleware must stay deleted"
 fi
-if grep -Fq 'kosmos-sso@kubernetescrd' src/apps/oauth2-proxy/README.md; then
+if grep -Fq 'talos-cloud-sso@kubernetescrd' src/apps/oauth2-proxy/README.md; then
   fail "the README must not document an annotation no manifest defines"
 fi
 

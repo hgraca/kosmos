@@ -13,7 +13,7 @@
 #
 # shellcheck disable=SC2034  # the values are the interface, consumed by the caller
 
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 
 # The apply loop's own rule, so the realm cannot disagree with what is deployed;
 # the same helper decides Forgejo's mailer.
@@ -24,8 +24,8 @@ REALM_BRUTE_FORCE="true"
 
 # Without a transport the reset link can only fail, so it is not offered at all.
 if smtp4dev_available; then
-    PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
-    REALM_SMTP_JSON="{\"host\":\"smtp4dev\",\"port\":\"1025\",\"from\":\"no-reply@${PLATFORM_DOMAIN}\",\"fromDisplayName\":\"Kosmos\",\"ssl\":\"false\",\"starttls\":\"false\",\"auth\":\"false\"}"
+    PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+    REALM_SMTP_JSON="{\"host\":\"smtp4dev\",\"port\":\"1025\",\"from\":\"no-reply@${PLATFORM_DOMAIN}\",\"fromDisplayName\":\"Talos Cloud\",\"ssl\":\"false\",\"starttls\":\"false\",\"auth\":\"false\"}"
     REALM_RESET_PASSWORD="true"
 else
     # An empty object is a value, not the absence of one: it is what clears a
@@ -36,7 +36,7 @@ fi
 
 # A development password is the account's own username, so a policy here would
 # reject every declared account at import.
-if [ "$KOSMOS_ENV" = "local" ]; then
+if [ "$TALOS_CLOUD_ENV" = "local" ]; then
     REALM_PASSWORD_POLICY=""
 else
     REALM_PASSWORD_POLICY="length(12) and notUsername and notEmail"

@@ -86,7 +86,7 @@ if ! grep -Fq "url.pathname === '/account/export/download' && req.method === 'GE
 fi
 grep -Fq 'EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === '\''HEAD'\''' "$SERVER" ||
   fail "the export must be gated off on preview instances"
-grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON)' "$SERVER" ||
+grep -Fq 'sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON)' "$SERVER" ||
   fail "the session answer must carry the export gate"
 grep -Fq 'exportDownloadToken' "$SERVER" ||
   fail "the destructive download must require a signed download token"
@@ -136,11 +136,11 @@ for marker in 'export_account_json' 'account.json' 'website.bundle' 'user:export
   'export_cleanup_garage_keys' 'export_cleanup_nextcloud_tmp' 'aws --endpoint-url' 's3 sync' 'zip -q -r'; do
   grep -Fq -- "$marker" "$SEEDER_SCRIPT" || fail "the export builder must carry $marker"
 done
-grep -Fq 'php /usr/share/kosmos/export/mail_config.php "$user" > "$config"' "$SEEDER_SCRIPT" ||
+grep -Fq 'php /usr/share/talos-cloud/export/mail_config.php "$user" > "$config"' "$SEEDER_SCRIPT" ||
   fail "the exporter must capture the config read before Python starts"
-grep -Fq 'python3 /usr/share/kosmos/export/mail_export.py "$tmp" < "$config"' "$SEEDER_SCRIPT" ||
+grep -Fq 'python3 /usr/share/talos-cloud/export/mail_export.py "$tmp" < "$config"' "$SEEDER_SCRIPT" ||
   fail "the exporter must run Python without a masking pipeline"
-grep -Fq 'kosmos-export-' "$SEEDER_SCRIPT" ||
+grep -Fq 'talos-cloud-export-' "$SEEDER_SCRIPT" ||
   fail "temporary storage keys must carry the exporter's own prefix"
 if grep -Fq 'EXPORT_STORAGE_KEY_NAME' "$SEEDER_SCRIPT"; then
   fail "cleanup must not resolve a temporary key by its non-unique name"
@@ -164,7 +164,7 @@ grep -Fq 'EXPORT_MAX_BYTES' "$CRONJOB" ||
   fail "the CronJob must set the export size limit"
 grep -Fq 'export_archive_room' "$SEEDER_SCRIPT" ||
   fail "the archive must check shared space before publishing"
-grep -Fq 'mktemp -d "/tmp/kosmos-export-' "$SEEDER_SCRIPT" ||
+grep -Fq 'mktemp -d "/tmp/talos-cloud-export-' "$SEEDER_SCRIPT" ||
   fail "staging must live in the bounded pod temp directory"
 grep -Fq 'umask 077' "$SEEDER_SCRIPT" ||
   fail "export temp credentials and messages must be owner-only"
@@ -193,7 +193,7 @@ for slug in "${slug_cases[@]}"; do
   if bash -c '. src/scripts/export-accounts.sh; export_valid_slug "$1"' _ "$slug"; then sh=true; else sh=false; fi
   [ "${js}" = "${sh}" ] || fail "slug validators disagree for '${slug}' (js=${js}, sh=${sh})"
 done
-login_cases=(user1@kosmos.local ada.lovelace@kosmos.local a/../b@kosmos.local Ada@kosmos.local a@kosmos.local)
+login_cases=(user1@talos-cloud.local ada.lovelace@talos-cloud.local a/../b@talos-cloud.local Ada@talos-cloud.local a@talos-cloud.local)
 for login in "${login_cases[@]}"; do
   js="$(node -e 'const {validLogin}=require("./src/apps/sites/export"); process.stdout.write(String(validLogin(process.argv[1])))' "$login")"
   if bash -c '. src/scripts/export-accounts.sh; export_valid_login "$1"' _ "$login"; then sh=true; else sh=false; fi
@@ -218,7 +218,7 @@ grep -Fq 'port: 1143' <<<"$imap_egress" || fail "IMAP egress must reach the loca
 grep -Fq 'app.kubernetes.io/name: smtp4dev' <<<"$imap_egress" ||
   fail "the smtp4dev egress must select the dev inbox"
 grep -Fq 'ipBlock:' <<<"$imap_egress" || fail "IMAP egress must be limited to external addresses"
-for cidr in KOSMOS_CLUSTER_CIDR KOSMOS_SERVICE_CIDR KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR \
+for cidr in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR \
   10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 169.254.0.0/16 100.64.0.0/10 \
   '::/0' 'fc00::/7' 'fe80::/10'; do
   grep -Fq "${cidr}" <<<"$imap_egress" || fail "IMAP egress must exclude ${cidr}"
@@ -290,8 +290,8 @@ cleanup_dir="$(mktemp -d)"
 mkdir -p "${cleanup_dir}/requests" "${cleanup_dir}/results" "${cleanup_dir}/archives"
 old_id="$(printf 'a%.0s' $(seq 1 24))"
 fresh_id="$(printf 'b%.0s' $(seq 1 24))"
-printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@kosmos.local\",\"subject\":\"sub-1\",\"requestId\":\"${old_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${old_id}.json"
-printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@kosmos.local\",\"subject\":\"sub-1\",\"requestId\":\"${fresh_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${fresh_id}.json"
+printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@talos-cloud.local\",\"subject\":\"sub-1\",\"requestId\":\"${old_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${old_id}.json"
+printf '%s' "{\"slug\":\"user1\",\"login\":\"user1@talos-cloud.local\",\"subject\":\"sub-1\",\"requestId\":\"${fresh_id}\",\"status\":\"queued\",\"requestedAt\":1}" > "${cleanup_dir}/requests/user1.${fresh_id}.json"
 printf 'zip' > "${cleanup_dir}/archives/user1-${old_id}.zip"
 printf '%s' "{\"requestId\":\"${old_id}\",\"status\":\"ready\"}" > "${cleanup_dir}/results/${old_id}.json"
 touch -d '2 days ago' "${cleanup_dir}/requests/user1.${old_id}.json" "${cleanup_dir}/archives/user1-${old_id}.zip" "${cleanup_dir}/results/${old_id}.json"
