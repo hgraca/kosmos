@@ -7,7 +7,7 @@
 # seed takes the new signaling and TURN secrets on its own pass.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {

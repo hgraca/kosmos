@@ -15,7 +15,7 @@ spec:
 # namespace.
 #
 # It is attached per host, not to the `websecure` entrypoint, and that is a
-# measurement rather than a preference: `auth.kosmos.local` already sends
+# measurement rather than a preference: `auth.${PLATFORM_DOMAIN}` already sends
 # `max-age=31536000`, `no-referrer` and a real CSP. An entrypoint middleware would
 # replace all three and weaken the identity provider to reach the forge and the
 # portal. See `README.md`.
@@ -27,7 +27,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: security-headers
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: traefik
 spec:

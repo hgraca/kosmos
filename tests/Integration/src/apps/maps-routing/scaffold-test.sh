@@ -42,7 +42,7 @@ for profile in car bicycle foot; do
   grep -Eq "path: /route/v1/${profile}" src/apps/maps-routing/k8s/ingress.yaml ||
     fail "the ingress must route /route/v1/${profile}"
 done
-grep -Fq 'host: routing.kosmos.local' src/apps/maps-routing/k8s/ingress.yaml ||
+grep -Fq 'host: routing.${PLATFORM_DOMAIN}' src/apps/maps-routing/k8s/ingress.yaml ||
   fail "the engines answer on routing.kosmos.local"
 grep -Fq 'kosmos-security-headers@kubernetescrd' src/apps/maps-routing/k8s/ingress.yaml ||
   fail "the routing ingress carries the platform security headers"

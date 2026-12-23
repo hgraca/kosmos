@@ -1,14 +1,14 @@
 # The services behind Nextcloud Talk: the high-performance backend (signaling,
 # NATS and the Janus SFU in one vendor container) and coturn for TURN/STUN.
 #
-# Both answer on signaling.kosmos.local: Traefik routes 443 to the backend's
+# Both answer on signaling.${PLATFORM_DOMAIN}: Traefik routes 443 to the backend's
 # websocket on 8081, while the k3d host mappings forward 3478/udp and the
 # bounded relay range to coturn's LoadBalancer Service.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: talk-startup
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 data:
@@ -29,7 +29,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: talk
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -45,7 +45,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: talk
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -86,11 +86,11 @@ spec:
             # The backend calls the drive by the browser's origin, which is
             # what the drive's Host header and TLS trust expect.
             - name: NC_DOMAIN
-              value: cloud.kosmos.local
+              value: cloud.${PLATFORM_DOMAIN}
             # The domain the TURN server is reachable on; the container uses
             # it to build its whitelist and relay address.
             - name: TALK_HOST
-              value: signaling.kosmos.local
+              value: signaling.${PLATFORM_DOMAIN}
             - name: TALK_PORT
               value: "3478"
             - name: TURN_SECRET
@@ -190,7 +190,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: talk-turn
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -337,7 +337,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: talk-turn
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -392,7 +392,7 @@ spec:
             - "--fingerprint"
             - "--use-auth-secret"
             - "--static-auth-secret=$(TURN_SECRET)"
-            - "--realm=kosmos.local"
+            - "--realm=${PLATFORM_DOMAIN}"
             # With the default 127.0.0.2 alias a peer's relay address lies in
             # the loopback range; coturn drops loopback peers without this.
             - "--allow-loopback-peers"

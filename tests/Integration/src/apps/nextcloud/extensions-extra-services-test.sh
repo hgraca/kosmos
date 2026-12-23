@@ -112,15 +112,15 @@ done
 echo "      - checking Whiteboard is pointed at its collaboration server"
 grep -Fq 'secret whiteboard-credentials' "$SEED" && grep -Fq '.data.jwt-secret' "$SEED" ||
   fail "the seed must read the shared Whiteboard JWT secret"
-grep -Fq 'occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.kosmos.local"' "$SEED" ||
+grep -Fq 'occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.${PLATFORM_DOMAIN}"' "$SEED" ||
   fail "the Whiteboard app must point at the collaboration server"
 grep -Fq 'occ config:app:set whiteboard jwt_secret_key --value="$whiteboard_jwt" --sensitive' "$SEED" ||
   fail "the Whiteboard JWT secret must reach the app marked sensitive"
 
 echo "      - checking Talk is pointed at the signaling server, TURN and an own STUN server"
-grep -Fq 'TALK_SIGNALING_URL="wss://signaling.kosmos.local"' "$SEED" ||
+grep -Fq 'TALK_SIGNALING_URL="wss://signaling.${PLATFORM_DOMAIN}"' "$SEED" ||
   fail "the seed must configure the signaling server URL"
-grep -Fq 'TALK_TURN_SERVER="signaling.kosmos.local:3478"' "$SEED" ||
+grep -Fq 'TALK_TURN_SERVER="signaling.${PLATFORM_DOMAIN}:3478"' "$SEED" ||
   fail "the seed must configure the TURN server address"
 grep -Fq 'secret talk-credentials' "$SEED" &&
   grep -Fq '.data.signaling-secret' "$SEED" &&

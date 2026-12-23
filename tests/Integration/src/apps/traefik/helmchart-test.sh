@@ -103,10 +103,10 @@ SSO_ROUTE="src/apps/oauth2-proxy/k8s/ingressroute-dashboard.yaml"
 if [ ! -f "$SSO_ROUTE" ]; then
   fail "Missing $SSO_ROUTE — the dashboard host must be served through the proxy"
 fi
-if ! grep -Fq 'traefik.kosmos.local' "$SSO_ROUTE"; then
+if ! grep -Fq 'traefik.${PLATFORM_DOMAIN}' "$SSO_ROUTE"; then
   fail "the SSO route must answer on traefik.kosmos.local"
 fi
-if grep -Fq 'api.traefik.kosmos.local' "$SSO_ROUTE"; then
+if grep -Fq 'api.traefik.${PLATFORM_DOMAIN}' "$SSO_ROUTE"; then
   fail "api.traefik.kosmos.local has no consumer — an unused route is attack surface"
 fi
 if ! grep -Fq 'oauth2-proxy-traefik' "$SSO_ROUTE"; then
@@ -250,7 +250,7 @@ if [ ! -f "$MIDDLEWARE" ]; then
   fail "Missing $MIDDLEWARE"
 fi
 echo "      - checking the per-host middleware exists where its routes live"
-if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*kosmos'; then
+if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*\$\{KOSMOS_NAMESPACE\}'; then
   fail "security-headers must live in kosmos — Traefik resolves a middleware only in its route's namespace"
 fi
 for key in 'stsSeconds' 'contentTypeNosniff' 'referrerPolicy'; do

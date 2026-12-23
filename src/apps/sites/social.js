@@ -175,7 +175,7 @@ function resolveTemplate(value, base) {
 // The local stub every provider is pointed at: Keycloak in a second realm, so
 // local development exercises the same OIDC exchange without real accounts.
 function stubConfig(env, clientSecret) {
-  let origin = 'https://auth.kosmos.local';
+  let origin = `https://auth.${require('./hosts').DEFAULT_DOMAIN}`;
   try {
     origin = new URL(env.KOSMOS_ISSUER || '').origin;
   } catch {

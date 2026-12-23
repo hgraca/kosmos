@@ -16,8 +16,10 @@ COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/nul
 [ -n "$COMMON_DIR" ] || { echo "ERROR: not inside a git checkout" >&2; exit 1; }
 ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
-CERT="${ROOT}/.certs/kosmos.local-cert.pem"
-KEY="${ROOT}/.certs/kosmos.local-key.pem"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN_RE="${PLATFORM_DOMAIN//./\\.}"
+CERT="${ROOT}/.certs/${PLATFORM_DOMAIN}-cert.pem"
+KEY="${ROOT}/.certs/${PLATFORM_DOMAIN}-key.pem"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -26,18 +28,18 @@ command -v mkcert >/dev/null || fail "mkcert is not installed"
 # A failed listing is not an empty cluster: it would quietly drop every branch
 # name.
 live_slugs() {
-    "${KUBECTL[@]}" get namespaces -l kosmos.local/qa \
-        -o jsonpath='{range .items[*]}{.metadata.labels.kosmos\.local/qa}{"\n"}{end}'
+    "${KUBECTL[@]}" get namespaces -l "${PLATFORM_DOMAIN}/qa" \
+        -o jsonpath="{range .items[*]}{.metadata.labels.${PLATFORM_DOMAIN_RE}/qa}{\"\\n\"}{end}"
 }
 
 issue() {
     local slugs names
     slugs="$(live_slugs)" || fail "cannot list the cluster's namespaces"
 
-    names=('*.kosmos.local' 'kosmos.local' 'localhost2' '127.0.0.2')
+    names=("*.${PLATFORM_DOMAIN}" "${PLATFORM_DOMAIN}" 'localhost2' '127.0.0.2')
     while IFS= read -r slug; do
         [ -n "$slug" ] || continue
-        names+=("www.${slug}.kosmos.local")
+        names+=("www.${slug}.${PLATFORM_DOMAIN}")
     done <<<"${slugs}"
 
     mkdir -p "${ROOT}/.certs"
@@ -62,7 +64,7 @@ for attempt in 1 2; do
     live="$(live_slugs)" || fail "cannot list the cluster's namespaces while verifying"
     while IFS= read -r slug; do
         [ -n "$slug" ] || continue
-        openssl x509 -in "$CERT" -noout -text | grep -q "www.${slug}.kosmos.local" ||
+        openssl x509 -in "$CERT" -noout -text | grep -q "www.${slug}.${PLATFORM_DOMAIN}" ||
             missing=yes
     done <<<"${live}"
 

@@ -17,7 +17,7 @@ required_paths=(
   "$KEYCLOAK_K8S_DIR/keycloak.yaml"
   "$KEYCLOAK_K8S_DIR/ingress.yaml"
   "$KEYCLOAK_K8S_DIR/network-policy.yaml"
-  "$KEYCLOAK_ROOT/config/kosmos-realm.json"
+  "$KEYCLOAK_ROOT/config/realm.json"
   "$KEYCLOAK_ROOT/scripts/set-secrets.sh"
   "$KEYCLOAK_ROOT/scripts/set-config.sh"
   "$KEYCLOAK_ROOT/README.md"

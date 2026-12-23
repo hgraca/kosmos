@@ -138,7 +138,7 @@ fi
 if ! grep -Fq -- "-admins\$" "$SEED"; then
   fail "a <name>-admins group is what declares an organisation"
 fi
-if ! grep -Fq "grep -vx 'kosmos'" "$SEED"; then
+if ! grep -Fq 'grep -vx "${PLATFORM_NAME:-kosmos}"' "$SEED"; then
   fail "the platform's own organisation is deployment-owned and must be skipped"
 fi
 

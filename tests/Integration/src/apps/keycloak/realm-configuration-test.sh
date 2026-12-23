@@ -9,13 +9,22 @@ fail() {
 
 echo "    - validating the keycloak realm template"
 
-REALM="src/apps/keycloak/config/kosmos-realm.json"
+TEMPLATE="src/apps/keycloak/config/realm.json"
 RENDER="src/apps/keycloak/scripts/render-realm.sh"
 CONFIG="src/apps/keycloak/scripts/set-config.sh"
 
-if [ ! -f "$REALM" ]; then
-  fail "Missing realm template: $REALM"
+if [ ! -f "$TEMPLATE" ]; then
+  fail "Missing realm template: $TEMPLATE"
 fi
+
+# The template names the realm and the domain by placeholder, substituted when
+# the realm renders. This copy renders the local values so the contract below
+# reads the realm the platform actually imports; placeholder checks read $TEMPLATE.
+REALM="$(mktemp)"
+trap 'rm -f "$REALM"' EXIT
+jq --arg realm kosmos --arg domain kosmos.local \
+  'walk(if type == "string" then gsub("__REALM__"; $realm) | gsub("__DOMAIN__"; $domain) else . end)' \
+  "$TEMPLATE" > "$REALM"
 
 echo "      - checking the realm is the single kosmos identity domain"
 if [ "$(jq -r '.realm' "$REALM")" != "kosmos" ]; then
@@ -147,21 +156,21 @@ for required in profile email groups; do
 done
 
 echo "      - checking no secret is committed in the template"
-if ! grep -Fq '__FORGEJO_OIDC_CLIENT_SECRET__' "$REALM"; then
+if ! grep -Fq '__FORGEJO_OIDC_CLIENT_SECRET__' "$TEMPLATE"; then
   fail "the client secret must stay a placeholder in the committed template"
 fi
-if ! grep -Fq '__ADMIN_PASSWORD__' "$REALM"; then
+if ! grep -Fq '__ADMIN_PASSWORD__' "$TEMPLATE"; then
   fail "the admin password must stay a placeholder in the committed template"
 fi
 
 echo "      - checking the render injects every placeholder"
 for token in __ADMIN_USERNAME__ __ADMIN_EMAIL__ __ADMIN_PASSWORD__ __FORGEJO_OIDC_CLIENT_SECRET__ __NEXTCLOUD_OIDC_CLIENT_SECRET__
 do
-  if ! grep -Fq "$token" "$REALM"; then
+  if ! grep -Fq "$token" "$TEMPLATE"; then
     fail "the template is missing the $token placeholder"
   fi
 done
-for arg in admin_username admin_password admin_email forgejo_secret nextcloud_secret; do
+for arg in realm domain admin_username admin_password admin_email forgejo_secret nextcloud_secret; do
   if ! grep -Fq -- "--arg $arg" "$RENDER"; then
     fail "render-realm.sh must pass --arg $arg to jq"
   fi
@@ -210,7 +219,7 @@ render_for() { # <env> <out>
 local_realm="$(mktemp)"
 staging_realm="$(mktemp)"
 prod_realm="$(mktemp)"
-trap 'rm -f "$local_realm" "$staging_realm" "$prod_realm"' EXIT
+trap 'rm -f "$REALM" "$local_realm" "$staging_realm" "$prod_realm"' EXIT
 
 render_for local "$local_realm" || fail "the realm does not render for local"
 render_for staging "$staging_realm" || fail "the realm does not render for staging"
@@ -318,7 +327,7 @@ if ! grep -Fq 'authentication/flows/direct%20grant/executions' src/apps/keycloak
   fail "bootstrap.sh must disable the direct-grant OTP step on an existing realm"
 fi
 # kcadm defaults to the master realm; the flow to change is the kosmos one.
-if ! grep -Fq 'authentication/flows/direct%20grant/executions" -r kosmos' src/apps/keycloak/scripts/bootstrap.sh; then
+if ! grep -Fq 'authentication/flows/direct%20grant/executions" -r "$THEME"' src/apps/keycloak/scripts/bootstrap.sh; then
   fail "the direct-grant flow update must name the kosmos realm"
 fi
 # Without the OTP step, any other client holding the grant would skip the second

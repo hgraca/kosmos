@@ -14,7 +14,7 @@
 # first cluster read, so the two never fence each other's work.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {

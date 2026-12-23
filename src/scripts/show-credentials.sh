@@ -6,14 +6,14 @@ get_secret_value() {
   local secret_key="$2"
   local secret_value
 
-  secret_value="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}" get secret "$secret_name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d 2>/dev/null || true)"
+  secret_value="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" get secret "$secret_name" -o "jsonpath={.data.$secret_key}" 2>/dev/null | base64 -d 2>/dev/null || true)"
   printf '%s' "$secret_value"
 }
 
 secret_exists() {
   local secret_name="$1"
 
-  kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}" get secret "$secret_name" >/dev/null 2>&1
+  kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" get secret "$secret_name" >/dev/null 2>&1
 }
 
 value_or_fallback() {
@@ -144,7 +144,7 @@ print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 
 # One S3 key per user, scoped to a bucket of their own. The secret lives in
 # `garage-s3-<slug>`, so a new user adds a row without touching this script.
-s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}" \
+s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" \
     get secrets -o name 2>/dev/null | sed -n 's|^secret/garage-s3-||p' | sort || true)"
 if [ -n "$s3_slugs" ]; then
   printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.kosmos.local:\n'

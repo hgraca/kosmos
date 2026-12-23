@@ -64,7 +64,7 @@ for key in 'default:' 'defaultRequest:' 'max:'; do
 done
 
 echo "      - checking the makefile owns the namespace"
-if ! grep -Fq 'apply -f src/platform/k8s/namespace.yaml' Makefile; then
+if ! grep -Fq "envsubst '\$\$KOSMOS_NAMESPACE' < src/platform/k8s/namespace.yaml" Makefile; then
   fail "the namespace must be applied from its manifest, not created bare"
 fi
 

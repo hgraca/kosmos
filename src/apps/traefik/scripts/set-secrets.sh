@@ -8,7 +8,7 @@
 # LAPI registers it and the bouncer rereads the mounted file.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
 USER="${TRAEFIK_DASHBOARD_USER:-admin}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")

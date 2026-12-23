@@ -21,7 +21,7 @@ ACCOUNT_PROPS="$ACCOUNT/theme.properties"
 ACCOUNT_CSS="$ACCOUNT/resources/css/kosmos.css"
 LAUNCHER="$THEME/resources/js/kosmos-theme.js"
 WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
-REALM="src/apps/keycloak/config/kosmos-realm.json"
+REALM="src/apps/keycloak/config/realm.json"
 SET_CONFIG="src/apps/keycloak/scripts/set-config.sh"
 BOOTSTRAP="src/apps/keycloak/scripts/bootstrap.sh"
 RUNTIME="src/design-system/js/theme.js"
@@ -79,7 +79,7 @@ if [ -e "src/apps/keycloak/theme/login/resources/css/tokens.css" ]; then
 fi
 
 echo "      - checking the theme reaches the pod as a directory"
-grep -Fq 'mountPath: /opt/keycloak/themes/kosmos' "$WORKLOAD" ||
+grep -Fq 'mountPath: /opt/keycloak/themes/${KOSMOS_ISSUER_REALM}' "$WORKLOAD" ||
   fail "the keycloak-theme ConfigMap must be mounted at /opt/keycloak/themes/kosmos"
 for item in 'path: login/theme.properties' 'path: login/resources/css/tokens.css' \
   'path: login/resources/css/kosmos.css' 'path: login/resources/js/kosmos-theme.js' \
@@ -93,11 +93,12 @@ grep -Fq 'kosmos-theme-hash' "$BOOTSTRAP" ||
   fail "bootstrap.sh must roll the deployment when the theme files change"
 
 echo "      - checking the realm points at the theme"
-grep -Fq '"loginTheme": "kosmos"' "$REALM" ||
+grep -Fq '"loginTheme": "__REALM__"' "$REALM" ||
   fail "the realm template must declare loginTheme kosmos for a fresh install"
-grep -Fq '"accountTheme": "kosmos"' "$REALM" ||
+grep -Fq '"accountTheme": "__REALM__"' "$REALM" ||
   fail "the realm template must declare accountTheme kosmos for a fresh install"
-grep -Fq 'loginTheme=kosmos -s accountTheme=kosmos' "$BOOTSTRAP" ||
+grep -Fq 'THEME="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"' "$BOOTSTRAP" &&
+  grep -Fq 'loginTheme=$THEME -s accountTheme=$THEME' "$BOOTSTRAP" ||
   fail "bootstrap.sh must set both themes on an existing realm, which import never rewrites"
 
 echo "      - checking the visitor's choice travels on a cookie the site writes"

@@ -24,7 +24,7 @@ grep -Fq 'emails_sql="lower('"'"'${esc_login}'"'"')"' "$SEED" ||
   fail "the executor must delete tester rows for the login, case-insensitively"
 grep -Fq 'emails_sql="${emails_sql}, lower('"'"'${esc_item}'"'"')"' "$SEED" ||
   fail "the executor must add every recorded address to the tester purge"
-grep -Fq 'SELECT count(*)::text || '"'"'|'"'"' || coalesce(max(u.email), '"'"''"'"') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '"'"'kosmos'"'"' AND lower(u.username) = lower(' "$SEED" ||
+grep -Fq 'SELECT count(*)::text || '"'"'|'"'"' || coalesce(max(u.email), '"'"''"'"') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '"'"'${REALM}'"'"' AND lower(u.username) = lower(' "$SEED" ||
   fail "the executor must check user presence and recovery email inside the kosmos realm"
 grep -Fq 'emails_file_path()' "$SEED" ||
   fail "the executor must read the former-address history"

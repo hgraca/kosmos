@@ -12,7 +12,7 @@ const {
   ipIdentity,
 } = require('./usage');
 
-const DEFAULT_DOMAIN = 'kosmos.local';
+const { DEFAULT_DOMAIN } = require('./hosts');
 const MAX_KEYS_DEFAULT = 5000;
 const MAX_PATHS_DEFAULT = 512;
 

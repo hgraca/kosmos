@@ -41,7 +41,7 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 echo "      - checking script contract for secret-first with env fallback"
-if ! grep -Fq 'kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-kosmos}"' "$CONSOLIDATED_SCRIPT"; then
+if ! grep -Fq 'kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"' "$CONSOLIDATED_SCRIPT"; then
   fail "Consolidated script must query Kubernetes secrets using kubectl with namespace fallback"
 fi
 

@@ -20,9 +20,11 @@ EXEC_SHELL=/bin/bash
 ## SECONDEXPANSION is needed to be able to resolve `psr4: .docker-wrap-$$@` to `psr4: .docker-wrap-psr4`
 #.SECONDEXPANSION:
 
-# The realm's public issuer. `.env` wins when it sets one; the default keeps a
-# checkout that has not copied .env.dist working, so no manifest renders empty.
-KOSMOS_ISSUER ?= https://auth.kosmos.local/realms/kosmos
+# The platform's name: the one declaration `.env.dist` sets, and the local
+# domain, the issuer default, the realm, the namespace and the cluster all
+# derive from it. The default keeps a checkout working before the file is read.
+PLATFORM_NAME ?= kosmos
+PLATFORM_DOMAIN ?= $(PLATFORM_NAME).local
 
 # Freeze command-line values before any $(shell).
 $(foreach key,$(filter-out .%,$(.VARIABLES)),$(if $(filter command line,$(origin $(key))),$(eval override $(key) := $$(value $(key)))))
@@ -39,18 +41,10 @@ ifneq (,$(wildcard .env))
 endif
 export
 $(foreach key,$(ENV_FILE_KEYS),$(if $(_ENV_PRESENT_$(key)),$(eval override $(key) := $$(_ENV_SAVED_$(key)))))
-# Override the command line so a recursive expression is never expanded, then
-# export the raw value so the default still reaches recipes.
-override KOSMOS_ISSUER := $(value KOSMOS_ISSUER)
-export KOSMOS_ISSUER
-# Refuse a malformed issuer here: it must never reach a rendered manifest.
-# The value is quoted for the shell (a single quote is escaped) so an override
-# can never become a command.
-KOSMOS_ISSUER_SH := $(subst ','\'',$(value KOSMOS_ISSUER))
 # local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 KOSMOS_ENV ?= local
 # The public domain the demo serves on; every other environment stays on
-# `.kosmos.local` (mkcert and dnsmasq) until it gets a public domain of its own.
+# `<name>.local` (mkcert and dnsmasq) until it gets a public domain of its own.
 KOSMOS_PUBLIC_DOMAIN ?= talos-cloud.eu
 # The domain is data that reaches a shell regex: read it raw, quote it for the
 # shell, and refuse anything outside a bare hostname grammar.
@@ -68,13 +62,24 @@ $(error the demo publishes argocd.talos-cloud.eu from gitops/demo/apps/argocd.ya
 endif
 endif
 # The issuer's host must belong to the environment's domain.
-KOSMOS_ISSUER_DOMAIN := $(if $(filter demo,$(KOSMOS_ENV)),$(KOSMOS_PUBLIC_DOMAIN),kosmos.local)
+KOSMOS_ISSUER_DOMAIN := $(if $(filter demo,$(KOSMOS_ENV)),$(KOSMOS_PUBLIC_DOMAIN),$(PLATFORM_DOMAIN))
 KOSMOS_ISSUER_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_ISSUER_DOMAIN))
 KOSMOS_ISSUER_DOMAIN_RE := $(subst .,\.,$(KOSMOS_ISSUER_DOMAIN_SH))
-KOSMOS_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(KOSMOS_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/kosmos$$
+# The realm's public issuer. `.env` wins when it sets one; the default derives
+# from the platform's name, so a checkout without one still renders a value.
+KOSMOS_ISSUER ?= https://auth.$(KOSMOS_ISSUER_DOMAIN)/realms/$(PLATFORM_NAME)
+# Expand once and freeze: a recursive default or an override reaches the shell
+# as plain text, never as a Make expression.
+override KOSMOS_ISSUER := $(KOSMOS_ISSUER)
+export KOSMOS_ISSUER
+# Refuse a malformed issuer here: it must never reach a rendered manifest.
+# The value is quoted for the shell (a single quote is escaped) so an override
+# can never become a command.
+KOSMOS_ISSUER_SH := $(subst ','\'',$(KOSMOS_ISSUER))
+KOSMOS_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(KOSMOS_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/$(PLATFORM_NAME)$$
 KOSMOS_ISSUER_VALID := $(shell printf '%s\n' '$(KOSMOS_ISSUER_SH)' | grep -Eq '$(KOSMOS_ISSUER_RE)' && echo yes)
 ifeq ($(KOSMOS_ISSUER_VALID),)
-$(error KOSMOS_ISSUER must be https://<host>.$(KOSMOS_ISSUER_DOMAIN)[/<prefix>]/realms/kosmos: $(value KOSMOS_ISSUER))
+$(error KOSMOS_ISSUER must be https://<host>.$(KOSMOS_ISSUER_DOMAIN)[/<prefix>]/realms/$(PLATFORM_NAME): $(value KOSMOS_ISSUER))
 endif
 # Still one declaration: Keycloak's host and the routes are derived from it, so
 # an override cannot leave them publishing the old address.
@@ -87,7 +92,7 @@ KOSMOS_ISSUER_PREFIX := $(patsubst %/realms/$(KOSMOS_ISSUER_REALM),%,$(KOSMOS_IS
 # Keycloak serves under the prefix the proxy forwards unchanged.
 KOSMOS_ISSUER_HTTP_PATH := $(if $(KOSMOS_ISSUER_PREFIX),$(KOSMOS_ISSUER_PREFIX),/)
 
-KOSMOS_NAMESPACE ?= kosmos
+KOSMOS_NAMESPACE ?= $(PLATFORM_NAME)
 # The forge's OIDC source name: registration and the
 # proxy login redirect both carry it.
 FORGEJO_IDENTITY_NAME ?= Kosmos
@@ -103,7 +108,7 @@ SITE_DEV_PORT ?= 4321
 
 # The cluster is a k3d cluster: k3s in Docker, so the HelmChart CRs, the bundled
 # Traefik and CoreDNS all behave as they did under the old systemd install.
-K3D_CLUSTER ?= kosmos
+K3D_CLUSTER ?= $(PLATFORM_NAME)
 K3D_API_HOST ?= 127.0.0.2
 # Extra host address the ingress (80/443) is published on, for devices on the
 # LAN; empty publishes on the loopback alias alone. A host equal to the loopback
@@ -386,8 +391,8 @@ endif
 	$(MAKE) creds
 
 host-dns:
-	@printf "Teaching the host to resolve *.kosmos.local needs root, so run:\n"
-	@printf "  sudo K3D_API_HOST=%s%s bash scripts/install-host-dns.sh\n" "$(K3D_API_HOST)" "$(if $(K3D_LAN_HOST), K3D_LAN_HOST=$(K3D_LAN_HOST))"
+	@printf "Teaching the host to resolve *.$(PLATFORM_DOMAIN) needs root, so run:\n"
+	@printf "  sudo PLATFORM_NAME=%s K3D_API_HOST=%s%s bash scripts/install-host-dns.sh\n" "$(PLATFORM_NAME)" "$(K3D_API_HOST)" "$(if $(K3D_LAN_HOST), K3D_LAN_HOST=$(K3D_LAN_HOST))"
 	@printf "\nCurrent state:\n"
 	@bash scripts/check-host-dns.sh || true
 
@@ -455,7 +460,7 @@ reset-credentials: .require-real-secrets
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" PUBLIC_CONTROLLER_CONTACT="$(PUBLIC_CONTROLLER_CONTACT)" PUBLIC_PRIVACY_CONTACT="$(PUBLIC_PRIVACY_CONTACT)" KOSMOS_ENV="$(KOSMOS_ENV)" KEYCLOAK_REALM_ADMIN_USERNAME="$(KEYCLOAK_REALM_ADMIN_USERNAME)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$K3D_API_HOST $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH $$FORGEJO_IDENTITY_NAME $$PUBLIC_CONTROLLER_CONTACT $$PUBLIC_PRIVACY_CONTACT $$KOSMOS_ENV $$KEYCLOAK_REALM_ADMIN_USERNAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
+	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do KOSMOS_PROJECT_ROOT="$(KOSMOS_PROJECT_ROOT)" KOSMOS_CLUSTER_CIDR="$(KOSMOS_CLUSTER_CIDR)" KOSMOS_SERVICE_CIDR="$(KOSMOS_SERVICE_CIDR)" KOSMOS_NODE_CIDR="$(KOSMOS_NODE_CIDR)" KOSMOS_EDGE_CIDR="$(KOSMOS_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" KOSMOS_ISSUER="$(KOSMOS_ISSUER)" KOSMOS_ISSUER_REALM="$(KOSMOS_ISSUER_REALM)" KOSMOS_ISSUER_ORIGIN="$(KOSMOS_ISSUER_ORIGIN)" KOSMOS_ISSUER_HOST="$(KOSMOS_ISSUER_HOST)" KOSMOS_ISSUER_PREFIX="$(KOSMOS_ISSUER_PREFIX)" KOSMOS_ISSUER_HTTP_PATH="$(KOSMOS_ISSUER_HTTP_PATH)" PLATFORM_NAME="$(PLATFORM_NAME)" PLATFORM_DOMAIN="$(PLATFORM_DOMAIN)" KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" PUBLIC_CONTROLLER_CONTACT="$(PUBLIC_CONTROLLER_CONTACT)" PUBLIC_PRIVACY_CONTACT="$(PUBLIC_PRIVACY_CONTACT)" KOSMOS_ENV="$(KOSMOS_ENV)" KEYCLOAK_REALM_ADMIN_USERNAME="$(KEYCLOAK_REALM_ADMIN_USERNAME)" envsubst '$$KOSMOS_PROJECT_ROOT $$KOSMOS_CLUSTER_CIDR $$KOSMOS_SERVICE_CIDR $$KOSMOS_NODE_CIDR $$KOSMOS_EDGE_CIDR $$K3D_API_HOST $$KOSMOS_ISSUER $$KOSMOS_ISSUER_REALM $$KOSMOS_ISSUER_ORIGIN $$KOSMOS_ISSUER_HOST $$KOSMOS_ISSUER_PREFIX $$KOSMOS_ISSUER_HTTP_PATH $$PLATFORM_NAME $$PLATFORM_DOMAIN $$KOSMOS_NAMESPACE $$FORGEJO_IDENTITY_NAME $$PUBLIC_CONTROLLER_CONTACT $$PUBLIC_PRIVACY_CONTACT $$KOSMOS_ENV $$KEYCLOAK_REALM_ADMIN_USERNAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
 	@printf "done\n"
@@ -481,7 +486,7 @@ set-certificates-secret:
 	@printf "Added certificates as a secret\n"
 
 .ensure-kosmos-namespace:
-	kubectl --kubeconfig ".kube/config" apply -f src/platform/k8s/namespace.yaml >/dev/null
+	KOSMOS_NAMESPACE="$(KOSMOS_NAMESPACE)" envsubst '$$KOSMOS_NAMESPACE' < src/platform/k8s/namespace.yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
 
 .apply-app-secrets:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi

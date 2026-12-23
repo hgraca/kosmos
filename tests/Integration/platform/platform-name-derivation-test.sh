@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The platform's name is one declaration: the local domain, the issuer, the
+# realm, the namespace and the cluster are derived from PLATFORM_NAME, so a
+# rename changes one value instead of every literal.
+
+set -euo pipefail
+
+fail() {
+  echo "PLATFORM NAME DERIVATION TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the single platform-name declaration"
+
+declared="$(sed -n 's/^PLATFORM_NAME=//p' .env.dist)"
+[ -n "$declared" ] || fail ".env.dist must declare PLATFORM_NAME as the one source of the name"
+if grep -Eq '^KOSMOS_ISSUER=' .env.dist; then
+  fail ".env.dist must not restate the issuer: it derives from PLATFORM_NAME"
+fi
+
+echo "      - checking the Makefile derives domain, issuer, namespace and cluster"
+# A make that invoked this test exports the derived values it computed; clear
+# them so the override is the only input.
+out="$(env -u KOSMOS_ISSUER -u KOSMOS_ISSUER_REALM -u KOSMOS_NAMESPACE -u KOSMOS_ENV \
+  -u KOSMOS_PUBLIC_DOMAIN -u PLATFORM_DOMAIN -u K3D_CLUSTER \
+  make --no-print-directory PLATFORM_NAME=example \
+  --eval='_show: ; @printf "%s|%s|%s|%s|%s\n" "$(PLATFORM_NAME)" "$(PLATFORM_DOMAIN)" "$(KOSMOS_ISSUER)" "$(KOSMOS_NAMESPACE)" "$(K3D_CLUSTER)"' \
+  _show)"
+[ "$out" = "example|example.local|https://auth.example.local/realms/example|example|example" ] ||
+  fail "the Makefile must derive domain, issuer, namespace and cluster from PLATFORM_NAME (got: $out)"
+
+echo "      - checking load-env.sh derives the same for a script run without make"
+out="$(env -i PATH="$PATH" HOME="$HOME" PLATFORM_NAME=example \
+  bash -c '. src/scripts/load-env.sh .; printf "%s|%s|%s\n" "$PLATFORM_DOMAIN" "$KOSMOS_ISSUER" "$KOSMOS_NAMESPACE"')"
+[ "$out" = "example.local|https://auth.example.local/realms/example|example" ] ||
+  fail "load-env.sh must derive domain, issuer and namespace from PLATFORM_NAME (got: $out)"
+
+echo "      - checking the realm template renders its name and domain from the declaration"
+rendered="$(mktemp)"
+trap 'rm -f "$rendered"' EXIT
+env -i PATH="$PATH" HOME="$HOME" \
+  KOSMOS_ENV=local \
+  PLATFORM_NAME=example KOSMOS_ISSUER_REALM=example PLATFORM_DOMAIN=example.local \
+  KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=admin \
+  KEYCLOAK_ADMIN_EMAIL=admin@example.local \
+  KEYCLOAK_REALM_ADMIN_USERNAME=example-admin KEYCLOAK_REALM_ADMIN_PASSWORD=realm-secret \
+  KEYCLOAK_REALM_ADMIN_EMAIL=example-admin@example.local \
+  KEYCLOAK_USER_USERNAME=user1 KEYCLOAK_USER_PASSWORD=user-secret \
+  KEYCLOAK_USER_EMAIL=user1@example.local \
+  KEYCLOAK_USER2_USERNAME=user2 KEYCLOAK_USER2_PASSWORD=user2-secret \
+  KEYCLOAK_USER2_EMAIL=user2@example.local \
+  FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
+  OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
+  NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+  bash src/apps/keycloak/scripts/render-realm.sh "$rendered" >/dev/null ||
+  fail "the realm template must render from the platform's name"
+[ "$(jq -r '.realm' "$rendered")" = "example" ] ||
+  fail "the rendered realm must be named after PLATFORM_NAME"
+[ "$(jq -r '.loginTheme' "$rendered")" = "example" ] ||
+  fail "the rendered theme must follow the realm name"
+[ "$(jq -r '.groups[].name' "$rendered" | grep -cx 'example-admins')" -eq 1 ] ||
+  fail "the realm's groups must be named after the realm"
+if ! jq -r '.clients[] | select(.clientId == "forgejo") | .redirectUris[]' "$rendered" |
+  grep -Fq 'https://git.example.local/user/oauth2/'; then
+  fail "the rendered redirect URIs must use the derived domain"
+fi
+[ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.url"]' "$rendered")" = \
+  "https://example.local/admin/auth/backchannel" ] ||
+  fail "the rendered CMS back-channel URL must use the derived domain"
+if grep -Fq '__REALM__' "$rendered" || grep -Fq '__DOMAIN__' "$rendered"; then
+  fail "no placeholder may survive the render"
+fi
+
+echo "      - checking the host DNS setup derives the domain and the file names"
+out="$(env -i PATH="$PATH" HOME="$HOME" PLATFORM_NAME=example PLATFORM_DOMAIN=example.local \
+  bash scripts/install-host-dns.sh --print)"
+grep -Fq '==> /etc/dnsmasq.d/example.conf' <<<"$out" ||
+  fail "the dnsmasq drop-in must be named after PLATFORM_NAME"
+grep -Fq 'address=/.example.local/' <<<"$out" ||
+  fail "dnsmasq must answer the derived domain"
+grep -Fq 'Domains=~example.local' <<<"$out" ||
+  fail "systemd-resolved must delegate the derived domain"
+
+echo "      - checking the namespace and host manifests read the derived values"
+grep -Fq 'name: ${KOSMOS_NAMESPACE}' src/platform/k8s/namespace.yaml ||
+  fail "the namespace manifest must take its name from KOSMOS_NAMESPACE"
+grep -Fq '.${KOSMOS_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/security-middlewares.yaml ||
+  fail "service DNS names must take the namespace from KOSMOS_NAMESPACE"
+grep -Fq '${PLATFORM_DOMAIN}' src/apps/sites/k8s/sites.yaml ||
+  fail "ingress and env hostnames must take the domain from PLATFORM_DOMAIN"
+
+echo "    platform-name derivation is valid"

@@ -3,7 +3,7 @@
 # repository root: the image carries the seed and the site template it writes.
 set -euo pipefail
 
-K3D_CLUSTER="${K3D_CLUSTER:-kosmos}"
+K3D_CLUSTER="${K3D_CLUSTER:-${PLATFORM_NAME:-kosmos}}"
 IMAGE="${SEEDER_IMAGE:-kosmos-seeder:local}"
 
 docker build -f src/apps/seeder/Dockerfile -t "${IMAGE}" .

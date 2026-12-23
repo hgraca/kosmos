@@ -8,11 +8,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
-K3D_CLUSTER="${K3D_CLUSTER:-kosmos}"
+K3D_CLUSTER="${K3D_CLUSTER:-${PLATFORM_NAME:-kosmos}}"
 # The tag every manifest requests, and the one the kubelet keeps a copy of: a
 # different tag would be imported and then never started.
 IMAGE="kosmos-sites:local"
-NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
 
 docker build -t "${IMAGE}" "${ROOT}/src/apps/sites"

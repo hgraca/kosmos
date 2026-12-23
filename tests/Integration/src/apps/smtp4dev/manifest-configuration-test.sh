@@ -41,7 +41,7 @@ if [ "$(grep -c 'Probe:' "$WORKLOAD")" -lt 3 ]; then
 fi
 
 echo "      - checking the UI is routed"
-if ! grep -Fq 'host: smtp4dev.kosmos.local' "$INGRESS"; then
+if ! grep -Fq 'host: smtp4dev.${PLATFORM_DOMAIN}' "$INGRESS"; then
   fail "ingress must route smtp4dev.kosmos.local"
 fi
 if ! grep -Fq 'number: 8080' "$INGRESS"; then

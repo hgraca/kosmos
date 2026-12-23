@@ -450,10 +450,10 @@ if ! grep -Fq 'not part of Kosmos' "$NOT_FOUND"; then
 fi
 
 echo "      - checking the client accepts the portal's callback"
-if ! grep -Fq 'https://kosmos.local/login/callback' "$SEED"; then
+if ! grep -Fq 'https://${KOSMOS_DOMAIN}/login/callback' "$SEED"; then
   fail "the sites client must allow the portal's callback"
 fi
-if ! grep -Fq 'https://www.kosmos.local/login/callback' "$SEED"; then
+if ! grep -Fq 'https://www.${KOSMOS_DOMAIN}/login/callback' "$SEED"; then
   fail "the sites client must allow the www host's callback"
 fi
 if ! grep -Fq 'post_logout_redirect_uri' "$SERVER"; then

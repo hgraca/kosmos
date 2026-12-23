@@ -7,6 +7,7 @@
 # something can exercise: a loop whose last command fails takes the whole seed
 # with it, silently.
 set -euo pipefail
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 
 kind="${1:-}"
 case "$kind" in
@@ -21,7 +22,7 @@ while IFS= read -r slug; do
     [ -n "$slug" ] || continue
     # Both aliases: the ingress serves www as well, and the portal builds its
     # callback from whichever host the person is on.
-    for host in "${slug}.kosmos.local" "www.${slug}.kosmos.local"; do
+    for host in "${slug}.${PLATFORM_DOMAIN}" "www.${slug}.${PLATFORM_DOMAIN}"; do
         case "$kind" in
             admin) printf 'https://%s/admin/auth/callback\n' "$host" ;;
             login) printf 'https://%s/login/callback\n' "$host" ;;

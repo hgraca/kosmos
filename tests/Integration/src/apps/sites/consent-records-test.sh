@@ -172,7 +172,7 @@ grep -Fq 'could not send the consent notice' "$TESTER" ||
   fail "a failed unsubscribe notice must fail the request so it can be retried"
 grep -Fq 'consent_notice_at' "$TESTER" ||
   fail "the tester table must record when the unsubscribe notice was sent"
-grep -Fq 'update users/profile -r kosmos -s unmanagedAttributePolicy=ADMIN_EDIT' \
+grep -Fq 'update users/profile -r "$THEME" -s unmanagedAttributePolicy=ADMIN_EDIT' \
   src/apps/keycloak/scripts/bootstrap.sh ||
   fail "bootstrap must allow the admin-only signup attribute policy"
 grep -Fq -- '-s enabled=false' "$SEED" ||

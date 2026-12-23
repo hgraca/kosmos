@@ -73,7 +73,7 @@ if ! grep -Fq 'cpu: 500m' "$WORKLOAD" || ! grep -Fq 'memory: 512Mi' "$WORKLOAD";
 fi
 
 echo "      - checking the ingress"
-if ! grep -Fq 'host: git.kosmos.local' "$INGRESS"; then
+if ! grep -Fq 'host: git.${PLATFORM_DOMAIN}' "$INGRESS"; then
   fail "ingress must route git.kosmos.local"
 fi
 if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then

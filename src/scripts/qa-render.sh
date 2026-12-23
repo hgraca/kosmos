@@ -23,8 +23,17 @@ esac
 
 NAMESPACE="qa-${SLUG}"
 IMAGE="kosmos-sites:${NAMESPACE}"
+PLATFORM_NS="${KOSMOS_NAMESPACE:-kosmos}"
+DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+DOMAIN_RE="$(printf '%s' "$DOMAIN" | sed 's/\./\\./g')"
 
-awk -v ns="$NAMESPACE" -v slug="$SLUG" -v image="$IMAGE" '
+sed -E \
+  -e "s/\\\$\\{KOSMOS_NAMESPACE\\}/${NAMESPACE}/g" \
+  -e "s/(^|[^.A-Za-z0-9_-])www\.\\\$\\{PLATFORM_DOMAIN\\}/\1www.${SLUG}.${DOMAIN}/g" \
+  -e "s/(^|[^.A-Za-z0-9_-])\\\$\\{PLATFORM_DOMAIN\\}/\1${SLUG}.${DOMAIN}/g" \
+  -e "s/(^|[^.A-Za-z0-9_-])www\.${DOMAIN_RE}/\1www.${SLUG}.${DOMAIN}/g" \
+  -e "s/(^|[^.A-Za-z0-9_-])${DOMAIN_RE}/\1${SLUG}.${DOMAIN}/g" |
+awk -v ns="$NAMESPACE" -v pns="$PLATFORM_NS" -v slug="$SLUG" -v image="$IMAGE" '
   # Which env var the following `value:` line belongs to.
   /- name: [A-Za-z0-9_]+/ {
     name = $0
@@ -32,7 +41,8 @@ awk -v ns="$NAMESPACE" -v slug="$SLUG" -v image="$IMAGE" '
     sub(/[ \t].*$/, "", name)
   }
 
-  $0 ~ /^[ \t]*namespace: kosmos[ \t]*$/ { sub(/kosmos[ \t]*$/, ns) }
+  # A manifest that was rendered before this ran already names the platform.
+  $0 ~ ("^[ \t]*namespace: " pns "[ \t]*$") { sub(/namespace: .*/, "namespace: " ns) }
 
   # A PersistentVolume is cluster-scoped, so its name is per instance.
   $0 ~ /^[ \t]*name: [a-z0-9-]+-pv[ \t]*$/ { sub(/[ \t]*$/, "-" slug) }
@@ -46,13 +56,11 @@ awk -v ns="$NAMESPACE" -v slug="$SLUG" -v image="$IMAGE" '
   # A rebuilt image is a new tag, and a new tag is what restarts a pod.
   $0 ~ /(image|value): kosmos-sites:local$/ { sub(/kosmos-sites:local$/, image) }
 
-  name == "NAMESPACE" && $0 ~ /^[ \t]*value: kosmos[ \t]*$/ { sub(/kosmos[ \t]*$/, ns) }
+  name == "NAMESPACE" && $0 ~ ("^[ \t]*value: " pns "[ \t]*$") { sub(/value: .*/, "value: " ns) }
   # The ref the publish writes for this instance, which is its namespace.
   name == "PLATFORM_REF" && $0 ~ /^[ \t]*value: (HEAD|main)[ \t]*$/ {
     sub(/value: (HEAD|main)[ \t]*$/, "value: " ns)
   }
 
   { print }
-' | sed -E \
-  -e "s/(^|[^.A-Za-z0-9_-])www\.kosmos\.local/\1www.${SLUG}.kosmos.local/g" \
-  -e "s/(^|[^.A-Za-z0-9_-])kosmos\.local/\1${SLUG}.kosmos.local/g"
+'

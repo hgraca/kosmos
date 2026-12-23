@@ -20,7 +20,7 @@ if [ ! -f "$DASHBOARD" ]; then
 fi
 
 echo "      - checking the proxy forwards to the console behind it"
-if ! grep -Fq -- '--upstream=http://garage-webui.kosmos.svc.cluster.local:3909/' "$DEPLOYMENT"; then
+if ! grep -Fq -- '--upstream=http://garage-webui.${KOSMOS_NAMESPACE}.svc.cluster.local:3909/' "$DEPLOYMENT"; then
   fail "oauth2-proxy must run in proxy mode with garage-webui as its upstream"
 fi
 
@@ -60,7 +60,7 @@ echo "      - checking the dashboard proxy forwards to Traefik's internal API"
 if ! grep -Fq 'traefik-api.kube-system.svc.cluster.local:80' "$DASHBOARD"; then
   fail "the dashboard proxy must forward to the API service on plain 80"
 fi
-if ! grep -Fq -- '--redirect-url=https://traefik.kosmos.local/oauth2/callback' "$DASHBOARD"; then
+if ! grep -Fq -- '--redirect-url=https://traefik.${PLATFORM_DOMAIN}/oauth2/callback' "$DASHBOARD"; then
   fail "the dashboard proxy must declare its single callback URL"
 fi
 if ! grep -Fq -- '--allowed-group=kosmos-admins' "$DASHBOARD"; then

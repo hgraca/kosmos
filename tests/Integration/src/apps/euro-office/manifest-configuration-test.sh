@@ -115,7 +115,7 @@ grep -Fq 'path: "${KOSMOS_PROJECT_ROOT}/storage/euro-office"' src/apps/euro-offi
 
 echo "      - checking the editor is served on the platform's hostname"
 INGRESS="src/apps/euro-office/k8s/ingress.yaml"
-grep -Fq 'host: office.kosmos.local' "$INGRESS" ||
+grep -Fq 'host: office.${PLATFORM_DOMAIN}' "$INGRESS" ||
   fail "the document server answers at office.kosmos.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: euro-office' <<<"$backend" ||

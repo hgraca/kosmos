@@ -219,7 +219,7 @@ fi
 if ! grep -Fq 'permanent: false' "$redirect_manifest"; then
   fail "the sign-in redirect must not be cached permanently"
 fi
-if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: kosmos' "$redirect_manifest"; then
+if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: ${KOSMOS_NAMESPACE}' "$redirect_manifest"; then
   fail "the middleware must be named forgejo-login-redirect in kosmos — that is the name the ingress references"
 fi
 if ! grep -Fq 'user/login' "$redirect_manifest" || ! grep -Fq 'user/oauth2/' "$redirect_manifest"; then
@@ -234,7 +234,7 @@ fi
 if ! grep -Fq 'user/oauth2/${FORGEJO_IDENTITY_NAME}' "$redirect_manifest"; then
   fail "the redirect must target the OIDC source name the registration uses"
 fi
-rendered_redirect="$(FORGEJO_IDENTITY_NAME=Kosmos envsubst '$FORGEJO_IDENTITY_NAME' < "$redirect_manifest")"
+rendered_redirect="$(FORGEJO_IDENTITY_NAME=Kosmos PLATFORM_DOMAIN=kosmos.local envsubst '$FORGEJO_IDENTITY_NAME $PLATFORM_DOMAIN' < "$redirect_manifest")"
 if ! grep -Fq 'https://git.kosmos.local/user/oauth2/Kosmos' <<<"$rendered_redirect"; then
   fail "the rendered redirect must carry the identity source name"
 fi

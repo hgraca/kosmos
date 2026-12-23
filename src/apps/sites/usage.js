@@ -89,7 +89,7 @@ function isRecordablePath(path) {
   return Boolean(path) && !isOperatorPath(path);
 }
 
-function isPlatformHost(host, domain = 'kosmos.local') {
+function isPlatformHost(host, domain = require('./hosts').DEFAULT_DOMAIN) {
   return host === domain || host.endsWith(`.${domain}`);
 }
 

@@ -44,9 +44,9 @@ if [ "$(grep -c 'imagePullPolicy: IfNotPresent' <<<"$workload")" -lt 2 ]; then
 fi
 
 echo "      - checking the backend points at Nextcloud, this host and the TURN port"
-grep -A1 'name: NC_DOMAIN' <<<"$talk_doc" | grep -Fq 'value: cloud.kosmos.local' ||
+grep -A1 'name: NC_DOMAIN' <<<"$talk_doc" | grep -Fq 'value: cloud.${PLATFORM_DOMAIN}' ||
   fail "the backend must call the drive by its public hostname"
-grep -A1 'name: TALK_HOST' <<<"$talk_doc" | grep -Fq 'value: signaling.kosmos.local' ||
+grep -A1 'name: TALK_HOST' <<<"$talk_doc" | grep -Fq 'value: signaling.${PLATFORM_DOMAIN}' ||
   fail "the backend must name the host the TURN server is reachable on"
 grep -A1 'name: TALK_PORT' <<<"$talk_doc" | grep -Fq 'value: "3478"' ||
   fail "the TURN port is 3478"
@@ -125,7 +125,7 @@ grep -Fq -- '--external-ip=${K3D_API_HOST}/$(POD_IP)' <<<"$turn_doc" ||
 grep -Fq 'K3D_API_HOST="$(K3D_API_HOST)"' "$MAKEFILE" &&
   grep -Fq '$$K3D_API_HOST' "$MAKEFILE" ||
   fail "the apply pipeline must pass K3D_API_HOST to envsubst for the TURN manifest"
-grep -Fq -- '--realm=kosmos.local' <<<"$turn_doc" || fail "the TURN realm is the platform domain"
+grep -Fq -- '--realm=${PLATFORM_DOMAIN}' <<<"$turn_doc" || fail "the TURN realm is the platform domain"
 grep -Fq -- '--listening-port=3478' <<<"$turn_doc" || fail "coturn listens on 3478"
 range_first="$(sed -n 's/.*--min-port=\([0-9]*\).*/\1/p' <<<"$turn_doc")"
 range_last="$(sed -n 's/.*--max-port=\([0-9]*\).*/\1/p' <<<"$turn_doc")"
@@ -186,7 +186,7 @@ if grep -Eq 'memory: ([3-9][0-9]*|1[0-9]+)Gi' <<<"$workload"; then
 fi
 
 echo "      - checking the backend is served on the platform's hostname"
-grep -Fq 'host: signaling.kosmos.local' "$INGRESS" ||
+grep -Fq 'host: signaling.${PLATFORM_DOMAIN}' "$INGRESS" ||
   fail "the signaling server answers at signaling.kosmos.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: talk' <<<"$backend" || fail "the route's backend must be the module's Service"

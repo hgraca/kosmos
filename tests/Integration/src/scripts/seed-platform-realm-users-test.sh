@@ -16,7 +16,7 @@ SEED="src/scripts/seed-platform.sh"
 # The jq render lives in render-realm.sh, which set-config.sh calls: the
 # placeholders are injected there, not where the ConfigMap is applied.
 RENDER="src/apps/keycloak/scripts/render-realm.sh"
-TEMPLATE="src/apps/keycloak/config/kosmos-realm.json"
+TEMPLATE="src/apps/keycloak/config/realm.json"
 
 for f in "$SEED" "$RENDER" "$TEMPLATE"; do
   [ -f "$f" ] || fail "missing $f"
@@ -26,10 +26,10 @@ echo "      - checking the template is the one place a user is declared"
 if ! grep -Fq 'keycloak-realm' "$SEED"; then
   fail "the seed must read the rendered realm template from the keycloak-realm ConfigMap"
 fi
-if ! grep -Fq 'get users -r kosmos' "$SEED"; then
+if ! grep -Fq 'get users -r "${REALM}"' "$SEED"; then
   fail "the seed must look the declared user up in the realm"
 fi
-if ! grep -Fq 'create users -r kosmos' "$SEED"; then
+if ! grep -Fq 'create users -r "${REALM}"' "$SEED"; then
   fail "the seed must create a declared user the realm does not have yet"
 fi
 if ! grep -Fq 'set-password' "$SEED"; then
@@ -70,7 +70,7 @@ if ! grep -Fq 'AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"' "$SEED"; then
 fi
 # The imported realm is fixed: an issuer naming another one would make a single
 # run target the old realm and the new one.
-if ! grep -Fq 'must name the realm kosmos' "$SEED"; then
+if ! grep -Fq 'must name the realm ${PLATFORM_NAME:-kosmos}' "$SEED"; then
   fail "the seed must refuse an issuer that names another realm"
 fi
 if out="$(KOSMOS_ISSUER=https://auth.kosmos.local/realms/other bash "$SEED" 2>&1)"; then
@@ -82,7 +82,7 @@ case "$out" in
 esac
 # The guard has to run before the first cluster call, or a bad issuer leaves
 # partial mutations behind.
-guard_line="$(grep -n 'must name the realm kosmos' "$SEED" | cut -d: -f1 | sed -n '1p')"
+guard_line="$(grep -n 'must name the realm ${PLATFORM_NAME:-kosmos}' "$SEED" | cut -d: -f1 | sed -n '1p')"
 first_call="$(grep -nF '"${KUBECTL[@]}"' "$SEED" | cut -d: -f1 | sed -n '1p')"
 if [ -z "$guard_line" ] || [ -z "$first_call" ] || [ "$guard_line" -ge "$first_call" ]; then
   fail "the issuer guard must precede the first cluster call"

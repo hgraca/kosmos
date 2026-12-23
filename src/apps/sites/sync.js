@@ -15,7 +15,8 @@ const run = promisify(execFile);
 const { platformRef } = require('./hosts');
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
-const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
+const { DEFAULT_DOMAIN } = require('./hosts');
+const FORGEJO = process.env.FORGEJO_URL || `https://git.${DEFAULT_DOMAIN}`;
 const TOKEN = process.env.SYNC_TOKEN || '';
 const TOKEN_USER = process.env.SYNC_USER || 'seed-bootstrap';
 const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
@@ -23,7 +24,7 @@ const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 // instance follows the default branch.
 const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
-const NAMESPACE = process.env.NAMESPACE || 'kosmos';
+const NAMESPACE = process.env.NAMESPACE || process.env.PLATFORM_NAME || 'kosmos';
 const IMAGE = process.env.BUILDER_IMAGE || 'kosmos-sites:local';
 const DEADLINE_SECONDS = Number(process.env.BUILD_DEADLINE_SECONDS || 900);
 const TTL_SECONDS = Number(process.env.JOB_TTL_SECONDS || 300);
@@ -292,7 +293,7 @@ function api(method, pathname, body) {
 
 function jobFor(owner, head) {
   const key = ownerKey(owner);
-  const labels = { 'app.kubernetes.io/name': 'sites-builder', 'kosmos.local/owner': key };
+  const labels = { 'app.kubernetes.io/name': 'sites-builder', [`${DEFAULT_DOMAIN}/owner`]: key };
   return {
     apiVersion: 'batch/v1',
     kind: 'Job',
@@ -300,7 +301,7 @@ function jobFor(owner, head) {
       name: jobName(owner, head),
       namespace: NAMESPACE,
       labels,
-      annotations: { 'kosmos.local/commit': head, 'kosmos.local/contact': CONTACT_TAG },
+      annotations: { [`${DEFAULT_DOMAIN}/commit`]: head, [`${DEFAULT_DOMAIN}/contact`]: CONTACT_TAG },
     },
     spec: {
       backoffLimit: 1,
@@ -364,7 +365,7 @@ function jobFor(owner, head) {
 }
 
 async function jobs(owner) {
-  const selector = encodeURIComponent(`kosmos.local/owner=${ownerKey(owner)}`);
+  const selector = encodeURIComponent(`${DEFAULT_DOMAIN}/owner=${ownerKey(owner)}`);
   const answer = await api('GET', `/apis/batch/v1/namespaces/${NAMESPACE}/jobs?labelSelector=${selector}`);
   if (answer.status !== 200) {
     throw new Error(`listing jobs answered ${answer.status}`);
@@ -384,9 +385,9 @@ async function build(owner, head) {
   const settled = new Set();
   for (const job of await jobs(owner)) {
     if (!ended(job)) continue;
-    const commit = (job.metadata.annotations || {})['kosmos.local/commit'] || '';
+    const commit = (job.metadata.annotations || {})[`${DEFAULT_DOMAIN}/commit`] || '';
     if (!failed(job) && commit) {
-      const contact = (job.metadata.annotations || {})['kosmos.local/contact'] || '';
+      const contact = (job.metadata.annotations || {})[`${DEFAULT_DOMAIN}/contact`] || '';
       await promote(owner);
       await fsp.writeFile(
         path.join(DATA_DIR, ownerKey(owner), 'built'),

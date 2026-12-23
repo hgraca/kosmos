@@ -82,7 +82,7 @@ fi
 if grep -Fq '${token}@' "$PUBLISH"; then
   fail "the publish script must not put the token in a remote URL"
 fi
-grep -Fq 'remote="https://git.kosmos.local/${owner}/${repo}.git"' "$PUBLISH" ||
+grep -Fq 'remote="https://git.${PLATFORM_DOMAIN}/${owner}/${repo}.git"' "$PUBLISH" ||
   fail "the publish script must keep the remote URL free of credentials"
 if grep -Fq '.extraheader' "$PUBLISH"; then
   fail "the publish script must not put the credential in git arguments"

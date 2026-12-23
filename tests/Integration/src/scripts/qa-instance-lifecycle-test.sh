@@ -74,7 +74,7 @@ case "$out" in
 esac
 
 echo "      - checking it refuses an instance that is another branch's"
-grep -Fq 'kosmos.local/branch' "$DOWN" || fail "the teardown must read who owns the namespace"
+grep -Fq '${PLATFORM_DOMAIN}/branch' "$DOWN" || fail "the teardown must read who owns the namespace"
 grep -Fq 'refusing to remove it' "$DOWN" ||
     fail "a namespace owned by another branch must not be deleted"
 grep -Fq -- '--ignore-not-found' "$DOWN" ||
@@ -86,7 +86,7 @@ grep -Fq 'dirname "$holder"' "$DOWN" ||
     fail "a worktree outside the managed directory belongs to someone else"
 
 echo "      - checking the list reflects the cluster"
-grep -Fq 'kosmos.local/qa' "$LIST" || fail "the list must come from the namespace label"
+grep -Fq '${PLATFORM_DOMAIN}/qa' "$LIST" || fail "the list must come from the namespace label"
 grep -Fq 'no branch instances are up' "$LIST" || fail "an empty cluster must say so"
 grep -Fq 'cannot read the cluster' "$LIST" ||
     fail "a failed listing must fail, never read as an empty cluster"

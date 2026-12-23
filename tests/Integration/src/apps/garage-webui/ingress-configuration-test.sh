@@ -50,7 +50,7 @@ fi
 # Test 4: Host rule is garage.kosmos.local
 # ============================================================================
 echo "      - checking host rule is garage.kosmos.local"
-if ! grep -Eq '^[[:space:]]*-[[:space:]]*host:[[:space:]]*garage\.kosmos\.local([[:space:]]|$)' "$INGRESS_MANIFEST"; then
+if ! grep -Eq '^[[:space:]]*-[[:space:]]*host:[[:space:]]*garage\.\$\{PLATFORM_DOMAIN\}([[:space:]]|$)' "$INGRESS_MANIFEST"; then
   fail "Ingress host rule must be garage.kosmos.local"
 fi
 

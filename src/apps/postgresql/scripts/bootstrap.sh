@@ -3,7 +3,7 @@
 # never rotated here: an existing role keeps the password it was created with.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # One list: the variables a consumer needs, the template refusal and the

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 
 if [ -z "${POSTGRESQL_PASSWORD:-}" ]; then
     echo "POSTGRESQL_PASSWORD must be set in .env" >&2

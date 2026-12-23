@@ -15,10 +15,12 @@ COMMON_DIR="$(git -C "${SCRIPT_DIR}/../.." rev-parse --git-common-dir 2>/dev/nul
 ROOT="$(cd "${SCRIPT_DIR}/../.." && cd "${COMMON_DIR}/.." && pwd)"
 
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN_RE="${PLATFORM_DOMAIN//./\\.}"
 
 # A failed listing is not an empty cluster: it would read as "nothing is up".
-rows="$("${KUBECTL[@]}" get namespaces -l kosmos.local/qa \
-    -o jsonpath='{range .items[*]}{.metadata.labels.kosmos\.local/qa}{" "}{.metadata.annotations.kosmos\.local/branch}{" "}{.metadata.creationTimestamp}{"\n"}{end}')" ||
+rows="$("${KUBECTL[@]}" get namespaces -l "${PLATFORM_DOMAIN}/qa" \
+    -o jsonpath="{range .items[*]}{.metadata.labels.${PLATFORM_DOMAIN_RE}/qa}{\" \"}{.metadata.annotations.${PLATFORM_DOMAIN_RE}/branch}{\" \"}{.metadata.creationTimestamp}{\"\\n\"}{end}")" ||
     fail "cannot read the cluster's namespaces"
 
 if [ -z "$rows" ]; then
@@ -40,5 +42,5 @@ while read -r slug branch created; do
             age="${minutes}m"
         fi
     fi
-    printf '%-32s %-28s %-12s %s\n' "${slug}.kosmos.local" "${branch:--}" "$age" "qa-${slug}"
+    printf '%-32s %-28s %-12s %s\n' "${slug}.${PLATFORM_DOMAIN}" "${branch:--}" "$age" "qa-${slug}"
 done <<<"$rows"

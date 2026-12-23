@@ -8,8 +8,12 @@
 # Usage: render-realm.sh <output.json>
 set -euo pipefail
 
-TEMPLATE="src/apps/keycloak/config/kosmos-realm.json"
+TEMPLATE="src/apps/keycloak/config/realm.json"
 OUT="${1:-}"
+# The realm name and the platform's local domain are the template's two
+# placeholders; both come from the one PLATFORM_NAME declaration.
+REALM="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"
+DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 
 if [ -z "$OUT" ]; then
     echo "render-realm.sh needs the output path" >&2
@@ -59,6 +63,8 @@ else
 fi
 
 jq \
+    --arg realm "$REALM" \
+    --arg domain "$DOMAIN" \
     --arg admin_username "${KEYCLOAK_REALM_ADMIN_USERNAME:-$KEYCLOAK_ADMIN_USERNAME}" \
     --arg admin_password "$realm_admin_password" \
     --arg admin_email "$KEYCLOAK_REALM_ADMIN_EMAIL" \
@@ -75,7 +81,8 @@ jq \
     --argjson reset "$REALM_RESET_PASSWORD" \
     --arg policy "$REALM_PASSWORD_POLICY" \
     --arg smtp "$REALM_SMTP_JSON" \
-    '.users[0].username = $admin_username
+    'walk(if type == "string" then gsub("__REALM__"; $realm) | gsub("__DOMAIN__"; $domain) else . end)
+     | .users[0].username = $admin_username
      | .users[0].credentials[0].value = $admin_password
      | .users[0].email = $admin_email
      | .users[1].username = $user_username

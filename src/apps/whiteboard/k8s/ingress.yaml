@@ -6,7 +6,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: whiteboard
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
   annotations:
@@ -16,7 +16,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: whiteboard.kosmos.local
+    - host: whiteboard.${PLATFORM_DOMAIN}
       http:
         paths:
           - path: /
