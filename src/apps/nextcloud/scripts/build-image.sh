@@ -9,7 +9,7 @@
 #     issuer's certificate is the one `make certificates` minted on this machine.
 set -euo pipefail
 
-K3D_CLUSTER="${K3D_CLUSTER:-kosmos}"
+K3D_CLUSTER="${K3D_CLUSTER:-${PLATFORM_NAME:-kosmos}}"
 # The fully-qualified name the chart renders for `library/kosmos-nextcloud`, so
 # the imported image is the one the pod asks for.
 IMAGE="${NEXTCLOUD_IMAGE:-docker.io/library/kosmos-nextcloud:35-apache}"
@@ -44,8 +44,8 @@ k3d image import "${IMAGE}" -c "${K3D_CLUSTER}"
 
 # A rebuilt image under the same tag is invisible to kubelet, which compares the
 # tag it was given, not the content behind it.
-if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-kosmos}" get deployment nextcloud >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-kosmos}" rollout restart deployment/nextcloud >/dev/null
+if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" get deployment nextcloud >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}" rollout restart deployment/nextcloud >/dev/null
 fi
 
 echo "Imported ${IMAGE} into ${K3D_CLUSTER}"

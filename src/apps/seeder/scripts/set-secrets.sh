@@ -3,7 +3,7 @@
 # the same values `make seed` uses on the workstation.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
 
 for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD \

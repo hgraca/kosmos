@@ -10,7 +10,7 @@
 # authenticate against an existing Keycloak.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set}"
@@ -22,8 +22,8 @@ case "${ISSUER}" in
     ;;
 esac
 REALM="${ISSUER##*/realms/}"
-if [ "${REALM}" != "kosmos" ]; then
-    echo "FATAL: KOSMOS_ISSUER must name the imported realm kosmos" >&2
+if [ "${REALM}" != "${PLATFORM_NAME:-kosmos}" ]; then
+    echo "FATAL: KOSMOS_ISSUER must name the imported realm ${PLATFORM_NAME:-kosmos}" >&2
     exit 1
 fi
 AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"

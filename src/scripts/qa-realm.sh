@@ -8,6 +8,7 @@
 #   qa-realm.sh add <slug>      the branch's callback and logout URLs
 #   qa-realm.sh remove <slug>   take them away again
 set -euo pipefail
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 
 action="${1:-}"
 slug="${2:-}"
@@ -32,7 +33,7 @@ esac
 ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
 REALM="${ISSUER##*/realms/}"
 CLIENT="${KOSMOS_PORTAL_CLIENT:-sites}"
-HOST="${slug}.kosmos.local"
+HOST="${slug}.${PLATFORM_DOMAIN}"
 
 fail() {
     echo "ERROR: $*" >&2

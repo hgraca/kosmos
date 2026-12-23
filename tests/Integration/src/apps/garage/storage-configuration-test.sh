@@ -63,7 +63,7 @@ fi
 # Test 5: PV namespace: kosmos (project convention for all PVs)
 # ============================================================================
 echo "      - checking PVs have namespace: kosmos"
-if ! grep -Eq 'namespace:[[:space:]]*kosmos' "$STORAGE_MANIFEST"; then
+if ! grep -Eq 'namespace:[[:space:]]*\$\{KOSMOS_NAMESPACE\}' "$STORAGE_MANIFEST"; then
   fail "PersistentVolumes must have namespace: kosmos in metadata — project convention for all PVs"
 fi
 

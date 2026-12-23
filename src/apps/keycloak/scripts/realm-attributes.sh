@@ -24,7 +24,8 @@ REALM_BRUTE_FORCE="true"
 
 # Without a transport the reset link can only fail, so it is not offered at all.
 if smtp4dev_available; then
-    REALM_SMTP_JSON='{"host":"smtp4dev","port":"1025","from":"no-reply@kosmos.local","fromDisplayName":"Kosmos","ssl":"false","starttls":"false","auth":"false"}'
+    PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+    REALM_SMTP_JSON="{\"host\":\"smtp4dev\",\"port\":\"1025\",\"from\":\"no-reply@${PLATFORM_DOMAIN}\",\"fromDisplayName\":\"Kosmos\",\"ssl\":\"false\",\"starttls\":\"false\",\"auth\":\"false\"}"
     REALM_RESET_PASSWORD="true"
 else
     # An empty object is a value, not the absence of one: it is what clears a

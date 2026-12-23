@@ -2,7 +2,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: keycloak
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: keycloak
 spec:
@@ -22,7 +22,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: keycloak
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: keycloak
 spec:
@@ -149,7 +149,7 @@ spec:
             # A theme is a directory, so the flat ConfigMap keys are laid back
             # out as {login,account}/{theme.properties,resources/{css,js}} here.
             - name: theme
-              mountPath: /opt/keycloak/themes/kosmos
+              mountPath: /opt/keycloak/themes/${KOSMOS_ISSUER_REALM}
               readOnly: true
       volumes:
         - name: data

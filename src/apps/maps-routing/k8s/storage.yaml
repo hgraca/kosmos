@@ -5,7 +5,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: maps-routing-data-pv
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: maps-routing
     type: local
@@ -27,7 +27,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: maps-routing-data-pvc
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: maps-routing
 spec:

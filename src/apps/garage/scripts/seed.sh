@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 
 fail() {
   echo "GARAGE SEED FAILED: $1" >&2

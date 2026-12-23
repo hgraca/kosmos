@@ -8,7 +8,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: euro-office-data-pv
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: euro-office
     type: local
@@ -29,7 +29,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: euro-office-data-pvc
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: euro-office
 spec:

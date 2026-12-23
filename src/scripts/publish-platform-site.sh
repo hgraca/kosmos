@@ -12,6 +12,7 @@
 # By default `src/content/` is left as the CMS has it; --with-content takes the
 # copy held in this repository as well.
 set -euo pipefail
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # What is published is the tree this names — a branch's worktree when a branch
@@ -23,7 +24,7 @@ PLATFORM_ORG="${PLATFORM_ORG:-kosmos}"
 FORGE_USER="${FORGEJO_SEED_USER:-kosmos-admin}"
 WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish}"
 KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
-NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -77,7 +78,7 @@ publish() {
     fail "could not mint a token; is the cluster up? try 'make up'"
   [ -n "${token}" ] || fail "the forge returned an empty token"
 
-  local remote="https://seed-bootstrap:${token}@git.kosmos.local/${PLATFORM_ORG}/website.git"
+  local remote="https://seed-bootstrap:${token}@git.${PLATFORM_DOMAIN}/${PLATFORM_ORG}/website.git"
   echo "==> syncing ${PLATFORM_ORG}/website (${ref})"
   if [ -d "${WORK}/.git" ]; then
     git -C "${WORK}" remote set-url origin "${remote}"
@@ -114,7 +115,7 @@ publish() {
     return 0
   fi
 
-  git -C "${WORK}" -c user.name="${FORGE_USER}" -c user.email="${FORGE_USER}@kosmos.local" \
+  git -C "${WORK}" -c user.name="${FORGE_USER}" -c user.email="${FORGE_USER}@${PLATFORM_DOMAIN}" \
     commit --quiet -F - <<'EOF'
 chore(site): publish the platform site
 

@@ -8,7 +8,8 @@
 # root leaves config and data files the web server cannot touch afterwards.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
 DISCOVERY="${ISSUER%/}/.well-known/openid-configuration"
@@ -106,7 +107,7 @@ occ config:app:set user_oidc allow_multiple_user_backends --type=string --value=
 
 echo "==> Dressing the instance"
 occ theming:config name "Kosmos" >/dev/null || fail "could not set the instance name"
-occ theming:config url "https://kosmos.local" >/dev/null || fail "could not set the instance URL"
+occ theming:config url "https://${PLATFORM_DOMAIN}" >/dev/null || fail "could not set the instance URL"
 occ theming:config slogan "more than a cloud" >/dev/null || fail "could not set the slogan"
 # The palette is the token sheet's job; the theming app would only compete with
 # it, so the user-facing picker that writes those colours is switched off.
@@ -217,7 +218,7 @@ occ config:app:set previewgenerator job_max_execution_time --value=300 --type=in
 # Maps routes through the self-hosted OSRM engines: the plugin appends the
 # profile and coordinates to the same base URL for all three. The public demo
 # and the (inert in 1.8.0) MapLibre style URL stay off.
-MAPS_ROUTING="https://routing.kosmos.local/route/v1"
+MAPS_ROUTING="https://routing.${PLATFORM_DOMAIN}/route/v1"
 for key in osrmCarURL osrmBikeURL osrmFootURL; do
     occ config:app:set maps "$key" --value="$MAPS_ROUTING" >/dev/null ||
         fail "could not point Maps at the self-hosted routing engine"
@@ -228,7 +229,7 @@ occ config:app:set maps maplibreStreetStyleURL --value="" >/dev/null ||
     fail "could not leave the unused MapLibre style setting empty"
 
 # Diagramming frames the self-hosted editor, offline: no remote operations.
-occ config:app:set drawio DrawioUrl --value="https://drawio.kosmos.local" >/dev/null ||
+occ config:app:set drawio DrawioUrl --value="https://drawio.${PLATFORM_DOMAIN}" >/dev/null ||
     fail "could not point Diagramming at the self-hosted editor"
 occ config:app:set drawio DrawioOffline --value=yes >/dev/null ||
     fail "could not pin the diagrams.net editor offline"
@@ -266,14 +267,14 @@ whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret whiteboa
 [ -n "$whiteboard_jwt_raw" ] ||
     fail "whiteboard-credentials is missing; apply the whiteboard app first"
 whiteboard_jwt="$(printf '%s' "$whiteboard_jwt_raw" | base64 -d)"
-occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.kosmos.local" >/dev/null ||
+occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.${PLATFORM_DOMAIN}" >/dev/null ||
     fail "could not point Whiteboard at its collaboration server"
 occ config:app:set whiteboard jwt_secret_key --value="$whiteboard_jwt" --sensitive >/dev/null ||
     fail "could not share Whiteboard's JWT secret"
 
 echo "==> Pointing Talk at its signaling server, TURN and STUN"
-TALK_SIGNALING_URL="wss://signaling.kosmos.local"
-TALK_TURN_SERVER="signaling.kosmos.local:3478"
+TALK_SIGNALING_URL="wss://signaling.${PLATFORM_DOMAIN}"
+TALK_TURN_SERVER="signaling.${PLATFORM_DOMAIN}:3478"
 talk_signaling_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
     --ignore-not-found -o jsonpath='{.data.signaling-secret}')" ||
     fail "could not read talk-credentials"
@@ -328,7 +329,7 @@ echo "==> Pointing the office connector at the document server"
 # from the public host, Nextcloud checks the server through the cluster Service,
 # and the server fetches and saves files through the drive's Service. Setting
 # only the first is what makes an editor that never loads.
-OFFICE_PUBLIC="https://office.kosmos.local/"
+OFFICE_PUBLIC="https://office.${PLATFORM_DOMAIN}/"
 OFFICE_INTERNAL="http://euro-office/"
 STORAGE_INTERNAL="http://nextcloud:8080/"
 office_jwt_raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret euro-office-credentials \

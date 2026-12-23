@@ -132,13 +132,13 @@ grep -Fq 'QA_NO_DEPLOY' "$SCRIPT" || fail "the worktree half must be runnable al
 
 echo "      - checking the instance is isolated by namespace and host"
 grep -Fq 'NAMESPACE="qa-${SLUG}"' "$SCRIPT" || fail "each branch needs a namespace of its own"
-grep -Fq 'HOST="${SLUG}.kosmos.local"' "$SCRIPT" || fail "each branch needs a host of its own"
-grep -Fq 'kosmos.local/qa=${SLUG}' "$SCRIPT" ||
+grep -Fq 'HOST="${SLUG}.${PLATFORM_DOMAIN}"' "$SCRIPT" || fail "each branch needs a host of its own"
+grep -Fq '${PLATFORM_DOMAIN}/qa=${SLUG}' "$SCRIPT" ||
     fail "the instance must be findable by its slug, for the teardown and the cert"
 grep -Fq 'ingress.yaml.tmpl' "$SCRIPT" || fail "the branch host needs a route to its own site"
 
 echo "      - checking an unowned namespace is never adopted, nor later deleted"
-grep -Fq '.metadata.labels["kosmos.local/qa"]' "$SCRIPT" ||
+grep -Fq '.metadata.labels["${PLATFORM_DOMAIN}/qa"]' "$SCRIPT" ||
     fail "an existing namespace must prove it is this instance's"
 grep -Fq 'shares its' "$SCRIPT" || fail "an unowned or foreign namespace must be refused"
 
@@ -174,7 +174,7 @@ grep -Fq 'a host the platform already serves' "$SCRIPT" ||
     fail "the refusal must say why the name is unavailable"
 
 echo "      - checking one slug cannot be two branches' instance"
-grep -Fq 'kosmos.local/branch=' "$SCRIPT" || fail "the instance records which branch it is"
+grep -Fq '${PLATFORM_DOMAIN}/branch=' "$SCRIPT" || fail "the instance records which branch it is"
 grep -Fq 'shares its' "$SCRIPT" ||
     fail "a second branch with the same slug must be refused, not served"
 

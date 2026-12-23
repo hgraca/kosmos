@@ -116,7 +116,7 @@ if ! grep -Fq '"replicasets"' "$RBAC"; then
 fi
 
 echo "      - checking a branch instance's hosts can sign in"
-grep -Fq 'kosmos.local/qa' "$SEED" ||
+grep -Fq '${KOSMOS_DOMAIN}/qa' "$SEED" ||
   fail "the seed must list the branch instances' namespaces"
 grep -Fq 'qa-hosts.sh' "$SEED" ||
   fail "the branch URLs must come from the helper its own test exercises"

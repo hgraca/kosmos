@@ -26,7 +26,7 @@ function typeNoun(type) {
 }
 
 function feedbackLink(siteUrl, id) {
-  const base = String(siteUrl || 'https://kosmos.local').replace(/\/+$/, '');
+  const base = String(siteUrl || `https://${require('./hosts').DEFAULT_DOMAIN}`).replace(/\/+$/, '');
   return `${base}/feedback?feedback=${encodeURIComponent(id)}`;
 }
 

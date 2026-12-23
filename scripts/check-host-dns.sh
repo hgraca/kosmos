@@ -3,10 +3,11 @@
 # No root needed — this is the verification half of scripts/install-host-dns.sh.
 set -euo pipefail
 
-DOMAIN="kosmos.local"
+PLATFORM_NAME="${PLATFORM_NAME:-kosmos}"
+DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME}.local}"
 LOOPBACK="${K3D_API_HOST:-127.0.0.2}"
 EXPECTED="${K3D_LAN_HOST:-${LOOPBACK}}"
-DNSMASQ_CONF="${KOSMOS_DNSMASQ_CONF:-/etc/dnsmasq.d/kosmos.conf}"
+DNSMASQ_CONF="${KOSMOS_DNSMASQ_CONF:-/etc/dnsmasq.d/${PLATFORM_NAME}.conf}"
 fail=0
 
 check() {
@@ -36,7 +37,7 @@ check_dnsmasq() {
     fi
 }
 
-echo "Kosmos host resolution"
+echo "${PLATFORM_NAME} host resolution"
 check "${DOMAIN}" "${EXPECTED}"
 check "www.${DOMAIN}" "${EXPECTED}"
 check "git.${DOMAIN}" "${EXPECTED}"

@@ -92,7 +92,10 @@ rendered="$(
   KOSMOS_SERVICE_CIDR="10.43.0.0/16" \
   KOSMOS_NODE_CIDR="172.31.0.0/16" \
   KOSMOS_EDGE_CIDR="198.18.0.0/15" \
-  envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR' < "$POLICY"
+  KOSMOS_NAMESPACE="kosmos" \
+  PLATFORM_NAME="kosmos" \
+  PLATFORM_DOMAIN="kosmos.local" \
+  envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_NAMESPACE $PLATFORM_NAME $PLATFORM_DOMAIN' < "$POLICY"
 )"
 if grep -Fq 'cidr: ""' <<<"$rendered"; then
   fail "a range expanded to nothing — the variable is not reaching envsubst"

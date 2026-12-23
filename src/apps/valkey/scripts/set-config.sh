@@ -10,7 +10,7 @@
 # Service; a fresh cluster has nothing to remove and says so.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 if ! "${KUBECTL[@]}" -n kube-system get helmchart valkey >/dev/null 2>&1; then

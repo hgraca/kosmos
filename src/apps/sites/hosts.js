@@ -2,8 +2,9 @@
 //
 // `kosmos.local` and `www.kosmos.local` on the shared instance; a branch's
 // instance answers on its own hosts, which is why the list is configuration
-// rather than a literal: the same image runs both.
-const DEFAULT_DOMAIN = 'kosmos.local';
+// rather than a literal: the same image runs both. The domain itself comes
+// from the deployment's PLATFORM_DOMAIN, derived from the platform's name.
+const DEFAULT_DOMAIN = process.env.PLATFORM_DOMAIN || 'kosmos.local';
 
 function platformHosts(value, domain = DEFAULT_DOMAIN) {
   const hosts = String(value || '')
@@ -50,4 +51,4 @@ function slugFor(login) {
     .replace(/^-|-$/g, '');
 }
 
-module.exports = { platformHosts, platformRef, platformScope, cookieName, slugFor };
+module.exports = { DEFAULT_DOMAIN, platformHosts, platformRef, platformScope, cookieName, slugFor };

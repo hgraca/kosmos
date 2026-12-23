@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 # The per-app scripts read this to decide what an environment gets — smtp4dev, a
 # template password, a break-glass fallback. A reset must never re-seed an app
 # as if it ran somewhere else, and a value given on the command line is not

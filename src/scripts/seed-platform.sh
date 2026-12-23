@@ -38,13 +38,12 @@ REALM="${ISSUER##*/realms/}"
 case "${REALM}" in
 "" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
-# The imported realm is kosmos: allowing another would
-# make one run mutate the old realm and the new one.
-[ "${REALM}" = "kosmos" ] || fail "KOSMOS_ISSUER must name the realm kosmos: ${ISSUER}"
+# The imported realm is the platform's name: allowing another would make one
+# run mutate the old realm and the new one.
+[ "${REALM}" = "${PLATFORM_NAME:-kosmos}" ] || fail "KOSMOS_ISSUER must name the realm ${PLATFORM_NAME:-kosmos}: ${ISSUER}"
 AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
-FORGEJO_URL="${FORGEJO_URL:-https://git.kosmos.local}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 TEMPLATE_DIR="src/apps/sites/template"
 PLATFORM_DIR="src/apps/sites/platform"
 # A workstation reaches the cluster through the checkout's kubeconfig; the
@@ -71,7 +70,10 @@ if [ "${issuer_label_count}" -ge 2 ]; then
 else
     KOSMOS_DOMAIN="${issuer_host}"
 fi
-OPS_USER="kosmos-ops"
+# The same domain, escaped for the jsonpath labels carry.
+KOSMOS_DOMAIN_RE="${KOSMOS_DOMAIN//./\\.}"
+FORGEJO_URL="${FORGEJO_URL:-https://git.${KOSMOS_DOMAIN}}"
+OPS_USER="${PLATFORM_NAME:-kosmos}-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
 # the username, so the fallback covers a Secret that has not caught up yet.
 if [ "${KOSMOS_ENV}" = "local" ]; then
@@ -224,7 +226,7 @@ elif [ -n "${admin_users}" ]; then
     token_user="$(head -n1 <<<"${admin_users}")"
 else
     forgejo admin user create --username "${OPS_USER}" --admin --random-password \
-        --must-change-password=false --email "${OPS_USER}@kosmos.local" >/dev/null 2>&1 || true
+        --must-change-password=false --email "${OPS_USER}@${KOSMOS_DOMAIN}" >/dev/null 2>&1 || true
     token_user="${OPS_USER}"
     created_bootstrap=1
 fi
@@ -402,9 +404,9 @@ address_hashes_json() { # <login>; login + retained addresses as JSON array
 keycloak_enable_user() { # <login>; enables only after acceptance is durable
     local result
     result="$(keycloak_script SEED_USER="$1" <<'EOS'
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
+uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
 [ -n "$uid" ] || exit 1
-$K update "users/$uid" -r kosmos -s enabled=true >/dev/null || exit 1
+$K update "users/$uid" -r "${REALM}" -s enabled=true >/dev/null || exit 1
 echo enabled
 EOS
     )" || return 1
@@ -506,16 +508,16 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
 
         result="$(keycloak_script SEED_USER="${request_email}" SEED_EMAIL="${request_recovery}" \
             SEED_PASS="${request_pass}" SEED_NAME="${request_name}" \
-            SEED_GROUPS="${SIGNUP_GROUP:-kosmos-users}" SEED_PROOF="${request_proof}" \
+            SEED_GROUPS="${SIGNUP_GROUP:-${REALM}-users}" SEED_PROOF="${request_proof}" \
             SEED_IDP_ALIAS="${request_idp}" SEED_IDP_SUB="${request_idp_sub}" <<'EOS'
 # A form value may carry a newline as easily as a space; flatten every run of
 # whitespace first, so the words agree with the portal's own split.
 name="$(printf '%s' "$SEED_NAME" | tr -s '[:space:]' ' ')"
 read -r first rest <<< "$name"
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
+uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)" || exit 1
 mode=created
 if [ -n "$uid" ]; then
-    attrs="$($K get "users/$uid" -r kosmos --fields attributes 2>/dev/null)" || exit 1
+    attrs="$($K get "users/$uid" -r "${REALM}" --fields attributes 2>/dev/null)" || exit 1
     if printf '%s' "$attrs" | grep -qF "${SEED_PROOF}:ready"; then
         # Provisioned on an earlier pass: leave the account's own later changes
         # alone; the caller enables it once acceptance is durable.
@@ -526,7 +528,7 @@ if [ -n "$uid" ]; then
         # An account made before the proof attribute existed is ours only when
         # the request's external identity is already linked to it.
         if [ -n "${SEED_IDP_ALIAS:-}" ]; then
-            links="$($K get "users/$uid/federated-identity" -r kosmos \
+            links="$($K get "users/$uid/federated-identity" -r "${REALM}" \
                 --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
             printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}" || {
                 echo taken
@@ -536,12 +538,12 @@ if [ -n "$uid" ]; then
             echo taken
             exit 0
         fi
-        $K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+        $K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
     mode=resumed
     # Stay disabled while this retry may still set the password, so nobody can
     # sign in and change it between passes.
-    $K update "users/$uid" -r kosmos -s enabled=false >/dev/null || exit 1
+    $K update "users/$uid" -r "${REALM}" -s enabled=false >/dev/null || exit 1
 fi
 profile=(-s firstName="$first")
 if [ -n "$rest" ]; then
@@ -550,43 +552,43 @@ fi
 if [ "$mode" = created ]; then
     # The realm refuses a second user with one recovery address; catching it
     # here marks the request a failure instead of retrying it forever.
-    if [ -n "$($K get users -r kosmos -q email="$SEED_EMAIL" -q exact=true --fields id --format csv --noquotes 2>/dev/null | tr -d '\r' | tail -n1)" ]; then
+    if [ -n "$($K get users -r "${REALM}" -q email="$SEED_EMAIL" -q exact=true --fields id --format csv --noquotes 2>/dev/null | tr -d '\r' | tail -n1)" ]; then
         echo taken
         exit 0
     fi
-    $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
+    $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=false -s emailVerified=true \
         -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
-    uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)" || exit 1
-    if ! $K get "users/$uid" -r kosmos --fields attributes 2>/dev/null | grep -qF "${SEED_PROOF}"; then
-        $K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+    uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes)" || exit 1
+    if ! $K get "users/$uid" -r "${REALM}" --fields attributes 2>/dev/null | grep -qF "${SEED_PROOF}"; then
+        $K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
 fi
-$K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
+$K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
 for g in $SEED_GROUPS; do
     gid=""
     while IFS=, read -r cand cname; do
         [ "$cname" = "$g" ] && { gid="$cand"; break; }
-    done < <($K get groups -r kosmos -q search="$g" --fields id,name --format csv --noquotes 2>/dev/null)
+    done < <($K get groups -r "${REALM}" -q search="$g" --fields id,name --format csv --noquotes 2>/dev/null)
     [ -n "$gid" ] || exit 1
-    $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
+    $K update "users/$uid/groups/$gid" -r "${REALM}" -n >/dev/null 2>&1 || true
 done
 # Verify every required group is actually present: a swallowed update failure
 # must not let the ready marker hide a missing membership on retry.
-current_groups="$($K get "users/$uid/groups" -r kosmos --fields name --format csv --noquotes 2>/dev/null)" || exit 1
+current_groups="$($K get "users/$uid/groups" -r "${REALM}" --fields name --format csv --noquotes 2>/dev/null)" || exit 1
 for g in $SEED_GROUPS; do
     printf '%s\n' "$current_groups" | grep -qx "$g" || exit 1
 done
 if [ -n "${SEED_IDP_ALIAS:-}" ]; then
-    links="$($K get "users/$uid/federated-identity" -r kosmos \
+    links="$($K get "users/$uid/federated-identity" -r "${REALM}" \
         --fields identityProvider,userId --format csv --noquotes 2>/dev/null | tr -d '\r')"
     if ! printf '%s\n' "$links" | grep -Fxq -- "${SEED_IDP_ALIAS},${SEED_IDP_SUB}"; then
-        if ! $K create "users/$uid/federated-identity/$SEED_IDP_ALIAS" -r kosmos \
+        if ! $K create "users/$uid/federated-identity/$SEED_IDP_ALIAS" -r "${REALM}" \
             -s identityProvider="$SEED_IDP_ALIAS" -s userId="$SEED_IDP_SUB" \
             -s userName="$SEED_EMAIL" >/dev/null; then
             if [ "$mode" = created ]; then
                 # No half-made account: the next pass starts from a free username.
-                $K delete "users/$uid" -r kosmos >/dev/null 2>&1 || true
+                $K delete "users/$uid" -r "${REALM}" >/dev/null 2>&1 || true
             fi
             exit 1
         fi
@@ -594,7 +596,7 @@ if [ -n "${SEED_IDP_ALIAS:-}" ]; then
 fi
 # The ready marker makes a later retry skip provisioning instead of resetting
 # credentials or details the member has changed since.
-$K update "users/$uid" -r kosmos -s "attributes.kosmosSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
+$K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
 echo "$mode"
 EOS
         )" || result=""
@@ -818,7 +820,7 @@ fi
 # A service account is the client's own identity, not a declared person: creating
 # it as a user would leave a user nobody can sign in as.
 declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
-    -o jsonpath='{.data.kosmos-realm\.json}' 2>/dev/null \
+    -o jsonpath='{.data.realm\.json}' 2>/dev/null \
     | jq -c '.users[] | select(.serviceAccountClientId == null)
              | {username, email, password: .credentials[0].value,
                           groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
@@ -1284,7 +1286,7 @@ garage_delete_account() { # <slug>
                 echo "WARN: Garage could not grant the temporary key on ${bucket}" >&2
                 return 1
             fi
-            if ! env "${aws_env[@]}" aws --endpoint-url https://s3.kosmos.local \
+            if ! env "${aws_env[@]}" aws --endpoint-url https://s3.${KOSMOS_DOMAIN} \
                 s3 rm "s3://${bucket}" --recursive --only-show-errors >/dev/null; then
                 rm -f "${config}"
                 garage_release_key "${temp_access}"
@@ -1408,7 +1410,7 @@ sites_resume_sync() {
 
 sites_drain_owner() { # <owner>
     local owner="$1" selector jobs pods
-    selector="kosmos.local/owner=${owner}"
+    selector="${KOSMOS_DOMAIN}/owner=${owner}"
     jobs="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get jobs -l "${selector}" -o name)" || {
         echo "WARN: could not list site build jobs for ${owner}" >&2
         return 1
@@ -1539,7 +1541,7 @@ SQL
         if [ -n "${keys}" ]; then
             while IFS= read -r key; do
                 [ -n "${key}" ] || continue
-                if ! env "${fb_s3_env[@]}" aws --endpoint-url https://s3.kosmos.local \
+                if ! env "${fb_s3_env[@]}" aws --endpoint-url https://s3.${KOSMOS_DOMAIN} \
                     s3 rm "s3://feedback-attachments/${key}" --only-show-errors >/dev/null; then
                     echo "WARN: could not remove feedback screenshot ${key} for ${login}" >&2
                     rm -f "${config}"
@@ -1652,7 +1654,7 @@ tester_delete_signups() { # <login>
     esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
     if ! user_row="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" -v ON_ERROR_STOP=1 -tAc \
-        "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = 'kosmos' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null | head -n1)"; then
+        "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '${REALM}' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null | head -n1)"; then
         echo "WARN: could not read the recovery email for ${login}" >&2
         return 1
     fi
@@ -1719,14 +1721,14 @@ tester_delete_signups() { # <login>
 keycloak_disable_user() { # <login>
     local result
     result="$(keycloak_script SEED_USER="$1" <<'EOS'
-if ! uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
+if ! uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
     exit 1
 fi
 if [ -z "$uid" ]; then
     echo absent
     exit 0
 fi
-$K update "users/$uid" -r kosmos -s enabled=false >/dev/null || exit 1
+$K update "users/$uid" -r "${REALM}" -s enabled=false >/dev/null || exit 1
 echo disabled
 EOS
 )" || return 1
@@ -1740,14 +1742,14 @@ EOS
 keycloak_delete_user() { # <login>
     local result
     result="$(keycloak_script SEED_USER="$1" <<'EOS'
-if ! uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
+if ! uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"; then
     exit 1
 fi
 if [ -z "$uid" ]; then
     echo absent
     exit 0
 fi
-$K delete "users/$uid" -r kosmos >/dev/null || exit 1
+$K delete "users/$uid" -r "${REALM}" >/dev/null || exit 1
 echo deleted
 EOS
 )" || return 1
@@ -2172,16 +2174,16 @@ while IFS= read -r declared; do
     raw="$(keycloak_script SEED_USER="${d_user}" SEED_EMAIL="${d_email}" \
         SEED_PASS="${d_pass}" SEED_GROUPS="${d_groups}" \
         SEED_DELETION_BLOCKED="${d_blocked}" <<'EOS'
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
+uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes 2>/dev/null)"
 if [ -z "$uid" ] && [ "${SEED_DELETION_BLOCKED:-no}" = "yes" ]; then
     echo skipped
     exit 0
 fi
 if [ -z "$uid" ]; then
-    $K create users -r kosmos -s username="$SEED_USER" -s email="$SEED_EMAIL" \
+    $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=true -s emailVerified=true \
         -s firstName=Kosmos -s lastName=User >/dev/null || exit 1
-    $K set-password -r kosmos --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
+    $K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
     echo created
 else
     # A user that exists keeps the password it has: the member may have changed
@@ -2191,14 +2193,14 @@ fi
 
 # Membership goes through the user/groups sub-resource: a groups field on the
 # user itself is read-only and silently ignored.
-uid="$($K get users -r kosmos -q username="$SEED_USER" --fields id --format csv --noquotes)"
+uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes)"
 for g in $SEED_GROUPS; do
     gid=""
     while IFS=, read -r cand cname; do
         [ "$cname" = "$g" ] && { gid="$cand"; break; }
-    done < <($K get groups -r kosmos -q search="$g" --fields id,name --format csv --noquotes 2>/dev/null)
+    done < <($K get groups -r "${REALM}" -q search="$g" --fields id,name --format csv --noquotes 2>/dev/null)
     [ -n "$gid" ] || { echo "missing group $g" >&2; exit 1; }
-    $K update "users/$uid/groups/$gid" -r kosmos -n >/dev/null 2>&1 || true
+    $K update "users/$uid/groups/$gid" -r "${REALM}" -n >/dev/null 2>&1 || true
 done
 EOS
 )" || fail "could not reconcile the realm user ${d_user}"
@@ -2221,7 +2223,7 @@ users_json="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak --
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
-    /opt/keycloak/bin/kcadm.sh get users -r kosmos --fields id,username,email,firstName,lastName,enabled,serviceAccountClientId --format json 2>/dev/null
+    /opt/keycloak/bin/kcadm.sh get users -r "${REALM}" --fields id,username,email,firstName,lastName,enabled,serviceAccountClientId --format json 2>/dev/null
 ' | tail -n +1)"
 
 if ! jq -e '. | type == "array"' <<<"${users_json}" >/dev/null 2>&1; then
@@ -2273,7 +2275,7 @@ declared_orgs() {
     [ -n "${KADMIN_TOKEN:-}" ] || return 0
     kc_all "${KADMIN}/groups" \
         | jq -r '.[].name' 2>/dev/null | grep -- '-admins$' \
-        | sed 's/-admins$//' | grep -vx 'kosmos' || true
+        | sed 's/-admins$//' | grep -vx "${PLATFORM_NAME:-kosmos}" || true
 }
 
 echo "==> Accounts"
@@ -2312,7 +2314,7 @@ long_slugs="$(cut -f2 <<<"${slugs}" | awk 'length($0) > 58' | paste -sd, -)"
 if [ -n "${long_slugs}" ]; then
     fail "these accounts' names leave no room for a bucket name: ${long_slugs}"
 fi
-redirects="$(while IFS=$'\t' read -r user slug; do printf 'https://%s.kosmos.local/admin/\n' "${slug}"; done <<<"${slugs}" | paste -sd, -)"
+redirects="$(while IFS=$'\t' read -r user slug; do printf "https://%s.${KOSMOS_DOMAIN}/admin/\n" "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
 # --- 4b. one organisation per user, administered by that user ---------------
 #
@@ -2348,12 +2350,12 @@ usernames="$(jq -r '[.[].username] | join(" ")' <<<"${users_json}")"
     K=/opt/keycloak/bin/kcadm.sh
     \$K config credentials --server http://localhost:8080 --realm master \
         --user \"\$KC_BOOTSTRAP_ADMIN_USERNAME\" --password \"\$KC_BOOTSTRAP_ADMIN_PASSWORD\" >/dev/null 2>&1
-    \$K add-roles -r kosmos --rname default-roles-kosmos --cclientid account \
+    \$K add-roles -r "${REALM}" --rname default-roles-${REALM} --cclientid account \
         --rolename view-profile --rolename manage-account --rolename view-applications \
         --rolename view-consent --rolename manage-consent --rolename manage-account-links \
         --rolename view-groups --rolename delete-account >/dev/null 2>&1 || true
     for u in ${usernames}; do
-        \$K add-roles -r kosmos --uusername \"\$u\" --rolename default-roles-kosmos >/dev/null 2>&1 || true
+        \$K add-roles -r "${REALM}" --uusername \"\$u\" --rolename default-roles-${REALM} >/dev/null 2>&1 || true
     done
 " || true
 echo "==> default role wired for ${usernames}"
@@ -2422,16 +2424,16 @@ fi
 if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     # One front-channel URL per client, and both proxies share this one: it names
     # a page here that iframes each proxy sign-out endpoint.
-    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" '{
+    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" --arg domain "${KOSMOS_DOMAIN}" '{
         clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: $secret,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
-        redirectUris: ["https://garage.kosmos.local/oauth2/callback",
-                       "https://traefik.kosmos.local/oauth2/callback"],
-        webOrigins: ["https://garage.kosmos.local", "https://traefik.kosmos.local"],
+        redirectUris: ["https://garage.\($domain)/oauth2/callback",
+                       "https://traefik.\($domain)/oauth2/callback"],
+        webOrigins: ["https://garage.\($domain)", "https://traefik.\($domain)"],
         defaultClientScopes: ["profile", "email", "groups", "roles"],
         attributes: {
-            "frontchannel.logout.url": "https://kosmos.local/sso/signout"
+            "frontchannel.logout.url": "https://\($domain)/sso/signout"
         },
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",
@@ -2461,8 +2463,8 @@ echo "==> CMS client"
 # long as someone is looking at it, and its hosts sign in on the same client.
 QA_HOSTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qa-hosts.sh"
 qa_ok=yes
-if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l kosmos.local/qa \
-    -o jsonpath='{range .items[*]}{.metadata.labels.kosmos\.local/qa}{"\n"}{end}' 2>/dev/null)"; then
+if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l "${KOSMOS_DOMAIN}/qa" \
+    -o jsonpath="{range .items[*]}{.metadata.labels.${KOSMOS_DOMAIN_RE}/qa}{\"\\n\"}{end}" 2>/dev/null)"; then
     echo "WARN: cannot read the branch instances; leaving the CMS client as it is" >&2
     qa_slugs=""
     qa_ok=no
@@ -2470,41 +2472,41 @@ fi
 
 cms_callbacks="$({
     while IFS=$'\t' read -r user slug; do
-        printf 'https://%s.kosmos.local/admin/auth/callback\n' "${slug}"
+        printf "https://%s.${KOSMOS_DOMAIN}/admin/auth/callback\n" "${slug}"
     done <<<"${slugs}"
     while IFS= read -r org; do
-        [ -n "${org}" ] && printf 'https://%s.kosmos.local/admin/auth/callback\n' "$(slugify_name "${org}")"
+        [ -n "${org}" ] && printf "https://%s.${KOSMOS_DOMAIN}/admin/auth/callback\n" "$(slugify_name "${org}")"
     done < <(declared_orgs)
-    printf 'https://kosmos.local/admin/auth/callback\n'
-    printf 'https://www.kosmos.local/admin/auth/callback\n'
+    printf "https://${KOSMOS_DOMAIN}/admin/auth/callback\n"
+    printf "https://www.${KOSMOS_DOMAIN}/admin/auth/callback\n"
     # The portal's own sign-in: one client for the platform, so the popup on the
     # marketing site and the CMS share a session and a back-channel URL.
-    printf 'https://kosmos.local/login/callback\n'
-    printf 'https://www.kosmos.local/login/callback\n'
+    printf "https://${KOSMOS_DOMAIN}/login/callback\n"
+    printf "https://www.${KOSMOS_DOMAIN}/login/callback\n"
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" admin
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" login
 } | paste -sd, -)"
 
 logout_hosts="$({
-    printf 'https://kosmos.local/\nhttps://www.kosmos.local/\n'
+    printf "https://${KOSMOS_DOMAIN}/\nhttps://www.${KOSMOS_DOMAIN}/\n"
     while IFS=$'\t' read -r user slug; do
-        printf 'https://%s.kosmos.local/\n' "${slug}"
+        printf "https://%s.${KOSMOS_DOMAIN}/\n" "${slug}"
     done <<<"${slugs}"
     while IFS= read -r org; do
-        [ -n "${org}" ] && printf 'https://%s.kosmos.local/\n' "$(slugify_name "${org}")"
+        [ -n "${org}" ] && printf "https://%s.${KOSMOS_DOMAIN}/\n" "$(slugify_name "${org}")"
     done < <(declared_orgs)
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" logout
 } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
 
 if [ -n "${KADMIN_TOKEN:-}" ] && [ "${qa_ok}" = yes ]; then
-    cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" '{
+    cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" --arg domain "${KOSMOS_DOMAIN}" '{
         clientId: "sites", name: "Sites CMS", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: null,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
         redirectUris: ($r | split(",")),
         attributes: {
             "post.logout.redirect.uris": $l,
-            "backchannel.logout.url": "https://kosmos.local/admin/auth/backchannel",
+            "backchannel.logout.url": "https://\($domain)/admin/auth/backchannel",
             "backchannel.logout.session.required": "true"
         },
         defaultClientScopes: ["profile", "email", "groups"]
@@ -2713,8 +2715,8 @@ if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         stub_client_id="$(jq -r '.stub.clientId' <<<"${social_json}")"
         stub_client_secret="$(jq -r '.stub.clientSecret' <<<"${social_json}")"
         stub_redirects="$(jq -c \
-            --arg base "https://kosmos.local" \
-            --arg www "https://www.kosmos.local" \
+            --arg base "https://${KOSMOS_DOMAIN}" \
+            --arg www "https://www.${KOSMOS_DOMAIN}" \
             --arg broker "${AUTH_ORIGIN}/realms/${REALM}/broker" '
             [ .aliases[] as $a |
                 "\($base)/signup/oidc/\($a)/callback",
@@ -2911,7 +2913,7 @@ seed_site() {
 
     if git -C "${dir}" status --porcelain | grep -q .; then
         git -C "${dir}" add -A
-        git -C "${dir}" -c user.name=seed -c user.email=seed@kosmos.local \
+        git -C "${dir}" -c user.name=seed -c user.email=seed@${KOSMOS_DOMAIN:-${PLATFORM_NAME:-kosmos}.local} \
             commit --quiet -m "chore: seed the site"
         git -C "${dir}" push --quiet origin main
         echo "    seeded  ${label}"
@@ -2940,7 +2942,7 @@ done <<<"${slugs}"
 # CMS. Serving it from the deployment instead was the earlier layout, which left
 # the content outside the platform's own tooling.
 echo "==> Platform site"
-PLATFORM_ORG="kosmos"
+PLATFORM_ORG="${PLATFORM_NAME:-kosmos}"
 platform_owner="$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")"
 if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${PLATFORM_ORG}")" != "200" ]; then
     code="$(api -o /dev/null -w '%{http_code}' -X POST \
@@ -3034,7 +3036,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         org_slugs="${org_slugs}${org}=${org_slug} "
     done <<<"${org_names}"
 fi
-[ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= '{printf "%s.kosmos.local ", $2}')" || echo "    none declared"
+[ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= -v d="${KOSMOS_DOMAIN}" '{printf "%s.%s ", $2, d}')" || echo "    none declared"
 
 
 # --- 9c. what the portal may offer ------------------------------------------
@@ -3059,19 +3061,19 @@ fi
     printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'
     printf 'spec:\n  ingressClassName: traefik\n  rules:\n'
     while IFS=$'\t' read -r user slug; do
-        printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${slug}"
+        printf "    - host: %s.${KOSMOS_DOMAIN}\n      http:\n        paths:\n" "${slug}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done <<<"${slugs}"
-    for platform_host in kosmos.local www.kosmos.local; do
+    for platform_host in "${KOSMOS_DOMAIN}" "www.${KOSMOS_DOMAIN}"; do
         printf '    - host: %s\n      http:\n        paths:\n' "${platform_host}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done
     for pair in ${org_slugs}; do
-        printf '    - host: %s.kosmos.local\n      http:\n        paths:\n' "${pair#*=}"
+        printf "    - host: %s.${KOSMOS_DOMAIN}\n      http:\n        paths:\n" "${pair#*=}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done
 } | "${KUBECTL[@]}" apply -f - >/dev/null
-echo "==> ingress rules for $(awk '{printf "%s.kosmos.local ", $2}' <<<"${slugs}")"
+echo "==> ingress rules for $(awk -v d="${KOSMOS_DOMAIN}" '{printf "%s.%s ", $2, d}' <<<"${slugs}")"
 
 # --- 11. hand the sync token and the user list to the sites app --------------
 # The seed also runs on a timer in-cluster, so it writes the secret and restarts

@@ -7,7 +7,7 @@
 # organisation's admins are mapped to that organisation and nothing more.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 # The sign-in button reads "Sign in with <this>": the organisation the user
 # belongs to, not the product behind it.

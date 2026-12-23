@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: smtp4dev
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: smtp4dev
   annotations:
@@ -11,7 +11,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: smtp4dev.kosmos.local
+    - host: smtp4dev.${PLATFORM_DOMAIN}
       http:
         paths:
           - path: /

@@ -4,7 +4,7 @@
 # transport the environment can actually reach.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 
 rendered="$(mktemp "${TMPDIR:-/tmp}/forgejo-app-ini.XXXXXX")"
 tokens_css="$(mktemp "${TMPDIR:-/tmp}/forgejo-tokens.XXXXXX.css")"

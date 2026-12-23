@@ -10,7 +10,7 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: euro-office
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: euro-office
   annotations:
@@ -20,7 +20,7 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: office.kosmos.local
+    - host: office.${PLATFORM_DOMAIN}
       http:
         paths:
           - path: /

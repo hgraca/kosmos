@@ -13,7 +13,7 @@ qa_slug() {
 
 # Hosts the shared platform already answers on: a branch may not take one, or
 # its ingress would fight the platform's for the name.
-QA_RESERVED="auth git s3 cloud office drawio routing garage garage-webui smtp4dev traefik traefik-fallback oauth2-proxy www kosmos"
+QA_RESERVED="auth git s3 cloud office drawio routing garage garage-webui smtp4dev traefik traefik-fallback oauth2-proxy www ${PLATFORM_NAME:-kosmos}"
 qa_reserved_slug() {
     case " ${QA_RESERVED} " in
         *" ${1:-} "*) return 0 ;;

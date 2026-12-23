@@ -51,7 +51,7 @@ for app in maps drawio; do
 done
 
 echo "      - checking Maps routes through the self-hosted OSRM engines"
-grep -Fq 'MAPS_ROUTING="https://routing.kosmos.local/route/v1"' "$SEED" ||
+grep -Fq 'MAPS_ROUTING="https://routing.${PLATFORM_DOMAIN}/route/v1"' "$SEED" ||
   fail "Maps must point at the self-hosted routing base URL"
 grep -Fq 'for key in osrmCarURL osrmBikeURL osrmFootURL; do' "$SEED" ||
   fail "all three routing profiles must be configured"
@@ -63,13 +63,13 @@ grep -Fq 'occ config:app:set maps maplibreStreetStyleURL --value=""' "$SEED" ||
   fail "the inert MapLibre style setting must be pinned empty"
 
 echo "      - checking Diagramming points at the self-hosted editor, offline"
-grep -Fq 'occ config:app:set drawio DrawioUrl --value="https://drawio.kosmos.local"' "$SEED" ||
+grep -Fq 'occ config:app:set drawio DrawioUrl --value="https://drawio.${PLATFORM_DOMAIN}"' "$SEED" ||
   fail "Diagramming must frame the self-hosted editor"
 grep -Fq 'occ config:app:set drawio DrawioOffline --value=yes' "$SEED" ||
   fail "Diagramming's editor must be pinned offline"
-grep -Fq 'host: drawio.kosmos.local' src/apps/drawio/k8s/ingress.yaml ||
+grep -Fq 'host: drawio.${PLATFORM_DOMAIN}' src/apps/drawio/k8s/ingress.yaml ||
   fail "Diagramming's configured URL must match the drawio ingress host"
-grep -Fq 'host: routing.kosmos.local' src/apps/maps-routing/k8s/ingress.yaml ||
+grep -Fq 'host: routing.${PLATFORM_DOMAIN}' src/apps/maps-routing/k8s/ingress.yaml ||
   fail "Maps' routing URL must match the maps-routing ingress host"
 
 echo "      - checking the README documents both and their caveats"

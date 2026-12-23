@@ -28,11 +28,11 @@ git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || fail "not a branch na
 SLUG="$(qa_slug "$BRANCH")"
 [ -n "$SLUG" ] || fail "the branch name yields no hostname: ${BRANCH}"
 if qa_reserved_slug "$SLUG"; then
-    fail "${SLUG}.kosmos.local is a host the platform already serves — QA this branch
+    fail "${SLUG}.${PLATFORM_DOMAIN} is a host the platform already serves — QA this branch
 under a name that does not collide (a branch called qa/${SLUG}-<something>)"
 fi
 NAMESPACE="qa-${SLUG}"
-HOST="${SLUG}.kosmos.local"
+HOST="${SLUG}.${PLATFORM_DOMAIN}"
 REF="qa-${SLUG}"
 IMAGE="kosmos-sites:${NAMESPACE}"
 
@@ -50,7 +50,7 @@ caller_issuer="${KOSMOS_ISSUER:-}"
 # Restore when it was set at all, so an empty value stays empty.
 [ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 # The issuer is shared by every instance, and a malformed one would boot a
 # preview against a realm that does not exist.
 ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
@@ -164,8 +164,8 @@ fi
 existing="$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o json --ignore-not-found)" ||
     fail "cannot read ${NAMESPACE}: is the cluster up?"
 if [ -n "$existing" ]; then
-    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["kosmos.local/qa"] // ""')"
-    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["kosmos.local/branch"] // ""')"
+    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["${PLATFORM_DOMAIN}/qa"] // ""')"
+    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["${PLATFORM_DOMAIN}/branch"] // ""')"
     if [ "$owner" != "$SLUG" ] || [ "$held" != "$BRANCH" ]; then
         fail "${NAMESPACE} belongs to ${held:-someone else}, and ${BRANCH} shares its
 slug — take that one down first, or rename this branch"
@@ -176,9 +176,9 @@ else
 fi
 # The slug is the handle every other script looks the instance up by; the
 # branch name itself is recorded beside it, where a '/' is allowed.
-"${KUBECTL[@]}" label namespace "$NAMESPACE" --overwrite "kosmos.local/qa=${SLUG}" >/dev/null ||
+"${KUBECTL[@]}" label namespace "$NAMESPACE" --overwrite "${PLATFORM_DOMAIN}/qa=${SLUG}" >/dev/null ||
     fail "could not label ${NAMESPACE}"
-"${KUBECTL[@]}" annotate namespace "$NAMESPACE" --overwrite "kosmos.local/branch=${BRANCH}" >/dev/null ||
+"${KUBECTL[@]}" annotate namespace "$NAMESPACE" --overwrite "${PLATFORM_DOMAIN}/branch=${BRANCH}" >/dev/null ||
     fail "could not record the branch on ${NAMESPACE}"
 
 # The branch's site runs on what the platform already established — the forge
@@ -300,10 +300,13 @@ render_and_apply() {
             KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
             KOSMOS_ISSUER="${ISSUER}" \
             KOSMOS_ENV="${KOSMOS_ENV:-local}" \
+            PLATFORM_NAME="${PLATFORM_NAME:-kosmos}" \
+            PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}" \
+            KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" \
             PUBLIC_CONTROLLER_CONTACT="${PUBLIC_CONTROLLER_CONTACT:-hallo@kosmos.nl}" \
             PUBLIC_PRIVACY_CONTACT="${PUBLIC_PRIVACY_CONTACT:-privacy@kosmos.nl}" \
-            KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin@kosmos.local}" \
-            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
+            KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin@${PLATFORM_DOMAIN}}" \
+            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV $PLATFORM_NAME $PLATFORM_DOMAIN $KOSMOS_NAMESPACE $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then
@@ -387,7 +390,7 @@ echo "==> allowing ${HOST} to sign in"
 "${SCRIPT_DIR}/qa-realm.sh" add "$SLUG" || fail "could not allow ${HOST} to sign in"
 
 "${KUBECTL[@]}" -n "$NAMESPACE" annotate --overwrite deployment/sites \
-    "kosmos.local/server-commit=$(git -C "$WORKTREE" rev-parse HEAD)" >/dev/null 2>&1 || true
+    "${PLATFORM_DOMAIN}/server-commit=$(git -C "$WORKTREE" rev-parse HEAD)" >/dev/null 2>&1 || true
 
 if [ -x "${ROOT}/src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then
     log_file="${ROOT}/storage/logs/apply-coredns.log"

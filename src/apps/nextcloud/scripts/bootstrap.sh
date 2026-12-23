@@ -8,7 +8,7 @@
 # where the database and the admin account are known.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
 PROVISION="src/apps/keycloak/scripts/provision-client.sh"

@@ -8,7 +8,7 @@
 # `NEXTCLOUD_VALKEY_PASSWORD`.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KOSMOS_ENV="${KOSMOS_ENV:-local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 

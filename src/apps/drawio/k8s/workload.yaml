@@ -7,7 +7,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: drawio
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: drawio
 spec:
@@ -23,7 +23,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: drawio
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: drawio
 spec:
@@ -56,9 +56,9 @@ spec:
             # The base URL the embedded editor resolves its assets against; the
             # browser reaches this host through Traefik, not the container port.
             - name: PUBLIC_DNS
-              value: drawio.kosmos.local
+              value: drawio.${PLATFORM_DOMAIN}
             - name: DRAWIO_BASE_URL
-              value: https://drawio.kosmos.local
+              value: https://drawio.${PLATFORM_DOMAIN}
           startupProbe:
             httpGet:
               path: /

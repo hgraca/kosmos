@@ -13,13 +13,14 @@
 # without a cluster; `publish` clones, stages, commits and pushes each repository
 # in the list (for example the owner/repo pairs the forge shows for tenants).
 set -euo pipefail
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SOURCE="${KOSMOS_PUBLISH_SOURCE:-$ROOT}"
 DESIGN_SYSTEM="${SOURCE}/src/design-system"
 ADMIN_FILES="${SOURCE}/src/apps/sites/platform/public/admin"
 KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
-NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 FORGE_USER="${FORGEJO_SEED_USER:-kosmos-admin}"
 WORK="${PUBLISH_TENANT_WORK:-/tmp/kosmos-tenant-publish}"
 
@@ -74,7 +75,7 @@ publish_one() {
 
   # Nested by owner and repo so a-b/c and a/b-c cannot collide.
   dir="${WORK}/${owner}/${repo}"
-  remote="https://git.kosmos.local/${owner}/${repo}.git"
+  remote="https://git.${PLATFORM_DOMAIN}/${owner}/${repo}.git"
   mkdir -p "$(dirname "${dir}")"
   if [ -d "${dir}/.git" ]; then
     git -C "${dir}" remote set-url origin "${remote}"
@@ -96,7 +97,7 @@ publish_one() {
     return 0
   fi
 
-  git -C "${dir}" -c user.name="${FORGE_USER}" -c user.email="${FORGE_USER}@kosmos.local" \
+  git -C "${dir}" -c user.name="${FORGE_USER}" -c user.email="${FORGE_USER}@${PLATFORM_DOMAIN}" \
     commit --quiet -m "chore(site): update the design system and admin bundle" \
     -m "Problems:
 - the shared design system and admin bundle are copied only at seed time

@@ -44,7 +44,7 @@ for key in DocumentServerUrl DocumentServerInternalUrl StorageUrl jwt_secret; do
 done
 grep -Fq 'eurooffice jwt_header --value=Authorization' "$SEED" ||
   fail "both sides must name the header the JWT travels in"
-grep -Fq 'https://office.kosmos.local' "$SEED" ||
+grep -Fq 'https://office.${PLATFORM_DOMAIN}' "$SEED" ||
   fail "the browser-facing address is the platform's hostname"
 grep -Fq 'http://euro-office' "$SEED" ||
   fail "server-to-server calls stay on the cluster network"

@@ -33,7 +33,7 @@ if grep -Fq 'value:' <<<"$jwt_env"; then
 fi
 
 echo "      - checking the server reaches Nextcloud by its public URL and trusts the platform CA"
-grep -A1 'name: NEXTCLOUD_URL' <<<"$workload" | grep -Fq 'value: https://cloud.kosmos.local' ||
+grep -A1 'name: NEXTCLOUD_URL' <<<"$workload" | grep -Fq 'value: https://cloud.${PLATFORM_DOMAIN}' ||
   fail "NEXTCLOUD_URL must be the browser's origin, which is the server's CORS allow-list"
 grep -A1 'name: NODE_EXTRA_CA_CERTS' <<<"$workload" | grep -Fq 'value: /etc/ssl/certs/kosmos-rootCA.pem' ||
   fail "Node must trust the platform's mkcert CA for its HTTPS calls"
@@ -59,7 +59,7 @@ if grep -Eq 'memory: ([3-9][0-9]*|1[0-9]+)Gi' <<<"$limits_block"; then
 fi
 
 echo "      - checking the collaboration server is served on the platform's hostname"
-grep -Fq 'host: whiteboard.kosmos.local' "$INGRESS" ||
+grep -Fq 'host: whiteboard.${PLATFORM_DOMAIN}' "$INGRESS" ||
   fail "the collaboration server answers at whiteboard.kosmos.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: whiteboard' <<<"$backend" || fail "the route's backend must be the module's Service"

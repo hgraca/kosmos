@@ -99,7 +99,7 @@ const { TERMS_VERSION } = loadLegal('terms.mjs');
 const { PRIVACY_VERSION } = loadLegal('privacy.mjs');
 const { CONTROLLER_CONTACT } = loadLegal('contact.mjs');
 const { createMailer } = require('./mail');
-const { slugFor } = require('./hosts');
+const { DEFAULT_DOMAIN, slugFor } = require('./hosts');
 const {
   validLogin: validExportLogin,
   validSlug: validExportSlug,
@@ -115,7 +115,7 @@ const ACCEPTANCE_DIR = process.env.ACCEPTANCE_DIR || path.join(DATA_DIR, 'accept
 const EMAIL_HISTORY_DIR = process.env.EMAIL_HISTORY_DIR || path.join(DATA_DIR, 'emails');
 // The CMS publishes through this server, so it keeps a write token of its own;
 // the build Job holds none.
-const FORGEJO = process.env.FORGEJO_URL || 'https://git.kosmos.local';
+const FORGEJO = process.env.FORGEJO_URL || `https://git.${DEFAULT_DOMAIN}`;
 const TOKEN = process.env.FORGE_TOKEN || '';
 // The service that can end a provider session without a browser.
 const SESSIONS_URL = process.env.SESSIONS_URL || '';
@@ -314,7 +314,7 @@ const SIGNUP_KEY = process.env.SIGNUP_KEY || '';
 // would wait forever, so the form is off.
 const SIGNUP_ON = Boolean(process.env.SIGNUP_DIR) && Boolean(SIGNUP_KEY) && PLATFORM_REF === 'HEAD';
 // The addresses are ours to give out, so the domain is the platform's own.
-const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || 'kosmos.local';
+const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || DEFAULT_DOMAIN;
 // The external providers a sign-up may use. The seeder reads the same catalogue
 // and turns it into Keycloak identity providers for sign-in.
 const SOCIAL_PROVIDERS = loadProviders(process.env.SOCIAL_PROVIDERS || '');
@@ -330,7 +330,7 @@ const CORE_DB_USER = process.env.CORE_DB_USER || '';
 const CORE_DB_PASSWORD = process.env.CORE_DB_PASSWORD || '';
 const MAIL_HOST = process.env.MAIL_HOST || '';
 const MAIL_PORT = Number(process.env.MAIL_PORT || 1025);
-const MAIL_FROM = process.env.MAIL_FROM || 'Kosmos <no-reply@kosmos.local>';
+const MAIL_FROM = process.env.MAIL_FROM || `Kosmos <no-reply@${DEFAULT_DOMAIN}>`;
 // A preview writes nothing to the shared database.
 const CORE_DB_ON =
   Boolean(CORE_DB_HOST && CORE_DB_NAME && CORE_DB_USER && CORE_DB_PASSWORD) &&
@@ -516,7 +516,7 @@ function startUsageIngest() {
     platformHosts: process.env.PLATFORM_HOSTS || '',
     users: process.env.USERS || '',
     orgs: process.env.ORGS || '',
-    domain: process.env.KOSMOS_DOMAIN || 'kosmos.local',
+    domain: process.env.KOSMOS_DOMAIN || DEFAULT_DOMAIN,
   });
   const ingest = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -1541,7 +1541,7 @@ function ownerFor(host) {
   if (PLATFORM_ORG && PLATFORM_HOSTS.has(host)) {
     return { kind: 'org', name: PLATFORM_ORG, repo: 'website' };
   }
-  const slug = host.endsWith('.kosmos.local') ? host.slice(0, -'.kosmos.local'.length) : host;
+  const slug = host.endsWith(`.${DEFAULT_DOMAIN}`) ? host.slice(0, -`.${DEFAULT_DOMAIN}`.length) : host;
   if (SITES.has(slug)) return { kind: 'user', name: SITES.get(slug), repo: 'site' };
   if (ORGS.has(slug)) return { kind: 'org', name: ORGS.get(slug), repo: 'website' };
   return null;
@@ -4269,8 +4269,8 @@ if (require.main === module) {
   if (typeof usageTimer.unref === 'function') usageTimer.unref();
   server.listen(PORT, () => {
     const hosts = [
-      ...[...SITES.entries()].map(([s, u]) => `${s}.kosmos.local -> ${u}`),
-      ...[...ORGS.entries()].map(([s, o]) => `${s}.kosmos.local -> org ${o}`),
+      ...[...SITES.entries()].map(([s, u]) => `${s}.${DEFAULT_DOMAIN} -> ${u}`),
+      ...[...ORGS.entries()].map(([s, o]) => `${s}.${DEFAULT_DOMAIN} -> org ${o}`),
     ];
     console.log(`[sites] listening on ${PORT} for: ${hosts.join(', ') || '<nobody yet>'}`);
   });

@@ -50,7 +50,7 @@ case "${ISSUER##*/realms/}" in
 "" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
 WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 
@@ -60,8 +60,8 @@ WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 existing="$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o json --ignore-not-found)" ||
     fail "cannot read ${NAMESPACE}: is the cluster up?"
 if [ -n "$existing" ]; then
-    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["kosmos.local/qa"] // ""')"
-    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["kosmos.local/branch"] // ""')"
+    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["${PLATFORM_DOMAIN}/qa"] // ""')"
+    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["${PLATFORM_DOMAIN}/branch"] // ""')"
     if [ "$owner" != "$SLUG" ] || [ "$held" != "$BRANCH" ]; then
         fail "${NAMESPACE} belongs to ${held:-someone else}, not to ${BRANCH} — refusing to remove it"
     fi
@@ -107,7 +107,7 @@ fi
 
 # ── 2. its host: sign-in and certificate ──────────────────────────────────────
 "${SCRIPT_DIR}/qa-realm.sh" remove "$SLUG" ||
-    fail "could not take ${SLUG}.kosmos.local out of the realm"
+    fail "could not take ${SLUG}.${PLATFORM_DOMAIN} out of the realm"
 
 echo "==> re-issuing the certificate without ${SLUG}"
 "${SCRIPT_DIR}/qa-cert.sh" >/dev/null || fail "could not re-issue the certificate"
@@ -147,7 +147,7 @@ fi
 echo "==> dropping qa-${SLUG} from the forge"
 "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/sites-sync -- \
     env "QA_REF=refs/heads/qa-${SLUG}" sh -c '
-    remote="https://${SYNC_USER}:${SYNC_TOKEN}@git.kosmos.local/kosmos/website.git"
+    remote="https://${SYNC_USER}:${SYNC_TOKEN}@git.${PLATFORM_DOMAIN}/${PLATFORM_NAME:-kosmos}/website.git"
     if ! out="$(git ls-remote "$remote" "$QA_REF" 2>&1)"; then
         printf "%s\n" "$out" | sed "s#//[^@]*@#//***@#"
         exit 1
@@ -170,4 +170,4 @@ if docker image inspect "kosmos-sites:qa-${SLUG}" >/dev/null 2>&1; then
         echo "WARN: could not remove kosmos-sites:qa-${SLUG} from docker" >&2
 fi
 
-echo "==> ${SLUG}.kosmos.local is gone — ${BRANCH} is no longer served"
+echo "==> ${SLUG}.${PLATFORM_DOMAIN} is gone — ${BRANCH} is no longer served"

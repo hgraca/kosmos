@@ -7,7 +7,7 @@
 # reaches the cluster without a restart.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 QUOTAS_FILE="src/apps/garage/config/bucket-quotas.json"
 
 if [ ! -f "$QUOTAS_FILE" ]; then

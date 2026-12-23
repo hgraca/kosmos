@@ -1,19 +1,19 @@
 {
-  "realm": "kosmos",
+  "realm": "__REALM__",
   "enabled": true,
   "displayName": "Kosmos",
-  "loginTheme": "kosmos",
-  "accountTheme": "kosmos",
+  "loginTheme": "__REALM__",
+  "accountTheme": "__REALM__",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "groups": [
     {
-      "name": "kosmos-admins"
+      "name": "__REALM__-admins"
     },
     {
-      "name": "kosmos-users"
+      "name": "__REALM__-users"
     }
   ],
   "users": [
@@ -31,8 +31,8 @@
           "temporary": false
         }
       ],
-      "groups": ["/kosmos-admins"],
-      "realmRoles": ["default-roles-kosmos"]
+      "groups": ["/__REALM__-admins"],
+      "realmRoles": ["default-roles-__REALM__"]
     },
     {
       "username": "__USER_USERNAME__",
@@ -48,8 +48,8 @@
           "temporary": false
         }
       ],
-      "groups": ["/kosmos-users"],
-      "realmRoles": ["default-roles-kosmos"]
+      "groups": ["/__REALM__-users"],
+      "realmRoles": ["default-roles-__REALM__"]
     },
     {
       "username": "__USER2_USERNAME__",
@@ -65,8 +65,8 @@
           "temporary": false
         }
       ],
-      "groups": ["/kosmos-users"],
-      "realmRoles": ["default-roles-kosmos"]
+      "groups": ["/__REALM__-users"],
+      "realmRoles": ["default-roles-__REALM__"]
     },
     {
       "username": "service-account-sites-sessions",
@@ -88,10 +88,10 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "https://cloud.kosmos.local/apps/user_oidc/code",
-        "https://cloud.kosmos.local/index.php/apps/user_oidc/code"
+        "https://cloud.__DOMAIN__/apps/user_oidc/code",
+        "https://cloud.__DOMAIN__/index.php/apps/user_oidc/code"
       ],
-      "webOrigins": ["https://cloud.kosmos.local"],
+      "webOrigins": ["https://cloud.__DOMAIN__"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
@@ -106,8 +106,8 @@
       "secret": "__FORGEJO_OIDC_CLIENT_SECRET__",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["https://git.kosmos.local/user/oauth2/*"],
-      "webOrigins": ["https://git.kosmos.local"],
+      "redirectUris": ["https://git.__DOMAIN__/user/oauth2/*"],
+      "webOrigins": ["https://git.__DOMAIN__"],
       "attributes": {
         "pkce.code.challenge.method": "S256"
       },
@@ -123,12 +123,12 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "https://garage.kosmos.local/oauth2/callback",
-        "https://traefik.kosmos.local/oauth2/callback"
+        "https://garage.__DOMAIN__/oauth2/callback",
+        "https://traefik.__DOMAIN__/oauth2/callback"
       ],
       "webOrigins": [
-        "https://garage.kosmos.local",
-        "https://traefik.kosmos.local"
+        "https://garage.__DOMAIN__",
+        "https://traefik.__DOMAIN__"
       ],
       "defaultClientScopes": ["profile", "email", "groups", "roles"],
       "protocolMappers": [
@@ -145,7 +145,7 @@
         }
       ],
       "attributes": {
-        "frontchannel.logout.url": "https://kosmos.local/sso/signout"
+        "frontchannel.logout.url": "https://__DOMAIN__/sso/signout"
       }
     },
     {
@@ -157,15 +157,15 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "https://kosmos.local/admin/auth/callback",
-        "https://www.kosmos.local/admin/auth/callback",
-        "https://kosmos.local/login/callback",
-        "https://www.kosmos.local/login/callback"
+        "https://__DOMAIN__/admin/auth/callback",
+        "https://www.__DOMAIN__/admin/auth/callback",
+        "https://__DOMAIN__/login/callback",
+        "https://www.__DOMAIN__/login/callback"
       ],
-      "webOrigins": ["https://kosmos.local", "https://www.kosmos.local"],
+      "webOrigins": ["https://__DOMAIN__", "https://www.__DOMAIN__"],
       "attributes": {
-        "post.logout.redirect.uris": "https://kosmos.local/##https://www.kosmos.local/",
-        "backchannel.logout.url": "https://kosmos.local/admin/auth/backchannel",
+        "post.logout.redirect.uris": "https://__DOMAIN__/##https://www.__DOMAIN__/",
+        "backchannel.logout.url": "https://__DOMAIN__/admin/auth/backchannel",
         "backchannel.logout.session.required": "true"
       },
       "defaultClientScopes": ["profile", "email", "groups"]
@@ -318,8 +318,8 @@
     }
   ],
   "defaultRole": {
-    "name": "default-roles-kosmos",
-    "description": "Roles every kosmos user gets: the account console needs them",
+    "name": "default-roles-__REALM__",
+    "description": "Roles every __REALM__ user gets: the account console needs them",
     "composite": true,
     "clientRole": false,
     "composites": {

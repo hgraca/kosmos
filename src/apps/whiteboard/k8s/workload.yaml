@@ -6,7 +6,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: whiteboard
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -22,7 +22,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: whiteboard
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -65,7 +65,7 @@ spec:
             # The browser's origin, which is also the URL the server allows
             # cross-origin requests from and reaches for recordings.
             - name: NEXTCLOUD_URL
-              value: https://cloud.kosmos.local
+              value: https://cloud.${PLATFORM_DOMAIN}
             - name: HOST
               value: 0.0.0.0
             - name: PORT

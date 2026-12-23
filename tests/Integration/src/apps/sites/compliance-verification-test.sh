@@ -75,10 +75,10 @@ echo "      - checking retention, secret protection and audit config"
 grep -Fq 'BACKUP_RETENTION_DAYS' src/scripts/backup.sh ||
   fail "backup retention must be enforced"
 grep -Fq 'umask 077' src/scripts/backup.sh || fail "backup must run under umask 077"
-grep -Fq '"eventsEnabled": true' src/apps/keycloak/config/kosmos-realm.json &&
-  grep -Fq '"adminEventsEnabled": true' src/apps/keycloak/config/kosmos-realm.json ||
+grep -Fq '"eventsEnabled": true' src/apps/keycloak/config/realm.json &&
+  grep -Fq '"adminEventsEnabled": true' src/apps/keycloak/config/realm.json ||
   fail "Keycloak events and admin events must be enabled"
-grep -Fq '"eventsExpiration": 7776000' src/apps/keycloak/config/kosmos-realm.json ||
+grep -Fq '"eventsExpiration": 7776000' src/apps/keycloak/config/realm.json ||
   fail "Keycloak events must expire after 90 days"
 grep -Fq "action: 'deletion.request'" src/apps/sites/server.js ||
   fail "portal actions must be audited"
@@ -96,7 +96,7 @@ grep -Fq '90 days' "$LEGAL/retention-schedule.md" ||
 grep -Fq 'BACKUP_RETENTION_DAYS:-30' src/scripts/backup.sh &&
   grep -Eq '^\| *Backups.*30 days' "$LEGAL/retention-schedule.md" ||
   fail "backup retention schedule row must match the 30-day prune in backup.sh"
-grep -Fq '"eventsExpiration": 7776000' src/apps/keycloak/config/kosmos-realm.json &&
+grep -Fq '"eventsExpiration": 7776000' src/apps/keycloak/config/realm.json &&
   grep -Eq '^\| *Keycloak authentication / admin events.*90 days' "$LEGAL/retention-schedule.md" ||
   fail "Keycloak events expiry must match the 90-day schedule row"
 grep -Fq "interval '12 months'" src/scripts/seed-platform.sh &&

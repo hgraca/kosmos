@@ -2,14 +2,14 @@
 # proxy instance: proxy mode forwards to Traefik's internal API, and the proxy
 # redirects an anonymous browser to Keycloak instead of answering 401.
 #
-# Break-glass stays available on traefik-fallback.kosmos.local with basic auth,
+# Break-glass stays available on traefik-fallback.${PLATFORM_DOMAIN} with basic auth,
 # because a dashboard you cannot open while the identity provider is down is not
 # much of a diagnostic tool.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: oauth2-proxy-traefik
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: oauth2-proxy-traefik
     app.kubernetes.io/part-of: oauth2-proxy
@@ -69,7 +69,7 @@ spec:
             - --cookie-refresh=10m
             # A distinct cookie name keeps the two instances' sessions apart.
             - --cookie-name=_traefik_oauth2
-            - --redirect-url=https://traefik.kosmos.local/oauth2/callback
+            - --redirect-url=https://traefik.${PLATFORM_DOMAIN}/oauth2/callback
             # Proxy mode: Traefik serves the dashboard and its API on the
             # internal `traefik` entrypoint.
             - --upstream=http://traefik-api.kube-system.svc.cluster.local:80/
@@ -143,7 +143,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: oauth2-proxy-traefik
-  namespace: kosmos
+  namespace: ${KOSMOS_NAMESPACE}
   labels:
     app.kubernetes.io/name: oauth2-proxy-traefik
     app.kubernetes.io/part-of: oauth2-proxy

@@ -2,7 +2,7 @@
 # Builds the sites image and imports it into the k3d node, like the website.
 set -euo pipefail
 
-K3D_CLUSTER="${K3D_CLUSTER:-kosmos}"
+K3D_CLUSTER="${K3D_CLUSTER:-${PLATFORM_NAME:-kosmos}}"
 IMAGE="${SITES_IMAGE:-kosmos-sites:local}"
 
 docker build -t "${IMAGE}" src/apps/sites

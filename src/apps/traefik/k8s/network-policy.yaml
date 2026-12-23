@@ -37,7 +37,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kosmos
+              kubernetes.io/metadata.name: ${KOSMOS_NAMESPACE}
           podSelector:
             matchExpressions:
               - key: app.kubernetes.io/name

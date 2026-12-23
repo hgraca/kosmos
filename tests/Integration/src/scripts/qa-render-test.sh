@@ -74,7 +74,7 @@ grep -A1 'name: PLATFORM_REF' "$work/sync.yaml" | grep -q "value: ${NS}$" ||
     fail "the sync must follow the same ref the server serves"
 
 echo "      - checking the shared apps stay shared"
-grep -q 'value: https://git.kosmos.local$' "$work/sites.yaml" ||
+grep -q 'value: https://git.${PLATFORM_DOMAIN}$' "$work/sites.yaml" ||
     fail "the forge is shared: its address must not be rewritten"
 grep -q 'value: ${KOSMOS_ISSUER}$' "$work/sessions.yaml" ||
     fail "the identity provider is shared: its address must not be rewritten"

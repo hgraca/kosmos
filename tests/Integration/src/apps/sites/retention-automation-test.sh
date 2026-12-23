@@ -12,7 +12,7 @@ fail() {
 echo "    - validating retention automation"
 
 BACKUP="src/scripts/backup.sh"
-REALM="src/apps/keycloak/config/kosmos-realm.json"
+REALM="src/apps/keycloak/config/realm.json"
 BOOTSTRAP="src/apps/keycloak/scripts/bootstrap.sh"
 EXPORT="src/scripts/export-accounts.sh"
 SEED="src/scripts/seed-platform.sh"

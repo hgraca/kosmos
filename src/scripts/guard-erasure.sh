@@ -11,7 +11,7 @@ fail() {
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 deletion_dir="${DELETION_DIR:-${project_root}/storage/sites/deletions}"
-namespace="${KOSMOS_NAMESPACE:-kosmos}"
+namespace="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 core_db="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}"
 kubectl=(kubectl)
 if [ -f "${project_root}/.kube/config" ]; then

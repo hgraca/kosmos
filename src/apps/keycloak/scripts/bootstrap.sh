@@ -9,9 +9,9 @@
 # ConfigMap content, and a changed hash rolls the deployment.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-THEME="kosmos"
+THEME="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"
 
 fail() {
     echo "Keycloak login theme: $*" >&2
@@ -56,27 +56,27 @@ fi
 # shellcheck source=src/apps/keycloak/scripts/realm-attributes.sh
 . src/apps/keycloak/scripts/realm-attributes.sh
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
+"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    "$K" update realms/kosmos \
-        -s loginTheme=kosmos -s accountTheme=kosmos \
+    "$K" update "realms/$THEME" \
+        -s loginTheme=$THEME -s accountTheme=$THEME \
         -s bruteForceProtected="$1" \
         -s resetPasswordAllowed="$2" \
         -s passwordPolicy="$3" \
         -s eventsEnabled=true -s adminEventsEnabled=true \
         -s eventsExpiration=7776000 >/dev/null 2>&1 ||
-        { echo "cannot set the kosmos realm attributes" >&2; exit 1; }
+        { echo "cannot set the $THEME realm attributes" >&2; exit 1; }
     # Written even when there is no transport: an empty object clears the one a
     # realm already had, or a moved environment keeps sending to a dead host.
-    "$K" update realms/kosmos -s smtpServer="$4" >/dev/null 2>&1 ||
-        { echo "cannot set the kosmos realm mail transport" >&2; exit 1; }
+    "$K" update "realms/$THEME" -s smtpServer="$4" >/dev/null 2>&1 ||
+        { echo "cannot set the $THEME realm mail transport" >&2; exit 1; }
     # The seeder stores its request-specific signup proof on the realm user;
     # only the administrative context may read or write that attribute.
-    "$K" update users/profile -r kosmos -s unmanagedAttributePolicy=ADMIN_EDIT >/dev/null 2>&1 ||
+    "$K" update users/profile -r "$THEME" -s unmanagedAttributePolicy=ADMIN_EDIT >/dev/null 2>&1 ||
         { echo "cannot set the unmanaged attribute policy" >&2; exit 1; }
 ' bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" ||
     fail "could not set the realm attributes"
@@ -84,23 +84,23 @@ fi
 # Only the session service may use the password grant: the flow below stops
 # running the OTP step, so any other client with the grant would let a password
 # alone sign in for a member who enrolled a second factor.
-grant_clients="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
+grant_clients="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    "$K" get clients -r kosmos
+    "$K" get clients -r "$THEME"
 ')" || fail "could not read the realm clients"
 
 while IFS=$'\t' read -r client_uuid client_id; do
     [ -n "${client_uuid}" ] || continue
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
         export HOME=/tmp
         K=/opt/keycloak/bin/kcadm.sh
         "$K" config credentials --server http://localhost:8080 --realm master \
             --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 || exit 1
-        "$K" update "clients/$1" -r kosmos -s directAccessGrantsEnabled=false >/dev/null
+        "$K" update "clients/$1" -r "$THEME" -s directAccessGrantsEnabled=false >/dev/null
     ' bash "${client_uuid}" || fail "could not remove the direct grant from ${client_id}"
     echo "    disabled direct access grants on the ${client_id} client"
 done < <(jq -r '.[] | select(.directAccessGrantsEnabled == true and .clientId != "sites-sessions") | "\(.id)\t\(.clientId)"' <<<"$grant_clients")
@@ -109,23 +109,23 @@ done < <(jq -r '.[] | select(.directAccessGrantsEnabled == true and .clientId !=
 # `sites-sessions`. The default direct grant flow carries a conditional OTP step
 # that refuses a correct password for every member with TOTP, which no API client
 # can satisfy; the grant is for verifying the password, not signing in.
-grant_executions="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
+grant_executions="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- env THEME="$THEME" bash -c '
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     "$K" config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
-    "$K" get "authentication/flows/direct%20grant/executions" -r kosmos
+    "$K" get "authentication/flows/direct%20grant/executions" -r "$THEME"
 ')" || fail "could not read the direct grant flow"
 
 otp_flow="$(jq -c '.[] | select(.authenticationFlow == true and .requirement == "CONDITIONAL") | .requirement = "DISABLED"' <<<"$grant_executions" | head -n1)"
 if [ -n "$otp_flow" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/keycloak -- bash -c '
+    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/keycloak -- env THEME="$THEME" bash -c '
         export HOME=/tmp
         K=/opt/keycloak/bin/kcadm.sh
         "$K" config credentials --server http://localhost:8080 --realm master \
             --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 || exit 1
-        "$K" update "authentication/flows/direct%20grant/executions" -r kosmos -n -f -
+        "$K" update "authentication/flows/direct%20grant/executions" -r "$THEME" -n -f -
     ' <<<"$otp_flow" >/dev/null || fail "could not disable the direct-grant OTP step"
     echo "    disabled the direct-grant OTP step"
 fi

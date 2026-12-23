@@ -11,7 +11,7 @@ fail() {
 
 echo "    - validating security, audit and backup protection"
 
-REALM="src/apps/keycloak/config/kosmos-realm.json"
+REALM="src/apps/keycloak/config/realm.json"
 BOOTSTRAP="src/apps/keycloak/scripts/bootstrap.sh"
 SERVER="src/apps/sites/server.js"
 AUDIT="src/apps/sites/audit.js"

@@ -51,7 +51,7 @@ ingress_count="$(printf '%s' "$ingress_files" | grep -c . || true)"
 if [ "$ingress_count" -ne 1 ]; then
   fail "Garage must expose exactly one Ingress — the S3 API (found $ingress_count)"
 fi
-if ! grep -Eq 'host:[[:space:]]*s3\.kosmos\.local' "$ingress_files"; then
+if ! grep -Eq 'host:[[:space:]]*s3\.\$\{PLATFORM_DOMAIN\}' "$ingress_files"; then
   fail "The Garage Ingress must route s3.kosmos.local"
 fi
 if ! grep -Eq 'number:[[:space:]]*3900' "$ingress_files"; then

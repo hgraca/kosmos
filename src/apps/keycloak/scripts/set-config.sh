@@ -3,7 +3,7 @@
 # ConfigMap. The template is committed; the rendered JSON never is.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-kosmos}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
 
 rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.json")"
 tokens_css="$(mktemp "${TMPDIR:-/tmp}/kosmos-tokens.XXXXXX.css")"
@@ -13,7 +13,7 @@ trap 'rm -f "$rendered" "$tokens_css"' EXIT
 # not in the committed template.
 src/apps/keycloak/scripts/render-realm.sh "$rendered"
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-realm --from-file=kosmos-realm.json="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-realm --from-file=realm.json="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 
 echo "Added Keycloak realm config"

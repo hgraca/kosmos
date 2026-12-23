@@ -14,4 +14,16 @@ while IFS= read -r _enenv_line; do
     [ -z "${!_enenv_key+x}" ] || continue
     export "${_enenv_key}=${_enenv_line#*=}"
 done <<<"${_enenv_merged}"
-unset _enenv_dir _enenv_root _enenv_merged _enenv_line _enenv_key
+# Derived from PLATFORM_NAME when the files do not set them, so a script run
+# without make still knows the domain, issuer and namespace.
+PLATFORM_NAME="${PLATFORM_NAME:-kosmos}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME}.local}"
+if [ "${KOSMOS_ENV:-local}" = "demo" ]; then
+    _enenv_issuer_domain="${KOSMOS_PUBLIC_DOMAIN:-}"
+else
+    _enenv_issuer_domain="${PLATFORM_DOMAIN}"
+fi
+KOSMOS_ISSUER="${KOSMOS_ISSUER:-https://auth.${_enenv_issuer_domain}/realms/${PLATFORM_NAME}}"
+KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME}}"
+export PLATFORM_NAME PLATFORM_DOMAIN KOSMOS_ISSUER KOSMOS_NAMESPACE
+unset _enenv_dir _enenv_root _enenv_merged _enenv_line _enenv_key _enenv_issuer_domain

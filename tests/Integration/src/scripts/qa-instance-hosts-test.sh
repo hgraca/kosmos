@@ -116,11 +116,11 @@ case "$out" in
 esac
 
 echo "      - checking the certificate follows the cluster, not an argument"
-grep -Fq "kosmos.local/qa" "$CERT" ||
+grep -Fq '"${PLATFORM_DOMAIN}/qa"' "$CERT" ||
     fail "the certificate names must come from the live instances"
-grep -Fq 'www.${slug}.kosmos.local' "$CERT" ||
+grep -Fq 'www.${slug}.${PLATFORM_DOMAIN}' "$CERT" ||
     fail "a branch's www host is two labels deep and has to be named"
-grep -Fq "'*.kosmos.local'" "$CERT" || fail "the shared wildcard must stay in the certificate"
+grep -Fq '"*.${PLATFORM_DOMAIN}"' "$CERT" || fail "the shared wildcard must stay in the certificate"
 grep -Fq 'traefik-dashboard-tls' "$CERT" || fail "the certificate has to reach the ingress controller"
 grep -Fq 'an instance appeared while this ran' "$CERT" ||
     fail "two boots at once must not leave one host out of the certificate"
