@@ -7,7 +7,10 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 ## Layout
 
 - `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
-  - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release.
+  - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
+    and publishes itself at `argocd.talos-cloud.eu`. The host is static here,
+    so the Makefile refuses a demo `KOSMOS_PUBLIC_DOMAIN` other than
+    `talos-cloud.eu`.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
     resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
 
@@ -21,7 +24,7 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 2. Argo CD syncs `apps/`: it reconciles itself and Traefik. Traefik is
    configured for a Let's Encrypt certificate per ingress host through DNS-01,
    using the Hetzner token from the `traefik-hetzner-dns` secret; the first
-   certificate is issued once an Ingress host exists (the app layer).
+   certificate is issued for the Argo CD Ingress host.
 3. `make demo-down` destroys the `argocd` root and then the `infra` root, which
    deletes the server and the DNS records.
 

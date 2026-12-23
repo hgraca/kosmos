@@ -65,8 +65,9 @@ uses `https://auth.${KOSMOS_PUBLIC_DOMAIN}/realms/kosmos` as the issuer.
 After `make demo-up`, Argo CD reconciles itself and Traefik from
 `gitops/demo/apps/`. Traefik is the ingress controller (k3s's bundled one is
 disabled) and is configured to obtain Let's Encrypt certificates per ingress
-host through the Hetzner DNS-01 challenge; the first certificate is issued once
-an ingress host exists (the app layer).
+host through the Hetzner DNS-01 challenge. Argo CD is published at
+`argocd.<domain>` — the first Ingress, and the one that exercises the
+certificate path; the app layer follows.
 
 The Kosmos application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
 Nextcloud) is the next increment: each gets an Application under
@@ -84,3 +85,6 @@ secrets moved to SOPS + age and `seed.sh` run once as a Job.
 - The demo is treated as production-shaped in naming only: the shared-domain
   ADR (`20261129205200`) is accepted for the demo with synthetic data and is
   revisited before any real tenant.
+- The demo domain is fixed at `talos-cloud.eu`: the GitOps layer publishes
+  Argo CD on `argocd.talos-cloud.eu`, so the Makefile refuses another
+  `KOSMOS_PUBLIC_DOMAIN` for `KOSMOS_ENV=demo`.
