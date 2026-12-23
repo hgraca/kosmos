@@ -73,8 +73,8 @@ spec:
             # Proxy mode: Traefik serves the dashboard and its API on the
             # internal `traefik` entrypoint.
             - --upstream=http://traefik-api.kube-system.svc.cluster.local:80/
-            - --keycloak-group=talos-cloud-admins
-            - --allowed-group=talos-cloud-admins
+            - --keycloak-group=${TALOS_CLOUD_ISSUER_REALM}-admins
+            - --allowed-group=${TALOS_CLOUD_ISSUER_REALM}-admins
           env:
             - name: OAUTH2_PROXY_CLIENT_SECRET
               valueFrom:

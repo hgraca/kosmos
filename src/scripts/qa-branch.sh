@@ -12,6 +12,10 @@ set -euo pipefail
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# Used before load-env.sh reads the files, so default it from the platform name
+# the way the sibling QA scripts do.
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The main checkout owns storage, .kube and .env.
 # git's common dir names it from any checkout.
@@ -164,8 +168,8 @@ fi
 existing="$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o json --ignore-not-found)" ||
     fail "cannot read ${NAMESPACE}: is the cluster up?"
 if [ -n "$existing" ]; then
-    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["${PLATFORM_DOMAIN}/qa"] // ""')"
-    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["${PLATFORM_DOMAIN}/branch"] // ""')"
+    owner="$(printf '%s' "$existing" | jq -r --arg key "${PLATFORM_DOMAIN}/qa" '.metadata.labels[$key] // ""')"
+    held="$(printf '%s' "$existing" | jq -r --arg key "${PLATFORM_DOMAIN}/branch" '.metadata.annotations[$key] // ""')"
     if [ "$owner" != "$SLUG" ] || [ "$held" != "$BRANCH" ]; then
         fail "${NAMESPACE} belongs to ${held:-someone else}, and ${BRANCH} shares its
 slug — take that one down first, or rename this branch"

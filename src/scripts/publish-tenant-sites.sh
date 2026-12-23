@@ -21,7 +21,8 @@ DESIGN_SYSTEM="${SOURCE}/src/design-system"
 ADMIN_FILES="${SOURCE}/src/apps/sites/platform/public/admin"
 KUBECTL=(kubectl --kubeconfig "${TALOS_CLOUD_KUBECONFIG:-${ROOT}/.kube/config}")
 NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-FORGE_USER="${FORGEJO_SEED_USER:-talos-cloud-admin}"
+FORGE_USER="${FORGEJO_SEED_USER:-${KEYCLOAK_REALM_ADMIN_USERNAME:-${PLATFORM_NAME:-talos-cloud}-admin@${PLATFORM_DOMAIN}}}"
+FORGE_USER="${FORGE_USER%%@*}"
 WORK="${PUBLISH_TENANT_WORK:-/tmp/talos-cloud-tenant-publish}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }

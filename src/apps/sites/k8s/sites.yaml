@@ -199,6 +199,9 @@ spec:
             # platform CA. Node reads this variable, not SSL_CERT_FILE.
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/ssl/certs/mkcert-rootCA.pem
+            # The admin group is the realm's own: <realm>-admins.
+            - name: ADMIN_GROUP
+              value: ${TALOS_CLOUD_ISSUER_REALM}-admins
             # The platform's own site lives in this organisation's repository,
             # served on the bare hosts rather than a <slug> one. A branch's
             # instance answers on its own hosts instead.

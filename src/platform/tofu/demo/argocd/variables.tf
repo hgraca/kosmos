@@ -10,9 +10,8 @@ variable "hetzner_dns_token" {
 }
 
 variable "repo_url" {
-  description = "Git repository Argo CD reconciles from."
+  description = "Git repository Argo CD reconciles from; make demo-up passes the checkout's origin URL."
   type        = string
-  default     = "https://github.com/hgraca/talos-cloud.git"
 }
 
 variable "repo_token" {

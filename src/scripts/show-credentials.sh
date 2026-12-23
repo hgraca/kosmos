@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+
 get_secret_value() {
   local secret_name="$1"
   local secret_key="$2"
@@ -68,8 +70,8 @@ keycloak_admin_password="$(value_or_fallback "$(get_secret_value "keycloak-boots
 if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
   keycloak_realm_admin_password="${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}"
   keycloak_admin_password="${KEYCLOAK_ADMIN_USERNAME:-realm-admin}"
-  keycloak_user_password="${KEYCLOAK_USER_USERNAME:-user1@talos-cloud.local}"
-  keycloak_user2_password="${KEYCLOAK_USER2_USERNAME:-user2@talos-cloud.local}"
+  keycloak_user_password="${KEYCLOAK_USER_USERNAME:-user1@${PLATFORM_DOMAIN}}"
+  keycloak_user2_password="${KEYCLOAK_USER2_USERNAME:-user2@${PLATFORM_DOMAIN}}"
 else
   keycloak_realm_admin_password="$(env_password "${KEYCLOAK_REALM_ADMIN_PASSWORD:-}")"
   keycloak_user_password="$(env_password "${KEYCLOAK_USER_PASSWORD:-}")"
@@ -115,16 +117,16 @@ auth_origin="${auth_origin%/realms/${realm}}"
 
 printf 'Service URLs:\n'
 
-printf '  Garage Web UI:     https://garage.talos-cloud.local (SSO — talos-cloud-admins only)\n'
+printf '  Garage Web UI:     https://garage.%s (SSO — %s-admins only)\n' "$PLATFORM_DOMAIN" "$realm"
 printf '  Keycloak:          %s\n' "$auth_origin"
-printf '  Forgejo:           https://git.talos-cloud.local\n'
-printf '  Nextcloud:         https://cloud.talos-cloud.local (SSO — the Keycloak account)\n'
-printf '  Office:            https://office.talos-cloud.local (loaded by the drive, JWT-authorised)\n'
-printf '  Diagramming:       https://drawio.talos-cloud.local (loaded by the drive, offline editor)\n'
-printf '  Maps routing:      https://routing.talos-cloud.local (OSRM — car, bicycle, foot)\n'
-printf '  Whiteboard:        https://whiteboard.talos-cloud.local (loaded by the drive, JWT-authorised)\n'
-printf '  Talk signaling:    wss://signaling.talos-cloud.local (HPB; TURN/STUN on signaling.talos-cloud.local:3478)\n'
-printf '  Traefik Dashboard: https://traefik.talos-cloud.local/dashboard/\n'
+printf '  Forgejo:           https://git.%s\n' "$PLATFORM_DOMAIN"
+printf '  Nextcloud:         https://cloud.%s (SSO — the Keycloak account)\n' "$PLATFORM_DOMAIN"
+printf '  Office:            https://office.%s (loaded by the drive, JWT-authorised)\n' "$PLATFORM_DOMAIN"
+printf '  Diagramming:       https://drawio.%s (loaded by the drive, offline editor)\n' "$PLATFORM_DOMAIN"
+printf '  Maps routing:      https://routing.%s (OSRM — car, bicycle, foot)\n' "$PLATFORM_DOMAIN"
+printf '  Whiteboard:        https://whiteboard.%s (loaded by the drive, JWT-authorised)\n' "$PLATFORM_DOMAIN"
+printf '  Talk signaling:    wss://signaling.%s (HPB; TURN/STUN on signaling.%s:3478)\n' "$PLATFORM_DOMAIN" "$PLATFORM_DOMAIN"
+printf '  Traefik Dashboard: https://traefik.%s/dashboard/\n' "$PLATFORM_DOMAIN"
 printf '\n'
 printf '| %-12s | %-20s | %-32s | %-32s |\n' "application" "credential" "username" "password"
 printf '|-%-12s-|-%-20s-|-%-32s-|-%-32s-|\n' "------------" "--------------------" "--------------------------------" "--------------------------------"
@@ -138,8 +140,8 @@ print_row "PostgreSQL" "Superuser" "$postgresql_username" "$postgresql_password"
 # admin is the platform user every application signs in as.
 print_row "Keycloak" "Platform admin" "${KEYCLOAK_REALM_ADMIN_USERNAME:-admin}" "$keycloak_realm_admin_password"
 print_row "Keycloak" "Console admin" "$keycloak_admin_username" "$keycloak_admin_password"
-print_row "Keycloak" "Member" "${KEYCLOAK_USER_USERNAME:-user1@talos-cloud.local}" "$keycloak_user_password"
-print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@talos-cloud.local}" "$keycloak_user2_password"
+print_row "Keycloak" "Member" "${KEYCLOAK_USER_USERNAME:-user1@${PLATFORM_DOMAIN}}" "$keycloak_user_password"
+print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@${PLATFORM_DOMAIN}}" "$keycloak_user2_password"
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 
 # One S3 key per user, scoped to a bucket of their own. The secret lives in
@@ -147,7 +149,7 @@ print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}" \
     get secrets -o name 2>/dev/null | sed -n 's|^secret/garage-s3-||p' | sort || true)"
 if [ -n "$s3_slugs" ]; then
-  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.talos-cloud.local:\n'
+  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.%s:\n' "$PLATFORM_DOMAIN"
   while read -r slug; do
     [ -n "$slug" ] || continue
     printf '  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" bucket)" "user-$slug")"

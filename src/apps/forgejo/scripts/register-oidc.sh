@@ -12,7 +12,6 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 # The sign-in button reads "Sign in with <this>": the organisation the user
 # belongs to, not the product behind it.
 IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-TalosCloud}"
-ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-talos-cloud-admins}"
 # The realm's public issuer, as Keycloak publishes it: the forge must reach it
 # over that same URL or the token's iss claim will not match.
 ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
@@ -31,6 +30,8 @@ esac
 case "${ISSUER##*/realms/}" in
 "" | */*) echo "ERROR: TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" >&2; exit 1 ;;
 esac
+REALM="${ISSUER##*/realms/}"
+ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-${REALM}-admins}"
 
 for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
     if [ -z "${!var:-}" ]; then

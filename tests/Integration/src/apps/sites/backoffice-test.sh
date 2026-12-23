@@ -57,7 +57,7 @@ grep -Fq 'LIMIT $' "$VOUCHERS" || grep -Eq 'LIMIT \$\{' "$VOUCHERS" ||
   fail "the query must limit its page"
 
 echo "      - checking the routes belong to the talos-cloud-admins group"
-grep -Fq "const ADMIN_GROUP = 'talos-cloud-admins'" "$SERVER" ||
+grep -Fq "const ADMIN_GROUP = process.env.ADMIN_GROUP || 'talos-cloud-admins'" "$SERVER" ||
   fail "the admin group must be the one the realm names"
 grep -Fq "url.pathname === '/backoffice/vouchers'" "$SERVER" ||
   fail "the portal must serve the voucher backoffice routes"

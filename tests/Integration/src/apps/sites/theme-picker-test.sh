@@ -91,6 +91,17 @@ if grep -Fq 'shadow-lg' "$PICKER"; then
   fail "the panel must not use a Tailwind default shadow"
 fi
 
+echo "      - the theme scripts parse as JavaScript"
+node --check "$RUNTIME" || fail "the design-system runtime must parse"
+astro_script="$(mktemp --suffix=.js)"
+trap 'rm -f "$astro_script"' EXIT
+awk '/<script is:inline>/{flag=1;next} /<\/script>/{if (flag) exit} flag' \
+  src/design-system/components/templates/BaseLayout/BaseLayout.astro > "$astro_script"
+node --check "$astro_script" || fail "the layout's pre-paint script must parse"
+grep -Fq 'dataset.talosCloud' "$RUNTIME" || fail "the runtime sets the variant through the camel-cased dataset key"
+! grep -Eq 'dataset\.talos-cloud' "$RUNTIME" src/design-system/components/templates/BaseLayout/BaseLayout.astro ||
+  fail "a hyphenated dataset property is a syntax error"
+
 echo "      - mode icon paints pre-paint, the name comes from theme.js"
 grep -Fq ":global(html[data-mode-choice='auto']) [data-mode-icon='auto']," "$PICKER" ||
   fail "auto mode must reveal the auto icon"

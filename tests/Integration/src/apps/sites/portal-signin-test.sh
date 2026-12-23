@@ -311,7 +311,7 @@ if ! grep -Fq 'sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON)' "
 fi
 
 echo "      - checking the admin group reaches the session"
-if ! grep -Fq "const ADMIN_GROUP = 'talos-cloud-admins'" "$SERVER"; then
+if ! grep -Fq "const ADMIN_GROUP = process.env.ADMIN_GROUP || 'talos-cloud-admins'" "$SERVER"; then
   fail "the admin group must be named once in the server"
 fi
 if ! grep -Fq 'groups: Array.isArray(payload.groups)' "$SERVER"; then

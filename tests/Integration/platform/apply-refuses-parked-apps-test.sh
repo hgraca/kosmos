@@ -33,7 +33,7 @@ echo "      - checking the public apply path is guarded before any setup"
 # The check must come before certificates and the shared cluster secret, or a
 # refused app still changes the cluster on its way out.
 guard_line="$(grep -n 'require-app-applies APP=' Makefile | cut -d: -f1 | head -1 || true)"
-cert_line="$(grep -n '! -f .certs/talos-cloud.local-cert.pem' Makefile | cut -d: -f1 | head -1 || true)"
+cert_line="$(grep -n '! -f .certs/$(PLATFORM_DOMAIN)-cert.pem' Makefile | cut -d: -f1 | head -1 || true)"
 if [ -z "$guard_line" ] || [ -z "$cert_line" ]; then
   fail "the apply target must check the app and set up the certificates"
 fi

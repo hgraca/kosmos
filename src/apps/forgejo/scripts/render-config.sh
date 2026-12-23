@@ -6,6 +6,7 @@
 set -euo pipefail
 
 TEMPLATE="src/apps/forgejo/config/app.ini.template"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 MAILER="src/apps/forgejo/config/mailer.ini"
 OUT="${1:-}"
 
@@ -84,9 +85,10 @@ sed \
     -e "s|__JWT_SECRET__|$(escape_sed "$FORGEJO_JWT_SECRET")|g" \
     -e "s|__LFS_JWT_SECRET__|$(escape_sed "$FORGEJO_LFS_JWT_SECRET")|g" \
     -e "s|__NOTIFY_MAIL_SETTING__|${notify_mail}|g" \
+    -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" \
     "$TEMPLATE" > "$OUT"
 
 if [ "$mail_transport" -eq 1 ]; then
     printf '\n' >> "$OUT"
-    cat "$MAILER" >> "$OUT"
+    sed -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" "$MAILER" >> "$OUT"
 fi

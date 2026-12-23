@@ -31,9 +31,9 @@ out="$(env -u TALOS_CLOUD_ISSUER -u TALOS_CLOUD_ISSUER_REALM -u TALOS_CLOUD_NAME
 
 echo "      - checking load-env.sh derives the same for a script run without make"
 out="$(env -i PATH="$PATH" HOME="$HOME" PLATFORM_NAME=example \
-  bash -c '. src/scripts/load-env.sh .; printf "%s|%s|%s\n" "$PLATFORM_DOMAIN" "$TALOS_CLOUD_ISSUER" "$TALOS_CLOUD_NAMESPACE"')"
-[ "$out" = "example.local|https://auth.example.local/realms/example|example" ] ||
-  fail "load-env.sh must derive domain, issuer and namespace from PLATFORM_NAME (got: $out)"
+  bash -c '. src/scripts/load-env.sh .; printf "%s|%s|%s|%s|%s\n" "$PLATFORM_DOMAIN" "$TALOS_CLOUD_ISSUER" "$TALOS_CLOUD_NAMESPACE" "$KEYCLOAK_REALM_ADMIN_USERNAME" "$KEYCLOAK_USER_USERNAME"')"
+[ "$out" = "example.local|https://auth.example.local/realms/example|example|example-admin@example.local|user1@example.local" ] ||
+  fail "load-env.sh must derive domain, issuer, namespace and declared logins from PLATFORM_NAME (got: $out)"
 
 echo "      - checking the realm template renders its name and domain from the declaration"
 rendered="$(mktemp)"
@@ -88,5 +88,20 @@ grep -Fq '.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/secu
   fail "service DNS names must take the namespace from TALOS_CLOUD_NAMESPACE"
 grep -Fq '${PLATFORM_DOMAIN}' src/apps/sites/k8s/sites.yaml ||
   fail "ingress and env hostnames must take the domain from PLATFORM_DOMAIN"
+
+echo "      - checking HelmChart literals match the declared name"
+# HelmChart CRs are applied as-is, so their hostnames cannot be envsubst
+# placeholders: this guard fails, naming the files, when the name changes and
+# they were not updated with it.
+for chart in src/apps/*/k8s/helmchart*.yaml; do
+  [ -f "$chart" ] || continue
+  while IFS= read -r host; do
+    [ -n "$host" ] || continue
+    case "$host" in
+      "${declared}.local" | *.${declared}.local | *.svc.cluster.local) ;;
+      *) fail "${chart} still names ${host}; HelmCharts are applied as-is, update the literal for ${declared}.local" ;;
+    esac
+  done < <(grep -oE '[a-z0-9][a-z0-9.-]*\.local' "$chart" | sort -u)
+done
 
 echo "    platform-name derivation is valid"

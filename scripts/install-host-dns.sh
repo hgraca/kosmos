@@ -68,12 +68,13 @@ if ! command -v dnsmasq >/dev/null 2>&1 || [ ! -d /etc/dnsmasq.d ]; then
     exit 1
 fi
 
-# Older checkouts of this repo ran their own dnsmasq unit; leave no trace.
-if [ -f /etc/systemd/system/talos-cloud-dns.service ]; then
-    echo "==> removing the previous talos-cloud-dns unit"
-    systemctl disable --now talos-cloud-dns >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/talos-cloud-dns.service /etc/talos-cloud/dnsmasq.conf
-    rmdir /etc/talos-cloud 2>/dev/null || true
+# The legacy unit older checkouts installed is kosmos-dns; its name predates the
+# platform rename and is not derived, so a host that still carries it is cleaned.
+if [ -f /etc/systemd/system/kosmos-dns.service ]; then
+    echo "==> removing the legacy kosmos-dns unit"
+    systemctl disable --now kosmos-dns >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/kosmos-dns.service /etc/kosmos/dnsmasq.conf
+    rmdir /etc/kosmos 2>/dev/null || true
     systemctl daemon-reload
 fi
 

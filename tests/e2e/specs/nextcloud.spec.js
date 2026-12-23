@@ -259,7 +259,7 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
   });
   expect(response.ok(), 'the Mail account list must answer').toBe(true);
   const accounts = await response.json();
-  const talos-cloud = accounts.find(
+  const talosCloud = accounts.find(
     (account) => account.emailAddress === member.username && account.provisioningId !== null,
   );
   expect(talos-cloud, 'the member must have the Talos Cloud mail account').toBeTruthy();
@@ -278,7 +278,7 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
 
   // ── removing the account leaves the next load to provision it again ───────
   const deleted = await page.request.delete(
-    `https://cloud.talos-cloud.local/apps/mail/api/accounts/${talos-cloud.accountId}`,
+    `https://cloud.talos-cloud.local/apps/mail/api/accounts/${talosCloud.accountId}`,
     { headers: { requesttoken: token } },
   );
   expect(deleted.ok(), 'the Mail API must accept the account removal').toBe(true);

@@ -225,8 +225,8 @@ fi
 # Test 21: show-credentials.sh contains garage.talos-cloud.local in Service URLs section
 # ============================================================================
 echo "      - checking show-credentials.sh contains garage.talos-cloud.local in Service URLs section"
-if ! grep -Fq 'garage.talos-cloud.local' "$SHOW_CREDENTIALS_SCRIPT"; then
-  fail "show-credentials.sh Service URLs section must include 'garage.talos-cloud.local'"
+if ! grep -Fq 'garage.%s' "$SHOW_CREDENTIALS_SCRIPT"; then
+  fail "show-credentials.sh Service URLs section must include the derived garage host"
 fi
 
 echo "    - garage set-secrets script, env template, and credentials reporting are valid"

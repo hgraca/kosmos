@@ -73,12 +73,18 @@ TF_VAR_domain="$demo_domain" \
   TF_VAR_kubeconfig_path="$demo_kubeconfig" \
   tofu -chdir="$demo_tofu_dir/infra" apply -input=false -auto-approve
 
+repo_url="$(demo_repo_url)" || {
+  printf 'ERROR: cannot read the repository URL from git remote origin\n' >&2
+  exit 1
+}
+
 printf '\n==> Bootstrapping Argo CD (OpenTofu argocd)\n'
 mkdir -p "$(dirname "$demo_kubeconfig")"
 tofu -chdir="$demo_tofu_dir/argocd" init -input=false
 TF_VAR_kubeconfig_path="$demo_kubeconfig" \
   TF_VAR_hetzner_dns_token="$KOSMOS_DEMO_DNS_TOKEN" \
   TF_VAR_repo_token="$ARGOCD_REPO_TOKEN" \
+  TF_VAR_repo_url="$repo_url" \
   TF_VAR_revision="$demo_revision" \
   tofu -chdir="$demo_tofu_dir/argocd" apply -input=false -auto-approve
 

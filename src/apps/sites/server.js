@@ -274,7 +274,7 @@ const {
 // The platform administrator owns the seeder tokens and the platform org; a
 // preview has no seeder watching its volume, so neither may schedule removal.
 const PLATFORM_ADMIN_LOGIN = process.env.PLATFORM_ADMIN_LOGIN || '';
-const ADMIN_GROUP = 'talos-cloud-admins';
+const ADMIN_GROUP = process.env.ADMIN_GROUP || 'talos-cloud-admins';
 const VOUCHER_FILTER_ERRORS = {
   id: 'the voucher id must be a UUID',
   userId: 'the user id must be a UUID',
