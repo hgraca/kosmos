@@ -47,7 +47,7 @@ seed_site "$tmp/site" "$tmp/remote.git" test test-site "test/site" \
   "$SITE" "$MARKER" >/dev/null
 [ -f "$tmp/site/$MARKER" ] || fail "a site without its own content must be seeded"
 echo "# maintained by its owner" >>"$tmp/site/$MARKER"
-git -C "$tmp/site" -c user.name=seed -c user.email=seed@kosmos.local \
+git -C "$tmp/site" -c user.name=seed -c user.email=seed@talos-cloud.local \
   commit --quiet -am "edit" >/dev/null
 git -C "$tmp/site" push --quiet origin main
 seed_site "$tmp/site" "$tmp/remote.git" test test-site "test/site" \

@@ -10,8 +10,8 @@
 # drive takes the new value on its own seed. Rotate with a full `make apply`.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -36,7 +36,7 @@ refuse_template_secret EURO_OFFICE_POSTGRESQL_PASSWORD || exit 1
 # error is neither: generating a new secret over one would diverge the two sides.
 stored() {
     local raw
-    raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret euro-office-credentials \
+    raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret euro-office-credentials \
         --ignore-not-found -o jsonpath="{.data.$1}")" || {
         echo "ERROR: could not read euro-office-credentials" >&2
         return 2
@@ -98,7 +98,7 @@ if [ "$had_secret" -eq 1 ] &&
         fail "could not set the password for role ${EURO_OFFICE_POSTGRESQL_USERNAME}"
 fi
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic euro-office-credentials \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic euro-office-credentials \
     --from-literal=jwt-secret="${jwt_secret}" \
     --from-literal=db-name="${EURO_OFFICE_POSTGRESQL_DATABASE}" \
     --from-literal=db-user="${EURO_OFFICE_POSTGRESQL_USERNAME}" \
@@ -109,8 +109,8 @@ fi
 # is an environment variable fixed at container start.
 if [ "$had_secret" -eq 1 ] &&
     { [ "$previous_jwt" != "$jwt_secret" ] || [ "$db_changed" -eq 1 ]; } &&
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment euro-office >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/euro-office >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment euro-office >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/euro-office >/dev/null
 fi
 
 echo "Added the Euro-Office credentials and JWT secret"

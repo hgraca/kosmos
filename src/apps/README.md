@@ -58,9 +58,9 @@ which is one of the reasons the app carries a `DISABLED` marker. The exception i
 stated beside the tag and asserted by
 `tests/Integration/platform/pod-security-test.sh`, so it cannot become silent.
 
-The images built on this machine keep their tag alone: `kosmos-sites:local` and
-`kosmos-seeder:local` (pulled with `imagePullPolicy: Never`) and
-`kosmos-smtp4dev:<version>` (pulled with `IfNotPresent`, like the Nextcloud
+The images built on this machine keep their tag alone: `talos-cloud-sites:local` and
+`talos-cloud-seeder:local` (pulled with `imagePullPolicy: Never`) and
+`talos-cloud-smtp4dev:<version>` (pulled with `IfNotPresent`, like the Nextcloud
 chart's own image). A digest would have to be recomputed on every rebuild and
 would name nothing a registry can resolve.
 `tests/Integration/platform/pod-security-test.sh` excludes those by name and

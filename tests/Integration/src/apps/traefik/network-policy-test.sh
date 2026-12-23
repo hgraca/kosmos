@@ -51,8 +51,8 @@ if ! grep -Eq '^[[:space:]]+- ports:' <<<"$content"; then
 fi
 
 echo "      - checking the API is reachable only by the proxies that front it"
-if ! grep -B12 'port: 8080' <<<"$content" | grep -Fq 'kubernetes.io/metadata.name: ${KOSMOS_NAMESPACE}'; then
-  fail "the 8080 rule must select the kosmos namespace — the right labels on the wrong namespace allow nothing"
+if ! grep -B12 'port: 8080' <<<"$content" | grep -Fq 'kubernetes.io/metadata.name: ${TALOS_CLOUD_NAMESPACE}'; then
+  fail "the 8080 rule must select the talos-cloud namespace — the right labels on the wrong namespace allow nothing"
 fi
 for proxy in 'oauth2-proxy' 'oauth2-proxy-traefik'; do
   if ! grep -Fq -- "$proxy" <<<"$content"; then
@@ -66,10 +66,10 @@ fi
 echo "      - checking the probes reach the port they probe"
 # The chart probes 8080 itself, so the node ranges have to be admitted on it or
 # Traefik never becomes ready.
-if ! grep -Fq '${KOSMOS_NODE_CIDR}' <<<"$content"; then
+if ! grep -Fq '${TALOS_CLOUD_NODE_CIDR}' <<<"$content"; then
   fail "the node range must be admitted on the probe port"
 fi
-if ! grep -Fq '${KOSMOS_EDGE_CIDR}' <<<"$content"; then
+if ! grep -Fq '${TALOS_CLOUD_EDGE_CIDR}' <<<"$content"; then
   fail "the k3d container range must be admitted on the probe port"
 fi
 

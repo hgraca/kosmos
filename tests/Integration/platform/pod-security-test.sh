@@ -64,7 +64,7 @@ for key in 'default:' 'defaultRequest:' 'max:'; do
 done
 
 echo "      - checking the makefile owns the namespace"
-if ! grep -Fq "envsubst '\$\$KOSMOS_NAMESPACE' < src/platform/k8s/namespace.yaml" Makefile; then
+if ! grep -Fq "envsubst '\$\$TALOS_CLOUD_NAMESPACE' < src/platform/k8s/namespace.yaml" Makefile; then
   fail "the namespace must be applied from its manifest, not created bare"
 fi
 
@@ -85,7 +85,7 @@ echo "      - checking every pulled image names a digest"
 # A tag can be repointed without a commit; a digest cannot. The images built on
 # this machine keep their tag instead: sites/seeder are pulled with `Never`,
 # smtp4dev with `IfNotPresent`, and a digest would name nothing a registry has.
-pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^kosmos-(sites|seeder):local$|^(docker\.io/library/)?kosmos-smtp4dev:[0-9]+\.[0-9]+\.[0-9]+$' | sort -u)"
+pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^talos-cloud-(sites|seeder):local$|^(docker\.io/library/)?talos-cloud-smtp4dev:[0-9]+\.[0-9]+\.[0-9]+$' | sort -u)"
 [ -n "$pulled" ] || fail "expected third-party images under src/apps/*/k8s/"
 while IFS= read -r ref; do
   case "$ref" in
@@ -104,7 +104,7 @@ for chart in src/apps/*/k8s/helmchart*.yaml; do
   case "$chart" in src/apps/openbao/*) continue ;; esac
   # Our own images are built on the host and imported into the node; there is no
   # registry digest for them, and the tag is the identity the build script owns.
-  if grep -Eq 'repository:[[:space:]]*(library/)?kosmos-' "$chart"; then continue; fi
+  if grep -Eq 'repository:[[:space:]]*(library/)?talos-cloud-' "$chart"; then continue; fi
   if ! grep -Eq 'tag:[[:space:]]*"?[^"]*@sha256:[0-9a-f]{64}"?' "$chart"; then
     fail "$(basename "$(dirname "$(dirname "$chart")")")'s chart must name a digest, or a repointed release slips in through it"
   fi

@@ -1,5 +1,5 @@
 /*
- * Draws Nextcloud's own chrome from the Kosmos tokens.
+ * Draws Nextcloud's own chrome from the Talos Cloud tokens.
  *
  * Nextcloud 28+ paints from CSS custom properties — the theming app declares
  * them, and every component reads them through `var(--color-…)`. So the whole
@@ -18,8 +18,8 @@
 
 :root,
 :root body,
-:root[data-kosmos],
-:root[data-kosmos] body {
+:root[data-talos-cloud],
+:root[data-talos-cloud] body {
   /* Surfaces */
   --image-background: none;
   --font-face: var(--font-sans);
@@ -89,19 +89,19 @@
   /* Status: tint background plus mixed text. */
   --color-error: color-mix(in srgb, var(--danger) 12%, var(--surface));
   --color-error-hover: color-mix(in srgb, var(--danger) 20%, var(--surface));
-  --color-error-rgb: var(--kosmos-status-error-rgb);
+  --color-error-rgb: var(--talos-cloud-status-error-rgb);
   --color-error-text: color-mix(in srgb, var(--danger) 35%, var(--foreground));
   --color-warning: color-mix(in srgb, var(--warning) 12%, var(--surface));
   --color-warning-hover: color-mix(in srgb, var(--warning) 20%, var(--surface));
-  --color-warning-rgb: var(--kosmos-status-warning-rgb);
+  --color-warning-rgb: var(--talos-cloud-status-warning-rgb);
   --color-warning-text: color-mix(in srgb, var(--warning) 35%, var(--foreground));
   --color-success: color-mix(in srgb, var(--success) 12%, var(--surface));
   --color-success-hover: color-mix(in srgb, var(--success) 20%, var(--surface));
-  --color-success-rgb: var(--kosmos-status-success-rgb);
+  --color-success-rgb: var(--talos-cloud-status-success-rgb);
   --color-success-text: color-mix(in srgb, var(--success) 35%, var(--foreground));
   --color-info: color-mix(in srgb, var(--primary) 12%, var(--surface));
   --color-info-hover: color-mix(in srgb, var(--primary) 20%, var(--surface));
-  --color-info-rgb: var(--kosmos-status-info-rgb);
+  --color-info-rgb: var(--talos-cloud-status-info-rgb);
   --color-info-text: color-mix(in srgb, var(--primary) 35%, var(--foreground));
 
   /* Shape, shadow, focus */
@@ -124,7 +124,7 @@
   --color-loading-dark: var(--border-strong);
 }
 
-/* Mode filters follow the chosen Kosmos mode. */
+/* Mode filters follow the chosen Talos Cloud mode. */
 :root[data-mode='light'],
 :root[data-mode='light'] body {
   color-scheme: light;
@@ -150,8 +150,8 @@
   --color-header: var(--background);
 }
 
-/* Dashboard widgets are raised Kosmos cards. */
-:root[data-kosmos] .panel {
+/* Dashboard widgets are raised Talos Cloud cards. */
+:root[data-talos-cloud] .panel {
   background-color: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -168,7 +168,7 @@ body {
  * Nextcloud's typography is its own scale; the family is what a reader notices,
  * so the platform's is applied and nothing else is touched.
  */
-:root[data-kosmos],
+:root[data-talos-cloud],
 body,
 button,
 input,

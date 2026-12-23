@@ -48,7 +48,7 @@ run_secrets() {
   : > "$TESTDIR/applied"
   env -i PATH="$TESTDIR/bin:/usr/bin:/bin" \
     STUB_LOG="$TESTDIR/log" STUB_APPLIED="$TESTDIR/applied" \
-    KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=local \
+    TALOS_CLOUD_NAMESPACE=talos-cloud TALOS_CLOUD_ENV=local \
     VALKEY_ADMIN_PASSWORD=adminpw \
     NEXTCLOUD_VALKEY_PASSWORD=nextcloudpw \
     NEXTCLOUD_VALKEY_PREFIX=nextcloud \

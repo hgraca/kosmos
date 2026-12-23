@@ -7,29 +7,29 @@
 # organisation's admins are mapped to that organisation and nothing more.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 # The sign-in button reads "Sign in with <this>": the organisation the user
 # belongs to, not the product behind it.
-IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-Kosmos}"
-ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-kosmos-admins}"
+IDENTITY_NAME="${FORGEJO_IDENTITY_NAME:-TalosCloud}"
+ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-talos-cloud-admins}"
 # The realm's public issuer, as Keycloak publishes it: the forge must reach it
 # over that same URL or the token's iss claim will not match.
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    echo "ERROR: KOSMOS_ISSUER must be an absolute URL: ${ISSUER}" >&2
+    echo "ERROR: TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}" >&2
     exit 1
 fi
 case "${ISSUER}" in
-*\?* | *\#*) echo "ERROR: KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" >&2; exit 1 ;;
-*/./* | */../* | */. | */..) echo "ERROR: KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" >&2; exit 1 ;;
+*\?* | *\#*) echo "ERROR: TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" >&2; exit 1 ;;
+*/./* | */../* | */. | */..) echo "ERROR: TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" >&2; exit 1 ;;
 esac
 case "${ISSUER}" in
 */realms/*) ;;
-*) echo "ERROR: KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" >&2; exit 1 ;;
+*) echo "ERROR: TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" >&2; exit 1 ;;
 esac
 case "${ISSUER##*/realms/}" in
-"" | */*) echo "ERROR: KOSMOS_ISSUER must end at the realm name: ${ISSUER}" >&2; exit 1 ;;
+"" | */*) echo "ERROR: TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" >&2; exit 1 ;;
 esac
 
 for var in FORGEJO_OIDC_CLIENT_ID FORGEJO_OIDC_CLIENT_SECRET; do
@@ -45,12 +45,12 @@ refuse_template_secret FORGEJO_OIDC_CLIENT_SECRET || exit 1
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$KOSMOS_NAMESPACE" deployment forgejo || {
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment forgejo || {
     echo "Forgejo deployment did not appear" >&2
     exit 1
 }
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=180s
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/forgejo --timeout=180s
 
 # On a fresh cluster Keycloak's apply may still be importing the realm when this
 # runs. The discovery URL is the readiness signal the provider needs, so wait for
@@ -67,7 +67,7 @@ if [ "${code}" != "200" ]; then
     exit 1
 fi
 
-existing="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data admin auth list 2>/dev/null || true)"
+existing="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/forgejo -- forgejo -w /data admin auth list 2>/dev/null || true)"
 source_id="$(awk -v n="${IDENTITY_NAME}" '$2 == n {print $1; exit}' <<<"$existing")"
 # A cluster registered under the earlier name is renamed in place.
 [ -n "${source_id}" ] || source_id="$(awk '$2 == "keycloak" {print $1; exit}' <<<"$existing")"
@@ -94,7 +94,7 @@ if [ "$ACTION" = "update-oauth" ]; then
     ID_ARGS=(--id "$source_id")
 fi
 
-if ! out="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- \
+if ! out="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/forgejo -- \
     forgejo -w /data admin auth "$ACTION" "${ID_ARGS[@]}" \
     --name "${IDENTITY_NAME}" \
     --provider openidConnect \

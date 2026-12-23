@@ -19,7 +19,7 @@ not drive first-launch decisions.
 
 ## Product Purpose
 
-Kosmos is a European cloud: one account reaching identity, websites, git hosting,
+Talos Cloud is a European cloud: one account reaching identity, websites, git hosting,
 files, mail, calendar and office documents. It exists so a person can move their
 digital life onto infrastructure under European law without losing the
 convenience of one sign-on across every app.
@@ -39,7 +39,7 @@ compel it — not who owns the hardware.
 
 ## Operating Context
 
-People reach Kosmos from a browser and from phone clients for mail, calendar and
+People reach Talos Cloud from a browser and from phone clients for mail, calendar and
 files; sign-up and administration happen on the web. They arrive comparing it to
 Google Workspace and Microsoft 365, and they judge it on data location, exit
 terms and whether the tools are open source — not on feature parity. People who
@@ -54,15 +54,15 @@ their own members and roles, kept apart from every other organisation. Every
 service is open source.
 
 - **Open decision — hosting.** Launch runs on European infrastructure rented from
-  a provider, not servers Kosmos owns. Product copy states jurisdiction, never
+  a provider, not servers Talos Cloud owns. Product copy states jurisdiction, never
   ownership.
 - **Open decision — pricing.** Undecided. No surface may publish a price.
 - There is no plugin ecosystem, and none is planned.
 
 ## Brand Commitments
 
-The tagline is **"Kosmos — more than a cloud"** and is binding. The name is
-Kosmos throughout; the platform's own organisation is `kosmos`.
+The tagline is **"Talos Cloud — The European Cloud SaaS"** and is binding. The name is
+Talos Cloud throughout; the platform's own organisation is `talos-cloud`.
 
 Voice: plain, factual, European, unsentimental. Claims must be defensible in
 public; under-promising beats a date that then moves.

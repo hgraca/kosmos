@@ -17,7 +17,7 @@ const {
   openValue,
 } = require('../social');
 
-const localEnv = { KOSMOS_ENV: 'local', KOSMOS_ISSUER: 'https://auth.kosmos.local/realms/kosmos' };
+const localEnv = { TALOS_CLOUD_ENV: 'local', TALOS_CLOUD_ISSUER: 'https://auth.talos-cloud.local/realms/talos-cloud' };
 
 function listen(handler) {
   return new Promise((resolve) => {
@@ -45,24 +45,24 @@ test('local points every provider at the stub IdP', () => {
     const config = catalog.providers[def.alias];
     assert.equal(config.providerId, 'oidc');
     assert.equal(config.kind, 'oidc');
-    assert.equal(config.clientId, 'kosmos-social');
+    assert.equal(config.clientId, 'talos-cloud-social');
     assert.equal(config.clientSecret, 'stub-secret');
     assert.equal(
       config.authorizeUrl,
-      'https://auth.kosmos.local/realms/social-stub/protocol/openid-connect/auth',
+      'https://auth.talos-cloud.local/realms/social-stub/protocol/openid-connect/auth',
     );
     assert.equal(
       config.tokenUrl,
       'http://keycloak:8080/realms/social-stub/protocol/openid-connect/token',
     );
-    assert.equal(config.issuer, 'https://auth.kosmos.local/realms/social-stub');
+    assert.equal(config.issuer, 'https://auth.talos-cloud.local/realms/social-stub');
     assert.equal(config.label, def.label);
   }
 });
 
 test('only providers with credentials exist outside local', () => {
   const catalog = renderCatalog({
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_GOOGLE_CLIENT_ID: 'google-id',
     SOCIAL_GOOGLE_CLIENT_SECRET: 'google-secret',
     SOCIAL_GITHUB_CLIENT_ID: 'github-id',
@@ -88,7 +88,7 @@ test('only providers with credentials exist outside local', () => {
 
 test('a generic OIDC provider without endpoints is not offered', () => {
   const catalog = renderCatalog({
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_OIDC_CLIENT_ID: 'id',
     SOCIAL_OIDC_CLIENT_SECRET: 'secret',
   });
@@ -121,7 +121,7 @@ test('the environment credentials are read back, unknown aliases dropped', () =>
 
 test('the page lists what a sign-up can use, in catalogue order', () => {
   const catalog = renderCatalog({
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_GOOGLE_CLIENT_ID: 'id',
     SOCIAL_GOOGLE_CLIENT_SECRET: 'secret',
     SOCIAL_TWITTER_CLIENT_ID: 'tw-id',
@@ -142,7 +142,7 @@ test('the authorize URL carries the client, redirect, state, nonce and scope', (
         scope: 'openid profile email',
       },
       {
-        redirectUri: 'https://kosmos.local/signup/oidc/google/callback',
+        redirectUri: 'https://talos-cloud.local/signup/oidc/google/callback',
         state: 'the-state',
         nonce: 'the-nonce',
       },
@@ -150,7 +150,7 @@ test('the authorize URL carries the client, redirect, state, nonce and scope', (
   );
   assert.equal(target.searchParams.get('response_type'), 'code');
   assert.equal(target.searchParams.get('client_id'), 'the-client');
-  assert.equal(target.searchParams.get('redirect_uri'), 'https://kosmos.local/signup/oidc/google/callback');
+  assert.equal(target.searchParams.get('redirect_uri'), 'https://talos-cloud.local/signup/oidc/google/callback');
   assert.equal(target.searchParams.get('state'), 'the-state');
   assert.equal(target.searchParams.get('nonce'), 'the-nonce');
   assert.equal(target.searchParams.get('scope'), 'openid profile email');
@@ -198,7 +198,7 @@ test('an OIDC exchange returns the verified provider identity', async () => {
     };
     const result = await exchange(provider, {
       code: 'code',
-      redirectUri: 'https://kosmos.local/signup/oidc/google/callback',
+      redirectUri: 'https://talos-cloud.local/signup/oidc/google/callback',
     });
     assert.deepEqual(result.identity, {
       provider: 'google',
@@ -228,7 +228,7 @@ test('an unverified address is refused', async () => {
         userinfoUrl: `${base}/userinfo`,
         emailVerification: 'claim',
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider_unverified' });
   } finally {
@@ -252,7 +252,7 @@ test('a provider without an address cannot be used for sign-up', async () => {
         userinfoUrl: `${base}/userinfo`,
         emailVerification: 'claim',
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider_email' });
   } finally {
@@ -276,7 +276,7 @@ test('a trusted provider email counts as verified', async () => {
         userinfoUrl: `${base}/userinfo`,
         emailVerification: 'trusted',
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.equal(result.identity.email, 'a@example.com');
   } finally {
@@ -306,7 +306,7 @@ test('GitHub uses the address Keycloak will report, verified', async () => {
       profileUrl: `${base}/user`,
       emailsUrl: `${base}/emails`,
     };
-    const result = await exchange(provider, { code: 'code', redirectUri: 'https://kosmos.local/' });
+    const result = await exchange(provider, { code: 'code', redirectUri: 'https://talos-cloud.local/' });
     assert.deepEqual(result.identity, {
       provider: 'github',
       sub: '42',
@@ -344,7 +344,7 @@ test('GitHub refuses a profile address that is not verified in the list', async 
         profileUrl: `${base}/user`,
         emailsUrl: `${base}/emails`,
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider_unverified' });
   } finally {
@@ -372,7 +372,7 @@ test('GitHub refuses an unverified primary address', async () => {
         profileUrl: `${base}/user`,
         emailsUrl: `${base}/emails`,
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider_unverified' });
   } finally {
@@ -411,7 +411,7 @@ test('Bitbucket uses its account_id subject and first-listed confirmed address',
         profileUrl: `${base}/user`,
         emailsUrl: `${base}/emails`,
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result.identity, {
       provider: 'bitbucket',
@@ -450,7 +450,7 @@ test('Bitbucket refuses an unconfirmed first-listed address', async () => {
         profileUrl: `${base}/user`,
         emailsUrl: `${base}/emails`,
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider_unverified' });
   } finally {
@@ -474,7 +474,7 @@ test('an overlong provider subject is refused, never shortened', async () => {
         userinfoUrl: `${base}/userinfo`,
         emailVerification: 'claim',
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider' });
   } finally {
@@ -494,7 +494,7 @@ test('a provider token refusal is a provider error', async () => {
         tokenUrl: `${base}/token`,
         userinfoUrl: `${base}/userinfo`,
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/' },
     );
     assert.deepEqual(result, { error: 'provider' });
   } finally {
@@ -505,14 +505,14 @@ test('a provider token refusal is a provider error', async () => {
 test('an unsupported provider cannot be exchanged', async () => {
   const result = await exchange(
     { alias: 'twitter', kind: 'unsupported', clientId: 'id', clientSecret: 'secret' },
-    { code: 'code', redirectUri: 'https://kosmos.local/' },
+    { code: 'code', redirectUri: 'https://talos-cloud.local/' },
   );
   assert.deepEqual(result, { error: 'provider' });
 });
 
 test('a form_post provider gets a SameSite=None state cookie, others Lax', () => {
   const apple = stateCookie({ responseMode: 'form_post' }, 'sealed', 600);
-  assert.match(apple, /^kosmos_signup_state=sealed; Path=\/signup\/oidc; /);
+  assert.match(apple, /^talos-cloud_signup_state=sealed; Path=\/signup\/oidc; /);
   assert.match(apple, /SameSite=None/);
   assert.match(apple, /HttpOnly; Secure/);
   assert.match(stateCookie({}, 'sealed', 600), /SameSite=Lax/);
@@ -520,7 +520,7 @@ test('a form_post provider gets a SameSite=None state cookie, others Lax', () =>
 
 test('Stack Overflow needs its key and carries it in the catalogue', () => {
   const base = {
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_STACKOVERFLOW_CLIENT_ID: 'so-id',
     SOCIAL_STACKOVERFLOW_CLIENT_SECRET: 'so-secret',
   };
@@ -531,7 +531,7 @@ test('Stack Overflow needs its key and carries it in the catalogue', () => {
 
 test('providers that need HTTP Basic client auth are marked so', () => {
   const catalog = renderCatalog({
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_BITBUCKET_CLIENT_ID: 'bb-id',
     SOCIAL_BITBUCKET_CLIENT_SECRET: 'bb-secret',
     SOCIAL_GITHUB_CLIENT_ID: 'gh-id',
@@ -569,7 +569,7 @@ test('the exchange sends client credentials where the provider expects them', as
       profileUrl: `${base}/user`,
       emailsUrl: `${base}/emails`,
     };
-    await exchange(provider, { code: 'code', redirectUri: 'https://kosmos.local/cb' });
+    await exchange(provider, { code: 'code', redirectUri: 'https://talos-cloud.local/cb' });
     assert.equal(
       seen[0].authorization,
       `Basic ${Buffer.from('bb-id:bb-secret').toString('base64')}`,
@@ -578,7 +578,7 @@ test('the exchange sends client credentials where the provider expects them', as
 
     await exchange(
       { ...provider, alias: 'github', kind: 'oidc', clientAuth: 'body', userinfoUrl: `${base}/user` },
-      { code: 'code', redirectUri: 'https://kosmos.local/cb' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/cb' },
     );
     assert.ok(seen[1].body.includes('client_id=bb-id'));
     assert.ok(seen[1].body.includes('client_secret=bb-secret'));
@@ -635,7 +635,7 @@ test('an id_token is verified against the provider keys and claims', async () =>
   try {
     const valid = await exchange(provider, {
       code: 'code',
-      redirectUri: 'https://kosmos.local/cb',
+      redirectUri: 'https://talos-cloud.local/cb',
       nonce: 'the-nonce',
     });
     assert.deepEqual(valid.identity, {
@@ -658,7 +658,7 @@ test('an id_token is verified against the provider keys and claims', async () =>
       current = forged;
       const result = await exchange(provider, {
         code: 'code',
-        redirectUri: 'https://kosmos.local/cb',
+        redirectUri: 'https://talos-cloud.local/cb',
         nonce: 'the-nonce',
       });
       assert.deepEqual(result, { error: 'provider' }, `${label} must be refused`);
@@ -667,7 +667,7 @@ test('an id_token is verified against the provider keys and claims', async () =>
     current = token(claims());
     const unbound = await exchange(provider, {
       code: 'code',
-      redirectUri: 'https://kosmos.local/cb',
+      redirectUri: 'https://talos-cloud.local/cb',
     });
     assert.deepEqual(unbound, { error: 'provider' });
   } finally {
@@ -677,7 +677,7 @@ test('an id_token is verified against the provider keys and claims', async () =>
 
 test('providers without an email are not offered for sign-up, but work locally', () => {
   const catalog = renderCatalog({
-    KOSMOS_ENV: 'staging',
+    TALOS_CLOUD_ENV: 'staging',
     SOCIAL_GOOGLE_CLIENT_ID: 'g-id',
     SOCIAL_GOOGLE_CLIENT_SECRET: 'g-secret',
     SOCIAL_INSTAGRAM_CLIENT_ID: 'i-id',
@@ -692,7 +692,7 @@ test('providers without an email are not offered for sign-up, but work locally',
     providersForPage(catalog).map((provider) => provider.alias),
     ['google'],
   );
-  const local = renderCatalog({ KOSMOS_ENV: 'local', KOSMOS_ISSUER: 'https://auth.kosmos.local/realms/kosmos' }, 'stub');
+  const local = renderCatalog({ TALOS_CLOUD_ENV: 'local', TALOS_CLOUD_ISSUER: 'https://auth.talos-cloud.local/realms/talos-cloud' }, 'stub');
   assert.equal(providersForPage(local).length, PROVIDERS.length);
   assert.ok(providersForPage(local).some((provider) => provider.alias === 'instagram'));
 });
@@ -718,7 +718,7 @@ test('the Facebook profile fetch carries the token in a header, not the URL', as
         profileUrl: `${base}/me?fields=id,name,email`,
         emailVerification: 'trusted',
       },
-      { code: 'code', redirectUri: 'https://kosmos.local/cb' },
+      { code: 'code', redirectUri: 'https://talos-cloud.local/cb' },
     );
     assert.equal(result.identity.email, 'ada@example.com');
     assert.equal(seen[0].url, '/me?fields=id,name,email');
@@ -736,7 +736,7 @@ test('a provider that cannot sign up is refused before any exchange', async () =
   };
   const result = await exchange(
     { alias: 'instagram', kind: 'instagram', clientId: 'id', clientSecret: 'secret', signup: false },
-    { code: 'code', redirectUri: 'https://kosmos.local/cb', fetchImpl },
+    { code: 'code', redirectUri: 'https://talos-cloud.local/cb', fetchImpl },
   );
   assert.deepEqual(result, { error: 'provider' });
   assert.equal(called, false);

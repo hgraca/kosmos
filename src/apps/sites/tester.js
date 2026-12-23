@@ -1,4 +1,4 @@
-// Tester sign-ups: one address kept with its creation date, and the Kosmos-styled
+// Tester sign-ups: one address kept with its creation date, and the Talos Cloud-styled
 // mail that answers it. The database owns the row; the message is the courtesy.
 const { isEmail } = require('./signup');
 
@@ -185,20 +185,20 @@ const SLATE = {
 const SANS = "Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
-function testerEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } = {}) {
+function testerEmail({ siteUrl = 'https://talos-cloud.local', unsubscribeUrl = '' } = {}) {
   const base = String(siteUrl).replace(/\/+$/, '');
-  const subject = "You're on the tester list - Kosmos";
+  const subject = "You're on the tester list - Talos Cloud";
   const text = [
     'Hi,',
     '',
-    'Thanks for signing up as a tester to use Kosmos for free while testing.',
+    'Thanks for signing up as a tester to use Talos Cloud for free while testing.',
     'We will notify you when the testing phase starts.',
     '',
     `Unsubscribe: ${unsubscribeUrl || `${base}/`}`,
     '',
     `Visit ${base}/`,
     '',
-    'Kosmos — more than a cloud',
+    'Talos Cloud — The European Cloud SaaS',
   ].join('\n');
 
   const html = `<!doctype html>
@@ -215,21 +215,21 @@ function testerEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } =
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SLATE.raised};border:1px solid ${SLATE.border};border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:20px 32px;background:${SLATE.surface};border-bottom:1px solid ${SLATE.border};">
-              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Kosmos</span>
-              <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">more than a cloud</span>
+              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos Cloud</span>
+              <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">The European Cloud SaaS</span>
             </td>
           </tr>
           <tr>
             <td style="padding:32px;">
               <p style="margin:0 0 8px;font-family:${MONO};font-size:11px;line-height:1.4;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.primary};">Testing phase</p>
               <h1 style="margin:0 0 16px;font-size:24px;line-height:1.2;letter-spacing:-0.01em;color:${SLATE.foreground};">You are on the tester list</h1>
-              <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">Thanks for signing up as a tester to use Kosmos for free while testing.</p>
+              <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">Thanks for signing up as a tester to use Talos Cloud for free while testing.</p>
               <p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:${SLATE.foreground};">We will notify you when the testing phase starts. <a href="${unsubscribeUrl || ''}" style="color:${SLATE.primary};">Unsubscribe</a></p>
-              <a href="${base}/" style="display:inline-block;border-radius:6px;background:${SLATE.primary};padding:10px 16px;font-size:14px;font-weight:500;line-height:1.4;color:${SLATE.primaryForeground};text-decoration:none;">Visit Kosmos</a>
+              <a href="${base}/" style="display:inline-block;border-radius:6px;background:${SLATE.primary};padding:10px 16px;font-size:14px;font-weight:500;line-height:1.4;color:${SLATE.primaryForeground};text-decoration:none;">Visit Talos Cloud</a>
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Kosmos — more than a cloud. Built in Europe on free software.</td>
+            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS. Built in Europe on free software.</td>
           </tr>
         </table>
       </td>
@@ -241,28 +241,28 @@ function testerEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } =
   return { subject, text, html };
 }
 
-function testerConsentEmail({ siteUrl = 'https://kosmos.local', unsubscribeUrl = '' } = {}) {
+function testerConsentEmail({ siteUrl = 'https://talos-cloud.local', unsubscribeUrl = '' } = {}) {
   const base = String(siteUrl).replace(/\/+$/, '');
-  const subject = 'Your Kosmos tester subscription';
+  const subject = 'Your Talos Cloud tester subscription';
   const link = unsubscribeUrl || base;
   const text = [
     'Hi,',
     '',
-    'You are on the Kosmos tester list and we have recorded your consent.',
+    'You are on the Talos Cloud tester list and we have recorded your consent.',
     '',
     `Unsubscribe: ${link}`,
     '',
     `Visit ${base}/`,
     '',
-    'Kosmos — more than a cloud',
+    'Talos Cloud — The European Cloud SaaS',
   ].join('\n');
   const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>${subject}</title></head>
 <body style="margin:0;padding:24px;background:${SLATE.background};color:${SLATE.foreground};font-family:${SANS};">
-  <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">You are on the Kosmos tester list and we have recorded your consent.</p>
+  <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">You are on the Talos Cloud tester list and we have recorded your consent.</p>
   <p style="margin:0 0 16px;font-size:16px;line-height:1.6;"><a href="${link}" style="color:${SLATE.primary};">Unsubscribe</a> or visit <a href="${base}/" style="color:${SLATE.primary};">${base}</a>.</p>
-  <p style="margin:0;font-size:12px;color:${SLATE.muted};">Kosmos — more than a cloud</p>
+  <p style="margin:0;font-size:12px;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS</p>
 </body>
 </html>`;
   return { subject, text, html };

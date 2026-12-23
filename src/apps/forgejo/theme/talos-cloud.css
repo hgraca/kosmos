@@ -1,10 +1,10 @@
 /*
- * Kosmos theme for Forgejo.
+ * Talos Cloud theme for Forgejo.
  *
  * Forgejo paints itself almost entirely through the CSS custom properties in
  * `theme-forgejo-<theme>.css`; this file repoints those properties at the
  * design-system tokens, so one stylesheet serves every variant and both modes.
- * It names no palette colour: the tokens arrive from `kosmos-tokens.css`, which
+ * It names no palette colour: the tokens arrive from `talos-cloud-tokens.css`, which
  * `scripts/set-config.sh` generates from `src/design-system/tokens`, and the
  * variant and mode arrive on <html> from `templates/custom/header.tmpl`.
  *

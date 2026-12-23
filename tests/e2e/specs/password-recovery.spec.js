@@ -12,7 +12,7 @@ const { credentials, openSignIn, signOutAtPortal } = require('../helpers/auth');
 const { ensureAccount, recoveryAddress, setPassword } = require('../helpers/keycloak-admin');
 const { waitForResetLink } = require('../helpers/smtp4dev');
 
-const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
+const isLocal = (process.env.TALOS_CLOUD_ENV || 'local') === 'local';
 
 const personas = [
   { kind: 'user', who: 'a member' },
@@ -35,7 +35,7 @@ for (const persona of personas) {
 
     try {
       // ── the login page offers the reset, and asks for the login ────────────
-      await page.goto('https://kosmos.local/');
+      await page.goto('https://talos-cloud.local/');
       const popup = await openSignIn(page);
       await popup.getByRole('link', { name: /forgot password/i }).click();
       await expect(popup.locator('#kc-reset-password-form')).toBeVisible();
@@ -59,7 +59,7 @@ for (const persona of personas) {
       // ── as a fresh sign-in: the new password is the one that opens the door.
       // The action token signs the person in through the portal callback, so end
       // that session first — otherwise the check below would pass without it.
-      await page.goto('https://kosmos.local/');
+      await page.goto('https://talos-cloud.local/');
       await page.waitForLoadState('networkidle').catch(() => {});
       if (await page.getByRole('button', { name: 'Account and apps' }).isVisible()) {
         await signOutAtPortal(page);

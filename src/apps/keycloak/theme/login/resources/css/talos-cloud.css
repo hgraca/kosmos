@@ -1,10 +1,10 @@
 /*
- * Kosmos login theme — the look every Kosmos surface shares.
+ * Talos Cloud login theme — the look every Talos Cloud surface shares.
  *
  * Colours and type come from tokens.css, which `scripts/set-config.sh`
  * generates from src/design-system/tokens at apply time; this file names no
  * colour, size or radius of its own beyond the component glue. The variant and
- * the mode arrive on <html> from js/kosmos-theme.js, which reads the choice the
+ * the mode arrive on <html> from js/talos-cloud-theme.js, which reads the choice the
  * site already saved.
  */
 
@@ -45,7 +45,7 @@ body {
 }
 
 .sr-only,
-.kosmos-sr-only {
+.talos-cloud-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -69,14 +69,14 @@ a:hover {
 
 /* --- the page ------------------------------------------------------------ */
 
-.kosmos-shell {
+.talos-cloud-shell {
   display: grid;
   place-items: center;
   min-height: 100%;
   padding: var(--spacing-lg) var(--spacing-md);
 }
 
-.kosmos-container {
+.talos-cloud-container {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-lg);
@@ -99,7 +99,7 @@ a:hover {
   color: var(--foreground-muted);
 }
 
-.kosmos-card {
+.talos-cloud-card {
   background: var(--surface-raised);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -109,11 +109,11 @@ a:hover {
     0 4px 12px oklch(0% 0 0 / 0.05);
 }
 
-.kosmos-card-header {
+.talos-cloud-card-header {
   margin-bottom: var(--spacing-lg);
 }
 
-.kosmos-title {
+.talos-cloud-title {
   margin: 0;
   font-size: var(--text-title);
   font-weight: 600;
@@ -122,7 +122,7 @@ a:hover {
   color: var(--foreground);
 }
 
-.kosmos-card-footer {
+.talos-cloud-card-footer {
   margin-top: var(--spacing-lg);
   padding-top: var(--spacing-md);
   border-top: 1px solid var(--border);
@@ -130,31 +130,31 @@ a:hover {
   color: var(--foreground-muted);
 }
 
-.kosmos-header-utilities {
+.talos-cloud-header-utilities {
   margin-top: var(--spacing-sm);
 }
 
 /* --- the form ----------------------------------------------------------- */
 
-.kosmos-form {
+.talos-cloud-form {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
   width: 100%;
 }
 
-.kosmos-field {
+.talos-cloud-field {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
 }
 
-.kosmos-field-label {
+.talos-cloud-field-label {
   margin: 0;
 }
 
 /* Mono, uppercase and quiet: the eyebrow the site uses for every label. */
-.kosmos-label {
+.talos-cloud-label {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   text-transform: uppercase;
@@ -162,7 +162,7 @@ a:hover {
   color: var(--foreground-muted);
 }
 
-.kosmos-label-text {
+.talos-cloud-label-text {
   font: inherit;
 }
 
@@ -170,7 +170,7 @@ a:hover {
  * Upstream renders the field as a <span> around the <input>, which is what lets
  * the boundary, the focus ring and the invalid state live on the wrapper.
  */
-.kosmos-input {
+.talos-cloud-input {
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
@@ -185,17 +185,17 @@ a:hover {
     box-shadow 0.15s ease;
 }
 
-.kosmos-input:focus-within {
+.talos-cloud-input:focus-within {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 22%, transparent);
 }
 
-.kosmos-input.kosmos-invalid {
+.talos-cloud-input.talos-cloud-invalid {
   border-color: var(--danger);
 }
 
-.kosmos-input input,
-.kosmos-input select {
+.talos-cloud-input input,
+.talos-cloud-input select {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
@@ -207,31 +207,31 @@ a:hover {
   font-size: var(--text-small);
 }
 
-.kosmos-input input:focus-visible,
-.kosmos-input select:focus-visible {
+.talos-cloud-input input:focus-visible,
+.talos-cloud-input select:focus-visible {
   outline: none;
 }
 
-.kosmos-input.kosmos-readonly {
+.talos-cloud-input.talos-cloud-readonly {
   background: var(--surface);
 }
 
-.kosmos-input-group {
+.talos-cloud-input-group {
   display: flex;
   align-items: stretch;
   gap: var(--spacing-xs);
 }
 
-.kosmos-input-group-item {
+.talos-cloud-input-group-item {
   display: flex;
 }
 
-.kosmos-fill {
+.talos-cloud-fill {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.kosmos-reveal {
+.talos-cloud-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -243,12 +243,12 @@ a:hover {
   cursor: pointer;
 }
 
-.kosmos-reveal:hover {
+.talos-cloud-reveal:hover {
   color: var(--foreground);
   border-color: var(--ring);
 }
 
-.kosmos-helper {
+.talos-cloud-helper {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -257,16 +257,16 @@ a:hover {
   color: var(--foreground-muted);
 }
 
-.kosmos-error-text,
-.kosmos-invalid .kosmos-error-text {
+.talos-cloud-error-text,
+.talos-cloud-invalid .talos-cloud-error-text {
   color: var(--danger);
 }
 
-.kosmos-required {
+.talos-cloud-required {
   color: var(--danger);
 }
 
-.kosmos-actions {
+.talos-cloud-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-sm);
@@ -275,9 +275,9 @@ a:hover {
 
 /* --- buttons ------------------------------------------------------------ */
 
-.kosmos-button-primary,
-.kosmos-button-secondary,
-.kosmos-button-link {
+.talos-cloud-button-primary,
+.talos-cloud-button-secondary,
+.talos-cloud-button-link {
   border-radius: var(--radius-md);
   font-family: var(--font-sans);
   font-size: var(--text-small);
@@ -291,18 +291,18 @@ a:hover {
 }
 
 /* The primary blue appears once per screen; this is that one element. */
-.kosmos-button-primary {
+.talos-cloud-button-primary {
   border: 1px solid transparent;
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 600;
 }
 
-.kosmos-button-primary:hover {
+.talos-cloud-button-primary:hover {
   opacity: 0.9;
 }
 
-.kosmos-button-secondary {
+.talos-cloud-button-secondary {
   display: inline-block;
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -310,34 +310,34 @@ a:hover {
   text-align: center;
 }
 
-.kosmos-button-secondary:hover {
+.talos-cloud-button-secondary:hover {
   border-color: var(--ring);
   text-decoration: none;
 }
 
-.kosmos-button-link {
+.talos-cloud-button-link {
   border: 0;
   background: transparent;
   color: var(--foreground-muted);
   padding: 0.5rem 0;
 }
 
-.kosmos-button-link:hover {
+.talos-cloud-button-link:hover {
   color: var(--foreground);
 }
 
-.kosmos-button-block {
+.talos-cloud-button-block {
   display: block;
   width: 100%;
 }
 
-.kosmos-spaced {
+.talos-cloud-spaced {
   margin-top: var(--spacing-md);
 }
 
 /* --- feedback ----------------------------------------------------------- */
 
-.kosmos-alert {
+.talos-cloud-alert {
   display: flex;
   align-items: flex-start;
   gap: var(--spacing-sm);
@@ -350,35 +350,35 @@ a:hover {
   font-size: var(--text-small);
 }
 
-.kosmos-alert.pf-m-danger {
+.talos-cloud-alert.pf-m-danger {
   border-color: var(--danger);
 }
 
-.kosmos-alert.pf-m-warning {
+.talos-cloud-alert.pf-m-warning {
   border-color: var(--warning);
 }
 
-.kosmos-alert.pf-m-success {
+.talos-cloud-alert.pf-m-success {
   border-color: var(--success);
 }
 
-.kosmos-alert.pf-m-info {
+.talos-cloud-alert.pf-m-info {
   border-color: var(--accent);
 }
 
-.kosmos-alert-icon {
+.talos-cloud-alert-icon {
   color: var(--foreground-muted);
 }
 
-.kosmos-alert-title {
+.talos-cloud-alert-title {
   font-weight: 500;
 }
 
-.kosmos-note-row {
+.talos-cloud-note-row {
   margin-bottom: var(--spacing-md);
 }
 
-.kosmos-note-label {
+.talos-cloud-note-label {
   font-size: var(--text-small);
   color: var(--foreground-muted);
 }
@@ -390,18 +390,18 @@ a:hover {
   font-family: var(--font-mono);
 }
 
-.kosmos-checkbox {
+.talos-cloud-checkbox {
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
   font-size: var(--text-small);
 }
 
-.kosmos-checkbox-label {
+.talos-cloud-checkbox-label {
   color: var(--foreground-muted);
 }
 
-.kosmos-footer-band {
+.talos-cloud-footer-band {
   margin-top: var(--spacing-md);
   padding-top: var(--spacing-md);
   border-top: 1px solid var(--border);
@@ -413,13 +413,13 @@ a:hover {
    at the foot of the card reads as a seam. */
 /* Upstream always renders the footer bands, template comments and all, so
    `:empty` never matches. Hide the ones that carry nothing to read. */
-.kosmos-card-footer:not(:has(a, button, input, label, p, span)),
+.talos-cloud-card-footer:not(:has(a, button, input, label, p, span)),
 .pf-v5-c-login__main-footer:not(:has(a, button, input, label, p, span)),
 .pf-v5-c-login__main-footer-band:not(:has(a, button, input, label, p, span)) {
   display: none;
 }
 
-.kosmos-legal-links {
+.talos-cloud-legal-links {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

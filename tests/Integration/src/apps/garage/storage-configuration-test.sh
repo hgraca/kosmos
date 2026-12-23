@@ -42,11 +42,11 @@ if ! grep -Eq 'name:[[:space:]]*garage-data-pv([[:space:]]|$)' "$STORAGE_MANIFES
 fi
 
 # ============================================================================
-# Test 4: PV uses KOSMOS_PROJECT_ROOT pattern for hostPath
+# Test 4: PV uses TALOS_CLOUD_PROJECT_ROOT pattern for hostPath
 # ============================================================================
-echo "      - checking PV hostPath uses KOSMOS_PROJECT_ROOT pattern"
-if ! grep -Eq 'KOSMOS_PROJECT_ROOT' "$STORAGE_MANIFEST"; then
-  fail "PV hostPath must use \${KOSMOS_PROJECT_ROOT} for the storage path — hardcoded absolute paths break portability"
+echo "      - checking PV hostPath uses TALOS_CLOUD_PROJECT_ROOT pattern"
+if ! grep -Eq 'TALOS_CLOUD_PROJECT_ROOT' "$STORAGE_MANIFEST"; then
+  fail "PV hostPath must use \${TALOS_CLOUD_PROJECT_ROOT} for the storage path — hardcoded absolute paths break portability"
 fi
 
 echo "      - checking PV hostPath is under storage/databases/garage/meta"
@@ -60,11 +60,11 @@ if ! grep -q 'storage/databases/garage/data' "$STORAGE_MANIFEST"; then
 fi
 
 # ============================================================================
-# Test 5: PV namespace: kosmos (project convention for all PVs)
+# Test 5: PV namespace: talos-cloud (project convention for all PVs)
 # ============================================================================
-echo "      - checking PVs have namespace: kosmos"
-if ! grep -Eq 'namespace:[[:space:]]*\$\{KOSMOS_NAMESPACE\}' "$STORAGE_MANIFEST"; then
-  fail "PersistentVolumes must have namespace: kosmos in metadata — project convention for all PVs"
+echo "      - checking PVs have namespace: talos-cloud"
+if ! grep -Eq 'namespace:[[:space:]]*\$\{TALOS_CLOUD_NAMESPACE\}' "$STORAGE_MANIFEST"; then
+  fail "PersistentVolumes must have namespace: talos-cloud in metadata — project convention for all PVs"
 fi
 
 # ============================================================================

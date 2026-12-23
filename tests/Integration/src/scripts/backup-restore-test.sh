@@ -399,7 +399,7 @@ grep -Fq 'could not read the Garage stop record; refusing to guess its scale' "$
 if grep -Fq 'rollout status statefulset/garage' "$RESTORE"; then
   fail "the restore must not keep its own copy of the Garage readiness wait"
 fi
-grep -Fq 'GARAGE_STOP_ANNOTATION="kosmos.local/garage-stopped-scale"' "$GARAGE_STORE" ||
+grep -Fq 'GARAGE_STOP_ANNOTATION="talos-cloud.local/garage-stopped-scale"' "$GARAGE_STORE" ||
   fail "a stop must record the pre-stop scale on the Garage StatefulSet"
 grep -Fq 'garage_stop_record_set' "$GARAGE_STORE" ||
   fail "the stop must be recorded before Garage is scaled down"
@@ -483,7 +483,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 KUBECTL=(kubectl --kubeconfig ".kube/config")
-NS="${KOSMOS_NAMESPACE:-kosmos}"
+NS="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
 pod="$("${KUBECTL[@]}" -n "$NS" get pod -l app.kubernetes.io/name=nextcloud \
   -o jsonpath='{.items[0].metadata.name}')"
 [ -n "$pod" ] || fail "the drive is not running: the fence properties need a live drive"
@@ -539,7 +539,7 @@ grep -Fq "held by ${holder}" "$scratch/refused-restore.log" ||
 # fence and releases its own lock in one patch, so no run can take the lease
 # in between, and the refusal lands on the take instead of after a 300s wait.
 "${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
-  -p "{\"metadata\":{\"annotations\":{\"kosmos.local/uncleared-fence\":\"web worker\"}},\"spec\":{\"holderIdentity\":\"released:${holder}\",\"renewTime\":\"1970-01-01T00:00:00.000000Z\"}}" >/dev/null ||
+  -p "{\"metadata\":{\"annotations\":{\"talos-cloud.local/uncleared-fence\":\"web worker\"}},\"spec\":{\"holderIdentity\":\"released:${holder}\",\"renewTime\":\"1970-01-01T00:00:00.000000Z\"}}" >/dev/null ||
   fail "could not release the test lock with a fence on it"
 if out="$(make backup DEST="$scratch/fenced" 2>&1)"; then
   fail "a lease carrying a fence must refuse the run"
@@ -547,7 +547,7 @@ fi
 grep -Fq 'a previous run left a fence up' <<<"$out" ||
   fail "a refused run must name the fence it found"
 "${KUBECTL[@]}" -n "$NS" patch lease platform-lock --type merge \
-  -p '{"metadata":{"annotations":{"kosmos.local/uncleared-fence":null}}}' >/dev/null ||
+  -p '{"metadata":{"annotations":{"talos-cloud.local/uncleared-fence":null}}}' >/dev/null ||
   fail "could not clear the test's fence"
 # The refused run released its own attempt; the test takes the lock back, live,
 # for the two-copies phase below.

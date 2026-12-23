@@ -4,6 +4,6 @@ const viteEnv = import.meta.env || {};
 const procEnv = (typeof process !== 'undefined' && process.env) || {};
 
 export const PRIVACY_CONTACT =
-  viteEnv.PUBLIC_PRIVACY_CONTACT || procEnv.PUBLIC_PRIVACY_CONTACT || 'privacy@kosmos.nl';
+  viteEnv.PUBLIC_PRIVACY_CONTACT || procEnv.PUBLIC_PRIVACY_CONTACT || 'privacy@talos-cloud.eu';
 export const CONTROLLER_CONTACT =
-  viteEnv.PUBLIC_CONTROLLER_CONTACT || procEnv.PUBLIC_CONTROLLER_CONTACT || 'hallo@kosmos.nl';
+  viteEnv.PUBLIC_CONTROLLER_CONTACT || procEnv.PUBLIC_CONTROLLER_CONTACT || 'hallo@talos-cloud.eu';

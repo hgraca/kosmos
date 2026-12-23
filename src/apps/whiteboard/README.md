@@ -4,7 +4,7 @@ The real-time collaboration server behind the Nextcloud Whiteboard app. The app
 is pinned in the Nextcloud image; this module runs the Node.js websocket server
 its browsers connect to.
 
-    https://whiteboard.kosmos.local
+    https://whiteboard.talos-cloud.local
 
 ## Why it exists
 
@@ -21,7 +21,7 @@ Raw manifests, because the vendor publishes an image and no chart:
 | File                      | What it carries                                                  |
 | ------------------------- | ---------------------------------------------------------------- |
 | `k8s/workload.yaml`       | the Deployment and the Service, the JWT and the Nextcloud wiring |
-| `k8s/ingress.yaml`        | `whiteboard.kosmos.local`, Traefik, TLS                          |
+| `k8s/ingress.yaml`        | `whiteboard.talos-cloud.local`, Traefik, TLS                          |
 | `k8s/network-policy.yaml` | deny-all, Traefik and node probes in, Nextcloud and DNS out      |
 
 `ghcr.io/nextcloud-releases/whiteboard:v2.1.3` is pinned by tag and digest. It
@@ -41,7 +41,7 @@ with a full `make apply`: this app's `set-secrets.sh` writes the new Secret and
 restarts the pod, then the drive's seed picks it up.
 
 The server reaches Nextcloud through the public host
-(`NEXTCLOUD_URL=https://cloud.kosmos.local`), which is also the origin it
+(`NEXTCLOUD_URL=https://cloud.talos-cloud.local`), which is also the origin it
 allows. It trusts the platform's mkcert CA through `NODE_EXTRA_CA_CERTS` and the
 `mkcert-ca` ConfigMap, mounted read-only.
 
@@ -49,7 +49,7 @@ allows. It trusts the platform's mkcert CA through `NODE_EXTRA_CA_CERTS` and the
 
 `scripts/seed.sh` of `apps/nextcloud` sets:
 
-- `whiteboard` `collabBackendUrl` — `https://whiteboard.kosmos.local`, the URL
+- `whiteboard` `collabBackendUrl` — `https://whiteboard.talos-cloud.local`, the URL
   the browser opens the websocket to;
 - `whiteboard` `jwt_secret_key` — the shared secret, sensitive.
 
@@ -60,7 +60,7 @@ app accepted it.
 ## Verifying it
 
 ```sh
-curl -s https://whiteboard.kosmos.local/status     # {"status":"running",...}
+curl -s https://whiteboard.talos-cloud.local/status     # {"status":"running",...}
 make creds                                         # the URL beside the rest
 ```
 

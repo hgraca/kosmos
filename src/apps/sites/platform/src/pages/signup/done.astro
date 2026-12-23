@@ -12,8 +12,8 @@ import { Link } from '@design-system/components/atoms/Link';
 ---
 
 <BaseLayoutWithHeader
-  title="Creating your account — Kosmos"
-  description="Your Kosmos account, your website and your git are being prepared."
+  title="Creating your account — Talos Cloud"
+  description="Your Talos Cloud account, your website and your git are being prepared."
 >
 
   <Container class="py-10 sm:py-14">
@@ -39,7 +39,7 @@ import { Link } from '@design-system/components/atoms/Link';
       </div>
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <dt class="font-mono text-[0.7rem] uppercase tracking-[0.16em] text-foreground-muted">Your git</dt>
-        <dd><Link variant="inline" href="https://git.kosmos.local/">git.kosmos.local</Link></dd>
+        <dd><Link variant="inline" href="https://git.talos-cloud.local/">git.talos-cloud.local</Link></dd>
       </div>
     </dl>
 
@@ -72,8 +72,8 @@ import { Link } from '@design-system/components/atoms/Link';
 
     if (shown && address) shown.textContent = address;
     if (site && address && isHostname(host)) {
-      site.textContent = `${host}.kosmos.local`;
-      site.href = `https://${host}.kosmos.local/`;
+      site.textContent = `${host}.talos-cloud.local`;
+      site.href = `https://${host}.talos-cloud.local/`;
     }
 
     const settle = (state, reason) => {

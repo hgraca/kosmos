@@ -22,28 +22,28 @@ refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
 
 # Validated before any side effect: a wrong issuer must stop
 # the seed, not leave half a reconcile behind.
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+    fail "TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}"
 fi
 case "${ISSUER}" in
-*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
-*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*\?* | *\#*) fail "TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" ;;
 esac
 case "${ISSUER}" in
 */realms/*) ;;
-*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+*) fail "TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
 esac
 REALM="${ISSUER##*/realms/}"
 case "${REALM}" in
-"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+"" | */*) fail "TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 # The imported realm is the platform's name: allowing another would make one
 # run mutate the old realm and the new one.
-[ "${REALM}" = "${PLATFORM_NAME:-kosmos}" ] || fail "KOSMOS_ISSUER must name the realm ${PLATFORM_NAME:-kosmos}: ${ISSUER}"
+[ "${REALM}" = "${PLATFORM_NAME:-talos-cloud}" ] || fail "TALOS_CLOUD_ISSUER must name the realm ${PLATFORM_NAME:-talos-cloud}: ${ISSUER}"
 AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 TEMPLATE_DIR="src/apps/sites/template"
 PLATFORM_DIR="src/apps/sites/platform"
 # A workstation reaches the cluster through the checkout's kubeconfig; the
@@ -51,47 +51,47 @@ PLATFORM_DIR="src/apps/sites/platform"
 KUBECTL=(kubectl)
 if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 
-# A Keycloak username is the address Kosmos issued; the forge rejects an `@`, so
+# A Keycloak username is the address Talos Cloud issued; the forge rejects an `@`, so
 # every forge path and comparison is built from its local part instead.
 forge_login() {
     printf '%s' "${1%%@*}"
 }
 
-KOSMOS_ENV="${KOSMOS_ENV:-local}"
-# The issuer's host sits under the platform domain (auth.kosmos.local and
-# login.kosmos.local both serve kosmos.local): take its last two labels.
-issuer_host="${KOSMOS_ISSUER#*://}"
+TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
+# The issuer's host sits under the platform domain (auth.talos-cloud.local and
+# login.talos-cloud.local both serve talos-cloud.local): take its last two labels.
+issuer_host="${TALOS_CLOUD_ISSUER#*://}"
 issuer_host="${issuer_host%%/*}"
 issuer_host="${issuer_host%%:*}"
 IFS='.' read -ra issuer_labels <<<"${issuer_host}"
 issuer_label_count="${#issuer_labels[@]}"
 if [ "${issuer_label_count}" -ge 2 ]; then
-    KOSMOS_DOMAIN="${issuer_labels[issuer_label_count - 2]}.${issuer_labels[issuer_label_count - 1]}"
+    TALOS_CLOUD_DOMAIN="${issuer_labels[issuer_label_count - 2]}.${issuer_labels[issuer_label_count - 1]}"
 else
-    KOSMOS_DOMAIN="${issuer_host}"
+    TALOS_CLOUD_DOMAIN="${issuer_host}"
 fi
 # The same domain, escaped for the jsonpath labels carry.
-KOSMOS_DOMAIN_RE="${KOSMOS_DOMAIN//./\\.}"
-FORGEJO_URL="${FORGEJO_URL:-https://git.${KOSMOS_DOMAIN}}"
-OPS_USER="${PLATFORM_NAME:-kosmos}-ops"
+TALOS_CLOUD_DOMAIN_RE="${TALOS_CLOUD_DOMAIN//./\\.}"
+FORGEJO_URL="${FORGEJO_URL:-https://git.${TALOS_CLOUD_DOMAIN}}"
+OPS_USER="${PLATFORM_NAME:-talos-cloud}-ops"
 # kcadm logs in with the bootstrap credentials; in development the password is
 # the username, so the fallback covers a Secret that has not caught up yet.
-if [ "${KOSMOS_ENV}" = "local" ]; then
+if [ "${TALOS_CLOUD_ENV}" = "local" ]; then
     seed_master_pass="${KEYCLOAK_ADMIN_USERNAME}"
 else
     seed_master_pass="${KEYCLOAK_ADMIN_PASSWORD}"
 fi
 
 forgejo() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
 }
 
 garage() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec statefulset/garage -- /garage "$@"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/garage -- /garage "$@"
 }
 
 nextcloud_occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
@@ -102,21 +102,21 @@ slugify_name() {
 }
 
 secret_exists_in_cluster() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" >/dev/null 2>&1
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
 
 restart_workload() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$1" >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/"$1" >/dev/null
     # Paused for account removal: it is scaled back up after the user list moves.
     if [ "$1" = sites-sync ] && [ "${sites_sync_paused:-no}" = yes ]; then
         return 0
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/"$1" --timeout=180s >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/"$1" --timeout=180s >/dev/null
 }
 
 secret_value() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "$1" \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" \
         -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
 }
 
@@ -149,7 +149,7 @@ keycloak_script() {
             '    --user "$SEED_MASTER_USER" --password "$SEED_MASTER_PASS" >/dev/null 2>&1 \' \
             '  || { echo "cannot authenticate to keycloak" >&2; exit 1; }'
         cat
-    } | "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/keycloak -- \
+    } | "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/keycloak -- \
         env SEED_MASTER_USER="${KEYCLOAK_ADMIN_USERNAME}" \
         SEED_MASTER_PASS="${seed_master_pass:-${KEYCLOAK_ADMIN_PASSWORD}}" \
         "$@" bash -s
@@ -184,7 +184,7 @@ lease_lock_init
 SEED_WORK=""
 seed_cleanup() {
     if [ "${sites_sync_paused:-no}" = yes ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites-sync --type merge \
             -p '{"spec":{"replicas":1}}' >/dev/null 2>&1 || true
     fi
     if [ -n "${SEED_WORK}" ]; then rm -rf "${SEED_WORK}"; fi
@@ -203,7 +203,7 @@ if ! lease_lock_acquire; then
 fi
 
 # --- 1. the OIDC source must exist before accounts can be bound to it ---------
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/forgejo --timeout=300s >/dev/null
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/forgejo --timeout=300s >/dev/null
 # The source is named after the organisation, so it is found by type: there is
 # one identity provider.
 SOURCE_ID="$(forgejo admin auth list 2>/dev/null | awk '$3 == "OAuth2" {print $1; exit}')"
@@ -226,7 +226,7 @@ elif [ -n "${admin_users}" ]; then
     token_user="$(head -n1 <<<"${admin_users}")"
 else
     forgejo admin user create --username "${OPS_USER}" --admin --random-password \
-        --must-change-password=false --email "${OPS_USER}@${KOSMOS_DOMAIN}" >/dev/null 2>&1 || true
+        --must-change-password=false --email "${OPS_USER}@${TALOS_CLOUD_DOMAIN}" >/dev/null 2>&1 || true
     token_user="${OPS_USER}"
     created_bootstrap=1
 fi
@@ -474,7 +474,7 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
             continue
         fi
 
-        # The realm's username is the address Kosmos issues; its `email` is the
+        # The realm's username is the address Talos Cloud issues; its `email` is the
         # person's own, which is where a password reset is sent.
         request_recovery="$(jq -r '.recovery // empty' "${request_file}")"
         if [ -z "${request_recovery}" ]; then
@@ -538,7 +538,7 @@ if [ -n "$uid" ]; then
             echo taken
             exit 0
         fi
-        $K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+        $K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
     mode=resumed
     # Stay disabled while this retry may still set the password, so nobody can
@@ -558,10 +558,10 @@ if [ "$mode" = created ]; then
     fi
     $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=false -s emailVerified=true \
-        -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
+        -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
     uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes)" || exit 1
     if ! $K get "users/$uid" -r "${REALM}" --fields attributes 2>/dev/null | grep -qF "${SEED_PROOF}"; then
-        $K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+        $K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
 fi
 $K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
@@ -596,7 +596,7 @@ if [ -n "${SEED_IDP_ALIAS:-}" ]; then
 fi
 # The ready marker makes a later retry skip provisioning instead of resetting
 # credentials or details the member has changed since.
-$K update "users/$uid" -r "${REALM}" -s "attributes.kosmosSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
+$K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
 echo "$mode"
 EOS
         )" || result=""
@@ -790,13 +790,13 @@ if [ -n "${signup_dir}" ] && [ -d "${signup_dir}/requests" ]; then
         fi
     done
 fi
-core_db="${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}"
-if ! tester_table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+core_db="${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}"
+if ! tester_table="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
     psql -U postgres -d "${core_db}" -tAc \
     "SELECT to_regclass('public.tester_signups') IS NOT NULL" 2>/dev/null)"; then
     echo "WARN: could not inspect tester_signups for the retention sweep" >&2
 elif [ "${tester_table}" = "t" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 \
         -c "DELETE FROM tester_signups WHERE created_at < now() - interval '12 months'" \
         >/dev/null 2>&1 || echo "WARN: the tester_signups retention sweep failed" >&2
@@ -819,7 +819,7 @@ if [ -z "${signup_cleanup_dir}" ] && [ -n "${deletion_dir}" ]; then
 fi
 # A service account is the client's own identity, not a declared person: creating
 # it as a user would leave a user nobody can sign in as.
-declared_users="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get configmap keycloak-realm \
+declared_users="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-realm \
     -o jsonpath='{.data.realm\.json}' 2>/dev/null \
     | jq -c '.users[] | select(.serviceAccountClientId == null)
              | {username, email, password: .credentials[0].value,
@@ -925,7 +925,7 @@ nextcloud_remove_mounts() { # <uid>
 # departed account in the comments tables, so they go first (idempotently).
 nextcloud_purge_comments() { # <uid>
     local uid="$1"
-    printf '%s' "${uid}" | "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+    printf '%s' "${uid}" | "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r '
 $uid = trim((string)stream_get_contents(STDIN));
 require "/var/www/html/lib/base.php";
@@ -937,7 +937,7 @@ $db->executeStatement("DELETE FROM {$prefix}comments_read_markers WHERE user_id 
 
 nextcloud_delete_user() { # <uid>
     local uid="$1" deployed users
-    if ! deployed="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
+    if ! deployed="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
         case "${deployed}" in
             *NotFound*)
                 echo "WARN: Nextcloud is not deployed; cannot verify ${uid}'s data is gone" >&2
@@ -977,7 +977,7 @@ nextcloud_delete_user() { # <uid>
 
 nextcloud_verify_absent() { # <uid>
     local uid="$1" deployed users
-    if ! deployed="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
+    if ! deployed="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud -o name 2>&1)"; then
         echo "WARN: Nextcloud is not deployed; cannot verify ${uid} is gone" >&2
         return 1
     fi
@@ -1286,7 +1286,7 @@ garage_delete_account() { # <slug>
                 echo "WARN: Garage could not grant the temporary key on ${bucket}" >&2
                 return 1
             fi
-            if ! env "${aws_env[@]}" aws --endpoint-url https://s3.${KOSMOS_DOMAIN} \
+            if ! env "${aws_env[@]}" aws --endpoint-url https://s3.${TALOS_CLOUD_DOMAIN} \
                 s3 rm "s3://${bucket}" --recursive --only-show-errors >/dev/null; then
                 rm -f "${config}"
                 garage_release_key "${temp_access}"
@@ -1336,7 +1336,7 @@ garage_delete_account() { # <slug>
             return 1
         fi
     done <<<"$(printf '%s\n' "${key_ids}" | sort -u)"
-    if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete secret "garage-s3-${slug}" --ignore-not-found >/dev/null 2>&1; then
+    if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete secret "garage-s3-${slug}" --ignore-not-found >/dev/null 2>&1; then
         echo "WARN: could not delete secret garage-s3-${slug}" >&2
         return 1
     fi
@@ -1365,7 +1365,7 @@ garage_delete_account() { # <slug>
 sites_sync_paused=no
 sites_pause_sync() {
     local probe pods
-    if ! probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
+    if ! probe="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
         case "${probe}" in
             *NotFound*) return 0 ;;
             *)
@@ -1374,15 +1374,15 @@ sites_pause_sync() {
                 ;;
         esac
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites-sync --type merge \
         -p '{"spec":{"replicas":0}}' >/dev/null || return 1
     sites_sync_paused=yes
-    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l app.kubernetes.io/name=sites-sync -o name)" || {
+    pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pods -l app.kubernetes.io/name=sites-sync -o name)" || {
         echo "WARN: could not list sites-sync pods" >&2
         return 1
     }
     if [ -n "${pods}" ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
             -l app.kubernetes.io/name=sites-sync --timeout=60s >/dev/null || return 1
     fi
 }
@@ -1390,7 +1390,7 @@ sites_pause_sync() {
 sites_resume_sync() {
     [ "${sites_sync_paused}" = yes ] || return 0
     local probe
-    if ! probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
+    if ! probe="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-sync -o name 2>&1)"; then
         case "${probe}" in
             *NotFound*)
                 sites_sync_paused=no
@@ -1402,32 +1402,32 @@ sites_resume_sync() {
                 ;;
         esac
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sync --type merge \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites-sync --type merge \
         -p '{"spec":{"replicas":1}}' >/dev/null || return 1
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/sites-sync --timeout=180s >/dev/null || return 1
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/sites-sync --timeout=180s >/dev/null || return 1
     sites_sync_paused=no
 }
 
 sites_drain_owner() { # <owner>
     local owner="$1" selector jobs pods
-    selector="${KOSMOS_DOMAIN}/owner=${owner}"
-    jobs="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get jobs -l "${selector}" -o name)" || {
+    selector="${TALOS_CLOUD_DOMAIN}/owner=${owner}"
+    jobs="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get jobs -l "${selector}" -o name)" || {
         echo "WARN: could not list site build jobs for ${owner}" >&2
         return 1
     }
     if [ -n "${jobs}" ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete jobs -l "${selector}" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete jobs -l "${selector}" \
             --wait=false --ignore-not-found >/dev/null || return 1
     fi
-    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l "${selector}" -o name)" || {
+    pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pods -l "${selector}" -o name)" || {
         echo "WARN: could not list site build pods for ${owner}" >&2
         return 1
     }
     if [ -n "${pods}" ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" delete pods -l "${selector}" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pods -l "${selector}" \
             --wait=true --timeout=60s >/dev/null || return 1
     fi
-    pods="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pods -l "${selector}" -o name)" || {
+    pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pods -l "${selector}" -o name)" || {
         echo "WARN: could not verify site build pods for ${owner} drained" >&2
         return 1
     }
@@ -1473,8 +1473,8 @@ feedback_delete_account() { # <login> <sub>
         return 1
     fi
     local -a psql_cmd=(
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql --
-        psql -U postgres -d kosmos-core -X -q -v ON_ERROR_STOP=1
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql --
+        psql -U postgres -d talos-cloud-core -X -q -v ON_ERROR_STOP=1
     )
     # The marker row is the shared point with the portal: report and comment
     # inserts carry a WHERE NOT EXISTS on it, so a write that starts after this
@@ -1541,7 +1541,7 @@ SQL
         if [ -n "${keys}" ]; then
             while IFS= read -r key; do
                 [ -n "${key}" ] || continue
-                if ! env "${fb_s3_env[@]}" aws --endpoint-url https://s3.${KOSMOS_DOMAIN} \
+                if ! env "${fb_s3_env[@]}" aws --endpoint-url https://s3.${TALOS_CLOUD_DOMAIN} \
                     s3 rm "s3://feedback-attachments/${key}" --only-show-errors >/dev/null; then
                     echo "WARN: could not remove feedback screenshot ${key} for ${login}" >&2
                     rm -f "${config}"
@@ -1652,7 +1652,7 @@ cleanup_signup_request() { # <login> <slug>
 tester_delete_signups() { # <login>
     local login="$1" user_row count email esc_login table emails_sql history_file history item esc_item
     esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
-    if ! user_row="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    if ! user_row="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" -v ON_ERROR_STOP=1 -tAc \
         "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '${REALM}' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null | head -n1)"; then
         echo "WARN: could not read the recovery email for ${login}" >&2
@@ -1699,8 +1699,8 @@ tester_delete_signups() { # <login>
         echo "WARN: cannot locate the recovery email for ${login}; refusing to mark erasure complete" >&2
         return 1
     fi
-    if ! table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
-        psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -tAc \
+    if ! table="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" -tAc \
         "SELECT to_regclass('public.tester_signups') IS NOT NULL" 2>/dev/null)"; then
         echo "WARN: could not inspect the tester sign-up table for ${login}" >&2
         return 1
@@ -1710,8 +1710,8 @@ tester_delete_signups() { # <login>
         t) ;;
         *) echo "WARN: unexpected tester sign-up table state for ${login}" >&2; return 1 ;;
     esac
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
-        psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -v ON_ERROR_STOP=1 -c \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" -v ON_ERROR_STOP=1 -c \
         "BEGIN; LOCK TABLE tester_signups IN EXCLUSIVE MODE; DELETE FROM tester_signups WHERE lower(email) IN (${emails_sql}); COMMIT;" >/dev/null 2>&1 || {
         echo "WARN: could not delete tester sign-up rows for ${login}" >&2
         return 1
@@ -1767,19 +1767,19 @@ deletion_lock_dir=""
 
 acquire_deletion_lock() {
     local fifo tries
-    deletion_lock_dir="$(mktemp -d "${TMPDIR:-/tmp}/kosmos-deletion-lock.XXXXXX")" || return 1
+    deletion_lock_dir="$(mktemp -d "${TMPDIR:-/tmp}/talos-cloud-deletion-lock.XXXXXX")" || return 1
     fifo="${deletion_lock_dir}/fifo"
     deletion_lock_out="${deletion_lock_dir}/out"
     deletion_lock_err="${deletion_lock_dir}/err"
     mkfifo "${fifo}" || return 1
     : >"${deletion_lock_out}"
     : >"${deletion_lock_err}"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 -qAt \
         <"${fifo}" >"${deletion_lock_out}" 2>"${deletion_lock_err}" &
     deletion_lock_pid=$!
     exec {deletion_lock_fd}<>"${fifo}"
-    printf "SELECT pg_advisory_lock(hashtext('kosmos:deletion')::bigint);\n\\echo DEVLOCK_ACQUIRED\n" >&${deletion_lock_fd}
+    printf "SELECT pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint);\n\\echo DEVLOCK_ACQUIRED\n" >&${deletion_lock_fd}
     tries=0
     while ! grep -q '^DEVLOCK_ACQUIRED$' "${deletion_lock_out}" 2>/dev/null; do
         if ! kill -0 "${deletion_lock_pid}" 2>/dev/null || [ "${tries}" -ge 120 ]; then
@@ -1802,7 +1802,7 @@ acquire_deletion_lock() {
 release_deletion_lock() {
     if [ -n "${deletion_lock_pid:-}" ]; then
         if [ -n "${deletion_lock_fd:-}" ]; then
-            printf "SELECT pg_advisory_unlock(hashtext('kosmos:deletion')::bigint);\n\\q\n" >&${deletion_lock_fd} 2>/dev/null || true
+            printf "SELECT pg_advisory_unlock(hashtext('talos-cloud:deletion')::bigint);\n\\q\n" >&${deletion_lock_fd} 2>/dev/null || true
             exec {deletion_lock_fd}>&- 2>/dev/null || true
         fi
         wait "${deletion_lock_pid}" 2>/dev/null || true
@@ -2104,7 +2104,7 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         esac
     done
     if [ "${guard_files_ok}" = yes ]; then
-        if ! guard_table="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+        if ! guard_table="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
             psql -U postgres -d "${core_db}" -tAc \
             "SELECT to_regclass('public.erasure_guard') IS NOT NULL" 2>/dev/null)"; then
             echo "WARN: could not inspect erasure_guard for orphan cleanup" >&2
@@ -2115,7 +2115,7 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
                 [ -n "${guard_hash}" ] || continue
                 guard_sql="${guard_sql:+${guard_sql}, }'${guard_hash}'"
             done <<<"${guard_hashes}"
-            if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+            if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
                 psql -U postgres -d "${core_db}" -v ON_ERROR_STOP=1 -c \
                 "DELETE FROM erasure_guard WHERE created_at < now() - interval '1 hour' AND NOT (email_hash = ANY(ARRAY[${guard_sql}]::text[]))" >/dev/null 2>&1; then
                 echo "WARN: could not reconcile orphaned erasure guards" >&2
@@ -2182,7 +2182,7 @@ fi
 if [ -z "$uid" ]; then
     $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=true -s emailVerified=true \
-        -s firstName=Kosmos -s lastName=User >/dev/null || exit 1
+        -s firstName=Talos Cloud -s lastName=User >/dev/null || exit 1
     $K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
     echo created
 else
@@ -2219,7 +2219,7 @@ done <<<"${declared_users}"
 # Forgejo matches an external login on (provider, external id); the external id is
 # the OIDC subject, which is the Keycloak user id. Creating the account with that
 # id means the first login links instead of asking to link an existing account.
-users_json="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c '
+users_json="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- bash -c '
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
@@ -2269,13 +2269,13 @@ if [ -n "${protected_login_hashes}${protected_email_hashes}" ]; then
 fi
 
 # Organisations declared in the realm: a `<name>-admins` group defines one. The
-# platform's own organisation is left out — kosmos.local is served by the
+# platform's own organisation is left out — talos-cloud.local is served by the
 # deployment, not by a repository.
 declared_orgs() {
     [ -n "${KADMIN_TOKEN:-}" ] || return 0
     kc_all "${KADMIN}/groups" \
         | jq -r '.[].name' 2>/dev/null | grep -- '-admins$' \
-        | sed 's/-admins$//' | grep -vx "${PLATFORM_NAME:-kosmos}" || true
+        | sed 's/-admins$//' | grep -vx "${PLATFORM_NAME:-talos-cloud}" || true
 }
 
 echo "==> Accounts"
@@ -2314,7 +2314,7 @@ long_slugs="$(cut -f2 <<<"${slugs}" | awk 'length($0) > 58' | paste -sd, -)"
 if [ -n "${long_slugs}" ]; then
     fail "these accounts' names leave no room for a bucket name: ${long_slugs}"
 fi
-redirects="$(while IFS=$'\t' read -r user slug; do printf "https://%s.${KOSMOS_DOMAIN}/admin/\n" "${slug}"; done <<<"${slugs}" | paste -sd, -)"
+redirects="$(while IFS=$'\t' read -r user slug; do printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/\n" "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
 # --- 4b. one organisation per user, administered by that user ---------------
 #
@@ -2345,7 +2345,7 @@ done <<<"${slugs}"
 # through the realm's default role. An imported realm leaves that composite
 # empty, so the console loads and then fails every call with 401.
 usernames="$(jq -r '[.[].username] | join(" ")' <<<"${users_json}")"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec deployment/keycloak -- bash -c "
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- bash -c "
     export HOME=/tmp
     K=/opt/keycloak/bin/kcadm.sh
     \$K config credentials --server http://localhost:8080 --realm master \
@@ -2366,7 +2366,7 @@ echo "==> default role wired for ${usernames}"
 # console's profile call answers 403 even though the user holds the roles. The
 # two account clients keep whatever scopes existed at import time, which is why
 # they have to be attached explicitly here.
-# The kcadm calls name kosmos literally; the startup guard above keeps REALM
+# The kcadm calls name talos-cloud literally; the startup guard above keeps REALM
 # equal to it, so no run reaches a second realm.
 kadmin_token() {
     curl -sS -X POST "${AUTH_ORIGIN}/realms/master/protocol/openid-connect/token" \
@@ -2424,7 +2424,7 @@ fi
 if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     # One front-channel URL per client, and both proxies share this one: it names
     # a page here that iframes each proxy sign-out endpoint.
-    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" --arg domain "${KOSMOS_DOMAIN}" '{
+    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" --arg domain "${TALOS_CLOUD_DOMAIN}" '{
         clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: $secret,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
@@ -2463,8 +2463,8 @@ echo "==> CMS client"
 # long as someone is looking at it, and its hosts sign in on the same client.
 QA_HOSTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/qa-hosts.sh"
 qa_ok=yes
-if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l "${KOSMOS_DOMAIN}/qa" \
-    -o jsonpath="{range .items[*]}{.metadata.labels.${KOSMOS_DOMAIN_RE}/qa}{\"\\n\"}{end}" 2>/dev/null)"; then
+if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l "${TALOS_CLOUD_DOMAIN}/qa" \
+    -o jsonpath="{range .items[*]}{.metadata.labels.${TALOS_CLOUD_DOMAIN_RE}/qa}{\"\\n\"}{end}" 2>/dev/null)"; then
     echo "WARN: cannot read the branch instances; leaving the CMS client as it is" >&2
     qa_slugs=""
     qa_ok=no
@@ -2472,34 +2472,34 @@ fi
 
 cms_callbacks="$({
     while IFS=$'\t' read -r user slug; do
-        printf "https://%s.${KOSMOS_DOMAIN}/admin/auth/callback\n" "${slug}"
+        printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n" "${slug}"
     done <<<"${slugs}"
     while IFS= read -r org; do
-        [ -n "${org}" ] && printf "https://%s.${KOSMOS_DOMAIN}/admin/auth/callback\n" "$(slugify_name "${org}")"
+        [ -n "${org}" ] && printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n" "$(slugify_name "${org}")"
     done < <(declared_orgs)
-    printf "https://${KOSMOS_DOMAIN}/admin/auth/callback\n"
-    printf "https://www.${KOSMOS_DOMAIN}/admin/auth/callback\n"
+    printf "https://${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n"
+    printf "https://www.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n"
     # The portal's own sign-in: one client for the platform, so the popup on the
     # marketing site and the CMS share a session and a back-channel URL.
-    printf "https://${KOSMOS_DOMAIN}/login/callback\n"
-    printf "https://www.${KOSMOS_DOMAIN}/login/callback\n"
+    printf "https://${TALOS_CLOUD_DOMAIN}/login/callback\n"
+    printf "https://www.${TALOS_CLOUD_DOMAIN}/login/callback\n"
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" admin
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" login
 } | paste -sd, -)"
 
 logout_hosts="$({
-    printf "https://${KOSMOS_DOMAIN}/\nhttps://www.${KOSMOS_DOMAIN}/\n"
+    printf "https://${TALOS_CLOUD_DOMAIN}/\nhttps://www.${TALOS_CLOUD_DOMAIN}/\n"
     while IFS=$'\t' read -r user slug; do
-        printf "https://%s.${KOSMOS_DOMAIN}/\n" "${slug}"
+        printf "https://%s.${TALOS_CLOUD_DOMAIN}/\n" "${slug}"
     done <<<"${slugs}"
     while IFS= read -r org; do
-        [ -n "${org}" ] && printf "https://%s.${KOSMOS_DOMAIN}/\n" "$(slugify_name "${org}")"
+        [ -n "${org}" ] && printf "https://%s.${TALOS_CLOUD_DOMAIN}/\n" "$(slugify_name "${org}")"
     done < <(declared_orgs)
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" logout
 } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
 
 if [ -n "${KADMIN_TOKEN:-}" ] && [ "${qa_ok}" = yes ]; then
-    cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" --arg domain "${KOSMOS_DOMAIN}" '{
+    cms_client_body="$(jq -nc --arg r "${cms_callbacks}" --arg l "${logout_hosts}" --arg domain "${TALOS_CLOUD_DOMAIN}" '{
         clientId: "sites", name: "Sites CMS", enabled: true,
         protocol: "openid-connect", publicClient: false, secret: null,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
@@ -2522,11 +2522,11 @@ if [ -n "${KADMIN_TOKEN:-}" ] && [ "${qa_ok}" = yes ]; then
     fi
 
     cms_secret="$(kc "${KADMIN}/clients/${cms_client_uuid}/client-secret" | jq -r '.value // empty')"
-    cookie_secret="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret decap-oauth \
+    cookie_secret="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret decap-oauth \
         -o jsonpath='{.data.cookie-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
     [ -n "${cookie_secret}" ] || cookie_secret="$(openssl rand -base64 32 | tr -d '\n')"
     if [ -n "${cms_secret}" ]; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic decap-oauth \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic decap-oauth \
             --from-literal=kc-client-id=sites \
             --from-literal=kc-client-secret="${cms_secret}" \
             --from-literal=cookie-secret="${cookie_secret}" \
@@ -2606,9 +2606,9 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
     stored_sessions="$(secret_value sites-sessions token)"
     sessions_token="${stored_sessions:-$(openssl rand -hex 32)}"
     if [ -n "${sessions_secret}" ]; then
-        previous="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-sessions \
+        previous="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-sessions \
             -o jsonpath='{.data.client-secret}' 2>/dev/null | base64 -d 2>/dev/null || true)"
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sessions \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-sessions \
             --from-literal=client-id=sites-sessions \
             --from-literal=client-secret="${sessions_secret}" \
             --from-literal=token="${sessions_token}" \
@@ -2631,9 +2631,9 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         fi
         # Whatever changed on the client, the pod reads it at boot: one annotation
         # is a cheaper, honest roll than trusting a cached token to expire.
-        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites-sessions >/dev/null 2>&1; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites-sessions --type merge -p \
-                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-sessions-hash\":\"$(printf '%s' "${sessions_secret}${sessions_token}" | sha256sum | cut -c1-16)\"}}}}}" >/dev/null
+        if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-sessions >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites-sessions --type merge -p \
+                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-sessions-hash\":\"$(printf '%s' "${sessions_secret}${sessions_token}" | sha256sum | cut -c1-16)\"}}}}}" >/dev/null
         fi
     else
         echo "    could not read the sessions client secret; sign-out will fall back to the provider" >&2
@@ -2655,7 +2655,7 @@ fi
 social_json="$(secret_value sites-social providers)"
 if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
     echo "==> Social identity providers"
-    social_flow="kosmos social login"
+    social_flow="talos-cloud social login"
     social_flow_path="${social_flow// /%20}"
 
     if ! kc "${KADMIN}/authentication/flows" | jq -e --arg n "${social_flow}" \
@@ -2706,7 +2706,7 @@ if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         stub_admin="${AUTH_ORIGIN}/admin/realms/${stub_realm}"
         if [ "$(kc -o /dev/null -w '%{http_code}' "${stub_admin}")" != "200" ]; then
             kc -f -o /dev/null -X POST "${AUTH_ORIGIN}/admin/realms" -d "$(jq -nc --arg r "${stub_realm}" '{
-                realm: $r, enabled: true, displayName: "Kosmos social stub",
+                realm: $r, enabled: true, displayName: "Talos Cloud social stub",
                 loginWithEmailAllowed: true, duplicateEmailsAllowed: false,
                 registrationAllowed: false, sslRequired: "external"
             }')" || echo "    WARN: could not create the ${stub_realm} stub realm" >&2
@@ -2715,8 +2715,8 @@ if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         stub_client_id="$(jq -r '.stub.clientId' <<<"${social_json}")"
         stub_client_secret="$(jq -r '.stub.clientSecret' <<<"${social_json}")"
         stub_redirects="$(jq -c \
-            --arg base "https://${KOSMOS_DOMAIN}" \
-            --arg www "https://www.${KOSMOS_DOMAIN}" \
+            --arg base "https://${TALOS_CLOUD_DOMAIN}" \
+            --arg www "https://www.${TALOS_CLOUD_DOMAIN}" \
             --arg broker "${AUTH_ORIGIN}/realms/${REALM}/broker" '
             [ .aliases[] as $a |
                 "\($base)/signup/oidc/\($a)/callback",
@@ -2725,7 +2725,7 @@ if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
         stub_client="$(jq -nc \
             --arg id "${stub_client_id}" --arg secret "${stub_client_secret}" \
             --argjson redirects "${stub_redirects}" '{
-                clientId: $id, name: "Kosmos sign-up and sign-in", enabled: true,
+                clientId: $id, name: "Talos Cloud sign-up and sign-in", enabled: true,
                 protocol: "openid-connect", publicClient: false, secret: $secret,
                 standardFlowEnabled: true, directAccessGrantsEnabled: false,
                 redirectUris: $redirects,
@@ -2913,7 +2913,7 @@ seed_site() {
 
     if git -C "${dir}" status --porcelain | grep -q .; then
         git -C "${dir}" add -A
-        git -C "${dir}" -c user.name=seed -c user.email=seed@${KOSMOS_DOMAIN:-${PLATFORM_NAME:-kosmos}.local} \
+        git -C "${dir}" -c user.name=seed -c user.email=seed@${TALOS_CLOUD_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local} \
             commit --quiet -m "chore: seed the site"
         git -C "${dir}" push --quiet origin main
         echo "    seeded  ${label}"
@@ -2937,12 +2937,12 @@ done <<<"${slugs}"
 
 # --- 9a. the platform's own site --------------------------------------------
 #
-# `kosmos.local` is a site like the others: it lives in the platform
+# `talos-cloud.local` is a site like the others: it lives in the platform
 # organisation's `website` repository, and its administrators edit it through the
 # CMS. Serving it from the deployment instead was the earlier layout, which left
 # the content outside the platform's own tooling.
 echo "==> Platform site"
-PLATFORM_ORG="${PLATFORM_NAME:-kosmos}"
+PLATFORM_ORG="${PLATFORM_NAME:-talos-cloud}"
 platform_owner="$(forge_login "${KEYCLOAK_REALM_ADMIN_USERNAME}")"
 if [ "$(api -o /dev/null -w '%{http_code}' "${FORGEJO_URL}/api/v1/orgs/${PLATFORM_ORG}")" != "200" ]; then
     code="$(api -o /dev/null -w '%{http_code}' -X POST \
@@ -2968,10 +2968,10 @@ seed_site "${work}/org-${PLATFORM_ORG}" \
 # --- 9b. one site per organisation ------------------------------------------
 #
 # An organisation is a pair of realm groups, `<name>-admins` and `<name>-users`;
-# the platform's own organisation is skipped, because `kosmos.local` is served by
+# the platform's own organisation is skipped, because `talos-cloud.local` is served by
 # the deployment rather than by a repository. Each org gets a Forgejo
 # organisation holding a `website` repository, its admins own that organisation,
-# and the site is served at `<org>.kosmos.local`.
+# and the site is served at `<org>.talos-cloud.local`.
 echo "==> Organisation sites"
 org_slugs=""
 if [ -n "${KADMIN_TOKEN:-}" ]; then
@@ -3036,7 +3036,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         org_slugs="${org_slugs}${org}=${org_slug} "
     done <<<"${org_names}"
 fi
-[ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= -v d="${KOSMOS_DOMAIN}" '{printf "%s.%s ", $2, d}')" || echo "    none declared"
+[ -n "${org_slugs}" ] && echo "    hosts: $(printf '%s' "${org_slugs}" | tr ' ' '\n' | grep . | awk -F= -v d="${TALOS_CLOUD_DOMAIN}" '{printf "%s.%s ", $2, d}')" || echo "    none declared"
 
 
 # --- 9c. what the portal may offer ------------------------------------------
@@ -3057,23 +3057,23 @@ fi
 # here instead of living in the app's manifests: one rule per user, organisation
 # and platform host.
 {
-    printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: sites-users\n  namespace: %s\n' "${KOSMOS_NAMESPACE}"
+    printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: sites-users\n  namespace: %s\n' "${TALOS_CLOUD_NAMESPACE}"
     printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'
     printf 'spec:\n  ingressClassName: traefik\n  rules:\n'
     while IFS=$'\t' read -r user slug; do
-        printf "    - host: %s.${KOSMOS_DOMAIN}\n      http:\n        paths:\n" "${slug}"
+        printf "    - host: %s.${TALOS_CLOUD_DOMAIN}\n      http:\n        paths:\n" "${slug}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done <<<"${slugs}"
-    for platform_host in "${KOSMOS_DOMAIN}" "www.${KOSMOS_DOMAIN}"; do
+    for platform_host in "${TALOS_CLOUD_DOMAIN}" "www.${TALOS_CLOUD_DOMAIN}"; do
         printf '    - host: %s\n      http:\n        paths:\n' "${platform_host}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done
     for pair in ${org_slugs}; do
-        printf "    - host: %s.${KOSMOS_DOMAIN}\n      http:\n        paths:\n" "${pair#*=}"
+        printf "    - host: %s.${TALOS_CLOUD_DOMAIN}\n      http:\n        paths:\n" "${pair#*=}"
         printf '          - path: /\n            pathType: Prefix\n            backend:\n              service:\n                name: sites\n                port:\n                  number: 8080\n'
     done
 } | "${KUBECTL[@]}" apply -f - >/dev/null
-echo "==> ingress rules for $(awk -v d="${KOSMOS_DOMAIN}" '{printf "%s.%s ", $2, d}' <<<"${slugs}")"
+echo "==> ingress rules for $(awk -v d="${TALOS_CLOUD_DOMAIN}" '{printf "%s.%s ", $2, d}' <<<"${slugs}")"
 
 # --- 11. hand the sync token and the user list to the sites app --------------
 # The seed also runs on a timer in-cluster, so it writes the secret and restarts
@@ -3093,8 +3093,8 @@ secret_exists_in_cluster sites-sync || sync_current=false
 # The portal reads the signup client's secret at start-up too, so a rotation needs
 # the same restart — and a rotated secret changes no account list.
 signup_hash="$(secret_value signup-key key | sha256sum | cut -c1-16)"
-running_signup_hash="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites \
-    -o jsonpath='{.spec.template.metadata.annotations.kosmos-signup-hash}' 2>/dev/null || true)"
+running_signup_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites \
+    -o jsonpath='{.spec.template.metadata.annotations.talos-cloud-signup-hash}' 2>/dev/null || true)"
 signup_current=true
 [ "${signup_hash}" = "${running_signup_hash}" ] || signup_current=false
 
@@ -3115,7 +3115,7 @@ if ${sync_current} && ${signup_current}; then
     echo "==> the sites app already serves every account"
 else
     if ! ${sync_current}; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic sites-sync \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-sync \
             --from-literal=token="${READ_TOKEN}" \
             --from-literal=forge-token="${FORGE_TOKEN}" \
             --from-literal=seed-token="${TOKEN}" \
@@ -3131,9 +3131,9 @@ else
     # effect after a restart. The annotation is what rolls the pod.
     # The signup key is the portal's alone; the controller only needs the tokens it
     # reads at boot, so its restart carries no annotation to remove again.
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment sites >/dev/null 2>&1; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment sites --type merge -p \
-            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites --type merge -p \
+            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-signup-hash\":\"${signup_hash}\"}}}}}" >/dev/null
     fi
     for workload in sites sites-sync; do
         restart_workload "$workload"
@@ -3230,7 +3230,7 @@ while IFS=$'\t' read -r user slug; do
             if [ -z "${secret_access_key}" ]; then
                 fail "could not read the secret of ${access_key_id} to repair ${secret_name}"
             fi
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${secret_name}" \
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${secret_name}" \
                 --from-literal=access-key-id="${access_key_id}" \
                 --from-literal=secret-access-key="${secret_access_key}" \
                 --from-literal=bucket="${bucket}" \
@@ -3253,7 +3253,7 @@ while IFS=$'\t' read -r user slug; do
         if [ -z "${access_key_id}" ] || [ -z "${secret_access_key}" ]; then
             fail "could not create the S3 key for ${user}"
         fi
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${secret_name}" \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${secret_name}" \
             --from-literal=access-key-id="${access_key_id}" \
             --from-literal=secret-access-key="${secret_access_key}" \
             --from-literal=bucket="${bucket}" \
@@ -3304,7 +3304,7 @@ done <<<"${slugs}"
 echo "==> Storage service administration token"
 
 storage_token_secret="garage-storage-token"
-storage_token_name="kosmos-storage"
+storage_token_name="talos-cloud-storage"
 storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey"
 
 # The list is read once into a variable: `grep -q` exits at its first match, and a
@@ -3315,7 +3315,7 @@ if grep -qx "${storage_token_name}" <<<"${token_names}"; then token_present="tru
 
 # Absence and unreadability are different answers: a flaky kubectl must not be
 # mistaken for "no Secret", or the live token is revoked out from under the pod.
-secret_probe="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret "${storage_token_secret}" -o name 2>&1)" \
+secret_probe="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "${storage_token_secret}" -o name 2>&1)" \
     && token_secret_present="true" || token_secret_present="false"
 if [ "${token_secret_present}" = "false" ] && ! grep -q 'NotFound' <<<"${secret_probe}"; then
     fail "could not read ${storage_token_secret}: ${secret_probe}"
@@ -3345,7 +3345,7 @@ else
     if [ -z "${storage_token}" ]; then
         fail "could not read the scoped storage administration token from Garage"
     fi
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${storage_token_secret}" \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${storage_token_secret}" \
         --from-literal=token="${storage_token}" \
         --from-literal=scope="${storage_token_scope}" \
         --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
@@ -3358,7 +3358,7 @@ storage_secret="sites-storage"
 storage_bearer="$(secret_value "${storage_secret}" token)"
 previous_bearer="${storage_bearer}"
 storage_bearer="${storage_bearer:-$(openssl rand -hex 32)}"
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic "${storage_secret}" \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${storage_secret}" \
     --from-literal=token="${storage_bearer}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 if [ -z "${previous_bearer}" ]; then
@@ -3375,9 +3375,9 @@ fi
 storage_admin="$(secret_value "${storage_token_secret}" token)"
 storage_hash="$(printf '%s' "${storage_bearer}${storage_admin}" | sha256sum | cut -c1-16)"
 for workload in sites sites-storage; do
-    if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" patch deployment "${workload}" --type merge -p \
-            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"kosmos-storage-hash\":\"${storage_hash}\"}}}}}" >/dev/null
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment "${workload}" --type merge -p \
+            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-storage-hash\":\"${storage_hash}\"}}}}}" >/dev/null
     fi
 done
 
@@ -3398,7 +3398,7 @@ echo "==> Nextcloud accounts and drive mounts"
 # OIDC logins store no password; set the master
 # one so provisioned accounts can sync and send.
 nextcloud_apply_mail_passwords() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r '
 require "/var/www/html/lib/base.php";
 $manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
@@ -3468,7 +3468,7 @@ if ($status !== 200 || !isset($data["ocs"]["meta"]["status"]) || $data["ocs"]["m
 }
 echo $data["ocs"]["data"]["user_id"] ?? $in["uid"];'
     printf '%s\n%s\n%s' "${nc_admin_user}" "${nc_admin_pass}" "$1" |
-        "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r "$php"
 }
 
@@ -3478,13 +3478,13 @@ echo $data["ocs"]["data"]["user_id"] ?? $in["uid"];'
 # instance directly; the mount's marker decides whether it runs at all.
 nextcloud_seed_skeleton() { # <uid>
     local uid="$1"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- bash -s -- "${uid}" <<'EOS'
 set -euo pipefail
 uid="$1"
 occ=(php /var/www/html/occ)
 "${occ[@]}" files:scan --path="/${uid}/files" >/dev/null
-for source in /usr/share/kosmos/skeleton/*; do
+for source in /usr/share/talos-cloud/skeleton/*; do
     [ -f "${source}" ] || continue
     name="$(basename "${source}")"
     # Garage has no conditional writes (If-None-Match is ignored), so the
@@ -3505,14 +3505,14 @@ EOS
 # outlive the call; a stale file from a killed run is cleared by the reconciler.
 nextcloud_set_mount_value() { # <mount-id> <config-key> <value>
     local id="$1" config_key="$2" value="$3"
-    printf '%s' "${value}" | "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" \
+    printf '%s' "${value}" | "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" \
         exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- bash -c '
 set -euo pipefail
 id="$1"
 config_key="$2"
 umask 077
-tmp="$(mktemp "/tmp/kosmos-external-${id}-${config_key}.XXXXXX")"
+tmp="$(mktemp "/tmp/talos-cloud-external-${id}-${config_key}.XXXXXX")"
 trap '\''rm -f "${tmp}"'\'' EXIT INT TERM
 cat > "${tmp}"
 php /var/www/html/occ files_external:config "${id}" "${config_key}" "${tmp}" --value-from-file >/dev/null
@@ -3522,8 +3522,8 @@ php /var/www/html/occ files_external:config "${id}" "${config_key}" "${tmp}" --v
 # Clears mount-value temporary files a killed reconcile may have left in the
 # pod, so no member credential stays readable on disk.
 nextcloud_clear_mount_temps() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- \
-        runuser -u www-data -- sh -c 'rm -f /tmp/kosmos-external-*' >/dev/null 2>&1 || true
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- sh -c 'rm -f /tmp/talos-cloud-external-*' >/dev/null 2>&1 || true
 }
 
 # Converges the member's external-storage mount at the drive root and proves it
@@ -3590,7 +3590,7 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
         fi
         id="$(jq -r '.mount_id' <<<"${selected}")" || return 1
         NEXTCLOUD_MOUNT_ID="${id}"
-        marker="$(jq -r '((.options.kosmos_skeleton_seeded // "") | tostring)' <<<"${selected}")"
+        marker="$(jq -r '((.options.talos-cloud_skeleton_seeded // "") | tostring)' <<<"${selected}")"
         if [ "${marker}" != "1" ]; then NEXTCLOUD_SKELETON_PENDING=yes; fi
         config_drift="$(jq -r --arg bucket "${bucket}" '
             [
@@ -3654,7 +3654,7 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
     fi
 }
 
-if ! "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud >/dev/null 2>&1; then
+if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud >/dev/null 2>&1; then
     echo "    nextcloud is not deployed; skipping accounts"
 else
     nc_admin_user="$(secret_value nextcloud-credentials nextcloud-username)"
@@ -3664,8 +3664,8 @@ else
         nc_provider_id="$(nextcloud_occ user_oidc:providers --output=json 2>/dev/null \
             | jq -r '
                 if type == "array" then
-                    map(select(.identifier == "kosmos")) | .[0].id // empty
-                elif .identifier == "kosmos" then
+                    map(select(.identifier == "talos-cloud")) | .[0].id // empty
+                elif .identifier == "talos-cloud" then
                     .id // empty
                 else empty
                 end
@@ -3674,7 +3674,7 @@ else
     if [ -z "${nc_admin_user}" ] || [ -z "${nc_admin_pass}" ]; then
         echo "WARN: Nextcloud credentials are missing; will retry next run" >&2
     elif ! [[ "${nc_provider_id}" =~ ^[0-9]+$ ]]; then
-        echo "WARN: the Nextcloud user_oidc provider 'kosmos' is not configured; will retry next run" >&2
+        echo "WARN: the Nextcloud user_oidc provider 'talos-cloud' is not configured; will retry next run" >&2
     elif ! NEXTCLOUD_USERS="$(nextcloud_occ user:list --output=json --limit=0 2>/dev/null)" ||
         ! jq -e 'type == "object"' <<<"${NEXTCLOUD_USERS}" >/dev/null 2>&1; then
         echo "WARN: could not read Nextcloud's user list; will retry next run" >&2
@@ -3732,7 +3732,7 @@ else
                     echo "WARN: Nextcloud could not seed the skeleton for ${nc_user}; will retry next run" >&2
                     continue
                 fi
-                if ! nextcloud_occ files_external:option "${NEXTCLOUD_MOUNT_ID}" kosmos_skeleton_seeded 1 >/dev/null; then
+                if ! nextcloud_occ files_external:option "${NEXTCLOUD_MOUNT_ID}" talos-cloud_skeleton_seeded 1 >/dev/null; then
                     echo "WARN: Nextcloud could not mark the skeleton seeded for ${nc_user}; will retry next run" >&2
                     continue
                 fi

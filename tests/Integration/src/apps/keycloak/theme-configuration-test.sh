@@ -16,10 +16,10 @@ echo "    - validating the keycloak login and account themes"
 THEME="src/apps/keycloak/theme/login"
 ACCOUNT="src/apps/keycloak/theme/account"
 PROPS="$THEME/theme.properties"
-CSS="$THEME/resources/css/kosmos.css"
+CSS="$THEME/resources/css/talos-cloud.css"
 ACCOUNT_PROPS="$ACCOUNT/theme.properties"
-ACCOUNT_CSS="$ACCOUNT/resources/css/kosmos.css"
-LAUNCHER="$THEME/resources/js/kosmos-theme.js"
+ACCOUNT_CSS="$ACCOUNT/resources/css/talos-cloud.css"
+LAUNCHER="$THEME/resources/js/talos-cloud-theme.js"
 WORKLOAD="src/apps/keycloak/k8s/keycloak.yaml"
 REALM="src/apps/keycloak/config/realm.json"
 SET_CONFIG="src/apps/keycloak/scripts/set-config.sh"
@@ -36,10 +36,10 @@ grep -qx 'parent=keycloak.v2' "$PROPS" ||
   fail "the theme must inherit keycloak.v2 — a copied template goes stale on upgrade"
 grep -Eq '^styles=.*css/tokens\.css' "$PROPS" ||
   fail "the theme must load css/tokens.css, the generated palette"
-grep -Eq '^styles=.*css/kosmos\.css' "$PROPS" ||
-  fail "the theme must load css/kosmos.css"
-grep -qx 'scripts=js/kosmos-theme.js' "$PROPS" ||
-  fail "the theme must load js/kosmos-theme.js, which applies the visitor's choice"
+grep -Eq '^styles=.*css/talos-cloud\.css' "$PROPS" ||
+  fail "the theme must load css/talos-cloud.css"
+grep -qx 'scripts=js/talos-cloud-theme.js' "$PROPS" ||
+  fail "the theme must load js/talos-cloud-theme.js, which applies the visitor's choice"
 grep -Eq '^darkMode=false' "$PROPS" ||
   fail "darkMode must be off so the design system tokens decide the mode, not the OS"
 
@@ -55,10 +55,10 @@ grep -qx 'parent=keycloak.v3' "$ACCOUNT_PROPS" ||
   fail "the account theme must inherit keycloak.v3, the console's own theme type"
 grep -Eq '^styles=.*css/tokens\.css' "$ACCOUNT_PROPS" ||
   fail "the account theme must load css/tokens.css, the generated palette"
-grep -Eq '^styles=.*css/kosmos\.css' "$ACCOUNT_PROPS" ||
-  fail "the account theme must load css/kosmos.css"
-grep -qx 'scripts=js/kosmos-theme.js' "$ACCOUNT_PROPS" ||
-  fail "the account theme must load js/kosmos-theme.js"
+grep -Eq '^styles=.*css/talos-cloud\.css' "$ACCOUNT_PROPS" ||
+  fail "the account theme must load css/talos-cloud.css"
+grep -qx 'scripts=js/talos-cloud-theme.js' "$ACCOUNT_PROPS" ||
+  fail "the account theme must load js/talos-cloud-theme.js"
 grep -Eq '^darkMode=false' "$ACCOUNT_PROPS" ||
   fail "the account theme must not follow the operating system's dark mode"
 for var in '--pf-v5-global--BackgroundColor--100: var(--background)' \
@@ -79,30 +79,30 @@ if [ -e "src/apps/keycloak/theme/login/resources/css/tokens.css" ]; then
 fi
 
 echo "      - checking the theme reaches the pod as a directory"
-grep -Fq 'mountPath: /opt/keycloak/themes/${KOSMOS_ISSUER_REALM}' "$WORKLOAD" ||
-  fail "the keycloak-theme ConfigMap must be mounted at /opt/keycloak/themes/kosmos"
+grep -Fq 'mountPath: /opt/keycloak/themes/${TALOS_CLOUD_ISSUER_REALM}' "$WORKLOAD" ||
+  fail "the keycloak-theme ConfigMap must be mounted at /opt/keycloak/themes/talos-cloud"
 for item in 'path: login/theme.properties' 'path: login/resources/css/tokens.css' \
-  'path: login/resources/css/kosmos.css' 'path: login/resources/js/kosmos-theme.js' \
-  'path: account/theme.properties' 'path: account/resources/css/kosmos.css' \
-  'path: account/resources/css/tokens.css' 'path: account/resources/js/kosmos-theme.js'; do
+  'path: login/resources/css/talos-cloud.css' 'path: login/resources/js/talos-cloud-theme.js' \
+  'path: account/theme.properties' 'path: account/resources/css/talos-cloud.css' \
+  'path: account/resources/css/tokens.css' 'path: account/resources/js/talos-cloud-theme.js'; do
   grep -Fq "$item" "$WORKLOAD" || fail "the theme volume is missing $item"
 done
 grep -Fq 'name: KC_SPI_THEME_STATIC_MAX_AGE' "$WORKLOAD" ||
   fail "the static cache must be off, or a browser keeps last month's stylesheet"
-grep -Fq 'kosmos-theme-hash' "$BOOTSTRAP" ||
+grep -Fq 'talos-cloud-theme-hash' "$BOOTSTRAP" ||
   fail "bootstrap.sh must roll the deployment when the theme files change"
 
 echo "      - checking the realm points at the theme"
 grep -Fq '"loginTheme": "__REALM__"' "$REALM" ||
-  fail "the realm template must declare loginTheme kosmos for a fresh install"
+  fail "the realm template must declare loginTheme talos-cloud for a fresh install"
 grep -Fq '"accountTheme": "__REALM__"' "$REALM" ||
-  fail "the realm template must declare accountTheme kosmos for a fresh install"
-grep -Fq 'THEME="${KOSMOS_ISSUER_REALM:-${PLATFORM_NAME:-kosmos}}"' "$BOOTSTRAP" &&
+  fail "the realm template must declare accountTheme talos-cloud for a fresh install"
+grep -Fq 'THEME="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"' "$BOOTSTRAP" &&
   grep -Fq 'loginTheme=$THEME -s accountTheme=$THEME' "$BOOTSTRAP" ||
   fail "bootstrap.sh must set both themes on an existing realm, which import never rewrites"
 
 echo "      - checking the visitor's choice travels on a cookie the site writes"
-grep -Fq "COOKIE_NAME = 'kosmos-theme'" "$RUNTIME" ||
+grep -Fq "COOKIE_NAME = 'talos-cloud-theme'" "$RUNTIME" ||
   fail "the design system runtime must name the shared cookie"
 grep -Fq 'document.cookie' "$RUNTIME" ||
   fail "the design system runtime must mirror the choice into a cookie"
@@ -110,13 +110,13 @@ grep -Fq 'domain=' "$RUNTIME" ||
   fail "the cookie must be scoped to the parent domain, or it never reaches auth.*"
 grep -Fq 'samesite=lax' "$RUNTIME" ||
   fail "the cookie must be SameSite=Lax"
-grep -Fq 'kosmos-theme=([^;]*)' "$LAUNCHER" ||
+grep -Fq 'talos-cloud-theme=([^;]*)' "$LAUNCHER" ||
   fail "the login theme must read the same cookie the runtime writes"
 for variant_file in src/design-system/tokens/variants/*.json; do
   variant="$(basename "$variant_file" .json)"
   grep -Fq "'$variant'" "$LAUNCHER" ||
     fail "the login theme must recognise the '$variant' variant"
 done
-default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/kosmos.tokens.json)"
+default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/talos-cloud.tokens.json)"
 grep -Fq "var variant = '${default_variant}';" "$LAUNCHER" ||
   fail "the login theme's default must be the design system's default variant"

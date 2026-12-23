@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Teaches the host to resolve *.kosmos.local — including per-user hosts such as
-# user1.kosmos.local — without touching /etc/hosts.
+# Teaches the host to resolve *.talos-cloud.local — including per-user hosts such as
+# user1.talos-cloud.local — without touching /etc/hosts.
 #
 # This is the packaged-dnsmasq setup: one file in /etc/dnsmasq.d, and
-# systemd-resolved delegating only the kosmos.local domain to it. The package
+# systemd-resolved delegating only the talos-cloud.local domain to it. The package
 # itself is installed by SystemSetup (`do_dnsmasq`), because it is host setup
 # rather than project state.
 #
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 INGRESS_IP="${K3D_LAN_HOST:-${K3D_API_HOST:-127.0.0.2}}"
-PLATFORM_NAME="${PLATFORM_NAME:-kosmos}"
+PLATFORM_NAME="${PLATFORM_NAME:-talos-cloud}"
 DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME}.local}"
 DNSMASQ_FILE="/etc/dnsmasq.d/${PLATFORM_NAME}.conf"
 RESOLVED_FILE="/etc/systemd/resolved.conf.d/${PLATFORM_NAME}.conf"
@@ -69,11 +69,11 @@ if ! command -v dnsmasq >/dev/null 2>&1 || [ ! -d /etc/dnsmasq.d ]; then
 fi
 
 # Older checkouts of this repo ran their own dnsmasq unit; leave no trace.
-if [ -f /etc/systemd/system/kosmos-dns.service ]; then
-    echo "==> removing the previous kosmos-dns unit"
-    systemctl disable --now kosmos-dns >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/kosmos-dns.service /etc/kosmos/dnsmasq.conf
-    rmdir /etc/kosmos 2>/dev/null || true
+if [ -f /etc/systemd/system/talos-cloud-dns.service ]; then
+    echo "==> removing the previous talos-cloud-dns unit"
+    systemctl disable --now talos-cloud-dns >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/talos-cloud-dns.service /etc/talos-cloud/dnsmasq.conf
+    rmdir /etc/talos-cloud 2>/dev/null || true
     systemctl daemon-reload
 fi
 

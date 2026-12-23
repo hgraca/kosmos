@@ -177,7 +177,7 @@ function resolveTemplate(value, base) {
 function stubConfig(env, clientSecret) {
   let origin = `https://auth.${require('./hosts').DEFAULT_DOMAIN}`;
   try {
-    origin = new URL(env.KOSMOS_ISSUER || '').origin;
+    origin = new URL(env.TALOS_CLOUD_ISSUER || '').origin;
   } catch {
     // An unset issuer keeps the platform's own identity host.
   }
@@ -188,7 +188,7 @@ function stubConfig(env, clientSecret) {
   const service = 'http://keycloak:8080/realms/social-stub/protocol/openid-connect';
   return {
     realm: 'social-stub',
-    clientId: 'kosmos-social',
+    clientId: 'talos-cloud-social',
     clientSecret,
     issuer,
     authorizeUrl: `${issuer}/protocol/openid-connect/auth`,
@@ -257,7 +257,7 @@ function providerFromEnv(def, env) {
  * exist rather than failing at the provider's door.
  */
 function renderCatalog(env = process.env, stubSecret = '') {
-  const stub = env.KOSMOS_ENV === 'local' ? stubConfig(env, String(stubSecret || '')) : null;
+  const stub = env.TALOS_CLOUD_ENV === 'local' ? stubConfig(env, String(stubSecret || '')) : null;
   const providers = {};
   for (const def of PROVIDERS) {
     if (stub) {
@@ -343,7 +343,7 @@ function authorizeUrl(provider, { redirectUri, state, nonce }) {
 // browser withholds the cookie and the callback cannot check the state.
 function stateCookie(provider, value, maxAge = 600) {
   const sameSite = provider && provider.responseMode === 'form_post' ? 'None' : 'Lax';
-  return `kosmos_signup_state=${value}; Path=/signup/oidc; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
+  return `talos-cloud_signup_state=${value}; Path=/signup/oidc; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
 }
 
 function cleanedName(value) {
@@ -467,7 +467,7 @@ async function profileIdentity(provider, token, fetchImpl) {
         {
           headers: {
             ...bearer,
-            'user-agent': 'kosmos-portal',
+            'user-agent': 'talos-cloud-portal',
             accept: 'application/vnd.github+json',
           },
         },
@@ -481,7 +481,7 @@ async function profileIdentity(provider, token, fetchImpl) {
           {
             headers: {
               ...bearer,
-              'user-agent': 'kosmos-portal',
+              'user-agent': 'talos-cloud-portal',
               accept: 'application/vnd.github+json',
             },
           },

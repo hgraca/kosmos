@@ -22,9 +22,9 @@ infra_destroyed=0
 if [ -f "$demo_tofu_dir/argocd/terraform.tfstate" ]; then
   printf '\n==> Removing the Argo CD bootstrap (OpenTofu argocd)\n'
   if TF_VAR_kubeconfig_path="$demo_kubeconfig" \
-    TF_VAR_hetzner_dns_token="${KOSMOS_DEMO_DNS_TOKEN:-}" \
+    TF_VAR_hetzner_dns_token="${TALOS_CLOUD_DEMO_DNS_TOKEN:-}" \
     TF_VAR_repo_token="${ARGOCD_REPO_TOKEN:-}" \
-    TF_VAR_revision="${KOSMOS_DEMO_REVISION:-main}" \
+    TF_VAR_revision="${TALOS_CLOUD_DEMO_REVISION:-main}" \
     tofu -chdir="$demo_tofu_dir/argocd" destroy -input=false -auto-approve; then
     :
   else

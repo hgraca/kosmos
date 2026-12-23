@@ -10,7 +10,7 @@
 # Service; a fresh cluster has nothing to remove and says so.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 if ! "${KUBECTL[@]}" -n kube-system get helmchart valkey >/dev/null 2>&1; then
@@ -26,13 +26,13 @@ echo "Retiring the chart-managed valkey"
 # Absent is the success case; still there after the timeout is a failure, because
 # applying the replacement over a live chart writer would put two processes on
 # the same append-only file.
-if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get statefulset valkey >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete statefulset/valkey --timeout=180s >/dev/null ||
+if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get statefulset valkey >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete statefulset/valkey --timeout=180s >/dev/null ||
         { echo "ERROR: the chart's StatefulSet did not terminate" >&2; exit 1; }
 fi
-if [ -n "$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get pod \
+if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
     -l 'app.kubernetes.io/name=valkey,app.kubernetes.io/instance=valkey' -o name 2>/dev/null)" ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" wait --for=delete pod \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
         -l 'app.kubernetes.io/name=valkey,app.kubernetes.io/instance=valkey' --timeout=180s >/dev/null ||
         { echo "ERROR: the chart's valkey pod did not terminate" >&2; exit 1; }
 fi

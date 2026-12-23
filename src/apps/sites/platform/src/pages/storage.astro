@@ -14,7 +14,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
 ---
 
 <BaseLayoutWithHeader
-  title="Your storage — Kosmos"
+  title="Your storage — Talos Cloud"
   description="Your buckets and S3 credentials, and the drive they back in Nextcloud."
 >
   <Container class="py-10 sm:py-14">
@@ -29,7 +29,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
         </div>
         <Button
           variant="small"
-          href="https://cloud.kosmos.local/apps/files/"
+          href="https://cloud.talos-cloud.local/apps/files/"
         >
           Open your drive in Nextcloud
         </Button>
@@ -41,7 +41,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
         <h2 class="text-lg font-semibold tracking-[-0.01em]">Buckets and credentials</h2>
         <p class="mt-1 max-w-prose text-sm text-foreground-muted">
           Buckets of your own on the platform's object store. Any S3 client reaches them at
-          <Code>https://s3.kosmos.local</Code> (region <Code>garage</Code>, path-style) with one of
+          <Code>https://s3.talos-cloud.local</Code> (region <Code>garage</Code>, path-style) with one of
           the credentials below.
         </p>
 
@@ -67,7 +67,7 @@ import { TextField } from '@design-system/components/atoms/TextField';
             <Button type="submit" variant="small">Create</Button>
           </div>
           <p class="mt-1 text-xs text-foreground-muted">
-            Letters, digits and dashes. Your client sees it as s3.kosmos.local/photos.
+            Letters, digits and dashes. Your client sees it as s3.talos-cloud.local/photos.
           </p>
         </form>
 
@@ -209,14 +209,14 @@ import { TextField } from '@design-system/components/atoms/TextField';
       if (!secretPanel || !secretSnippet || !secretTitle) return;
       secretTitle.textContent = title;
       secretSnippet.textContent = [
-        `endpoint  https://s3.kosmos.local`,
+        `endpoint  https://s3.talos-cloud.local`,
         `region    garage`,
         `bucket    ${bucket}`,
         `access    ${accessKeyId}`,
         `secret    ${key}`,
         '',
         '# aws-cli / rclone: path-style, so add',
-        '#   --endpoint-url https://s3.kosmos.local   (addressing_style = path)',
+        '#   --endpoint-url https://s3.talos-cloud.local   (addressing_style = path)',
       ].join('\n');
       secretPanel.hidden = false;
     };

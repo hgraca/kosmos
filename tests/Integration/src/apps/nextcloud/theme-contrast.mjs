@@ -5,14 +5,14 @@
 // on a tinted status background, so this evaluates those derived pairs with the
 // same WCAG calculation for every variant and both modes.
 //
-//   node theme-contrast.mjs <kosmos.css> [generated-rgb.css]
+//   node theme-contrast.mjs <talos-cloud.css> [generated-rgb.css]
 
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [, , cssFile, rgbFile] = process.argv;
 if (!cssFile) {
-  console.error('usage: theme-contrast.mjs <kosmos.css> [generated-rgb.css]');
+  console.error('usage: theme-contrast.mjs <talos-cloud.css> [generated-rgb.css]');
   process.exit(1);
 }
 
@@ -70,7 +70,7 @@ if (declaration('--color-text-success') !== 'var(--color-success-text)') {
   process.exit(1);
 }
 for (const status of STATUSES) {
-  if (declaration(`--color-${status}-rgb`) !== `var(--kosmos-status-${status}-rgb)`) {
+  if (declaration(`--color-${status}-rgb`) !== `var(--talos-cloud-status-${status}-rgb)`) {
     console.error(
       `theme contrast: --color-${status}-rgb must point at the derived tint channels`,
     );
@@ -181,8 +181,8 @@ for (const file of files) {
       if (rgbCss) {
         const selector =
           mode === 'light'
-            ? `:root[data-kosmos="${name}"]`
-            : `:root[data-kosmos="${name}"][data-mode="dark"]`;
+            ? `:root[data-talos-cloud="${name}"]`
+            : `:root[data-talos-cloud="${name}"][data-mode="dark"]`;
         const block = rgbBlock(selector);
         if (!block) {
           console.error(`theme contrast: the generated rgb sheet has no block for ${selector}`);
@@ -199,10 +199,10 @@ for (const file of files) {
             ),
           )
           .join(', ');
-        const actual = block.get(`--kosmos-status-${status}-rgb`);
+        const actual = block.get(`--talos-cloud-status-${status}-rgb`);
         if (actual !== expected) {
           console.error(
-            `theme contrast: ${name}/${mode} --kosmos-status-${status}-rgb is "${actual}", expected "${expected}"`,
+            `theme contrast: ${name}/${mode} --talos-cloud-status-${status}-rgb is "${actual}", expected "${expected}"`,
           );
           failures += 1;
         }

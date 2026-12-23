@@ -2,12 +2,12 @@
 
 Catch-all SMTP server, IMAP server and web UI for development mail. **It runs
 only on a developer's own cluster** — `ENVIRONMENTS` lists `local` alone, and
-`make apply` skips any app whose file does not name the current `KOSMOS_ENV`.
+`make apply` skips any app whose file does not name the current `TALOS_CLOUD_ENV`.
 The inbox has no authentication, which is exactly why it may not reach a shared
 instance: staging is the first environment where a credential is real.
 
 Image: `rnwood/smtp4dev:3.16.1` (MIT), rebuilt as
-`docker.io/library/kosmos-smtp4dev:3.16.1` by `scripts/build-image.sh` to carry
+`docker.io/library/talos-cloud-smtp4dev:3.16.1` by `scripts/build-image.sh` to carry
 the platform's theme.
 
 ## What it is for
@@ -45,9 +45,9 @@ to put them):
 
 | File                | What it is                                                                   |
 | ------------------- | ---------------------------------------------------------------------------- |
-| `kosmos-tokens.css` | generated from `src/design-system` — every variant, both modes               |
-| `kosmos-theme.css`  | Element Plus's `--el-…` variables repointed at the tokens                    |
-| `kosmos-theme.js`   | the shared reader from `src/design-system/js/` → `data-kosmos` / `data-mode` |
+| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes               |
+| `talos-cloud-theme.css`  | Element Plus's `--el-…` variables repointed at the tokens                    |
+| `talos-cloud-theme.js`   | the shared reader from `src/design-system/js/` → `data-talos-cloud` / `data-mode` |
 
 smtp4dev's own light/dark switch is not consulted: one product means one place
 where the look is chosen. `scripts/build-image.sh` regenerates the token sheet,
@@ -60,7 +60,7 @@ exists, so a rebuild under the same tag reaches the pod.
 | ------ | -------------------------------------------------- |
 | `1025` | SMTP, in-cluster only (`smtp4dev:1025`)            |
 | `1143` | IMAP, admitted to Nextcloud only (`smtp4dev:1143`) |
-| `8080` | web UI at `https://smtp4dev.kosmos.local`          |
+| `8080` | web UI at `https://smtp4dev.talos-cloud.local`          |
 
 Apps that send mail point at `smtp4dev:1025` with no TLS and no authentication.
 The network policy admits SMTP from any pod in the namespace, IMAP only from the
@@ -70,8 +70,8 @@ the platform consumes it.
 ## Environment gating
 
 ```sh
-KOSMOS_ENV=prod make apply      # smtp4dev is skipped
-KOSMOS_ENV=local make apply     # smtp4dev is applied
+TALOS_CLOUD_ENV=prod make apply      # smtp4dev is skipped
+TALOS_CLOUD_ENV=local make apply     # smtp4dev is applied
 ```
 
 The same mechanism covers any future app that must not reach production: add an

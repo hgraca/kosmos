@@ -1,10 +1,10 @@
 # Forgejo
 
-Self-hosted git forge (GitHub clone) for the Kosmos platform.
+Self-hosted git forge (GitHub clone) for the Talos Cloud platform.
 
 Image: `codeberg.org/forgejo/forgejo:17.0.1` (GPL-3.0-or-later)
 
-## Role in the Kosmos stack
+## Role in the Talos Cloud stack
 
 Git hosting with web UI, issues and pull requests. **There is no local password
 login**: `app.ini` sets `DISABLE_REGISTRATION` and
@@ -13,14 +13,14 @@ Keycloak.
 
 The source is registered by `scripts/register-oidc.sh`, after `make apply` rebuilds
 the CoreDNS hosts block. The discovery URL is the configured issuer,
-`KOSMOS_ISSUER`, not a literal:
+`TALOS_CLOUD_ISSUER`, not a literal:
 
 ```
 forgejo admin auth add-oauth --provider openidConnect \
-  --auto-discover-url "${KOSMOS_ISSUER}/.well-known/openid-configuration" \
+  --auto-discover-url "${TALOS_CLOUD_ISSUER}/.well-known/openid-configuration" \
   --scopes "openid email profile groups" \
-  --group-claim-name groups --admin-group kosmos-admins \
-  --group-team-map '{"kosmos-admins": {"kosmos": ["Owners"]},
+  --group-claim-name groups --admin-group talos-cloud-admins \
+  --group-team-map '{"talos-cloud-admins": {"talos-cloud": ["Owners"]},
                      "acme-admins": {"acme": ["Owners"]}}'
 ```
 
@@ -28,7 +28,7 @@ forgejo admin auth add-oauth --provider openidConnect \
 scope carrying the group-membership mapper, and the Forgejo client has it as a
 default scope. Without that, Keycloak answers `invalid_scope`.
 
-**Members of `kosmos-admins` are the forge's instance administrators.** That is
+**Members of `talos-cloud-admins` are the forge's instance administrators.** That is
 the platform organisation's admin group, and it is the only group passed as
 `--admin-group`; the instance flag is computed from that one group at every
 sign-in and is not part of the team map.
@@ -55,10 +55,10 @@ sends `/user/login` (carrying any `redirect_to`) to the OIDC source,
 signed in; without one the visitor gets the provider's login form.
 `ENABLE_INTERNAL_SIGNIN = false` still removes every local form, and the button
 offers only the identity provider, which is named after the organisation,
-`FORGEJO_IDENTITY_NAME` (default `Kosmos`, handed to the manifests as an
+`FORGEJO_IDENTITY_NAME` (default `TalosCloud`, handed to the manifests as an
 envsubst variable). Because that name is part of the callback path
 (`/user/oauth2/<name>/callback`), the Keycloak client allows
-`https://git.kosmos.local/user/oauth2/*`. Because the proxy intercepts
+`https://git.talos-cloud.local/user/oauth2/*`. Because the proxy intercepts
 `/user/login`, a failed token exchange returns the browser to the provider
 rather than reaching Forgejo's own flash page.
 
@@ -71,13 +71,13 @@ does not. A re-apply is therefore safe and idempotent.
 The issuer must be the public URL, so the token exchange goes out through
 Traefik (egress to `kube-system:443`) rather than to the Keycloak Service. The
 pod trusts the local CA through `SSL_CERT_FILE`, mounted from the `mkcert-ca`
-ConfigMap. In-cluster name resolution of `auth.kosmos.local` comes from the
+ConfigMap. In-cluster name resolution of `auth.talos-cloud.local` comes from the
 CoreDNS custom block that `make apply` builds from the Ingresses.
 
 ## Look
 
-The forge wears the Kosmos design system. Forgejo paints itself almost entirely
-through the CSS custom properties in its own theme file, so `theme/kosmos.css`
+The forge wears the Talos Cloud design system. Forgejo paints itself almost entirely
+through the CSS custom properties in its own theme file, so `theme/talos-cloud.css`
 repoints those properties at the shared tokens instead of restating a palette:
 one stylesheet serves every variant in both modes. The derived shades Forgejo
 expects (`primary-light-3`, `secondary-dark-7`, `primary-alpha-40`, …) are
@@ -89,8 +89,8 @@ The files:
 | Path                              | Owns                                                                     |
 | --------------------------------- | ------------------------------------------------------------------------ |
 | `theme/header.tmpl`               | the `custom/header` hook Forgejo renders at the end of `<head>`          |
-| `theme/kosmos.css`                | the mapping from Forgejo's variables to the tokens, plus component fixes |
-| _(generated)_ `kosmos-tokens.css` | every variant, built from `src/design-system/tokens` at apply time       |
+| `theme/talos-cloud.css`                | the mapping from Forgejo's variables to the tokens, plus component fixes |
+| _(generated)_ `talos-cloud-tokens.css` | every variant, built from `src/design-system/tokens` at apply time       |
 
 `scripts/set-config.sh` runs `src/design-system/build.mjs --out` and publishes
 the three files as the `forgejo-theme` ConfigMap. The workload mounts the
@@ -101,8 +101,8 @@ application actually reads.
 
 **The variant is the visitor's, not the instance's.** The site saves its choice
 in localStorage, which does not cross origins, so the design system's runtime
-mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on the shared parent
-domain; the hook reads that cookie and sets `data-kosmos` and `data-mode` before
+mirrors it into a `talos-cloud-theme=<variant>:<mode>` cookie on the shared parent
+domain; the hook reads that cookie and sets `data-talos-cloud` and `data-mode` before
 the first paint. The transport is the same one the Keycloak login theme reads.
 A visit with no cookie — straight to the forge, never having seen the site —
 falls back to Slate and to the operating system's preference.
@@ -126,7 +126,7 @@ otherwise, the same behaviour as the login theme.
 | `FORGEJO_SECRET_KEY`                                      | instance secret key                           |
 | `FORGEJO_INTERNAL_TOKEN`                                  | internal API token                            |
 | `FORGEJO_OIDC_CLIENT_ID` / `_CLIENT_SECRET`               | the Keycloak client                           |
-| `FORGEJO_IDENTITY_NAME`                                   | the OIDC source name (default `Kosmos`)       |
+| `FORGEJO_IDENTITY_NAME`                                   | the OIDC source name (default `TalosCloud`)       |
 
 `scripts/set-config.sh` applies `scripts/render-config.sh`, which renders
 `config/app.ini.template` into the `forgejo-config` ConfigMap: the template is
@@ -136,7 +136,7 @@ committed, the rendered file (which carries the database password) is not.
 
 Forgejo can send notification mail, and under `local` every message it sends is
 caught by smtp4dev instead of being delivered. `config/mailer.ini` holds that
-transport — `smtp4dev:1025`, no TLS, no credentials, subject prefix `[Kosmos]` —
+transport — `smtp4dev:1025`, no TLS, no credentials, subject prefix `[Talos Cloud]` —
 and `render-config.sh` appends it, with `ENABLE_NOTIFY_MAIL = true`, only when
 smtp4dev runs in the environment (`src/scripts/app-applies.sh`, the apply
 loop's own rule). Anywhere else the rendered `app.ini` carries no `[mailer]` at
@@ -154,9 +154,9 @@ Git over SSH is served by Forgejo itself (`START_SSH_SERVER`), listening on 22 i
 the pod and advertised as port **2222**:
 
 ```sh
-git clone ssh://git@git.kosmos.local:2222/<owner>/<repo>.git
-# or, with the port in ~/.ssh/config for git.kosmos.local: Port 2222
-git clone git@git.kosmos.local:<owner>/<repo>.git
+git clone ssh://git@git.talos-cloud.local:2222/<owner>/<repo>.git
+# or, with the port in ~/.ssh/config for git.talos-cloud.local: Port 2222
+git clone git@git.talos-cloud.local:<owner>/<repo>.git
 ```
 
 The host keys live in `/data/ssh` on the data volume, so they survive a pod

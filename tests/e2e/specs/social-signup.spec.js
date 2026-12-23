@@ -3,7 +3,7 @@
 // Local points every provider at the stub IdP, so the browser sees a real
 // provider login page and Keycloak brokers the same provider later. The
 // provider's verified address becomes the account's recovery address; the
-// person still chooses their Kosmos address, name and password.
+// person still chooses their Talos Cloud address, name and password.
 const { test, expect } = require('@playwright/test');
 const {
   ensureSocialStubUser,
@@ -11,8 +11,8 @@ const {
   scheduleRemoval,
 } = require('../helpers/keycloak-admin');
 
-const STUB_LOGIN = /auth\.kosmos\.local\/realms\/social-stub\/protocol\/openid-connect\/auth/;
-const PROVIDER_LOGIN = /auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/;
+const STUB_LOGIN = /auth\.talos-cloud\.local\/realms\/social-stub\/protocol\/openid-connect\/auth/;
+const PROVIDER_LOGIN = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
 // After the provider button the popup lands on the stub IdP. When the browser
 // still holds the provider session from sign-up, the IdP skips its form and the
@@ -51,13 +51,13 @@ test('a visitor signs up with a provider and signs back in with it', async ({
   });
 
   const local = `soc.${unique}`;
-  const issued = `${local}@kosmos.local`;
+  const issued = `${local}@talos-cloud.local`;
   const password = `pw-${unique}-secret`;
 
   // ── the sign-up page offers the configured providers ──────────────────────
-  await page.goto('https://kosmos.local/');
+  await page.goto('https://talos-cloud.local/');
   await page.getByRole('link', { name: 'Sign Up' }).click();
-  await expect(page).toHaveURL(/^https:\/\/kosmos\.local\/signup\/?$/);
+  await expect(page).toHaveURL(/^https:\/\/talos-cloud\.local\/signup\/?$/);
 
   const google = page.locator('[data-providers]').getByRole('link', { name: 'Google' });
   await expect(google).toBeVisible();
@@ -73,13 +73,13 @@ test('a visitor signs up with a provider and signs back in with it', async ({
   await page.click('#kc-login');
 
   // ── the form comes back prefilled, the recovery address read-only ─────────
-  await expect(page).toHaveURL(/^https:\/\/kosmos\.local\/signup\/?$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/^https:\/\/talos-cloud\.local\/signup\/?$/, { timeout: 20_000 });
   await expect(page.locator('#name')).toHaveValue(externalName);
   await expect(page.locator('#recovery')).toHaveValue(externalEmail);
   await expect(page.locator('#recovery')).toHaveAttribute('readonly', '');
   await expect(page.locator('[data-identity]')).toContainText('Verified by Google');
 
-  // The person still confirms their Kosmos address and password.
+  // The person still confirms their Talos Cloud address and password.
   await page.fill('#local', local);
   await page.fill('#password', password);
   await page.getByRole('checkbox', { name: /I have read and agree/ }).check();
@@ -93,7 +93,7 @@ test('a visitor signs up with a provider and signs back in with it', async ({
     });
 
     // ── the provider now signs that person in ─────────────────────────────────
-    await page.goto('https://kosmos.local/');
+    await page.goto('https://talos-cloud.local/');
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
       page.getByRole('button', { name: 'Sign In' }).click(),
@@ -107,7 +107,7 @@ test('a visitor signs up with a provider and signs back in with it', async ({
     });
 
     // ── the account holds both addresses ──────────────────────────────────────
-    await page.goto('https://kosmos.local/account');
+    await page.goto('https://talos-cloud.local/account');
     await expect(page.locator('[data-address]')).toHaveText(issued);
     await expect(page.locator('[data-recovery]')).toHaveText(externalEmail);
   } catch (error) {
@@ -129,11 +129,11 @@ test('an existing account links when the provider verifies its recovery address'
 
   // The declared member already holds this address as its recovery email.
   const recovery = process.env.KEYCLOAK_USER_EMAIL || 'user1@example.com';
-  const login = process.env.KEYCLOAK_USER_USERNAME || 'user1@kosmos.local';
+  const login = process.env.KEYCLOAK_USER_USERNAME || 'user1@talos-cloud.local';
   const password = `link-${Date.now().toString(36)}-secret`;
-  await ensureSocialStubUser(request, { email: recovery, name: 'Kosmos User', password });
+  await ensureSocialStubUser(request, { email: recovery, name: 'Talos Cloud User', password });
 
-  await page.goto('https://kosmos.local/');
+  await page.goto('https://talos-cloud.local/');
   const signIn = page.getByRole('button', { name: 'Sign In' });
   await expect(signIn).toBeVisible({ timeout: 20_000 });
   const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
@@ -144,7 +144,7 @@ test('an existing account links when the provider verifies its recovery address'
     timeout: 30_000,
   });
 
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
   await expect(page.locator('[data-address]')).toHaveText(login);
 });
 
@@ -155,16 +155,16 @@ test('an existing account does not link when the provider leaves its email unver
   test.setTimeout(120_000);
 
   const recovery = process.env.KEYCLOAK_USER2_EMAIL || 'user2@example.com';
-  const login = process.env.KEYCLOAK_USER2_USERNAME || 'user2@kosmos.local';
+  const login = process.env.KEYCLOAK_USER2_USERNAME || 'user2@talos-cloud.local';
   const password = `unverified-${Date.now().toString(36)}-secret`;
   await ensureSocialStubUser(request, {
     email: recovery,
-    name: 'Kosmos Second User',
+    name: 'Talos Cloud Second User',
     password,
     emailVerified: false,
   });
 
-  await page.goto('https://kosmos.local/');
+  await page.goto('https://talos-cloud.local/');
   const signIn = page.getByRole('button', { name: 'Sign In' });
   await expect(signIn).toBeVisible({ timeout: 20_000 });
   const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);

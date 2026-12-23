@@ -8,7 +8,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: euro-office-data-pv
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: euro-office
     type: local
@@ -20,7 +20,7 @@ spec:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
   hostPath:
-    path: "${KOSMOS_PROJECT_ROOT}/storage/euro-office"
+    path: "${TALOS_CLOUD_PROJECT_ROOT}/storage/euro-office"
     # The apply loop is the only thing that runs on a fresh checkout, and a
     # hostPath that does not exist cannot be mounted; kubelet creates it.
     type: DirectoryOrCreate
@@ -29,7 +29,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: euro-office-data-pvc
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: euro-office
 spec:

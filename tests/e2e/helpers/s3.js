@@ -12,7 +12,7 @@ const { execFileSync } = require('node:child_process');
 // The suite runs from tests/e2e; the cluster credentials live at the repo root.
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 
-const S3_HOST = 's3.kosmos.local';
+const S3_HOST = 's3.talos-cloud.local';
 const REGION = 'garage';
 const SERVICE = 's3';
 
@@ -33,7 +33,7 @@ function s3Credentials(slug) {
         '--kubeconfig',
         KUBECONFIG,
         '-n',
-        'kosmos',
+        'talos-cloud',
         'get',
         'secret',
         `garage-s3-${slug}`,

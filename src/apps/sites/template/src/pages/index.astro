@@ -13,23 +13,23 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
 ---
 
 <!doctype html>
-<html lang="en" data-kosmos="slate">
+<html lang="en" data-talos-cloud="slate">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>Kosmos</title>
+    <title>Talos Cloud</title>
     <meta name="description" content="Self-hosted cloud, EU-sovereign and built on FOSS." />
     <script is:inline>
       // Match the visitor's choice on the platform: read the shared
-      // `kosmos-theme` cookie before paint, as Keycloak and Forgejo do.
+      // `talos-cloud-theme` cookie before paint, as Keycloak and Forgejo do.
       (function () {
         'use strict';
         var VARIANTS = ['slate', 'zinc', 'nord', 'dracula', 'night', 'safe', 'contrast'];
         var variant = 'slate';
         var mode = null;
         try {
-          var match = document.cookie.match(/(?:^|;\s*)kosmos-theme=([^;]*)/);
+          var match = document.cookie.match(/(?:^|;\s*)talos-cloud-theme=([^;]*)/);
           if (match) {
             var parts = decodeURIComponent(match[1]).split(':');
             if (VARIANTS.indexOf(parts[0]) !== -1) variant = parts[0];
@@ -39,7 +39,7 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
           // A malformed cookie just means the markup default stands.
         }
         var root = document.documentElement;
-        root.setAttribute('data-kosmos', variant);
+        root.setAttribute('data-talos-cloud', variant);
         if (mode) {
           root.setAttribute('data-mode', mode);
           root.style.colorScheme = mode;
@@ -58,7 +58,7 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
   </head>
   <body>
     <header>
-      <h1>Kosmos</h1>
+      <h1>Talos Cloud</h1>
       <p class="tagline">Self-hosted cloud — EU-sovereign, built on free software.</p>
     </header>
     <main>
@@ -72,10 +72,10 @@ const pages = Object.entries(import.meta.glob('../content/pages/*.md', { eager: 
     </main>
     <footer>
       <a href="/admin/">Edit this site</a>
-      <a href="https://kosmos.local/privacy">Privacy</a>
-      <a href="https://kosmos.local/terms">Terms</a>
-      <a href="https://kosmos.local/cookies">Cookies</a>
-      <a href="https://kosmos.local/imprint">Imprint</a>
+      <a href="https://talos-cloud.local/privacy">Privacy</a>
+      <a href="https://talos-cloud.local/terms">Terms</a>
+      <a href="https://talos-cloud.local/cookies">Cookies</a>
+      <a href="https://talos-cloud.local/imprint">Imprint</a>
     </footer>
   </body>
 </html>

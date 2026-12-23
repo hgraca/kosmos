@@ -1,6 +1,6 @@
 {
   "meta": {
-    "name": "Kosmos Safe",
+    "name": "Talos Cloud Safe",
     "variant": "safe",
     "description": "Built for colour-vision deficiency: Okabe\u2013Ito hues, and status colours separated by lightness as well as by hue.",
     "colorVisionSafe": true

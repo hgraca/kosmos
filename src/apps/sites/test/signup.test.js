@@ -9,11 +9,11 @@ const path = require('node:path');
 
 const { validateSignup, suggestEmail, queueSignup, statusOf, held, slug } = require('../signup');
 
-const DOMAIN = 'kosmos.local';
+const DOMAIN = 'talos-cloud.local';
 const KEY = 'a-shared-test-key';
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-signup-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-signup-'));
 }
 
 function heldWith(emails = [], orgs = []) {
@@ -23,7 +23,7 @@ function heldWith(emails = [], orgs = []) {
 function valid(overrides = {}) {
   return {
     name: 'Ada Lovelace',
-    email: 'ada.lovelace@kosmos.local',
+    email: 'ada.lovelace@talos-cloud.local',
     recovery: 'ada@example.com',
     password: 'analytic-engine',
     terms: 'on',
@@ -35,53 +35,53 @@ function valid(overrides = {}) {
 
 test('a name becomes first.last, in the platform own domain', () => {
   assert.deepEqual(suggestEmail('Ada Lovelace', DOMAIN, heldWith()), {
-    email: 'ada.lovelace@kosmos.local',
+    email: 'ada.lovelace@talos-cloud.local',
   });
 });
 
 test('a taken address takes a number, and the number only', () => {
   assert.deepEqual(
-    suggestEmail('Ada Lovelace', DOMAIN, heldWith(['ada.lovelace@kosmos.local'])),
-    { email: 'ada.lovelace.1@kosmos.local' },
+    suggestEmail('Ada Lovelace', DOMAIN, heldWith(['ada.lovelace@talos-cloud.local'])),
+    { email: 'ada.lovelace.1@talos-cloud.local' },
   );
 });
 
 test('a middle name contributes its initial, from the right', () => {
   // `Aaaa Bbbb Cccc Dddd` -> aaaa.dddd, then aaaa.c.dddd, then aaaa.b.c.dddd.
   const name = 'Ada Byron Clara Lovelace';
-  assert.equal(suggestEmail(name, DOMAIN, heldWith()).email, 'ada.lovelace@kosmos.local');
+  assert.equal(suggestEmail(name, DOMAIN, heldWith()).email, 'ada.lovelace@talos-cloud.local');
   assert.equal(
-    suggestEmail(name, DOMAIN, heldWith(['ada.lovelace@kosmos.local'])).email,
-    'ada.c.lovelace@kosmos.local',
+    suggestEmail(name, DOMAIN, heldWith(['ada.lovelace@talos-cloud.local'])).email,
+    'ada.c.lovelace@talos-cloud.local',
   );
   assert.equal(
     suggestEmail(
       name,
       DOMAIN,
-      heldWith(['ada.lovelace@kosmos.local', 'ada.c.lovelace@kosmos.local']),
+      heldWith(['ada.lovelace@talos-cloud.local', 'ada.c.lovelace@talos-cloud.local']),
     ).email,
-    'ada.b.c.lovelace@kosmos.local',
+    'ada.b.c.lovelace@talos-cloud.local',
   );
 });
 
 test('every address taken leaves a numbered one', () => {
   const held = heldWith([
-    'ada.lovelace@kosmos.local',
-    'ada.c.lovelace@kosmos.local',
-    'ada.b.c.lovelace@kosmos.local',
+    'ada.lovelace@talos-cloud.local',
+    'ada.c.lovelace@talos-cloud.local',
+    'ada.b.c.lovelace@talos-cloud.local',
   ]);
   assert.deepEqual(suggestEmail('Ada Byron Clara Lovelace', DOMAIN, held), {
-    email: 'ada.b.c.lovelace.1@kosmos.local',
+    email: 'ada.b.c.lovelace.1@talos-cloud.local',
   });
 });
 
 test('one name is the whole address, and takes a number when it is held', () => {
-  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith()), { email: 'ada@kosmos.local' });
-  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith(['ada@kosmos.local'])), {
-    email: 'ada.1@kosmos.local',
+  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith()), { email: 'ada@talos-cloud.local' });
+  assert.deepEqual(suggestEmail('Ada', DOMAIN, heldWith(['ada@talos-cloud.local'])), {
+    email: 'ada.1@talos-cloud.local',
   });
   // The single word still obeys the host rules: `auth` is the platform's own.
-  assert.deepEqual(suggestEmail('Auth', DOMAIN, heldWith()), { email: 'auth.1@kosmos.local' });
+  assert.deepEqual(suggestEmail('Auth', DOMAIN, heldWith()), { email: 'auth.1@talos-cloud.local' });
 });
 
 test('a name with no usable word is refused', () => {
@@ -91,10 +91,10 @@ test('a name with no usable word is refused', () => {
 });
 
 test('an address whose host an organisation owns is skipped, not offered', () => {
-  // An organisation answers on `ada-lovelace.kosmos.local`; the personal site
+  // An organisation answers on `ada-lovelace.talos-cloud.local`; the personal site
   // claims the host first, so the name is passed over.
   assert.deepEqual(suggestEmail('Ada Lovelace', DOMAIN, heldWith([], ['ada-lovelace'])), {
-    email: 'ada.lovelace.1@kosmos.local',
+    email: 'ada.lovelace.1@talos-cloud.local',
   });
 });
 
@@ -104,7 +104,7 @@ test('a well-formed form is accepted', () => {
   assert.deepEqual(validateSignup(valid(), DOMAIN), {
     values: {
       name: 'Ada Lovelace',
-      email: 'ada.lovelace@kosmos.local',
+      email: 'ada.lovelace@talos-cloud.local',
       recovery: 'ada@example.com',
       password: 'analytic-engine',
     },
@@ -112,19 +112,19 @@ test('a well-formed form is accepted', () => {
 });
 
 test('the address must be one this platform gives out', () => {
-  for (const email of ['ada.lovelace@gmail.com', 'ada.lovelace@kosmos.dev', 'ada.lovelace']) {
+  for (const email of ['ada.lovelace@gmail.com', 'ada.lovelace@talos-cloud.dev', 'ada.lovelace']) {
     assert.deepEqual(validateSignup(valid({ email }), DOMAIN), { error: 'email' }, email);
   }
 });
 
 test('an address whose host the platform already answers on is refused', () => {
-  for (const email of ['auth@kosmos.local', 'git@kosmos.local', 'admin@kosmos.local']) {
+  for (const email of ['auth@talos-cloud.local', 'git@talos-cloud.local', 'admin@talos-cloud.local']) {
     assert.deepEqual(validateSignup(valid({ email }), DOMAIN), { error: 'email' }, email);
   }
 });
 
 test('an address that would own another account organisation is refused', () => {
-  assert.deepEqual(validateSignup(valid({ email: 'ada-org@kosmos.local' }), DOMAIN), {
+  assert.deepEqual(validateSignup(valid({ email: 'ada-org@talos-cloud.local' }), DOMAIN), {
     error: 'email',
   });
 });
@@ -136,8 +136,8 @@ test('the recovery address is required, real, and not one of ours', () => {
   assert.deepEqual(validateSignup(valid({ recovery: 'not-an-address' }), DOMAIN), {
     error: 'recovery',
   });
-  // The address Kosmos issues is the login; mailing it would be mailing ourselves.
-  assert.deepEqual(validateSignup(valid({ recovery: 'other@kosmos.local' }), DOMAIN), {
+  // The address Talos Cloud issues is the login; mailing it would be mailing ourselves.
+  assert.deepEqual(validateSignup(valid({ recovery: 'other@talos-cloud.local' }), DOMAIN), {
     error: 'recovery',
   });
   assert.deepEqual(validateSignup(valid({ recovery: 'ada@example.com' }), DOMAIN).values.recovery, 'ada@example.com');
@@ -154,11 +154,11 @@ test('the terms of service must be accepted', () => {
   assert.deepEqual(validateSignup(valid({ terms: 'off' }), DOMAIN), { error: 'terms' });
   assert.equal(
     validateSignup(valid({ terms: 'on' }), DOMAIN).values.email,
-    'ada.lovelace@kosmos.local',
+    'ada.lovelace@talos-cloud.local',
   );
   assert.equal(
     validateSignup(valid({ terms: true }), DOMAIN).values.email,
-    'ada.lovelace@kosmos.local',
+    'ada.lovelace@talos-cloud.local',
   );
 });
 
@@ -167,9 +167,9 @@ test('the terms of service must be accepted', () => {
 test('the request reserves the address and hides the password', () => {
   const dir = scratch();
   const queued = queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values);
-  assert.deepEqual(queued, { ok: true, email: 'ada.lovelace@kosmos.local' });
+  assert.deepEqual(queued, { ok: true, email: 'ada.lovelace@talos-cloud.local' });
 
-  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const file = path.join(dir, 'requests', 'ada.lovelace@talos-cloud.local.json');
   const body = fs.readFileSync(file, 'utf8');
   assert.equal(JSON.parse(body).status, 'creating');
   assert.ok(!body.includes('analytic-engine'), 'the password must never sit in the clear');
@@ -202,7 +202,7 @@ test('a queued request preserves the accepted terms version and timestamp', () =
   assert.equal(checked.values.termsVersion, '2026-12-18');
   assert.match(checked.values.termsAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(queueSignup(dir, KEY, checked.values).ok, true);
-  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const file = path.join(dir, 'requests', 'ada.lovelace@talos-cloud.local.json');
   const queued = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(queued.termsVersion, '2026-12-18');
   assert.equal(queued.termsAt, checked.values.termsAt);
@@ -214,7 +214,7 @@ test('a queued request without a terms version writes none', () => {
   assert.equal(checked.values.termsVersion, undefined);
   assert.equal(checked.values.termsAt, undefined);
   assert.equal(queueSignup(dir, KEY, checked.values).ok, true);
-  const file = path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json');
+  const file = path.join(dir, 'requests', 'ada.lovelace@talos-cloud.local.json');
   const queued = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(queued.termsVersion, undefined);
   assert.equal(queued.termsAt, undefined);
@@ -222,7 +222,7 @@ test('a queued request without a terms version writes none', () => {
 
 test('the outcome is readable, and a failure frees the address again', () => {
   const dir = scratch();
-  const email = 'ada.lovelace@kosmos.local';
+  const email = 'ada.lovelace@talos-cloud.local';
   queueSignup(dir, KEY, validateSignup(valid(), DOMAIN).values);
   assert.deepEqual(statusOf(dir, email), { status: 'creating', reason: undefined });
   assert.ok(held(dir).emails.has(email), 'a waiting request holds its address');
@@ -241,16 +241,16 @@ test('what the seeder last saw is what the portal offers against', () => {
   const dir = scratch();
   fs.writeFileSync(
     path.join(dir, 'directory.json'),
-    JSON.stringify({ emails: ['grace.hopper@kosmos.local'], orgs: ['acme'] }),
+    JSON.stringify({ emails: ['grace.hopper@talos-cloud.local'], orgs: ['acme'] }),
   );
   assert.deepEqual(suggestEmail('Grace Hopper', DOMAIN, held(dir)), {
-    email: 'grace.hopper.1@kosmos.local',
+    email: 'grace.hopper.1@talos-cloud.local',
   });
   assert.equal(slug('Ada.Lovelace'), 'ada-lovelace');
 });
 
 test('an unknown request is not an outcome', () => {
-  assert.equal(statusOf(scratch(), 'nobody@kosmos.local'), null);
+  assert.equal(statusOf(scratch(), 'nobody@talos-cloud.local'), null);
 });
 
 // The slug is the account's namespace: its hostname and the lead of every bucket
@@ -260,24 +260,24 @@ test('a name whose namespace is taken is refused', () => {
   const { validateSignup } = require('../signup');
   const form = (local) => ({
     name: 'Someone',
-    email: `${local}@kosmos.local`,
+    email: `${local}@talos-cloud.local`,
     recovery: 'someone@example.com',
     password: 'a-long-enough-password',
     terms: 'on',
   });
 
   // `a.b` and `a_b` both reduce to `a-b`, which is what makes this matter.
-  assert.equal(validateSignup(form('a_b'), 'kosmos.local').values.email, 'a_b@kosmos.local');
+  assert.equal(validateSignup(form('a_b'), 'talos-cloud.local').values.email, 'a_b@talos-cloud.local');
   assert.deepEqual(
-    validateSignup(form('a_b'), 'kosmos.local', new Set(['a-b'])),
+    validateSignup(form('a_b'), 'talos-cloud.local', new Set(['a-b'])),
     { error: 'taken' },
   );
   assert.deepEqual(
-    validateSignup(form('a.b'), 'kosmos.local', new Set(['a-b'])),
+    validateSignup(form('a.b'), 'talos-cloud.local', new Set(['a-b'])),
     { error: 'taken' },
   );
   // A name whose namespace is free still passes.
-  assert.equal(validateSignup(form('a_b'), 'kosmos.local', new Set(['bob'])).values.email, 'a_b@kosmos.local');
+  assert.equal(validateSignup(form('a_b'), 'talos-cloud.local', new Set(['bob'])).values.email, 'a_b@talos-cloud.local');
 });
 
 // The namespace is reserved by its own file so two requests cannot both take
@@ -289,24 +289,24 @@ test('a queued sign-up holds its namespace, and a failed one gives it back', () 
   const path = require('node:path');
   const { queueSignup } = require('../signup');
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-signup-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-signup-'));
   const values = (email) => ({ name: 'Someone', email, recovery: 'x@example.com', password: 'a-long-enough-password' });
 
-  assert.equal(queueSignup(dir, 'k', values('a.b@kosmos.local')).ok, true);
+  assert.equal(queueSignup(dir, 'k', values('a.b@talos-cloud.local')).ok, true);
   // A different address, one namespace: refused while the first is pending.
-  assert.deepEqual(queueSignup(dir, 'k', values('a_b@kosmos.local')), { error: 'taken' });
+  assert.deepEqual(queueSignup(dir, 'k', values('a_b@talos-cloud.local')), { error: 'taken' });
   // The same address twice is refused too.
-  assert.deepEqual(queueSignup(dir, 'k', values('a.b@kosmos.local')), { error: 'taken' });
+  assert.deepEqual(queueSignup(dir, 'k', values('a.b@talos-cloud.local')), { error: 'taken' });
 
   // The seeder marks a request failed; its namespace is free again, whichever
   // spelling the person tries next.
-  const held = path.join(dir, 'requests', 'a.b@kosmos.local.json');
+  const held = path.join(dir, 'requests', 'a.b@talos-cloud.local.json');
   const failed = JSON.parse(fs.readFileSync(held, 'utf8'));
   failed.status = 'failed';
   failed.reason = 'taken';
   fs.writeFileSync(held, JSON.stringify(failed));
   fs.rmSync(path.join(dir, 'requests', '.slug-a-b'));
-  assert.equal(queueSignup(dir, 'k', values('a_b@kosmos.local')).ok, true);
+  assert.equal(queueSignup(dir, 'k', values('a_b@talos-cloud.local')).ok, true);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -316,18 +316,18 @@ test('an active request keeps its namespace reservation when another is refused'
   const requests = path.join(dir, 'requests');
   fs.mkdirSync(requests, { recursive: true });
   fs.writeFileSync(
-    path.join(requests, 'a.b@kosmos.local.json'),
+    path.join(requests, 'a.b@talos-cloud.local.json'),
     JSON.stringify({ status: 'creating' }),
   );
   const values = {
     name: 'Someone',
-    email: 'a.b@kosmos.local',
+    email: 'a.b@talos-cloud.local',
     recovery: 'x@example.com',
     password: 'a-long-enough-password',
   };
   assert.deepEqual(queueSignup(dir, 'k', values), { error: 'taken' });
   assert.equal(fs.existsSync(path.join(requests, '.slug-a-b')), true);
-  assert.equal(fs.existsSync(path.join(requests, 'a.b@kosmos.local.json')), true);
+  assert.equal(fs.existsSync(path.join(requests, 'a.b@talos-cloud.local.json')), true);
 });
 
 test('two concurrent namespace attempts cannot both claim the slot', () => {
@@ -338,10 +338,10 @@ test('two concurrent namespace attempts cannot both claim the slot', () => {
     recovery: 'x@example.com',
     password: 'a-long-enough-password',
   });
-  assert.equal(queueSignup(dir, 'k', values('a.b@kosmos.local')).ok, true);
-  assert.deepEqual(queueSignup(dir, 'k', values('a_b@kosmos.local')), { error: 'taken' });
+  assert.equal(queueSignup(dir, 'k', values('a.b@talos-cloud.local')).ok, true);
+  assert.deepEqual(queueSignup(dir, 'k', values('a_b@talos-cloud.local')), { error: 'taken' });
   const slot = fs.readFileSync(path.join(dir, 'requests', '.slug-a-b'), 'utf8').split('\n');
-  assert.equal(slot[0], 'a.b@kosmos.local');
+  assert.equal(slot[0], 'a.b@talos-cloud.local');
   assert.match(slot[1], /^[0-9a-f]{16}$/);
 });
 
@@ -350,12 +350,12 @@ test('a failed existing request releases the fresh namespace reservation', () =>
   const requests = path.join(dir, 'requests');
   fs.mkdirSync(requests, { recursive: true });
   fs.writeFileSync(
-    path.join(requests, 'a.b@kosmos.local.json'),
+    path.join(requests, 'a.b@talos-cloud.local.json'),
     JSON.stringify({ status: 'failed', reason: 'taken' }),
   );
   const values = {
     name: 'Someone',
-    email: 'a.b@kosmos.local',
+    email: 'a.b@talos-cloud.local',
     recovery: 'x@example.com',
     password: 'a-long-enough-password',
   };
@@ -386,7 +386,7 @@ test('an external identity pins the recovery address and travels with the reques
   const dir = scratch();
   queueSignup(dir, KEY, accepted.values);
   const request = JSON.parse(
-    fs.readFileSync(path.join(dir, 'requests', 'ada.lovelace@kosmos.local.json'), 'utf8'),
+    fs.readFileSync(path.join(dir, 'requests', 'ada.lovelace@talos-cloud.local.json'), 'utf8'),
   );
   assert.deepEqual(request.identity, {
     provider: 'google',

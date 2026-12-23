@@ -41,7 +41,7 @@ if [ ! -x "$CONSOLIDATED_SCRIPT" ]; then
 fi
 
 echo "      - checking script contract for secret-first with env fallback"
-if ! grep -Fq 'kubectl --kubeconfig ".kube/config" -n "${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"' "$CONSOLIDATED_SCRIPT"; then
+if ! grep -Fq 'kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"' "$CONSOLIDATED_SCRIPT"; then
   fail "Consolidated script must query Kubernetes secrets using kubectl with namespace fallback"
 fi
 
@@ -86,9 +86,9 @@ chmod +x "$stub_bin_dir/kubectl"
 script_output="$({
   env -u KEYCLOAK_USER_USERNAME -u KEYCLOAK_USER2_USERNAME \
     PATH="$stub_bin_dir:$PATH" \
-    KOSMOS_NAMESPACE="kosmos" \
-    KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
-    KOSMOS_ENV="local" \
+    TALOS_CLOUD_NAMESPACE="talos-cloud" \
+    TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
+    TALOS_CLOUD_ENV="local" \
     VALKEY_ADMIN_PASSWORD="valkey-admin-pass-fallback" \
     GARAGE_ADMIN_TOKEN="CHANGE_ME_GARAGE_ADMIN_TOKEN" \
     "$CONSOLIDATED_SCRIPT" 2>&1
@@ -129,8 +129,8 @@ done
 
 echo "      - checking member rows follow the local username-as-password rule"
 for pattern in \
-  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| user1@kosmos\.local +\|$' \
-  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| user2@kosmos\.local +\|$'; do
+  '^\| Keycloak +\| Member +\| user1@talos-cloud\.local +\| user1@talos-cloud\.local +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@talos-cloud\.local +\| user2@talos-cloud\.local +\|$'; do
   if ! grep -Eq "$pattern" <<<"$script_output"; then
     fail "Consolidated output must list a local member row matching: $pattern"
   fi
@@ -138,19 +138,19 @@ done
 
 shared_output="$({
   PATH="$stub_bin_dir:$PATH" \
-  KOSMOS_NAMESPACE="kosmos" \
-  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
-  KOSMOS_ENV="staging" \
-  KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
+  TALOS_CLOUD_NAMESPACE="talos-cloud" \
+  TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
+  TALOS_CLOUD_ENV="staging" \
+  KEYCLOAK_USER_USERNAME="user1@talos-cloud.local" \
   KEYCLOAK_USER_PASSWORD="staging-user-password" \
-  KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+  KEYCLOAK_USER2_USERNAME="user2@talos-cloud.local" \
   KEYCLOAK_USER2_PASSWORD="staging-user2-password" \
   "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 for pattern in \
-  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| staging-user-password +\|$' \
-  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| staging-user2-password +\|$'; do
+  '^\| Keycloak +\| Member +\| user1@talos-cloud\.local +\| staging-user-password +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@talos-cloud\.local +\| staging-user2-password +\|$'; do
   if ! grep -Eq "$pattern" <<<"$shared_output"; then
     fail "Outside local the member row must print the .env password, matching: $pattern"
   fi
@@ -159,17 +159,17 @@ done
 missing_output="$({
   env -u KEYCLOAK_USER_PASSWORD -u KEYCLOAK_USER2_PASSWORD \
     PATH="$stub_bin_dir:$PATH" \
-    KOSMOS_NAMESPACE="kosmos" \
-    KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
-    KOSMOS_ENV="staging" \
-    KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
-    KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+    TALOS_CLOUD_NAMESPACE="talos-cloud" \
+    TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
+    TALOS_CLOUD_ENV="staging" \
+    KEYCLOAK_USER_USERNAME="user1@talos-cloud.local" \
+    KEYCLOAK_USER2_USERNAME="user2@talos-cloud.local" \
     "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 for pattern in \
-  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| <set in \.env> +\|$' \
-  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| <set in \.env> +\|$'; do
+  '^\| Keycloak +\| Member +\| user1@talos-cloud\.local +\| <set in \.env> +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@talos-cloud\.local +\| <set in \.env> +\|$'; do
   if ! grep -Eq "$pattern" <<<"$missing_output"; then
     fail "Outside local a missing .env password must read <set in .env>, matching: $pattern"
   fi
@@ -177,19 +177,19 @@ done
 
 template_output="$({
   PATH="$stub_bin_dir:$PATH" \
-  KOSMOS_NAMESPACE="kosmos" \
-  KOSMOS_ISSUER="https://auth.kosmos.local/realms/kosmos" \
-  KOSMOS_ENV="staging" \
-  KEYCLOAK_USER_USERNAME="user1@kosmos.local" \
+  TALOS_CLOUD_NAMESPACE="talos-cloud" \
+  TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
+  TALOS_CLOUD_ENV="staging" \
+  KEYCLOAK_USER_USERNAME="user1@talos-cloud.local" \
   KEYCLOAK_USER_PASSWORD="CHANGE_ME_KEYCLOAK_USER_PASSWORD" \
-  KEYCLOAK_USER2_USERNAME="user2@kosmos.local" \
+  KEYCLOAK_USER2_USERNAME="user2@talos-cloud.local" \
   KEYCLOAK_USER2_PASSWORD="CHANGE_ME_KEYCLOAK_USER2_PASSWORD" \
   "$CONSOLIDATED_SCRIPT" 2>&1
 } || true)"
 
 for pattern in \
-  '^\| Keycloak +\| Member +\| user1@kosmos\.local +\| <set in \.env> +\|$' \
-  '^\| Keycloak +\| Member 2 +\| user2@kosmos\.local +\| <set in \.env> +\|$'; do
+  '^\| Keycloak +\| Member +\| user1@talos-cloud\.local +\| <set in \.env> +\|$' \
+  '^\| Keycloak +\| Member 2 +\| user2@talos-cloud\.local +\| <set in \.env> +\|$'; do
   if ! grep -Eq "$pattern" <<<"$template_output"; then
     fail "A template placeholder must never print as a password, matching: $pattern"
   fi
@@ -220,9 +220,9 @@ fi
 
 
 
-echo "      - checking Service URLs section includes garage.kosmos.local"
-if ! grep -Fq 'garage.kosmos.local' <<<"$script_output"; then
-  fail "Consolidated output Service URLs section must include 'garage.kosmos.local'"
+echo "      - checking Service URLs section includes garage.talos-cloud.local"
+if ! grep -Fq 'garage.talos-cloud.local' <<<"$script_output"; then
+  fail "Consolidated output Service URLs section must include 'garage.talos-cloud.local'"
 fi
 
 echo "    - consolidated credentials target is valid"

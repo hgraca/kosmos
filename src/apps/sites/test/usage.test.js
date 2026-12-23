@@ -95,8 +95,8 @@ test('days are UTC dates and addDays crosses month ends', () => {
 });
 
 test('hosts and paths are normalised before they are stored', () => {
-  assert.equal(normaliseHost('Git.Kosmos.Local:443'), 'git.kosmos.local');
-  assert.equal(normaliseHost('kosmos.local'), 'kosmos.local');
+  assert.equal(normaliseHost('Git.Talos-Cloud.Local:443'), 'git.talos-cloud.local');
+  assert.equal(normaliseHost('talos-cloud.local'), 'talos-cloud.local');
   assert.equal(normaliseHost(''), '');
   assert.equal(normaliseHost('-bad host'), '');
   assert.equal(normaliseHost('a'.repeat(256)), '');
@@ -128,11 +128,11 @@ test('operator surfaces are kept out of the report', () => {
 });
 
 test('a platform host is the bare domain or one of its subdomains', () => {
-  assert.equal(isPlatformHost('kosmos.local'), true);
-  assert.equal(isPlatformHost('git.kosmos.local'), true);
-  assert.equal(isPlatformHost('user1.kosmos.local'), true);
-  assert.equal(isPlatformHost('evil-kosmos.local'), false);
-  assert.equal(isPlatformHost('kosmos.local.evil'), false);
+  assert.equal(isPlatformHost('talos-cloud.local'), true);
+  assert.equal(isPlatformHost('git.talos-cloud.local'), true);
+  assert.equal(isPlatformHost('user1.talos-cloud.local'), true);
+  assert.equal(isPlatformHost('evil-talos-cloud.local'), false);
+  assert.equal(isPlatformHost('talos-cloud.local.evil'), false);
 });
 
 test('the visitor hash rotates by day and never reveals the input', () => {
@@ -156,28 +156,28 @@ test('the visitor hash rotates by day and never reveals the input', () => {
 
 test('siteView records only an HTML GET 200 from a recordable path', () => {
   const view = siteView({
-    host: 'kosmos.local:443',
+    host: 'talos-cloud.local:443',
     path: '/about?x=1',
     method: 'GET',
     status: 200,
-    login: 'user1@kosmos.local',
+    login: 'user1@talos-cloud.local',
     ip: '198.51.100.7',
     day: DAY,
   });
   assert.deepEqual(view, {
     day: DAY,
-    host: 'kosmos.local',
+    host: 'talos-cloud.local',
     path: '/about',
     status: 200,
-    memberLogin: 'user1@kosmos.local',
+    memberLogin: 'user1@talos-cloud.local',
     clientIp: '198.51.100.7',
   });
-  assert.equal(siteView({ host: 'kosmos.local', path: '/', method: 'POST', status: 200 }), null);
-  assert.equal(siteView({ host: 'kosmos.local', path: '/', method: 'GET', status: 404 }), null);
-  assert.equal(siteView({ host: 'kosmos.local', path: '/backoffice', status: 200 }), null);
-  assert.equal(siteView({ host: 'kosmos.local', path: '/backoffice%2Fusage', status: 200 }), null);
+  assert.equal(siteView({ host: 'talos-cloud.local', path: '/', method: 'POST', status: 200 }), null);
+  assert.equal(siteView({ host: 'talos-cloud.local', path: '/', method: 'GET', status: 404 }), null);
+  assert.equal(siteView({ host: 'talos-cloud.local', path: '/backoffice', status: 200 }), null);
+  assert.equal(siteView({ host: 'talos-cloud.local', path: '/backoffice%2Fusage', status: 200 }), null);
   assert.equal(siteView({ host: '', path: '/', status: 200 }), null);
-  assert.equal(siteView({ host: 'kosmos.local', path: '/', status: 200, day: DAY }).memberLogin, '');
+  assert.equal(siteView({ host: 'talos-cloud.local', path: '/', status: 200, day: DAY }).memberLogin, '');
 });
 
 test('the range and host filters are validated', () => {
@@ -193,7 +193,7 @@ test('the range and host filters are validated', () => {
   assert.deepEqual(validateRange('1e2'), { error: 'days' });
   assert.deepEqual(validateRange(' 7 '), { error: 'days' });
   assert.deepEqual(validateHost(''), { host: '' });
-  assert.deepEqual(validateHost('Git.Kosmos.Local'), { host: 'git.kosmos.local' });
+  assert.deepEqual(validateHost('Git.Talos-Cloud.Local'), { host: 'git.talos-cloud.local' });
   assert.deepEqual(validateHost('not a host'), { error: 'host' });
 });
 
@@ -201,7 +201,7 @@ test('recordPageView stores the raw view and the rollups without an IP', async (
   const pool = recordingPool();
   await recordPageView(
     pool,
-    siteView({ host: 'kosmos.local', path: '/', status: 200, ip: '198.51.100.7', day: DAY }),
+    siteView({ host: 'talos-cloud.local', path: '/', status: 200, ip: '198.51.100.7', day: DAY }),
     'secret',
   );
   assert.deepEqual(
@@ -210,15 +210,15 @@ test('recordPageView stores the raw view and the rollups without an IP', async (
   );
   const [, rawParams] = pool.calls[1];
   assert.match(pool.calls[1][0], /INSERT INTO page_views/);
-  assert.deepEqual(rawParams.slice(0, 5), [[DAY], ['kosmos.local'], ['/'], [200], [null]]);
+  assert.deepEqual(rawParams.slice(0, 5), [[DAY], ['talos-cloud.local'], ['/'], [200], [null]]);
   assert.match(rawParams[5][0], /^[0-9a-f]{32}$/);
   assert.match(pool.calls[2][0], /GROUP BY day, host, path, member_login/);
   assert.match(pool.calls[2][0], /ON CONFLICT \(day, source, host, path, member_login\)/);
-  assert.deepEqual(pool.calls[2][1], [[DAY], ['kosmos.local'], ['/'], [null], SOURCE_SITES]);
+  assert.deepEqual(pool.calls[2][1], [[DAY], ['talos-cloud.local'], ['/'], [null], SOURCE_SITES]);
   assert.match(pool.calls[3][0], /INSERT INTO usage_visitors/);
   assert.match(pool.calls[3][0], /UNION ALL/);
   assert.match(pool.calls[3][0], /WHERE hash IS NOT NULL/);
-  assert.deepEqual(pool.calls[3][1], [[DAY], ['kosmos.local'], [rawParams[5][0]], SOURCE_SITES]);
+  assert.deepEqual(pool.calls[3][1], [[DAY], ['talos-cloud.local'], [rawParams[5][0]], SOURCE_SITES]);
   assert.equal(pool.calls[4][0], 'COMMIT');
   assert.equal(pool.releases, 1);
   assert.equal(JSON.stringify(pool.calls).includes('198.51.100.7'), false);
@@ -227,22 +227,22 @@ test('recordPageView stores the raw view and the rollups without an IP', async (
 test('recordPageView attributes a signed-in view to the member', async () => {
   const pool = recordingPool();
   const view = siteView({
-    host: 'user1.kosmos.local',
+    host: 'user1.talos-cloud.local',
     path: '/',
     status: 200,
-    login: 'user1@kosmos.local',
+    login: 'user1@talos-cloud.local',
     ip: '198.51.100.7',
     day: DAY,
   });
   await recordPageView(pool, view, 'secret');
-  assert.equal(pool.calls[1][1][4][0], 'user1@kosmos.local');
-  assert.equal(pool.calls[2][1][3][0], 'user1@kosmos.local');
-  assert.equal(pool.calls[3][1][2][0], visitorHash('secret', DAY, memberIdentity('user1@kosmos.local')));
+  assert.equal(pool.calls[1][1][4][0], 'user1@talos-cloud.local');
+  assert.equal(pool.calls[2][1][3][0], 'user1@talos-cloud.local');
+  assert.equal(pool.calls[3][1][2][0], visitorHash('secret', DAY, memberIdentity('user1@talos-cloud.local')));
 });
 
 test('recordPageView leaves the visitor columns empty without an identity', async () => {
   const pool = recordingPool();
-  const view = { day: DAY, host: 'kosmos.local', path: '/', status: 200, memberLogin: '', clientIp: '' };
+  const view = { day: DAY, host: 'talos-cloud.local', path: '/', status: 200, memberLogin: '', clientIp: '' };
   await recordPageView(pool, view, 'secret');
   assert.equal(pool.calls[1][1][5][0], null);
   assert.equal(pool.calls[3][1][2][0], null);
@@ -250,8 +250,8 @@ test('recordPageView leaves the visitor columns empty without an identity', asyn
 
 test('recordViews writes a batch of views in one transaction', async () => {
   const pool = recordingPool();
-  const first = siteView({ host: 'kosmos.local', path: '/a', status: 200, ip: '198.51.100.7', day: DAY });
-  const second = siteView({ host: 'kosmos.local', path: '/a', status: 200, ip: '198.51.100.8', day: DAY });
+  const first = siteView({ host: 'talos-cloud.local', path: '/a', status: 200, ip: '198.51.100.7', day: DAY });
+  const second = siteView({ host: 'talos-cloud.local', path: '/a', status: 200, ip: '198.51.100.8', day: DAY });
   const answer = await recordViews(pool, [first, second], 'secret');
   assert.deepEqual(answer, { recorded: 2 });
   assert.equal(pool.calls.length, 5);
@@ -272,7 +272,7 @@ test('createViewBuffer bounds its queue and flushes in one batch', async () => {
     maxPending: 2,
     onError: (error) => errors.push(error.message),
   });
-  const view = siteView({ host: 'kosmos.local', path: '/', status: 200, ip: '198.51.100.7', day: DAY });
+  const view = siteView({ host: 'talos-cloud.local', path: '/', status: 200, ip: '198.51.100.7', day: DAY });
   assert.equal(buffer.add(view), true);
   assert.equal(buffer.add(view), true);
   assert.equal(buffer.add(view), false);
@@ -300,7 +300,7 @@ test('createViewBuffer reports a failed batch and stays bounded', async () => {
     maxPending: 4,
     onError: (error) => errors.push(error.message),
   });
-  buffer.add(siteView({ host: 'kosmos.local', path: '/', status: 200, day: DAY }));
+  buffer.add(siteView({ host: 'talos-cloud.local', path: '/', status: 200, day: DAY }));
   await buffer.drain();
   assert.deepEqual(errors, ['db down']);
   assert.equal(buffer.dropped, 1);
@@ -315,15 +315,15 @@ test('recordUsage writes a batch through unnest and does nothing when empty', as
 
   const pool = recordingPool();
   const answer = await recordUsage(pool, {
-    daily: [{ day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', path: '/', memberLogin: '', views: 3 }],
-    visitors: [{ day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', visitorHash: 'abc' }],
+    daily: [{ day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', path: '/', memberLogin: '', views: 3 }],
+    visitors: [{ day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', visitorHash: 'abc' }],
   });
   assert.deepEqual(answer, { daily: 1, visitors: 1 });
   assert.equal(pool.calls.length, 4);
   assert.equal(pool.calls[0][0], 'BEGIN');
   assert.match(pool.calls[1][0], /unnest\(\$1::date\[\]/);
-  assert.deepEqual(pool.calls[1][1], [[DAY], [SOURCE_EDGE], ['git.kosmos.local'], ['/'], [''], [3]]);
-  assert.deepEqual(pool.calls[2][1], [[DAY], [SOURCE_EDGE], ['git.kosmos.local'], ['abc']]);
+  assert.deepEqual(pool.calls[1][1], [[DAY], [SOURCE_EDGE], ['git.talos-cloud.local'], ['/'], [''], [3]]);
+  assert.deepEqual(pool.calls[2][1], [[DAY], [SOURCE_EDGE], ['git.talos-cloud.local'], ['abc']]);
   assert.equal(pool.calls[3][0], 'COMMIT');
   assert.equal(pool.releases, 1);
 });
@@ -336,8 +336,8 @@ test('recordUsage rolls back and rethrows when a write fails', async () => {
   await assert.rejects(
     () =>
       recordUsage(pool, {
-        daily: [{ day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', path: '/', views: 1 }],
-        visitors: [{ day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', visitorHash: 'abc' }],
+        daily: [{ day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', path: '/', views: 1 }],
+        visitors: [{ day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', visitorHash: 'abc' }],
       }),
     /boom/,
   );
@@ -358,14 +358,14 @@ test('forgetMember erases raw views, member rollups and visitor hashes', async (
     }
     return { rowCount: 0 };
   });
-  const answer = await forgetMember(pool, 'user1@kosmos.local', 'secret');
+  const answer = await forgetMember(pool, 'user1@talos-cloud.local', 'secret');
   assert.deepEqual(answer, { removed: true, raw: 3, daily: 2, visitors: 4 });
   assert.equal(pool.calls[0][0], 'BEGIN');
   assert.equal(pool.calls[pool.calls.length - 1][0], 'COMMIT');
   assert.equal(pool.releases, 1);
   assert.deepEqual(deletedHashes, [
-    visitorHash('secret', '2026-12-18', memberIdentity('user1@kosmos.local')),
-    visitorHash('secret', DAY, memberIdentity('user1@kosmos.local')),
+    visitorHash('secret', '2026-12-18', memberIdentity('user1@talos-cloud.local')),
+    visitorHash('secret', DAY, memberIdentity('user1@talos-cloud.local')),
   ]);
 });
 
@@ -375,7 +375,7 @@ test('forgetMember rolls back and rethrows when a delete fails', async () => {
     if (sql.startsWith('SELECT DISTINCT day')) return { rows: [{ day: DAY }] };
     return { rowCount: 1 };
   });
-  await assert.rejects(() => forgetMember(pool, 'user1@kosmos.local', 'secret'), /erase failed/);
+  await assert.rejects(() => forgetMember(pool, 'user1@talos-cloud.local', 'secret'), /erase failed/);
   assert.equal(pool.calls.some(([sql]) => sql === 'ROLLBACK'), true);
   assert.equal(pool.calls.some(([sql]) => sql === 'COMMIT'), false);
   assert.equal(pool.releases, 1);
@@ -408,9 +408,9 @@ test('queryUsage fills every day of the range and sums rollups', async () => {
     dailyViews: [{ day: '2026-12-18', views: '12' }],
     final: [{ day: '2026-12-17', visitors: '4' }],
     live: [{ day: DAY, visitors: '3' }],
-    hosts: [{ host: 'kosmos.local', views: '10' }, { host: 'git.kosmos.local', views: '2' }],
-    paths: [{ host: 'kosmos.local', path: '/', views: '8' }],
-    members: [{ login: 'user1@kosmos.local', views: '5' }],
+    hosts: [{ host: 'talos-cloud.local', views: '10' }, { host: 'git.talos-cloud.local', views: '2' }],
+    paths: [{ host: 'talos-cloud.local', path: '/', views: '8' }],
+    members: [{ login: 'user1@talos-cloud.local', views: '5' }],
   });
   const answer = await queryUsage(pool, { days: '3', host: '' }, new Date(`${DAY}T12:00:00Z`));
   assert.equal(answer.from, '2026-12-17');
@@ -421,11 +421,11 @@ test('queryUsage fills every day of the range and sums rollups', async () => {
     { day: DAY, views: 0, visitors: 3 },
   ]);
   assert.deepEqual(answer.hosts, [
-    { host: 'kosmos.local', views: 10 },
-    { host: 'git.kosmos.local', views: 2 },
+    { host: 'talos-cloud.local', views: 10 },
+    { host: 'git.talos-cloud.local', views: 2 },
   ]);
-  assert.deepEqual(answer.paths, [{ host: 'kosmos.local', path: '/', views: 8 }]);
-  assert.deepEqual(answer.members, [{ login: 'user1@kosmos.local', views: 5 }]);
+  assert.deepEqual(answer.paths, [{ host: 'talos-cloud.local', path: '/', views: 8 }]);
+  assert.deepEqual(answer.members, [{ login: 'user1@talos-cloud.local', views: 5 }]);
   const pathsQuery = pool.calls.find(([sql]) => sql.includes('GROUP BY host, path'));
   assert.match(pathsQuery[0], new RegExp(`LIMIT ${MAX_LIST}`));
   assert.deepEqual(pathsQuery[1], ['2026-12-17', DAY]);
@@ -449,16 +449,16 @@ test('queryUsage sums distinct visitor sets per day across hosts, not per host',
     ([sql]) => sql.includes('FROM usage_visitor_days') && sql.includes('GROUP BY day'),
   );
   assert.match(finalQuery[0], /AND host = \$3/);
-  assert.notEqual(finalQuery[1][2], 'kosmos.local');
+  assert.notEqual(finalQuery[1][2], 'talos-cloud.local');
 });
 
 test('queryUsage applies the host filter to every filtered query', async () => {
   const pool = usagePool();
-  await queryUsage(pool, { days: 7, host: 'git.kosmos.local' }, new Date(`${DAY}T12:00:00Z`));
+  await queryUsage(pool, { days: 7, host: 'git.talos-cloud.local' }, new Date(`${DAY}T12:00:00Z`));
   const filtered = pool.calls.filter(([sql]) => sql.includes('host = $3'));
   assert.equal(filtered.length, 5);
   for (const [, params] of filtered) {
-    assert.deepEqual(params, ['2026-12-13', DAY, 'git.kosmos.local']);
+    assert.deepEqual(params, ['2026-12-13', DAY, 'git.talos-cloud.local']);
   }
   const hostsQuery = pool.calls.find(([sql]) => sql.includes('GROUP BY host ORDER BY'));
   assert.deepEqual(hostsQuery[1], ['2026-12-13', DAY]);

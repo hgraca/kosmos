@@ -47,11 +47,11 @@ if ! grep -Eq 'traefik\.ingress\.kubernetes\.io/router\.tls:[[:space:]]*"?true"?
 fi
 
 # ============================================================================
-# Test 4: Host rule is garage.kosmos.local
+# Test 4: Host rule is garage.talos-cloud.local
 # ============================================================================
-echo "      - checking host rule is garage.kosmos.local"
+echo "      - checking host rule is garage.talos-cloud.local"
 if ! grep -Eq '^[[:space:]]*-[[:space:]]*host:[[:space:]]*garage\.\$\{PLATFORM_DOMAIN\}([[:space:]]|$)' "$INGRESS_MANIFEST"; then
-  fail "Ingress host rule must be garage.kosmos.local"
+  fail "Ingress host rule must be garage.talos-cloud.local"
 fi
 
 # ============================================================================

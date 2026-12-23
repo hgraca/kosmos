@@ -16,7 +16,7 @@ fail() {
 echo "    - probing the seeded Maps and Diagramming configuration"
 
 occ() {
-  "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-kosmos}" exec -i -c nextcloud deployment/nextcloud -- \
+  "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE:-talos-cloud}" exec -i -c nextcloud deployment/nextcloud -- \
     runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
@@ -33,21 +33,21 @@ app_config() { # <app> <key>
 
 for key in osrmCarURL osrmBikeURL osrmFootURL; do
   value="$(app_config maps "$key")"
-  [ "$value" = "https://routing.kosmos.local/route/v1" ] ||
+  [ "$value" = "https://routing.talos-cloud.local/route/v1" ] ||
     fail "maps ${key} must point at the self-hosted routing base, got: ${value}"
 done
 [ "$(app_config maps osrmDEMO)" = "0" ] ||
   fail "maps osrmDEMO must be disabled"
 [ "$(app_config maps maplibreStreetStyleURL)" = "" ] ||
   fail "maps maplibreStreetStyleURL must stay empty"
-[ "$(app_config drawio DrawioUrl)" = "https://drawio.kosmos.local" ] ||
+[ "$(app_config drawio DrawioUrl)" = "https://drawio.talos-cloud.local" ] ||
   fail "drawio DrawioUrl must point at the self-hosted editor"
 [ "$(app_config drawio DrawioOffline)" = "yes" ] ||
   fail "drawio DrawioOffline must be pinned on"
 
 echo "      - checking the pinned apps read the keys the seed writes"
 app_file_has() { # <path under apps/> <literal>
-  "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE:-kosmos}" exec -c nextcloud deployment/nextcloud -- \
+  "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE:-talos-cloud}" exec -c nextcloud deployment/nextcloud -- \
     grep -Fq "$2" "/var/www/html/apps/$1"
 }
 for key in osrmCarURL osrmBikeURL osrmFootURL osrmDEMO maplibreStreetStyleURL; do

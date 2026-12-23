@@ -50,7 +50,7 @@ for needle in \
   'a694d49bd03e1edd4c23b3ba808bc221eb8a8ccfe7bfd2a0a884b2b2fb425188' \
   'JSignPdf_3_1_0/jsignpdf-3.1.0-minimal.zip' \
   'd1b4b1b2a40c5617b009b40b427047ad77b41e6d3ea367f84ea34035cd35263d' \
-  '/usr/share/kosmos/libresign/x86_64'; do
+  '/usr/share/talos-cloud/libresign/x86_64'; do
   grep -Fq -- "$needle" "$DOCKERFILE" ||
     fail "the image must carry LibreSign's pinned helper binaries ($needle)"
 done
@@ -89,12 +89,12 @@ fi
 
 echo "      - checking LibreSign uses the pinned binaries and a seed-generated CA"
 for cfg in \
-  'occ config:app:set libresign java_path --value=/usr/share/kosmos/libresign/x86_64/linux/java/jdk-21.0.8+9-jre/bin/java' \
-  'occ config:app:set libresign pdftk_path --value=/usr/share/kosmos/libresign/x86_64/pdftk/pdftk.jar' \
-  'occ config:app:set libresign jsignpdf_path --value=/usr/share/kosmos/libresign/x86_64/jsignpdf/jsignpdf-3.1.0'; do
+  'occ config:app:set libresign java_path --value=/usr/share/talos-cloud/libresign/x86_64/linux/java/jdk-21.0.8+9-jre/bin/java' \
+  'occ config:app:set libresign pdftk_path --value=/usr/share/talos-cloud/libresign/x86_64/pdftk/pdftk.jar' \
+  'occ config:app:set libresign jsignpdf_path --value=/usr/share/talos-cloud/libresign/x86_64/jsignpdf/jsignpdf-3.1.0'; do
   grep -Fq -- "$cfg" "$SEED" || fail "the seed must configure LibreSign's pinned binary: $cfg"
 done
-grep -Fq 'occ libresign:configure:openssl --cn="Kosmos LibreSign Root CA"' "$SEED" ||
+grep -Fq 'occ libresign:configure:openssl --cn="Talos Cloud LibreSign Root CA"' "$SEED" ||
   fail "the seed must generate the LibreSign signing root certificate"
 grep -Fq 'occ config:app:get libresign rootCert' "$SEED" ||
   fail "the root certificate must be generated only while it is missing, never regenerated on every apply"
@@ -153,15 +153,15 @@ for app in memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql lib
   [ "$readme_version" = "${pin##*-v}" ] ||
     fail "README lists $app as $readme_version but the image pins ${pin##*-v}"
 done
-for needle in whiteboard.kosmos.local signaling.kosmos.local '/usr/share/kosmos/libresign'; do
+for needle in whiteboard.talos-cloud.local signaling.talos-cloud.local '/usr/share/talos-cloud/libresign'; do
   grep -Fq -- "$needle" "$README" ||
     fail "README.md must document $needle"
 done
 
 echo "      - checking the operator is told where the new surfaces are"
-grep -Fq 'https://whiteboard.kosmos.local' src/scripts/show-credentials.sh ||
+grep -Fq 'https://whiteboard.talos-cloud.local' src/scripts/show-credentials.sh ||
   fail "make creds lists every surface; the Whiteboard server is one"
-grep -Fq 'wss://signaling.kosmos.local' src/scripts/show-credentials.sh ||
+grep -Fq 'wss://signaling.talos-cloud.local' src/scripts/show-credentials.sh ||
   fail "make creds lists every surface; the Talk signaling server is one"
 
 echo "    - Nextcloud extensions extra services are valid"

@@ -17,8 +17,8 @@ const {
   slugFor,
 } = require('../helpers/auth');
 
-const GARAGE = 'https://garage.kosmos.local/';
-const DASHBOARD = 'https://traefik.kosmos.local/dashboard/';
+const GARAGE = 'https://garage.talos-cloud.local/';
+const DASHBOARD = 'https://traefik.talos-cloud.local/dashboard/';
 
 test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   const member = credentials('user');
@@ -39,17 +39,17 @@ test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   await page.goto(DASHBOARD);
   await expect(page.locator('body')).toContainText(/403|forbidden/i, { timeout: 20_000 });
 
-  await loginToCms(page, member, `${slug}.kosmos.local`);
-  expect((await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`)).status()).toBe(200);
+  await loginToCms(page, member, `${slug}.talos-cloud.local`);
+  expect((await page.request.get(`https://${slug}.talos-cloud.local/admin/auth/session`)).status()).toBe(200);
 
   // ── sign out the way the CMS does ─────────────────────────────────────────
   // Decap clears its own storage; the page then ends the platform session.
   await page.evaluate(() => localStorage.removeItem('decap-cms-user'));
   await page.reload();
-  await expect(page).toHaveURL(new RegExp(`^https://${slug}\\.kosmos\\.local/`), { timeout: 30_000 });
+  await expect(page).toHaveURL(new RegExp(`^https://${slug}\\.talos-cloud\\.local/`), { timeout: 30_000 });
 
   // ── the CMS session is gone ───────────────────────────────────────────────
-  const session = await page.request.get(`https://${slug}.kosmos.local/admin/auth/session`, {
+  const session = await page.request.get(`https://${slug}.talos-cloud.local/admin/auth/session`, {
     failOnStatusCode: false,
   });
   expect(session.status()).toBe(401);
@@ -57,12 +57,12 @@ test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   // ── so are both proxy sessions: no cookie means the provider again ────────
   for (const url of [GARAGE, DASHBOARD]) {
     await page.goto(url);
-    await expect(page).toHaveURL(/auth\.kosmos\.local\/realms\/kosmos\/protocol\/openid-connect\/auth/, {
+    await expect(page).toHaveURL(/auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/, {
       timeout: 30_000,
     });
   }
 
   // ── Forgejo keeps its own session: no front- or back-channel exists ───────
-  await page.goto('https://git.kosmos.local/');
+  await page.goto('https://git.talos-cloud.local/');
   await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
 });

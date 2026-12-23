@@ -15,7 +15,7 @@ write a second provisioner, the same idempotent script runs here.
 A sign-up on the portal is a file it writes onto the volume this CronJob also
 mounts (`/data/signup/requests/<address>.json`). Before the seed reconciles the
 realm, it processes them: the password is opened with the `signup-key` both pods
-carry, the account is created in `kosmos-users`, and the request is marked
+carry, the account is created in `talos-cloud-users`, and the request is marked
 `created` or `failed` — which is what the waiting page reports. The realm has
 then changed, so the same run provisions everything the account owns.
 
@@ -34,7 +34,7 @@ the same subject already linked treats the request as created.
 
 The same catalogue the portal reads from `sites-social` becomes Keycloak
 identity providers in this run: one per configured provider, using the
-`kosmos social login` first-login flow. That flow only accepts an existing
+`talos-cloud social login` first-login flow. That flow only accepts an existing
 account (detect existing broker user) and links it automatically when the
 provider verified the address (auto-link); it creates no account. `trustEmail`
 follows the catalogue's `emailVerification`: a provider that only shares
@@ -43,7 +43,7 @@ verified addresses is trusted, a claim-carrying provider must assert
 realm, and an incomplete flow leaves the providers untouched.
 
 Locally `sites-social` carries a `stub` section: the seeder creates the
-`social-stub` realm on this Keycloak, its `kosmos-social` client and two test
+`social-stub` realm on this Keycloak, its `talos-cloud-social` client and two test
 accounts (`social1@example.com`, `social2@example.com`, password = the
 address), and points every provider at it. That is how the social buttons and
 the sign-in broker work in local and e2e without a third-party application.
@@ -169,7 +169,7 @@ the provisioner are separate concerns, and only the provisioner holds credential
 ### The secret grant is namespace-wide, on purpose
 
 `k8s/rbac.yaml` grants get/list/create/update/patch on **every** Secret in
-`kosmos`, with no `resourceNames`. That is wider than the seed needs for any one
+`talos-cloud`, with no `resourceNames`. That is wider than the seed needs for any one
 run, and it is recorded here rather than narrowed (2026-11-29):
 
 - `list` cannot be scoped. A rule with `resourceNames` lists nothing it does not
@@ -183,7 +183,7 @@ run, and it is recorded here rather than narrowed (2026-11-29):
   would fail **closed** the next time an app adds one — and it would fail inside a
   CronJob whose output nobody is watching, which is how a seed stops silently.
 - The failure a `resourceNames` list prevents is already prevented elsewhere: the
-  seed runs as its own ServiceAccount, its Role is namespaced to `kosmos`, and the
+  seed runs as its own ServiceAccount, its Role is namespaced to `talos-cloud`, and the
   pods it execs into are the ones it provisions.
 
 An honest narrowing would be a separate ServiceAccount per app with a Role bound
@@ -218,7 +218,7 @@ To erase a protected account safely:
    elsewhere). It refuses while a pending self-service request exists for the
    slug, writes a minimised record with `status: "protected"` under
    `/data/deletions` and inserts the address hashes into
-   `kosmos-core.erasure_guard`, so tester sign-ups and in-flight inserts cannot
+   `talos-cloud-core.erasure_guard`, so tester sign-ups and in-flight inserts cannot
    survive the manual purge; keep the printed tombstone path and address list.
 2. Remove the declaration from `.env` / the realm template so the reconciler
    cannot recreate it (declared accounts are refused by the portal and seeder
@@ -258,7 +258,7 @@ existing repositories through `src/scripts/publish-tenant-sites.sh`:
 
 ```sh
 # One owner/repo per tenant repository (<user>/site, <org>/website)
-src/scripts/publish-tenant-sites.sh publish kosmos-admin/site user1/site
+src/scripts/publish-tenant-sites.sh publish talos-cloud-admin/site user1/site
 ```
 
 The script clones each repository, copies `design-system/` and
@@ -271,8 +271,8 @@ the copy step alone, for tests.
 
 ```sh
 # The latest runs, and why one stopped
-devbot kube run . -- -n kosmos get jobs -l app.kubernetes.io/name=seeder
-devbot kube run . -- -n kosmos logs -l app.kubernetes.io/name=seeder --tail=100
+devbot kube run . -- -n talos-cloud get jobs -l app.kubernetes.io/name=seeder
+devbot kube run . -- -n talos-cloud logs -l app.kubernetes.io/name=seeder --tail=100
 ```
 
 A failed run leaves its pod behind for two runs: `kubectl logs` names the step

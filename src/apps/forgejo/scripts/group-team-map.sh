@@ -14,21 +14,21 @@ fatal() {
 
 # Origin and realm come from one declared issuer,
 # so a host move cannot leave this on the old realm.
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    fatal "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+    fatal "TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}"
 fi
 case "${ISSUER}" in
-*\?* | *\#*) fatal "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
-*/./* | */../* | */. | */..) fatal "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*\?* | *\#*) fatal "TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fatal "TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" ;;
 esac
 case "${ISSUER}" in
 */realms/*) ;;
-*) fatal "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+*) fatal "TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
 esac
 REALM="${ISSUER##*/realms/}"
 case "${REALM}" in
-"" | */*) fatal "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+"" | */*) fatal "TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"
 

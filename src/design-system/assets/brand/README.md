@@ -1,4 +1,4 @@
-# Kosmos brand assets
+# Talos Cloud brand assets
 
 The mark, the lockups and the icons. One drawing serves every theme: colour is
 read from the design system's tokens, never baked in.
@@ -7,22 +7,22 @@ read from the design system's tokens, never baked in.
 
 | File | What it is | Colour |
 | ---- | ---------- | ------ |
-| `mark/kosmos-mark.svg` | the mark alone — two opposed arcs around a four-point star | `currentColor` |
-| `mark/kosmos-mark-colour.svg` | the mark, full colour, with its three field dots | tokens |
-| `lockup/kosmos-logo.svg` | horizontal lockup: mark + `kosmos` | one ink |
-| `lockup/kosmos-logo-colour.svg` | horizontal lockup, mark in colour | tokens |
-| `lockup/kosmos-logo-stacked.svg` | mark above `kosmos` above the tagline | tokens |
-| `icon/kosmos-icon.svg` | app tile: the mark inverted out of a `primary` plate | tokens |
-| `icon/kosmos-icon-mono.svg` | the same tile as a one-ink knockout | `currentColor` |
+| `mark/talos-cloud-mark.svg` | the mark alone — two opposed arcs around a four-point star | `currentColor` |
+| `mark/talos-cloud-mark-colour.svg` | the mark, full colour, with its three field dots | tokens |
+| `lockup/talos-cloud-logo.svg` | horizontal lockup: mark + `talos-cloud` | one ink |
+| `lockup/talos-cloud-logo-colour.svg` | horizontal lockup, mark in colour | tokens |
+| `lockup/talos-cloud-logo-stacked.svg` | mark above `talos-cloud` above the tagline | tokens |
+| `icon/talos-cloud-icon.svg` | app tile: the mark inverted out of a `primary` plate | tokens |
+| `icon/talos-cloud-icon-mono.svg` | the same tile as a one-ink knockout | `currentColor` |
 | `icon/favicon.svg` | 16/32 tab icon | baked |
 | `icon/apple-touch-icon-180.png`<br>`icon/icon-192.png`<br>`icon/icon-512.png` | raster tiles for iOS and a web manifest | baked |
 
 ## Colour
 
-Each SVG declares its own `--kosmos-*` properties on its root:
+Each SVG declares its own `--talos-cloud-*` properties on its root:
 
 ```css
---kosmos-ink: var(--foreground, oklch(25% 0.02 255));
+--talos-cloud-ink: var(--foreground, oklch(25% 0.02 255));
 ```
 
 Inlined in a page, `var(--foreground)` resolves to the live theme, so one file

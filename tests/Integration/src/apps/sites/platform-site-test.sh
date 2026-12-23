@@ -44,7 +44,7 @@ echo "      - checking every word of copy lives in the content file"
 for key in title description badge headline intro primaryCta secondaryCta stats tester suite audience migration compare commitments faq footerTagline footerNote; do
   grep -Eq "^${key}:" "$CONTENT" || fail "the content file must carry '$key'"
 done
-grep -Fq 'Kosmos — more than a cloud' "$CONTENT" || fail "the headline must be the platform's"
+grep -Fq 'Talos Cloud — The European Cloud SaaS' "$CONTENT" || fail "the headline must be the platform's"
 
 echo "      - checking the page renders the content rather than restating it"
 for key in badge headline intro primaryCta secondaryCta stats tester suite audience migration compare commitments faq footerTagline footerNote; do

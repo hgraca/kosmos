@@ -106,8 +106,8 @@ if grep -Fq 'HCLOUD_TOKEN' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
 fi
 grep -Eq '"argocd\.argoproj\.io/secret-type"[[:space:]]*=[[:space:]]*"repository"' "$ARGOCD/main.tf" ||
   fail "the repository read secret is missing"
-grep -Eq 'name[[:space:]]*=[[:space:]]*"kosmos-demo-root"' "$ARGOCD/main.tf" ||
-  fail "the root Application must be named kosmos-demo-root"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"talos-cloud-demo-root"' "$ARGOCD/main.tf" ||
+  fail "the root Application must be named talos-cloud-demo-root"
 grep -Eq 'path[[:space:]]*=[[:space:]]*var\.apps_path' "$ARGOCD/main.tf" ||
   fail "the root Application must read the app-of-apps path variable"
 
@@ -382,38 +382,38 @@ grep -Fq 'src/scripts/demo-down.sh' <<<"$down_body" ||
   fail "demo-down must call src/scripts/demo-down.sh"
 grep -Fq 'demo_require_token HCLOUD_TOKEN' src/scripts/demo-up.sh ||
   fail "demo-up must refuse a placeholder Hetzner token"
-grep -Fq 'demo_require_token KOSMOS_DEMO_DNS_TOKEN' src/scripts/demo-up.sh ||
+grep -Fq 'demo_require_token TALOS_CLOUD_DEMO_DNS_TOKEN' src/scripts/demo-up.sh ||
   fail "demo-up must require a dedicated Traefik DNS token"
 
-if ! make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
-    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+if ! make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the demo environment must accept an issuer under $DOMAIN"
 fi
-if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
-    KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \
+if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+    TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the demo environment must reject a kosmos.local issuer"
+  fail "the demo environment must reject a talos-cloud.local issuer"
 fi
-if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN='demo.example.com' \
-    KOSMOS_ISSUER='https://auth.demo.example.com/realms/kosmos' \
+if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' \
+    TALOS_CLOUD_ISSUER='https://auth.demo.example.com/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the demo must refuse a public domain other than $DOMAIN"
 fi
-if ! make -s KOSMOS_ENV=local KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
-    KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \
+if ! make -s TALOS_CLOUD_ENV=local TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+    TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the local environment must still accept a kosmos.local issuer"
+  fail "the local environment must still accept a talos-cloud.local issuer"
 fi
-if make -s KOSMOS_ENV=local KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
-    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+if make -s TALOS_CLOUD_ENV=local TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the local environment must reject the public demo domain"
 fi
 
 for bad in 'demo..example.com' 'demo.-example.com' 'demo-.example.com' 'example.com.' 'localhost'; do
-  if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$bad" \
-      KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+  if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$bad" \
+      TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
       --eval='p: ; @:' p >/dev/null 2>&1; then
     fail "the Makefile must reject the malformed public domain ${bad}"
   fi
@@ -421,37 +421,37 @@ done
 
 # The public domain reaches a shell regex: a quote or a Make function in it
 # must be refused, never executed.
-pwn="$(mktemp -u "${TMPDIR:-/tmp}/kosmos-domain.XXXXXX")"
-if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN'; touch ${pwn}; echo '" \
-    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+pwn="$(mktemp -u "${TMPDIR:-/tmp}/talos-cloud-domain.XXXXXX")"
+if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN'; touch ${pwn}; echo '" \
+    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the Makefile must reject a shell quote in KOSMOS_PUBLIC_DOMAIN"
+  fail "the Makefile must reject a shell quote in TALOS_CLOUD_PUBLIC_DOMAIN"
 fi
 if [ -e "$pwn" ]; then
   rm -f "$pwn"
-  fail "the Makefile must not let a shell quote in KOSMOS_PUBLIC_DOMAIN run"
+  fail "the Makefile must not let a shell quote in TALOS_CLOUD_PUBLIC_DOMAIN run"
 fi
-if make -s KOSMOS_ENV=demo "KOSMOS_PUBLIC_DOMAIN=\$(shell touch ${pwn})" \
-    KOSMOS_ISSUER="https://auth.$DOMAIN/realms/kosmos" \
+if make -s TALOS_CLOUD_ENV=demo "TALOS_CLOUD_PUBLIC_DOMAIN=\$(shell touch ${pwn})" \
+    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the Makefile must reject a Make function in KOSMOS_PUBLIC_DOMAIN"
+  fail "the Makefile must reject a Make function in TALOS_CLOUD_PUBLIC_DOMAIN"
 fi
 if [ -e "$pwn" ]; then
   rm -f "$pwn"
-  fail "the Makefile must not evaluate a function embedded in KOSMOS_PUBLIC_DOMAIN"
+  fail "the Makefile must not evaluate a function embedded in TALOS_CLOUD_PUBLIC_DOMAIN"
 fi
 
 echo "      - checking the demo script guards"
-valid_hcl="$(KOSMOS_DEMO_OPERATOR_CIDRS='203.0.113.4/32 2001:db8::1/128' \
+valid_hcl="$(TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32 2001:db8::1/128' \
   bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl')" || exit 1
 [ "$valid_hcl" = '"203.0.113.4/32","2001:db8::1/128"' ] ||
   fail "valid operator CIDRs must render as an HCL string list: $valid_hcl"
-if KOSMOS_DEMO_OPERATOR_CIDRS='203.0.113.4/32","0.0.0.0/0' \
+if TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32","0.0.0.0/0' \
     bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
   fail "a crafted operator CIDR must be rejected before building HCL"
 fi
 for bad_cidr in '999.999.999.999/32' '10.0.0.1/99' '2001:db8::1/999' '1.2.3.4/' '2001:db8::1/' '1:2:3:4:5:6:7:8:9'; do
-  if KOSMOS_DEMO_OPERATOR_CIDRS="$bad_cidr" \
+  if TALOS_CLOUD_DEMO_OPERATOR_CIDRS="$bad_cidr" \
       bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
     fail "an out-of-range operator CIDR must be rejected: $bad_cidr"
   fi
@@ -471,11 +471,11 @@ grep -Fq 'refusing to delete records' src/scripts/demo-down.sh ||
 echo "      - checking the environment template and ignore rules"
 grep -Fq 'HCLOUD_TOKEN=CHANGE_ME_HCLOUD_TOKEN' .env.dist ||
   fail ".env.dist must declare the Hetzner token placeholder"
-grep -Fq 'KOSMOS_DEMO_DNS_TOKEN=CHANGE_ME_KOSMOS_DEMO_DNS_TOKEN' .env.dist ||
+grep -Fq 'TALOS_CLOUD_DEMO_DNS_TOKEN=CHANGE_ME_TALOS_CLOUD_DEMO_DNS_TOKEN' .env.dist ||
   fail ".env.dist must declare the dedicated DNS token placeholder"
 grep -Fq 'ARGOCD_REPO_TOKEN=CHANGE_ME_ARGOCD_REPO_TOKEN' .env.dist ||
   fail ".env.dist must declare the repository token placeholder"
-grep -Fq 'KOSMOS_DEMO_OPERATOR_CIDRS=' .env.dist ||
+grep -Fq 'TALOS_CLOUD_DEMO_OPERATOR_CIDRS=' .env.dist ||
   fail ".env.dist must declare the operator CIDR list"
 grep -Fq 'src/platform/tofu/**/*.tfstate' .gitignore ||
   fail "OpenTofu local state must be gitignored"

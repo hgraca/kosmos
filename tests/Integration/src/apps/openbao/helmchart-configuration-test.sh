@@ -62,12 +62,12 @@ if grep -Eq 'chart:.*latest' <<<"$file_content"; then
   fail "$HELMCHART_PATH contains 'latest' in the chart URL — chart version must be pinned, no floating tags"
 fi
 
-# ─── Test 7: file contains targetNamespace: kosmos ──────────────────────────
+# ─── Test 7: file contains targetNamespace: talos-cloud ──────────────────────────
 
-echo "      - checking file contains targetNamespace: kosmos"
+echo "      - checking file contains targetNamespace: talos-cloud"
 
-if ! grep -Fq 'targetNamespace: kosmos' <<<"$file_content"; then
-  fail "$HELMCHART_PATH does not contain 'targetNamespace: kosmos' — chart resources must deploy to the kosmos namespace"
+if ! grep -Fq 'targetNamespace: talos-cloud' <<<"$file_content"; then
+  fail "$HELMCHART_PATH does not contain 'targetNamespace: talos-cloud' — chart resources must deploy to the talos-cloud namespace"
 fi
 
 # ─── Test 8: file contains openbao/openbao image reference ──────────────────

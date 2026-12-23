@@ -15,7 +15,7 @@ chart="$(cat "$CHART")"
 
 echo "      - checking the chart is pinned and lands in the app namespace"
 grep -Eq 'chart: https://[^ ]+\.tgz' <<<"$chart" || fail "the chart must be pinned by a direct .tgz URL"
-grep -Fq 'targetNamespace: kosmos' <<<"$chart" || fail "the chart must deploy into kosmos"
+grep -Fq 'targetNamespace: talos-cloud' <<<"$chart" || fail "the chart must deploy into talos-cloud"
 grep -Fq 'fullnameOverride: nextcloud' <<<"$chart" || fail "the workload and its secrets are addressed by fixed names"
 
 echo "      - checking the shared services are reused, not redeployed"
@@ -68,11 +68,11 @@ grep -A1 'cronjob:' <<<"$chart" | grep -Fq 'enabled: true' || fail "background j
 grep -Fq 'type: Recreate' <<<"$chart" || fail "two instances against one data directory loses files"
 
 echo "      - checking the image and the instance defaults"
-grep -Fq 'repository: library/kosmos-nextcloud' <<<"$chart" || fail "the instance runs the module's own image"
+grep -Fq 'repository: library/talos-cloud-nextcloud' <<<"$chart" || fail "the instance runs the module's own image"
 grep -Fq "tag: \"35-apache\"" <<<"$chart" || fail "the image tag must be pinned"
 # The build tags the image the chart asks for, byte for byte: a mismatch makes a
 # fresh cluster pull from Docker Hub instead of running what was imported.
-grep -Fq 'docker.io/library/kosmos-nextcloud:35-apache' src/apps/nextcloud/scripts/build-image.sh ||
+grep -Fq 'docker.io/library/talos-cloud-nextcloud:35-apache' src/apps/nextcloud/scripts/build-image.sh ||
   fail "the build must tag the reference the chart renders"
 grep -Fq "default_language' => 'en_GB'" <<<"$chart" || fail "the platform speaks en_GB; Nextcloud ships no English-EU language"
 grep -Fq "default_phone_region' => 'PT'" <<<"$chart" || fail "a number without a prefix needs a fallback region"

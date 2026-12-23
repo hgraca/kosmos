@@ -1,10 +1,10 @@
 /*
- * Applies the visitor's Kosmos design choice to the identity pages.
+ * Applies the visitor's Talos Cloud design choice to the identity pages.
  *
  * The site saves the choice in localStorage, which is scoped to the site's own
  * origin and therefore invisible here: the identity provider answers on its own
  * hostname. The design system's runtime mirrors the same choice into a
- * `kosmos-theme=<variant>:<mode>` cookie on the shared parent domain, and this
+ * `talos-cloud-theme=<variant>:<mode>` cookie on the shared parent domain, and this
  * reads it back and sets the two attributes the generated tokens.css switches
  * on. It runs in <head>, before the first paint, so the page never flashes the
  * default variant.
@@ -20,7 +20,7 @@
   var variant = 'slate';
   var mode = 'light';
 
-  var match = document.cookie.match(/(?:^|;\s*)kosmos-theme=([^;]*)/);
+  var match = document.cookie.match(/(?:^|;\s*)talos-cloud-theme=([^;]*)/);
   if (match) {
     var parts = decodeURIComponent(match[1]).split(':');
     if (VARIANTS.indexOf(parts[0]) !== -1) variant = parts[0];
@@ -28,7 +28,7 @@
   }
 
   var root = document.documentElement;
-  root.setAttribute('data-kosmos', variant);
+  root.setAttribute('data-talos-cloud', variant);
   root.setAttribute('data-mode', mode);
 })();
 
@@ -41,7 +41,7 @@
  */
 (function () {
   'use strict';
-  if (window.name.indexOf('kosmos-sign-in') !== 0 || !window.opener) return;
+  if (window.name.indexOf('talos-cloud-sign-in') !== 0 || !window.opener) return;
 
   var chrome = function () {
     return {
@@ -54,7 +54,7 @@
   // footer are what the page is. Their box plus 10px a side is the window.
   var content = function () {
     var parts = document.querySelectorAll(
-      '.kosmos-card, .kosmos-footer-band, .kosmos-note-row, .kosmos-card-footer',
+      '.talos-cloud-card, .talos-cloud-footer-band, .talos-cloud-note-row, .talos-cloud-card-footer',
     );
     var box = { width: 0, height: 0 };
     for (var i = 0; i < parts.length; i += 1) {

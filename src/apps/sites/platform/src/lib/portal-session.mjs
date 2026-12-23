@@ -27,12 +27,12 @@ export function watchSession(show, onError) {
 
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
-    if (event.data && event.data.type === 'kosmos-signed-in') refresh();
+    if (event.data && event.data.type === 'talos-cloud-signed-in') refresh();
   });
 
   // Signing out empties the page and voids any answer still in flight, so
   // whoever uses this browser next never sees who was here before.
-  window.addEventListener('kosmos-signed-out', () => {
+  window.addEventListener('talos-cloud-signed-out', () => {
     ask += 1;
     show(null);
     refresh();

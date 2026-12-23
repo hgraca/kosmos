@@ -23,8 +23,8 @@ const ranges = [
 ---
 
 <BackofficeLayout
-  title="Usage — Kosmos backoffice"
-  description="Page views and visitors over time across the Kosmos sites and apps."
+  title="Usage — Talos Cloud backoffice"
+  description="Page views and visitors over time across the Talos Cloud sites and apps."
   section="Backoffice"
   items={items}
 >
@@ -318,8 +318,8 @@ const ranges = [
         if (response.status === 401 || response.status === 403) {
           showForbidden(
             response.status === 401
-              ? 'Sign in as a Kosmos administrator to use the backoffice.'
-              : 'This page is only available to members of kosmos-admins.',
+              ? 'Sign in as a Talos Cloud administrator to use the backoffice.'
+              : 'This page is only available to members of talos-cloud-admins.',
           );
           return;
         }
@@ -339,11 +339,11 @@ const ranges = [
 
     const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
       if (!session) {
-        showForbidden('Sign in as a Kosmos administrator to use the backoffice.');
+        showForbidden('Sign in as a Talos Cloud administrator to use the backoffice.');
         return;
       }
       if (!session.admin) {
-        showForbidden('This page is only available to members of kosmos-admins.');
+        showForbidden('This page is only available to members of talos-cloud-admins.');
         return;
       }
       const login = String(session.user || '');

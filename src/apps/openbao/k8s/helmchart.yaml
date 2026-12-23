@@ -4,7 +4,7 @@ metadata:
   name: openbao
   namespace: kube-system
 spec:
-  targetNamespace: kosmos
+  targetNamespace: talos-cloud
   chart: https://github.com/openbao/openbao-helm/releases/download/openbao-0.26.1/openbao-0.26.1.tgz
   version: 0.26.1
   valuesContent: |-

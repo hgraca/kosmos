@@ -1,21 +1,21 @@
 # Keycloak
 
-Identity and SSO provider for the Kosmos platform.
+Identity and SSO provider for the Talos Cloud platform.
 
 Image: `quay.io/keycloak/keycloak:26.8.2` (Apache-2.0)
 
-## Role in the Kosmos stack
+## Role in the Talos Cloud stack
 
-One realm, `kosmos`, is the platform's identity domain. Every application that
+One realm, `talos-cloud`, is the platform's identity domain. Every application that
 offers a login is an OIDC client of this realm.
 
 | Group           | Purpose                                              |
 | --------------- | ---------------------------------------------------- |
-| `kosmos-admins` | platform administrators, full access in every client |
-| `kosmos-users`  | regular users; must not reach any admin backoffice   |
+| `talos-cloud-admins` | platform administrators, full access in every client |
+| `talos-cloud-users`  | regular users; must not reach any admin backoffice   |
 
 The realm, both groups, the admin user and the `forgejo` client are declared in
-`config/kosmos-realm.json` and imported at startup (`--import-realm`).
+`config/talos-cloud-realm.json` and imported at startup (`--import-realm`).
 
 `scripts/set-config.sh` renders that template with the real secrets into the
 `keycloak-realm` ConfigMap — the template is committed, the rendered JSON is
@@ -28,20 +28,20 @@ rewrite a live realm.
 | Variable                                           | Purpose                                                                      |
 | -------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm          |
-| `KEYCLOAK_REALM_ADMIN_*`                           | `kosmos-admin`: the **platform** administrator, a user of the `kosmos` realm |
-| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `kosmos` realm                                         |
+| `KEYCLOAK_REALM_ADMIN_*`                           | `talos-cloud-admin`: the **platform** administrator, a user of the `talos-cloud` realm |
+| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `talos-cloud` realm                                         |
 | `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                        |
 | `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                      |
 
 Two administrators, deliberately different identities: `admin` governs Keycloak
-itself and cannot sign in to any application; `kosmos-admin` uses the platform
+itself and cannot sign in to any application; `talos-cloud-admin` uses the platform
 and cannot open the Keycloak console.
 
-In development (`KOSMOS_ENV=local`, the default) every password **is** its
+In development (`TALOS_CLOUD_ENV=local`, the default) every password **is** its
 username. For the console administrator that is `admin`/`admin`; for the realm's
-users the username is the address Kosmos issued, so `user1@kosmos.local` signs in
-with `user1@kosmos.local`, and likewise `kosmos-admin@kosmos.local` and
-`user2@kosmos.local`. `scripts/render-realm.sh` applies that when the seeder
+users the username is the address Talos Cloud issued, so `user1@talos-cloud.local` signs in
+with `user1@talos-cloud.local`, and likewise `talos-cloud-admin@talos-cloud.local` and
+`user2@talos-cloud.local`. `scripts/render-realm.sh` applies that when the seeder
 creates a declared user; an existing user keeps the password it has, so a
 password a member changed at `/account` survives the seed's minute pass.
 `make reset-credentials` restores every declared user's password to the rendered
@@ -60,7 +60,7 @@ sign-up; a test holds the two numbers equal.
 
 Secrets reach the pod as `keycloak-db-credentials` and
 `keycloak-bootstrap-credentials`. `KEYCLOAK_HOSTNAME` is not configurable on
-purpose: the issuer must be `https://auth.kosmos.local` so tokens carry the
+purpose: the issuer must be `https://auth.talos-cloud.local` so tokens carry the
 same `iss` that clients validate.
 
 ## Realm attributes
@@ -93,25 +93,25 @@ each environment and asserts the result, rather than grepping the scripts.
 
 ## Routing
 
-`https://auth.kosmos.local` is the platform's identity page, not a destination:
+`https://auth.talos-cloud.local` is the platform's identity page, not a destination:
 the bare host redirects to the portal, and both realms' account-console paths
-(`/realms/{kosmos,master}/account…`) are answered with the portal's own 404 — a
+(`/realms/{talos-cloud,master}/account…`) are answered with the portal's own 404 — a
 person manages their account inside the portal. Keycloak's own root would send a
-visitor to the master-realm admin console, where a `kosmos` user appears signed
+visitor to the master-realm admin console, where a `talos-cloud` user appears signed
 out and their password is refused — that console belongs to `admin` and is
 reached explicitly at `/admin/`.
 
 `k8s/ingressroute-account.yaml` carries those routes with an explicit router
 priority because the Ingress for the same host outranks them by rule length. The
 same file routes the assets the portal's 404 is built from (`/_astro/*` and
-`/favicon.svg`): Astro builds them for `kosmos.local`, so left unrouted they reach
+`/favicon.svg`): Astro builds them for `talos-cloud.local`, so left unrouted they reach
 the provider instead and the page comes back unstyled. The integration test asks
 the running cluster for the answer — the page, and each asset it links — because
 a manifest check passes while the page is still broken. That image is not rebuilt
 by `make apply`: run `src/apps/sites/scripts/build-image.sh` and roll the
 deployment, or a tree ahead of the image fails exactly as the defect does.
 
-`https://auth.kosmos.local` through Traefik (`KC_HOSTNAME` +
+`https://auth.talos-cloud.local` through Traefik (`KC_HOSTNAME` +
 `KC_PROXY_HEADERS=xforwarded`). The host machine needs the matching `/etc/hosts`
 entry — the in-cluster CoreDNS block is built from the Ingress automatically, but
 the browser resolves through the host file.
@@ -132,7 +132,7 @@ their type, so neither forks a template and an upstream upgrade keeps working.
 
 ### The login pages
 
-`theme/login/` makes the sign-in pages look like the rest of Kosmos — the same
+`theme/login/` makes the sign-in pages look like the rest of Talos Cloud — the same
 palette, the same mono labels, the same quiet card. It **inherits** the upstream
 `keycloak.v2` theme and replaces one template only: `footer.ftl` carries the
 platform legal links (an explicit minimal override, projected into the pod by
@@ -143,14 +143,14 @@ render comes from a `kc*Class` property in `theme.properties`.
 
 `theme/account/` inherits the upstream `keycloak.v3` theme (the React application)
 and touches no component either. The console reads its whole palette from
-`--pf-v5-*` custom properties, so `resources/css/kosmos.css` maps that family onto
+`--pf-v5-*` custom properties, so `resources/css/talos-cloud.css` maps that family onto
 the semantic tokens — one mapping repaints every screen, including the ones this
 project never opens. Its inherited `index.ftl` loads the theme's styles **after**
 the application's own bundle, which is what lets the mapping win, and its script in
 the head, before the application mounts.
 
 PatternFly names its ramp twice — `light-*` for content on dark chrome, `dark-*`
-for dark chrome itself — and components remap between them. Kosmos has no dark
+for dark chrome itself — and components remap between them. Talos Cloud has no dark
 chrome, so both families land on the same tokens: the masthead is a quiet surface
 rather than a black bar, and the upstream Keycloak logo is replaced by the realm's
 name in the mono mark the site's labels use.
@@ -167,13 +167,13 @@ refuses a literal colour in either stylesheet.
 
 **Which variant is decided by the visitor.** A realm has one login theme, not one
 per user, so the variant and the mode are applied in the browser exactly as the
-site applies them: `data-kosmos` and `data-mode` on `<html>`, which the generated
+site applies them: `data-talos-cloud` and `data-mode` on `<html>`, which the generated
 token file switches on. The choice has to cross an origin — the site is
-`kosmos.local`, the identity pages are `auth.kosmos.local`, and `localStorage`
+`talos-cloud.local`, the identity pages are `auth.talos-cloud.local`, and `localStorage`
 does not follow — so the design system's runtime mirrors it into a
-`kosmos-theme=<variant>:<mode>` cookie scoped to the parent domain. It carries the
+`talos-cloud-theme=<variant>:<mode>` cookie scoped to the parent domain. It carries the
 **resolved** mode: an `auto` choice is written as the light or dark it resolved
-to, because only the site knows the visitor's place. `resources/js/kosmos-theme.js`
+to, because only the site knows the visitor's place. `resources/js/talos-cloud-theme.js`
 reads that cookie in `<head>`, before the first paint, and both theme types share
 that one file.
 
@@ -189,7 +189,7 @@ Consequences worth knowing:
   already visited.
 
 **Applying one.** The realm import only runs for a realm that does not exist, so
-`config/kosmos-realm.json` carries `loginTheme` and `accountTheme` for a fresh
+`config/talos-cloud-realm.json` carries `loginTheme` and `accountTheme` for a fresh
 install and `scripts/bootstrap.sh` sets both through the admin API on an existing
 one. Keycloak also caches themes in memory, so `bootstrap.sh` stamps the deployment
 with a hash of the ConfigMap and rolls it when the theme files change. That restart
@@ -199,7 +199,7 @@ out.
 ## Client scopes
 
 A realm imported from JSON does **not** get Keycloak's built-in client scopes, so
-`config/kosmos-realm.json` declares the ones this platform needs: `profile`
+`config/talos-cloud-realm.json` declares the ones this platform needs: `profile`
 (`preferred_username`, full name), `email` (`email`, `email_verified`) and `groups`
 (group membership). The `forgejo` client lists all three as default scopes.
 
@@ -217,7 +217,7 @@ verifies the external address and hands the seeder a subject to link. The
 providers are not in the realm template: the seeder reconciles them from the
 `sites-social` secret, which is the same catalogue the portal uses.
 
-- One identity provider per configured provider alias, with the `kosmos social
+- One identity provider per configured provider alias, with the `talos-cloud social
 login` first-login flow.
 - That flow runs `idp-detect-existing-broker-user` then `idp-auto-link`: a
   provider signs in an existing account only, and the link needs the provider's
@@ -225,11 +225,11 @@ login` first-login flow.
   a provider whose API shares only verified addresses is trusted, while a
   claim-carrying provider must assert `email_verified` (`trustEmail: false`).
   The flow never creates an account, because the portal's sign-up is where a
-  Kosmos address is chosen, and the seeder leaves providers untouched when the
+  Talos Cloud address is chosen, and the seeder leaves providers untouched when the
   flow is not fully built.
 - Locally the same secret carries a `stub` section and the seeder creates a
   `social-stub` realm with test accounts, pointing every provider at it. The
-  browser reaches it on `auth.kosmos.local`; token, userinfo and key calls use
+  browser reaches it on `auth.talos-cloud.local`; token, userinfo and key calls use
   the `keycloak` Service inside the cluster.
 - The login page draws the provider buttons from the realm's enabled identity
   providers; the theme needs no template of its own.
@@ -240,6 +240,6 @@ login` first-login flow.
 
 ## Adding a client
 
-Add it to `config/kosmos-realm.json` — client id, redirect URIs, and the
+Add it to `config/talos-cloud-realm.json` — client id, redirect URIs, and the
 `groups` protocol mapper when the client needs group membership in its tokens.
 A client secret belongs in `.env`, never in the template.

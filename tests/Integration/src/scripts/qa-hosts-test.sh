@@ -29,14 +29,14 @@ echo "      - checking each instance gets its own URLs"
 admin="$(printf 'feat-a\nfeat-b\n' | "$HOSTS" admin)"
 login="$(printf 'feat-a\nfeat-b\n' | "$HOSTS" login)"
 logout="$(printf 'feat-a\nfeat-b\n' | "$HOSTS" logout)"
-[ "$(printf '%s\n' "$admin" | grep -c "^https://feat-a.kosmos.local/admin/auth/callback")" -eq 1 ] ||
+[ "$(printf '%s\n' "$admin" | grep -c "^https://feat-a.talos-cloud.local/admin/auth/callback")" -eq 1 ] ||
     fail "a CMS callback per instance"
-[ "$(printf '%s\n' "$admin" | grep -c "^https://www.feat-a.kosmos.local/admin/auth/callback")" -eq 1 ] ||
+[ "$(printf '%s\n' "$admin" | grep -c "^https://www.feat-a.talos-cloud.local/admin/auth/callback")" -eq 1 ] ||
     fail "the www alias is a host the portal answers on, and must be allowed too"
-[ "$(printf '%s\n' "$admin" | grep -c "feat-b.kosmos.local")" -eq 2 ] ||
+[ "$(printf '%s\n' "$admin" | grep -c "feat-b.talos-cloud.local")" -eq 2 ] ||
     fail "both aliases per instance"
 [ "$(printf '%s\n' "$login" | grep -c "login/callback")" -eq 4 ] || fail "a portal callback per host"
-[ "$(printf '%s\n' "$logout" | grep -c "kosmos.local/$")" -eq 4 ] || fail "a logout URL per host"
+[ "$(printf '%s\n' "$logout" | grep -c "talos-cloud.local/$")" -eq 4 ] || fail "a logout URL per host"
 
 echo "      - checking a blank line in the list adds nothing"
 mixed="$(printf 'feat-a\n\nfeat-b\n' | "$HOSTS" logout)"

@@ -50,7 +50,7 @@ run_secrets() {
   : > "$TESTDIR/applied"
   PATH="$TESTDIR/bin:$PATH" \
     STUB_LOG="$TESTDIR/log" STUB_APPLIED="$TESTDIR/applied" \
-    KOSMOS_NAMESPACE=kosmos \
+    TALOS_CLOUD_NAMESPACE=talos-cloud \
     TALK_SIGNALING_SECRET="${CASE_SIGNALING:-}" \
     TALK_TURN_SECRET="${CASE_TURN:-}" \
     TALK_INTERNAL_SECRET="${CASE_INTERNAL:-}" \

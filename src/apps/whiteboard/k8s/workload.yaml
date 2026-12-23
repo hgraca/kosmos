@@ -6,7 +6,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: whiteboard
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -22,7 +22,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: whiteboard
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -74,7 +74,7 @@ spec:
             - name: MAX_UPLOAD_FILE_SIZE
               value: "10"
             - name: NODE_EXTRA_CA_CERTS
-              value: /etc/ssl/certs/kosmos-rootCA.pem
+              value: /etc/ssl/certs/talos-cloud-rootCA.pem
           startupProbe:
             httpGet:
               path: /status
@@ -112,7 +112,7 @@ spec:
             - name: tmp
               mountPath: /tmp
             - name: mkcert-ca
-              mountPath: /etc/ssl/certs/kosmos-rootCA.pem
+              mountPath: /etc/ssl/certs/talos-cloud-rootCA.pem
               subPath: rootCA.pem
               readOnly: true
       volumes:

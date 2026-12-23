@@ -22,36 +22,36 @@ fi
 # reads the realm the platform actually imports; placeholder checks read $TEMPLATE.
 REALM="$(mktemp)"
 trap 'rm -f "$REALM"' EXIT
-jq --arg realm kosmos --arg domain kosmos.local \
+jq --arg realm talos-cloud --arg domain talos-cloud.local \
   'walk(if type == "string" then gsub("__REALM__"; $realm) | gsub("__DOMAIN__"; $domain) else . end)' \
   "$TEMPLATE" > "$REALM"
 
-echo "      - checking the realm is the single kosmos identity domain"
-if [ "$(jq -r '.realm' "$REALM")" != "kosmos" ]; then
-  fail "the realm must be named kosmos"
+echo "      - checking the realm is the single talos-cloud identity domain"
+if [ "$(jq -r '.realm' "$REALM")" != "talos-cloud" ]; then
+  fail "the realm must be named talos-cloud"
 fi
 if [ "$(jq -r '.enabled' "$REALM")" != "true" ]; then
   fail "the realm must be enabled"
 fi
 
 echo "      - checking both platform groups exist"
-for group in kosmos-admins kosmos-users; do
+for group in talos-cloud-admins talos-cloud-users; do
   if [ "$(jq -r --arg g "$group" '[.groups[] | select(.name == $g)] | length' "$REALM")" -ne 1 ]; then
     fail "the realm must declare the $group group exactly once"
   fi
 done
 
-echo "      - checking the admin user is a kosmos-admins member"
+echo "      - checking the admin user is a talos-cloud-admins member"
 if [ "$(jq -r '.users | length' "$REALM")" -lt 1 ]; then
   fail "the realm must declare the admin user"
 fi
-if [ "$(jq -r '.users[0].groups | index("/kosmos-admins") // empty' "$REALM")" = "" ]; then
-  fail "the admin user must be in /kosmos-admins"
+if [ "$(jq -r '.users[0].groups | index("/talos-cloud-admins") // empty' "$REALM")" = "" ]; then
+  fail "the admin user must be in /talos-cloud-admins"
 fi
 
-echo "      - checking the regular user is a kosmos-users member"
-if [ "$(jq -r '.users[1].groups | index("/kosmos-users") // empty' "$REALM")" = "" ]; then
-  fail "the regular user must be in /kosmos-users"
+echo "      - checking the regular user is a talos-cloud-users member"
+if [ "$(jq -r '.users[1].groups | index("/talos-cloud-users") // empty' "$REALM")" = "" ]; then
+  fail "the regular user must be in /talos-cloud-users"
 fi
 
 echo "      - checking the forgejo client contract"
@@ -63,7 +63,7 @@ if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .publicClient' "$RE
 fi
 # The callback path carries the OIDC source's name, which is the organisation's,
 # so the client allows the whole path rather than one provider name.
-if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .redirectUris | map(select(startswith("https://git.kosmos.local/user/oauth2/"))) | length' "$REALM")" -eq 0 ]; then
+if [ "$(jq -r '.clients[] | select(.clientId == "forgejo") | .redirectUris | map(select(startswith("https://git.talos-cloud.local/user/oauth2/"))) | length' "$REALM")" -eq 0 ]; then
   fail "the forgejo redirect URI is missing"
 fi
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups") | .protocolMappers[]? | select(.protocolMapper == "oidc-group-membership-mapper")] | length' "$REALM")" -ne 1 ]; then
@@ -83,7 +83,7 @@ fi
 # `user_oidc` returns to its own path, which answers with and without index.php
 # because the image's rewrite rules accept both.
 for path in /apps/user_oidc/code /index.php/apps/user_oidc/code; do
-  if [ "$(jq -r --arg u "https://cloud.kosmos.local${path}" '.clients[] | select(.clientId == "nextcloud") | .redirectUris | index($u) // empty' "$REALM")" = "" ]; then
+  if [ "$(jq -r --arg u "https://cloud.talos-cloud.local${path}" '.clients[] | select(.clientId == "nextcloud") | .redirectUris | index($u) // empty' "$REALM")" = "" ]; then
     fail "the nextcloud client must accept the user_oidc callback at ${path}"
   fi
 done
@@ -103,7 +103,7 @@ for client in sites sites-sessions; do
     fail "the realm must declare the $client client"
   fi
 done
-if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.url"]' "$REALM")" != "https://kosmos.local/admin/auth/backchannel" ]; then
+if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.url"]' "$REALM")" != "https://talos-cloud.local/admin/auth/backchannel" ]; then
   fail "the sites client must declare its back-channel logout URL, or signing out elsewhere leaves the CMS session open"
 fi
 if [ "$(jq -r '.clients[] | select(.clientId == "sites") | .attributes["backchannel.logout.session.required"]' "$REALM")" != "true" ]; then
@@ -201,15 +201,15 @@ echo "      - checking the rendered realm for each environment"
 # Self-contained: the dummy values here override anything .env provides.
 render_for() { # <env> <out>
   env \
-    KOSMOS_ENV="$1" \
+    TALOS_CLOUD_ENV="$1" \
     KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=admin \
-    KEYCLOAK_ADMIN_EMAIL=admin@kosmos.local \
-    KEYCLOAK_REALM_ADMIN_USERNAME=kosmos-admin KEYCLOAK_REALM_ADMIN_PASSWORD=realm-secret \
-    KEYCLOAK_REALM_ADMIN_EMAIL=kosmos-admin@kosmos.local \
+    KEYCLOAK_ADMIN_EMAIL=admin@talos-cloud.local \
+    KEYCLOAK_REALM_ADMIN_USERNAME=talos-cloud-admin KEYCLOAK_REALM_ADMIN_PASSWORD=realm-secret \
+    KEYCLOAK_REALM_ADMIN_EMAIL=talos-cloud-admin@talos-cloud.local \
     KEYCLOAK_USER_USERNAME=user1 KEYCLOAK_USER_PASSWORD=user-secret \
-    KEYCLOAK_USER_EMAIL=user1@kosmos.local \
+    KEYCLOAK_USER_EMAIL=user1@talos-cloud.local \
     KEYCLOAK_USER2_USERNAME=user2 KEYCLOAK_USER2_PASSWORD=user2-secret \
-    KEYCLOAK_USER2_EMAIL=user2@kosmos.local \
+    KEYCLOAK_USER2_EMAIL=user2@talos-cloud.local \
     FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
     OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
     NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
@@ -239,17 +239,17 @@ fi
 if [ "$(jq -r 'has("passwordPolicy")' "$local_realm")" != "false" ]; then
   fail "the local realm must carry no policy; its passwords are the usernames"
 fi
-if [ "$(jq -r '.users[0].credentials[0].value' "$local_realm")" != "kosmos-admin" ]; then
+if [ "$(jq -r '.users[0].credentials[0].value' "$local_realm")" != "talos-cloud-admin" ]; then
   fail "the local realm must keep the password-is-the-username rule"
 fi
 
 # The realm declares one administrator; `admin` is the master realm's and is not a
 # user here. What matters is that the realm's administrator takes the *realm*
 # administrator's address, not the master administrator's.
-if [ "$(jq -r '.users[0].email' "$local_realm")" != "kosmos-admin@kosmos.local" ]; then
+if [ "$(jq -r '.users[0].email' "$local_realm")" != "talos-cloud-admin@talos-cloud.local" ]; then
   fail "the platform administrator must take KEYCLOAK_REALM_ADMIN_EMAIL, not the master administrator's address"
 fi
-if [ "$(jq -r '[.users[] | select(.email == "admin@kosmos.local")] | length' "$local_realm")" -ne 0 ]; then
+if [ "$(jq -r '[.users[] | select(.email == "admin@talos-cloud.local")] | length' "$local_realm")" -ne 0 ]; then
   fail "no realm user may carry the master administrator's address"
 fi
 # The two addresses live in different realms, so only .env.dist can keep them
@@ -326,9 +326,9 @@ fi
 if ! grep -Fq 'authentication/flows/direct%20grant/executions' src/apps/keycloak/scripts/bootstrap.sh; then
   fail "bootstrap.sh must disable the direct-grant OTP step on an existing realm"
 fi
-# kcadm defaults to the master realm; the flow to change is the kosmos one.
+# kcadm defaults to the master realm; the flow to change is the talos-cloud one.
 if ! grep -Fq 'authentication/flows/direct%20grant/executions" -r "$THEME"' src/apps/keycloak/scripts/bootstrap.sh; then
-  fail "the direct-grant flow update must name the kosmos realm"
+  fail "the direct-grant flow update must name the talos-cloud realm"
 fi
 # Without the OTP step, any other client holding the grant would skip the second
 # factor; only the confidential session client may keep it.

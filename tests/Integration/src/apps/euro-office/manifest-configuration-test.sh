@@ -110,13 +110,13 @@ grep -Fq 'storageClassName: manual' src/apps/euro-office/k8s/storage.yaml ||
   fail "the module's PV is a static hostPath one"
 grep -Fq 'persistentVolumeReclaimPolicy: Retain' src/apps/euro-office/k8s/storage.yaml ||
   fail "the drive's data survives its claim"
-grep -Fq 'path: "${KOSMOS_PROJECT_ROOT}/storage/euro-office"' src/apps/euro-office/k8s/storage.yaml ||
+grep -Fq 'path: "${TALOS_CLOUD_PROJECT_ROOT}/storage/euro-office"' src/apps/euro-office/k8s/storage.yaml ||
   fail "the PV lives under the project's own storage directory"
 
 echo "      - checking the editor is served on the platform's hostname"
 INGRESS="src/apps/euro-office/k8s/ingress.yaml"
 grep -Fq 'host: office.${PLATFORM_DOMAIN}' "$INGRESS" ||
-  fail "the document server answers at office.kosmos.local"
+  fail "the document server answers at office.talos-cloud.local"
 backend="$(sed -n '/backend:/,$p' "$INGRESS")"
 grep -Fq 'name: euro-office' <<<"$backend" ||
   fail "the route's backend must be the module's Service"

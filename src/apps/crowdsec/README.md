@@ -9,7 +9,7 @@ agent reads Traefik's access logs. Traefik enforces the decisions through the
 
 | Component        | Kind           | Role                                                                                                                                                    |
 | ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crowdsec-lapi`  | Deployment (1) | Local API on `crowdsec-service.kosmos.svc.cluster.local:8080`; registers the bouncer from `crowdsec-keys` and fetches the community blocklist from CAPI |
+| `crowdsec-lapi`  | Deployment (1) | Local API on `crowdsec-service.talos-cloud.svc.cluster.local:8080`; registers the bouncer from `crowdsec-keys` and fetches the community blocklist from CAPI |
 | `crowdsec-agent` | DaemonSet      | reads `/var/log/containers/traefik-*_kube-system_*.log` (the `crowdsecurity/traefik` collection) and reports to the LAPI                                |
 
 The official chart is installed by a `HelmChart` CR (`crowdsec-0.24.3`), chart
@@ -29,7 +29,7 @@ data. The agent only reads.
 
 ## The bouncer key
 
-`crowdsec-keys` in `kosmos` and `crowdsec-bouncer-key` in `kube-system` carry the
+`crowdsec-keys` in `talos-cloud` and `crowdsec-bouncer-key` in `kube-system` carry the
 same `BOUNCER_KEY_traefik`. They are written by `src/apps/traefik/scripts/set-secrets.sh`,
 which the Makefile's `.wait-traefik` runs before the Traefik chart — the pod
 cannot start without the secret it mounts, and a fresh cluster has no apply loop

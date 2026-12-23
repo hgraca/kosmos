@@ -41,11 +41,11 @@ if grep -Eq 'data-(account-menu(-toggle)?|member)([^a-z-]|$)' "$PAGE"; then
 fi
 
 echo "      - checking the page shows both addresses, each from its own attribute"
-# The realm's username is the address Kosmos issued and the login; `email` is the
+# The realm's username is the address Talos Cloud issued and the login; `email` is the
 # person's own, where a reset mail goes. A page that reads one for the other shows
 # the wrong address to whoever sees it.
 if ! grep -Fq 'session.user' "$PAGE"; then
-  fail "the kosmos address must come from the login the realm issued"
+  fail "the talos-cloud address must come from the login the realm issued"
 fi
 if ! grep -Fq 'session.email' "$PAGE"; then
   fail "the recovery address must come from the realm's email attribute"

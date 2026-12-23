@@ -1,6 +1,6 @@
-# Welcome to your Kosmos drive
+# Welcome to your Talos Cloud drive
 
-This is your space in Kosmos, and it is the same account you sign in with
+This is your space in Talos Cloud, and it is the same account you sign in with
 everywhere else on the platform — there is no second password here.
 
 ## What is here
@@ -13,7 +13,7 @@ everywhere else on the platform — there is no second password here.
 
 ## Your address
 
-Your login is the address Kosmos issued you: `you@kosmos.local`, where the part
+Your login is the address Talos Cloud issued you: `you@talos-cloud.local`, where the part
 before the `@` is your name. Your site's hostname is that same name.
 
 ## This note

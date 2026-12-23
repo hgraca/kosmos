@@ -51,14 +51,14 @@ fi
 if ! grep -Fq 'query or fragment' "$SEED"; then
   fail "the seed must refuse an issuer carrying a query"
 fi
-if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$SEED" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='ftp://auth.talos-cloud.local/realms/talos-cloud' bash "$SEED" 2>&1)"; then
   fail "the seed must refuse a non-http(s) issuer"
 fi
 case "$out" in
   *"must be an absolute URL"*) ;;
   *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$SEED" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/a/../realms/talos-cloud' bash "$SEED" 2>&1)"; then
   fail "the seed must refuse dot segments"
 fi
 case "$out" in
@@ -70,19 +70,19 @@ if ! grep -Fq 'AUTH_ORIGIN="${ISSUER%/realms/${REALM}}"' "$SEED"; then
 fi
 # The imported realm is fixed: an issuer naming another one would make a single
 # run target the old realm and the new one.
-if ! grep -Fq 'must name the realm ${PLATFORM_NAME:-kosmos}' "$SEED"; then
+if ! grep -Fq 'must name the realm ${PLATFORM_NAME:-talos-cloud}' "$SEED"; then
   fail "the seed must refuse an issuer that names another realm"
 fi
-if out="$(KOSMOS_ISSUER=https://auth.kosmos.local/realms/other bash "$SEED" 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=https://auth.talos-cloud.local/realms/other bash "$SEED" 2>&1)"; then
   fail "the seed must refuse an issuer naming a realm it does not import"
 fi
 case "$out" in
-  *"must name the realm kosmos"*) ;;
+  *"must name the realm talos-cloud"*) ;;
   *) fail "the refusal must name the imported realm, got: $out" ;;
 esac
 # The guard has to run before the first cluster call, or a bad issuer leaves
 # partial mutations behind.
-guard_line="$(grep -n 'must name the realm ${PLATFORM_NAME:-kosmos}' "$SEED" | cut -d: -f1 | sed -n '1p')"
+guard_line="$(grep -n 'must name the realm ${PLATFORM_NAME:-talos-cloud}' "$SEED" | cut -d: -f1 | sed -n '1p')"
 first_call="$(grep -nF '"${KUBECTL[@]}"' "$SEED" | cut -d: -f1 | sed -n '1p')"
 if [ -z "$guard_line" ] || [ -z "$first_call" ] || [ "$guard_line" -ge "$first_call" ]; then
   fail "the issuer guard must precede the first cluster call"

@@ -27,7 +27,7 @@ fi
 
 render_for() { # <env> <out>
   (cd "$probe" && env \
-    KOSMOS_ENV="$1" \
+    TALOS_CLOUD_ENV="$1" \
     FORGEJO_POSTGRESQL_DATABASE=forgejo \
     FORGEJO_POSTGRESQL_USERNAME=forgejo \
     FORGEJO_POSTGRESQL_PASSWORD=db-secret \
@@ -72,7 +72,7 @@ for setting in \
   'PROTOCOL = smtp' \
   'SMTP_ADDR = smtp4dev' \
   'SMTP_PORT = 1025' \
-  'FROM = no-reply@kosmos.local'; do
+  'FROM = no-reply@talos-cloud.local'; do
   mailer_section "$local_ini" | grep -Fq "$setting" || fail "the local mailer must set: $setting"
 done
 if ! grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$local_ini"; then

@@ -3,17 +3,17 @@
 # ConfigMap. The template is committed; the rendered JSON never is.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
-rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.json")"
-tokens_css="$(mktemp "${TMPDIR:-/tmp}/kosmos-tokens.XXXXXX.css")"
+rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm.XXXXXX.json")"
+tokens_css="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-tokens.XXXXXX.css")"
 trap 'rm -f "$rendered" "$tokens_css"' EXIT
 
 # The secrets and the environment-dependent realm attributes are injected there,
 # not in the committed template.
 src/apps/keycloak/scripts/render-realm.sh "$rendered"
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-realm --from-file=realm.json="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap keycloak-realm --from-file=realm.json="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 
 echo "Added Keycloak realm config"
@@ -28,10 +28,10 @@ ACCOUNT_DIR="src/apps/keycloak/theme/account"
 
 for var in "$LOGIN_DIR/theme.properties" \
     "$LOGIN_DIR/footer.ftl" \
-    "$LOGIN_DIR/resources/css/kosmos.css" \
+    "$LOGIN_DIR/resources/css/talos-cloud.css" \
     "$ACCOUNT_DIR/theme.properties" \
-    "$ACCOUNT_DIR/resources/css/kosmos.css" \
-    "$LOGIN_DIR/resources/js/kosmos-theme.js" \
+    "$ACCOUNT_DIR/resources/css/talos-cloud.css" \
+    "$LOGIN_DIR/resources/js/talos-cloud-theme.js" \
     src/design-system/build.mjs; do
     if [ ! -f "$var" ]; then
         echo "Missing theme file: $var" >&2
@@ -48,14 +48,14 @@ node src/design-system/build.mjs --out "$tokens_css" >/dev/null || {
     exit 1
 }
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap keycloak-theme \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap keycloak-theme \
     --from-file=tokens.css="$tokens_css" \
-    --from-file=theme.js="$LOGIN_DIR/resources/js/kosmos-theme.js" \
+    --from-file=theme.js="$LOGIN_DIR/resources/js/talos-cloud-theme.js" \
     --from-file=login.properties="$LOGIN_DIR/theme.properties" \
     --from-file=login-footer.ftl="$LOGIN_DIR/footer.ftl" \
-    --from-file=login.css="$LOGIN_DIR/resources/css/kosmos.css" \
+    --from-file=login.css="$LOGIN_DIR/resources/css/talos-cloud.css" \
     --from-file=account.properties="$ACCOUNT_DIR/theme.properties" \
-    --from-file=account.css="$ACCOUNT_DIR/resources/css/kosmos.css" \
+    --from-file=account.css="$ACCOUNT_DIR/resources/css/talos-cloud.css" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Keycloak theme config"

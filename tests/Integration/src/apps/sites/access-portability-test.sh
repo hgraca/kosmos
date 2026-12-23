@@ -29,9 +29,9 @@ grep -Fq 'termsAcceptedAt: $termsAcceptedAt' "$EXPORT" ||
 grep -Fq 'testerSignups: $testerSignups' "$EXPORT" ||
   fail "account.json must carry the tester sign-up records"
 grep -Fq 'ACCEPTANCE_DIR' "$EXPORT" || fail "the export must read the acceptance record"
-grep -Fq 'KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core' "$EXPORT" ||
-  fail "the export must use the configured Kosmos Core database name"
-grep -Fq 'KOSMOS_CORE_POSTGRESQL_DATABASE' src/apps/seeder/scripts/set-secrets.sh ||
+grep -Fq 'TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core' "$EXPORT" ||
+  fail "the export must use the configured Talos Cloud Core database name"
+grep -Fq 'TALOS_CLOUD_CORE_POSTGRESQL_DATABASE' src/apps/seeder/scripts/set-secrets.sh ||
   fail "the seeder environment must carry the configured database name"
 grep -Fq 'tester_signups' "$EXPORT" || fail "the export must query tester_signups"
 grep -Fq "to_regclass('public.tester_signups') IS NOT NULL" "$EXPORT" ||

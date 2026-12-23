@@ -63,7 +63,7 @@ const section = 'py-10 sm:py-14';
           </div>
 
           <div class="lg:col-span-5">
-            <AppWindow label="kosmos.local" variant="web" accent="primary" />
+            <AppWindow label="talos-cloud.local" variant="web" accent="primary" />
             <div class="mt-3 grid grid-cols-2 gap-3">
               <AppWindow label="identity" variant="identity" accent="info" />
               <AppWindow label="mail" variant="mail" accent="secondary" />
@@ -268,14 +268,14 @@ const section = 'py-10 sm:py-14';
         >
           <table class="w-full min-w-[36rem] border-collapse px-6 text-left text-sm">
             <caption class="sr-only">
-              Kosmos compared with Google Workspace and Microsoft 365
+              Talos Cloud compared with Google Workspace and Microsoft 365
             </caption>
             <thead>
               <tr class="border-b border-border">
                 <th scope="col" class="px-5 py-3 font-mono text-xs font-normal uppercase tracking-widest text-foreground-muted">
                   Feature
                 </th>
-                <th scope="col" class="px-5 py-3 font-semibold text-foreground">Kosmos</th>
+                <th scope="col" class="px-5 py-3 font-semibold text-foreground">Talos Cloud</th>
                 <th scope="col" class="px-5 py-3 font-normal text-foreground-muted">Google Workspace</th>
                 <th scope="col" class="px-5 py-3 font-normal text-foreground-muted">Microsoft 365</th>
               </tr>
@@ -284,7 +284,7 @@ const section = 'py-10 sm:py-14';
               {frontmatter.compare.rows.map((row) => (
                 <tr class="border-b border-border last:border-0">
                   <th scope="row" class="px-5 py-3 font-normal text-foreground">{row.feature}</th>
-                  <td class="px-5 py-3 font-semibold text-primary">{row.kosmos}</td>
+                  <td class="px-5 py-3 font-semibold text-primary">{row.talos-cloud}</td>
                   <td class="px-5 py-3 text-foreground-muted">{row.google}</td>
                   <td class="px-5 py-3 text-foreground-muted">{row.microsoft}</td>
                 </tr>
@@ -354,7 +354,7 @@ const section = 'py-10 sm:py-14';
     <div class="mx-auto w-full max-w-7xl px-6 py-10">
       <div class="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
         <div>
-          <p class="text-sm font-semibold tracking-tight">Kosmos</p>
+          <p class="text-sm font-semibold tracking-tight">Talos Cloud</p>
           <p class="mt-2 max-w-[16rem] font-mono text-xs uppercase tracking-[0.16em] text-foreground-muted">
             {frontmatter.footerTagline}
           </p>
@@ -384,7 +384,7 @@ const section = 'py-10 sm:py-14';
             <li><Link href="/about">About</Link></li>
             <li><Link href="#faq">FAQ</Link></li>
             <li><Link href="/admin/">Admin</Link></li>
-            <li><Link href="https://git.kosmos.local/">Source code</Link></li>
+            <li><Link href="https://git.talos-cloud.local/">Source code</Link></li>
             <li><Link href="/privacy">Privacy</Link></li>
             <li><Link href="/terms">Terms</Link></li>
             <li><Link href="/cookies">Cookies</Link></li>

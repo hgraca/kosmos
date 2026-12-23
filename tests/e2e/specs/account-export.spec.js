@@ -15,7 +15,7 @@ const { deleteObject, putObject, s3Credentials } = require('../helpers/s3');
 const { runSeedPass } = require('../helpers/seeder');
 const { messagesTo, sendMail } = require('../helpers/smtp4dev');
 
-const isLocal = (process.env.KOSMOS_ENV || 'local') === 'local';
+const isLocal = (process.env.TALOS_CLOUD_ENV || 'local') === 'local';
 const EXPORT_WAIT_MS = 150_000;
 
 function filesUnder(dir) {
@@ -60,10 +60,10 @@ test('a member downloads their data archive from the account page', async ({ pag
   const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
   const bucket = `user-${slug}`;
   const nonce = crypto.randomBytes(6).toString('hex');
-  const objectKey = `kosmos-export-e2e-${nonce}.txt`;
-  const objectBody = `kosmos export e2e object ${nonce}`;
-  const marker = `kosmos-export-e2e-${nonce}`;
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-export-e2e-'));
+  const objectKey = `talos-cloud-export-e2e-${nonce}.txt`;
+  const objectBody = `talos-cloud export e2e object ${nonce}`;
+  const marker = `talos-cloud-export-e2e-${nonce}`;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-export-e2e-'));
   const extracted = path.join(work, 'archive');
   const creds = s3Credentials(slug);
 
@@ -86,7 +86,7 @@ test('a member downloads their data archive from the account page', async ({ pag
     }
 
     await signInAtPortal(page, member);
-    await page.goto('https://kosmos.local/account');
+    await page.goto('https://talos-cloud.local/account');
     const panel = page.locator('[data-account-panel]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
     // Record an acceptance so the archive carries real terms proof, and in
@@ -101,8 +101,8 @@ test('a member downloads their data archive from the account page', async ({ pag
     });
     expect(accepted && accepted.terms && accepted.terms.accepted).toBe(true);
     if (isLocal) {
-      const signup = await request.post('https://kosmos.local/tester-signups', {
-        headers: { origin: 'https://kosmos.local' },
+      const signup = await request.post('https://talos-cloud.local/tester-signups', {
+        headers: { origin: 'https://talos-cloud.local' },
         form: { email: String(member.username).toLowerCase(), consent: 'on' },
         maxRedirects: 0,
       });
@@ -196,7 +196,7 @@ test('a member downloads their data archive from the account page', async ({ pag
     expect(account.username).toBe(member.username);
     expect(account.email).toBe(process.env.KEYCLOAK_USER_EMAIL || 'user1@example.com');
     expect(account.enabled).toBe(true);
-    expect(account.groups).toContain('kosmos-users');
+    expect(account.groups).toContain('talos-cloud-users');
     expect(typeof account.termsVersion).toBe('string');
     expect(account.termsVersion.length).toBeGreaterThan(0);
     expect(account.termsAcceptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -215,7 +215,7 @@ test('a member downloads their data archive from the account page', async ({ pag
     const site = path.join(work, 'site');
     execFileSync('git', ['clone', '--quiet', bundle, site]);
     const sitePackage = JSON.parse(fs.readFileSync(path.join(site, 'package.json'), 'utf8'));
-    expect(sitePackage.name).toBe('kosmos-website');
+    expect(sitePackage.name).toBe('talos-cloud-website');
     expect(fs.existsSync(path.join(site, 'src/content/pages/welcome.md'))).toBe(true);
     expect(fs.readFileSync(path.join(site, 'public/admin/config.yml'), 'utf8')).toContain(
       `repo: ${slug}/site`,

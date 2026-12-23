@@ -49,7 +49,7 @@ fi
 if ! printf '%s' "$login_exchange" | grep -Fq 'cookieHeader(req).get(stateName)'; then
   fail "the callback must read the per-flow state cookie"
 fi
-if ! grep -Fq 'kosmos_login_state_${state}=' "$SERVER"; then
+if ! grep -Fq 'talos-cloud_login_state_${state}=' "$SERVER"; then
   fail "each login flow must use its own state cookie"
 fi
 if ! grep -Fq 'the identity provider is not configured' "$SERVER"; then
@@ -176,7 +176,7 @@ if ! grep -Eq 'data-account-menu[[:space:]]+hidden' <<<"$flat"; then
   fail "the account menu must start closed"
 fi
 # One menu holds the apps a member has access to and the way out.
-for href in "href: '/account'" "href: 'https://git.kosmos.local/'" "href: 'https://cloud.kosmos.local/'" "href: '/storage'"; do
+for href in "href: '/account'" "href: 'https://git.talos-cloud.local/'" "href: 'https://cloud.talos-cloud.local/'" "href: '/storage'"; do
   if ! grep -Fq "$href" "$HEADER"; then
     fail "the member menu must link to $href"
   fi
@@ -200,8 +200,8 @@ for tile in "app: 'account'|row: 1" "app: 'storage'|row: 1" "app: 'inbox'|row: 1
   esac
 done
 # The external apps open in another tab; the in-portal pages stay here.
-for url in 'https://cloud.kosmos.local/' 'https://git.kosmos.local/' \
-  'https://smtp4dev.kosmos.local/'; do
+for url in 'https://cloud.talos-cloud.local/' 'https://git.talos-cloud.local/' \
+  'https://smtp4dev.talos-cloud.local/'; do
   entry="$(grep -F "href: '$url'" "$HEADER" || true)"
   case "$entry" in
     *'external: true'*) ;;
@@ -224,7 +224,7 @@ fi
 if ! grep -Fq 'SITE_HOST_OK(slug) ? slug' "$SERVER"; then
   fail "the session route must only offer a slug a site host can use"
 fi
-if ! grep -Fq '.kosmos.local/admin/' "$HEADER"; then
+if ! grep -Fq '.talos-cloud.local/admin/' "$HEADER"; then
   fail "the site tile must point at the site editor"
 fi
 if ! grep -Fq "target={app.external ? '_blank' : undefined}" <<<"$flat"; then
@@ -294,11 +294,11 @@ if ! grep -Fq "show(true)" "$HEADER"; then
 fi
 
 echo "      - checking the sites Deployment learns its environment"
-if ! grep -Fq '$$KOSMOS_ENV' Makefile; then
-  fail "the apply envsubst list must carry KOSMOS_ENV"
+if ! grep -Fq '$$TALOS_CLOUD_ENV' Makefile; then
+  fail "the apply envsubst list must carry TALOS_CLOUD_ENV"
 fi
-if ! grep -Fq 'name: KOSMOS_ENV' src/apps/sites/k8s/sites.yaml ||
-    ! grep -Fq 'value: ${KOSMOS_ENV}' src/apps/sites/k8s/sites.yaml; then
+if ! grep -Fq 'name: TALOS_CLOUD_ENV' src/apps/sites/k8s/sites.yaml ||
+    ! grep -Fq 'value: ${TALOS_CLOUD_ENV}' src/apps/sites/k8s/sites.yaml; then
   fail "the sites Deployment must learn its environment"
 fi
 
@@ -306,12 +306,12 @@ echo "      - checking the session answers the environment"
 if ! grep -Fq 'dev: env === ' "$SERVER"; then
   fail "the session answer must carry the environment's dev flag"
 fi
-if ! grep -Fq 'sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON)' "$SERVER"; then
+if ! grep -Fq 'sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON)' "$SERVER"; then
   fail "the session route must read the instance's environment"
 fi
 
 echo "      - checking the admin group reaches the session"
-if ! grep -Fq "const ADMIN_GROUP = 'kosmos-admins'" "$SERVER"; then
+if ! grep -Fq "const ADMIN_GROUP = 'talos-cloud-admins'" "$SERVER"; then
   fail "the admin group must be named once in the server"
 fi
 if ! grep -Fq 'groups: Array.isArray(payload.groups)' "$SERVER"; then
@@ -325,7 +325,7 @@ if ! grep -Fq 'admin: isAdmin(session)' "$SERVER"; then
 fi
 
 echo "      - checking the dev-only apps follow the session"
-inbox_entry="$(grep -F "href: 'https://smtp4dev.kosmos.local/'" "$HEADER" || true)"
+inbox_entry="$(grep -F "href: 'https://smtp4dev.talos-cloud.local/'" "$HEADER" || true)"
 if [ -z "$inbox_entry" ]; then
   fail "the member menu must carry the dev inbox tile"
 fi
@@ -445,15 +445,15 @@ fi
 if ! grep -Fq 'function sendNotFound' "$SERVER"; then
   fail "a missing page must answer with the portal's own 404"
 fi
-if ! grep -Fq 'not part of Kosmos' "$NOT_FOUND"; then
+if ! grep -Fq 'not part of Talos Cloud' "$NOT_FOUND"; then
   fail "the portal's 404 must name the portal"
 fi
 
 echo "      - checking the client accepts the portal's callback"
-if ! grep -Fq 'https://${KOSMOS_DOMAIN}/login/callback' "$SEED"; then
+if ! grep -Fq 'https://${TALOS_CLOUD_DOMAIN}/login/callback' "$SEED"; then
   fail "the sites client must allow the portal's callback"
 fi
-if ! grep -Fq 'https://www.${KOSMOS_DOMAIN}/login/callback' "$SEED"; then
+if ! grep -Fq 'https://www.${TALOS_CLOUD_DOMAIN}/login/callback' "$SEED"; then
   fail "the sites client must allow the www host's callback"
 fi
 if ! grep -Fq 'post_logout_redirect_uri' "$SERVER"; then

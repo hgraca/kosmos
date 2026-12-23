@@ -61,7 +61,7 @@ for (const persona of personas) {
     try {
       page.on('response', captureFlow);
       await signInAtPortal(page, account);
-      await page.goto('https://kosmos.local/account');
+      await page.goto('https://talos-cloud.local/account');
 
       // ── cancelling the popup leaves the page usable ────────────────────────
       let starts = 0;
@@ -127,8 +127,8 @@ for (const persona of personas) {
       page.off('response', captureFlow);
       for (const flow of flows) {
         await request
-          .post('https://kosmos.local/account/second-factor/cancel', {
-            headers: { origin: 'https://kosmos.local' },
+          .post('https://talos-cloud.local/account/second-factor/cancel', {
+            headers: { origin: 'https://talos-cloud.local' },
             form: { flow },
           })
           .catch(() => {});
@@ -149,19 +149,19 @@ test('the action is bound to the portal subject and each flow has its own state'
   await ensureAccount(request, account);
   try {
     await signInAtPortal(page, account);
-    const portalCookies = (await page.context().cookies('https://kosmos.local'))
+    const portalCookies = (await page.context().cookies('https://talos-cloud.local'))
       .map((cookie) => `${cookie.name}=${cookie.value}`)
       .join('; ');
     const start = async (query = '') => {
-      const prepared = await request.post('https://kosmos.local/account/second-factor/start', {
-        headers: { cookie: portalCookies, origin: 'https://kosmos.local' },
+      const prepared = await request.post('https://talos-cloud.local/account/second-factor/start', {
+        headers: { cookie: portalCookies, origin: 'https://talos-cloud.local' },
         maxRedirects: 0,
       });
       expect(prepared.status()).toBe(200);
       const flow = (await prepared.json()).flow;
       flows.push(flow);
       const response = await request.get(
-        `https://kosmos.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(flow)}${query}`,
+        `https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(flow)}${query}`,
         { headers: { cookie: portalCookies }, maxRedirects: 0 },
       );
       expect(response.status()).toBe(302);
@@ -175,29 +175,29 @@ test('the action is bound to the portal subject and each flow has its own state'
     };
 
     // An action flow needs a portal session to bind to.
-    const anonymous = await request.get('https://kosmos.local/login/start?kc_action=CONFIGURE_TOTP', {
+    const anonymous = await request.get('https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP', {
       maxRedirects: 0,
     });
     expect(anonymous.status()).toBe(400);
     const anonymousStart = await request.post(
-      'https://kosmos.local/account/second-factor/start',
-      { headers: { origin: 'https://kosmos.local' }, maxRedirects: 0 },
+      'https://talos-cloud.local/account/second-factor/start',
+      { headers: { origin: 'https://talos-cloud.local' }, maxRedirects: 0 },
     );
     expect(anonymousStart.status()).toBe(401);
 
     const first = await start();
     expect(first.location.searchParams.get('kc_action')).toBeNull();
-    expect(first.cookie).toContain(`kosmos_login_state_${first.state}=CONFIGURE_TOTP.`);
+    expect(first.cookie).toContain(`talos-cloud_login_state_${first.state}=CONFIGURE_TOTP.`);
     expect(await requiredActions(request, account)).toContain('CONFIGURE_TOTP');
 
     // A second concurrent flow gets its own state and cookie.
     const second = await start();
     expect(second.state).not.toBe(first.state);
-    expect(second.cookie).toContain(`kosmos_login_state_${second.state}=CONFIGURE_TOTP.`);
+    expect(second.cookie).toContain(`talos-cloud_login_state_${second.state}=CONFIGURE_TOTP.`);
     expect(await requiredActions(request, account)).toContain('CONFIGURE_TOTP');
 
     // A state that belongs to no flow is refused before anything changes.
-    const stale = await request.get('https://kosmos.local/login/callback?state=wrong', {
+    const stale = await request.get('https://talos-cloud.local/login/callback?state=wrong', {
       headers: { cookie: `${portalCookies}; ${first.cookie}; ${second.cookie}` },
       maxRedirects: 0,
     });
@@ -206,7 +206,7 @@ test('the action is bound to the portal subject and each flow has its own state'
 
     // A cancellation naming another action is refused; the other flow keeps its hold.
     const wrongAction = await request.get(
-      `https://kosmos.local/login/callback?state=${second.state}&kc_action=UPDATE_PASSWORD&kc_action_status=cancelled`,
+      `https://talos-cloud.local/login/callback?state=${second.state}&kc_action=UPDATE_PASSWORD&kc_action_status=cancelled`,
       { headers: { cookie: `${portalCookies}; ${second.cookie}` }, maxRedirects: 0 },
     );
     expect(wrongAction.status()).toBe(502);
@@ -214,7 +214,7 @@ test('the action is bound to the portal subject and each flow has its own state'
 
     // Cancelling the remaining flow releases the last hold on the action.
     const cancelFirst = await request.get(
-      `https://kosmos.local/login/callback?state=${first.state}&kc_action=CONFIGURE_TOTP&kc_action_status=cancelled`,
+      `https://talos-cloud.local/login/callback?state=${first.state}&kc_action=CONFIGURE_TOTP&kc_action_status=cancelled`,
       { headers: { cookie: `${portalCookies}; ${first.cookie}` }, maxRedirects: 0 },
     );
     expect(cancelFirst.status()).toBe(200);
@@ -222,7 +222,7 @@ test('the action is bound to the portal subject and each flow has its own state'
       .poll(async () => (await requiredActions(request, account)).includes('CONFIGURE_TOTP'))
       .toBe(false);
     const replay = await request.get(
-      `https://kosmos.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(first.flow)}`,
+      `https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(first.flow)}`,
       { headers: { cookie: portalCookies }, maxRedirects: 0 },
     );
     expect(replay.status()).toBe(400);
@@ -230,7 +230,7 @@ test('the action is bound to the portal subject and each flow has its own state'
     // A provider error clears the armed action and reports failure.
     const errorFlow = await start();
     const errored = await request.get(
-      `https://kosmos.local/login/callback?state=${errorFlow.state}&kc_action=CONFIGURE_TOTP&kc_action_status=error`,
+      `https://talos-cloud.local/login/callback?state=${errorFlow.state}&kc_action=CONFIGURE_TOTP&kc_action_status=error`,
       { headers: { cookie: `${portalCookies}; ${errorFlow.cookie}` }, maxRedirects: 0 },
     );
     expect(errored.status()).toBe(502);
@@ -241,7 +241,7 @@ test('the action is bound to the portal subject and each flow has its own state'
     // A provider cancellation reports cancellation and clears the action.
     const cancelFlow = await start();
     const cancelled = await request.get(
-      `https://kosmos.local/login/callback?state=${cancelFlow.state}&kc_action=CONFIGURE_TOTP&kc_action_status=cancelled`,
+      `https://talos-cloud.local/login/callback?state=${cancelFlow.state}&kc_action=CONFIGURE_TOTP&kc_action_status=cancelled`,
       { headers: { cookie: `${portalCookies}; ${cancelFlow.cookie}` }, maxRedirects: 0 },
     );
     expect(cancelled.status()).toBe(200);
@@ -254,7 +254,7 @@ test('the action is bound to the portal subject and each flow has its own state'
     const fallback = await start('&return=account');
     expect(fallback.cookie).toContain('.account');
     const returned = await request.get(
-      `https://kosmos.local/login/callback?state=${fallback.state}`,
+      `https://talos-cloud.local/login/callback?state=${fallback.state}`,
       { headers: { cookie: `${portalCookies}; ${fallback.cookie}` }, maxRedirects: 0 },
     );
     expect(returned.status()).toBe(303);
@@ -262,8 +262,8 @@ test('the action is bound to the portal subject and each flow has its own state'
   } finally {
     for (const flow of flows) {
       await request
-        .post('https://kosmos.local/account/second-factor/cancel', {
-          headers: { origin: 'https://kosmos.local' },
+        .post('https://talos-cloud.local/account/second-factor/cancel', {
+          headers: { origin: 'https://talos-cloud.local' },
           form: { flow },
         })
         .catch(() => {});
@@ -279,7 +279,7 @@ test('the blocked-popup outcome is shown on the account page and cleaned from th
   const account = credentials('user');
   await ensureAccount(request, account);
   await signInAtPortal(page, account);
-  await page.goto('https://kosmos.local/account?second-factor=failed');
+  await page.goto('https://talos-cloud.local/account?second-factor=failed');
   await expect(page.locator('[data-second-factor-note]')).toContainText(/could not be set up/i, {
     timeout: 30_000,
   });

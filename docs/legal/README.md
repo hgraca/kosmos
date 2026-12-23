@@ -1,9 +1,9 @@
-# Kosmos legal & compliance registers
+# Talos Cloud legal & compliance registers
 
 > **Status:** DRAFT — pending legal review. The status legend below explains the
 > markers used in every document in this directory.
 
-This directory holds the controller-side records and procedures of the Kosmos
+This directory holds the controller-side records and procedures of the Talos Cloud
 GDPR compliance programme (work item `20261218-145109-01-gdpr-compliance`). A
 qualified legal adviser signs off every document before the pages that consume
 it are published.
@@ -41,7 +41,7 @@ it are published.
 
 ## Source of the operator inputs
 
-`kosmos-core.compliance_profile` (singleton row `id = 1`) stores the eleven
+`talos-cloud-core.compliance_profile` (singleton row `id = 1`) stores the eleven
 inputs: `controller_identity`, `supervisory_authority`, `eu_representative`,
 `jurisdiction_languages`, `imprint_fields`, `dpo_decision`, `retention_periods`,
 `privacy_contact`, `legal_reviewer`, `lawful_basis_dpia_signoff`,

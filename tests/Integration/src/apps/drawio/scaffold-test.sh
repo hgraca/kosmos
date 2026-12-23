@@ -29,8 +29,8 @@ grep -Fq 'DRAWIO_BASE_URL' "$WORKLOAD" ||
 echo "      - checking the hostname and the security headers"
 INGRESS="src/apps/drawio/k8s/ingress.yaml"
 grep -Fq 'host: drawio.${PLATFORM_DOMAIN}' "$INGRESS" ||
-  fail "the editor answers on drawio.kosmos.local"
-grep -Fq 'kosmos-security-headers@kubernetescrd' "$INGRESS" ||
+  fail "the editor answers on drawio.talos-cloud.local"
+grep -Fq 'talos-cloud-security-headers@kubernetescrd' "$INGRESS" ||
   fail "the editor ingress carries the platform security headers"
 
 echo "      - checking the editor is fenced to the ingress and reaches nothing"

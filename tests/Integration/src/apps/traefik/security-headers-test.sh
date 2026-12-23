@@ -15,10 +15,10 @@ fail() {
 
 echo "    - validating the platform's response headers"
 
-SITE="https://kosmos.local"
+SITE="https://talos-cloud.local"
 PORTAL="$SITE/"
-FORGE="https://git.kosmos.local/"
-IDP="https://auth.kosmos.local/realms/kosmos/protocol/openid-connect/auth"
+FORGE="https://git.talos-cloud.local/"
+IDP="https://auth.talos-cloud.local/realms/talos-cloud/protocol/openid-connect/auth"
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 

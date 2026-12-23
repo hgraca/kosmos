@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Checks that the host resolves *.kosmos.local, including a per-user hostname.
+# Checks that the host resolves *.talos-cloud.local, including a per-user hostname.
 # No root needed — this is the verification half of scripts/install-host-dns.sh.
 set -euo pipefail
 
-PLATFORM_NAME="${PLATFORM_NAME:-kosmos}"
+PLATFORM_NAME="${PLATFORM_NAME:-talos-cloud}"
 DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME}.local}"
 LOOPBACK="${K3D_API_HOST:-127.0.0.2}"
 EXPECTED="${K3D_LAN_HOST:-${LOOPBACK}}"
-DNSMASQ_CONF="${KOSMOS_DNSMASQ_CONF:-/etc/dnsmasq.d/${PLATFORM_NAME}.conf}"
+DNSMASQ_CONF="${TALOS_CLOUD_DNSMASQ_CONF:-/etc/dnsmasq.d/${PLATFORM_NAME}.conf}"
 fail=0
 
 check() {

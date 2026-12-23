@@ -46,7 +46,7 @@ grep -Fq '@import "@design-system/dist/tokens.css";' "$STYLES" ||
   fail "site.css must import the generated token stylesheet"
 grep -Fq '@import "@fontsource-variable/inter";' "$STYLES" ||
   fail "site.css must load the Inter typeface the token stack names first"
-grep -Fq "'Inter Variable'" src/design-system/tokens/kosmos.tokens.json ||
+grep -Fq "'Inter Variable'" src/design-system/tokens/talos-cloud.tokens.json ||
   fail "the shared font stack must name the loaded Inter Variable face"
 for token in \
   'var(--background)' 'var(--foreground)' 'var(--primary)' \
@@ -62,10 +62,10 @@ grep -Fq "import '../styles/site.css';" "$PAGE" ||
 if grep -Fq '<style>' "$PAGE"; then
   fail "index.astro still carries an inline stylesheet — the tokens replace it"
 fi
-grep -Fq 'data-kosmos' "$PAGE" ||
-  fail "the page must set data-kosmos so the tokens resolve"
-grep -Fq 'kosmos-theme' "$PAGE" ||
-  fail "the page must read the shared kosmos-theme cookie, so a site matches the platform"
+grep -Fq 'data-talos-cloud' "$PAGE" ||
+  fail "the page must set data-talos-cloud so the tokens resolve"
+grep -Fq 'talos-cloud-theme' "$PAGE" ||
+  fail "the page must read the shared talos-cloud-theme cookie, so a site matches the platform"
 
 echo "      - checking the seed carries the design system into every site"
 # A user's site and an organisation's are both seeded from this template, so both
@@ -90,7 +90,7 @@ seed_site "$tmp/site" "$tmp/remote.git" test test-site "test/site" \
 # where the copy landed: the resolver, not this test, knows the destination.
 ds="$(node -e "import('$tmp/site/scripts/design-system.mjs').then(m => process.stdout.write(m.findDesignSystem('$tmp/site') || ''))")"
 [ -n "$ds" ] || fail "the seeded site cannot resolve the design system"
-[ -f "$ds/tokens/kosmos.tokens.json" ] || fail "the resolved design system has no tokens"
+[ -f "$ds/tokens/talos-cloud.tokens.json" ] || fail "the resolved design system has no tokens"
 ( cd "$tmp/site" && node scripts/build-tokens.mjs >/dev/null 2>&1 ) ||
   fail "the seeded site's token build must run against the copied design system"
 [ -f "$ds/dist/tokens.css" ] || fail "the token build must produce the generated stylesheet"

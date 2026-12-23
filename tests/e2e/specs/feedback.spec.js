@@ -13,7 +13,7 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
   'base64',
 );
-const FROM_PAGE = { origin: 'https://kosmos.local' };
+const FROM_PAGE = { origin: 'https://talos-cloud.local' };
 
 test('a member sends a suggestion and an admin answers it', async ({ browser }) => {
   test.setTimeout(180_000);
@@ -35,7 +35,7 @@ test('a member sends a suggestion and an admin answers it', async ({ browser }) 
   const feedbackTile = memberPage.getByRole('link', { name: 'Feedback', exact: true });
   await expect(feedbackTile).toBeVisible();
   await feedbackTile.click();
-  await expect(memberPage).toHaveURL(/kosmos\.local\/feedback$/);
+  await expect(memberPage).toHaveURL(/talos-cloud\.local\/feedback$/);
   await expect(memberPage.locator('[data-current-app]')).toHaveText('Feedback');
   await expect(memberPage.getByRole('heading', { name: 'Feedback', exact: true })).toBeVisible();
   await expect(memberPage.locator('[data-feedback-content]')).toBeVisible();
@@ -97,7 +97,7 @@ test('a member sends a suggestion and an admin answers it', async ({ browser }) 
   const adminContext = await browser.newContext({ ignoreHTTPSErrors: true });
   const adminPage = await adminContext.newPage();
   await signInAtPortal(adminPage, admin);
-  await adminPage.goto('https://kosmos.local/feedback');
+  await adminPage.goto('https://talos-cloud.local/feedback');
   const adminRow = adminPage.locator('[data-feedback-list] li', { hasText: title });
   await expect(adminRow).toBeVisible();
   await adminRow.getByRole('button', { name: title, exact: true }).click();
@@ -115,7 +115,7 @@ test('a member sends a suggestion and an admin answers it', async ({ browser }) 
   await adminDialog.getByRole('button', { name: 'Close' }).click();
 
   // The member sees the reply and the new status after a reload.
-  await memberPage.goto('https://kosmos.local/feedback');
+  await memberPage.goto('https://talos-cloud.local/feedback');
   const refreshed = memberPage.locator('[data-feedback-list] li', { hasText: title });
   await expect(refreshed).toContainText('Approved');
   await refreshed.getByRole('button', { name: title, exact: true }).click();
@@ -145,7 +145,7 @@ test('a member sends a suggestion and an admin answers it', async ({ browser }) 
 
   const replyMail = await waitForMessage(adminRequest, {
     to: member.username,
-    subject: 'Your suggestion has a new reply - Kosmos',
+    subject: 'Your suggestion has a new reply - Talos Cloud',
     since,
   });
   expect(String(replyMail.subject).startsWith('[')).toBe(false);
@@ -153,7 +153,7 @@ test('a member sends a suggestion and an admin answers it', async ({ browser }) 
 
   const statusMail = await waitForMessage(adminRequest, {
     to: member.username,
-    subject: 'Your suggestion is now approved - Kosmos',
+    subject: 'Your suggestion is now approved - Talos Cloud',
     since,
   });
   const statusHtml = await messageHtml(adminRequest, statusMail.id);
@@ -182,7 +182,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   const memberContext = await browser.newContext({ ignoreHTTPSErrors: true });
   const memberPage = await memberContext.newPage();
   await signInAtPortal(memberPage, member);
-  await memberPage.goto('https://kosmos.local/feedback');
+  await memberPage.goto('https://talos-cloud.local/feedback');
   await expect(memberPage.locator('[data-feedback-content]')).toBeVisible();
 
   // Choosing the bug type reveals the severity and the screenshot fields.
@@ -218,7 +218,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   // The server refuses a screenshot on a suggestion and a bug without a severity.
-  const suggestionWithShot = await memberPage.request.post('https://kosmos.local/feedback/reports', {
+  const suggestionWithShot = await memberPage.request.post('https://talos-cloud.local/feedback/reports', {
     headers: FROM_PAGE,
     multipart: {
       type: 'suggestion',
@@ -229,7 +229,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
     failOnStatusCode: false,
   });
   expect(suggestionWithShot.status()).toBe(400);
-  const bugWithoutSeverity = await memberPage.request.post('https://kosmos.local/feedback/reports', {
+  const bugWithoutSeverity = await memberPage.request.post('https://talos-cloud.local/feedback/reports', {
     headers: FROM_PAGE,
     multipart: {
       type: 'bug',
@@ -240,7 +240,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   });
   expect(bugWithoutSeverity.status()).toBe(400);
   expect((await bugWithoutSeverity.json()).field).toBe('severity');
-  const notAnImage = await memberPage.request.post('https://kosmos.local/feedback/reports', {
+  const notAnImage = await memberPage.request.post('https://talos-cloud.local/feedback/reports', {
     headers: FROM_PAGE,
     multipart: {
       type: 'bug',
@@ -269,7 +269,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   const otherContext = await browser.newContext({ ignoreHTTPSErrors: true });
   const otherPage = await otherContext.newPage();
   await signInAtPortal(otherPage, other);
-  await otherPage.goto('https://kosmos.local/feedback');
+  await otherPage.goto('https://talos-cloud.local/feedback');
   const otherRow = otherPage.locator('[data-feedback-list] li', { hasText: title });
   await expect(otherRow).toBeVisible();
   await otherRow.getByRole('button', { name: title, exact: true }).click();
@@ -280,7 +280,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   await expect(otherDialog.locator('[data-admin-area]')).toBeHidden();
 
   const refusedComment = await otherPage.request.post(
-    `https://kosmos.local/feedback/reports/${reportId}/comments`,
+    `https://talos-cloud.local/feedback/reports/${reportId}/comments`,
     {
       headers: FROM_PAGE,
       form: { body: 'Not my thread.' },
@@ -289,7 +289,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   );
   expect(refusedComment.status()).toBe(403);
   const refusedStatus = await otherPage.request.post(
-    `https://kosmos.local/feedback/reports/${reportId}/status`,
+    `https://talos-cloud.local/feedback/reports/${reportId}/status`,
     {
       headers: FROM_PAGE,
       form: { status: 'done' },
@@ -297,7 +297,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
     },
   );
   expect(refusedStatus.status()).toBe(403);
-  const detail = await otherPage.request.get(`https://kosmos.local/feedback/reports/${reportId}`);
+  const detail = await otherPage.request.get(`https://talos-cloud.local/feedback/reports/${reportId}`);
   expect(detail.status()).toBe(200);
   expect((await detail.json()).mine).toBe(false);
   await otherContext.close();
@@ -306,7 +306,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   const adminContext = await browser.newContext({ ignoreHTTPSErrors: true });
   const adminPage = await adminContext.newPage();
   await signInAtPortal(adminPage, admin);
-  await adminPage.goto('https://kosmos.local/feedback');
+  await adminPage.goto('https://talos-cloud.local/feedback');
   await adminPage
     .locator('[data-feedback-list] li', { hasText: title })
     .getByRole('button', { name: title, exact: true })
@@ -330,7 +330,7 @@ test('a bug report carries a severity and a screenshot only its author and admin
   );
   const bugReply = await waitForMessage(adminPage.request, {
     to: member.username,
-    subject: 'Your bug report has a new reply - Kosmos',
+    subject: 'Your bug report has a new reply - Talos Cloud',
     since,
   });
   expect(await messageText(adminPage.request, bugReply.id)).toContain(
@@ -343,20 +343,20 @@ test('a bug report carries a severity and a screenshot only its author and admin
 
 test('the feedback API refuses a signed-out request', async ({ request }) => {
   // The page itself is served to anyone; it shows the sign-in notice.
-  const page = await request.get('https://kosmos.local/feedback', { failOnStatusCode: false });
+  const page = await request.get('https://talos-cloud.local/feedback', { failOnStatusCode: false });
   expect(page.status()).toBe(200);
   expect(await page.text()).toContain('data-feedback-page');
 
-  const list = await request.get('https://kosmos.local/feedback/reports', { failOnStatusCode: false });
+  const list = await request.get('https://talos-cloud.local/feedback/reports', { failOnStatusCode: false });
   expect(list.status()).toBe(401);
 
   const detail = await request.get(
-    'https://kosmos.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab',
+    'https://talos-cloud.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab',
     { failOnStatusCode: false },
   );
   expect(detail.status()).toBe(401);
 
-  const create = await request.post('https://kosmos.local/feedback/reports', {
+  const create = await request.post('https://talos-cloud.local/feedback/reports', {
     headers: FROM_PAGE,
     multipart: { type: 'suggestion', title: 'Anonymous', description: 'Not signed in.' },
     failOnStatusCode: false,
@@ -364,13 +364,13 @@ test('the feedback API refuses a signed-out request', async ({ request }) => {
   expect(create.status()).toBe(401);
 
   const comment = await request.post(
-    'https://kosmos.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab/comments',
+    'https://talos-cloud.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab/comments',
     { headers: FROM_PAGE, form: { body: 'Anonymous' }, failOnStatusCode: false },
   );
   expect(comment.status()).toBe(401);
 
   const attachment = await request.get(
-    'https://kosmos.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab/attachments/0193a5c4-7b1e-7c2a-8f00-abcdef123456',
+    'https://talos-cloud.local/feedback/reports/0193a5c4-7b1e-7c2a-8f00-1234567890ab/attachments/0193a5c4-7b1e-7c2a-8f00-abcdef123456',
     { failOnStatusCode: false },
   );
   expect(attachment.status()).toBe(401);

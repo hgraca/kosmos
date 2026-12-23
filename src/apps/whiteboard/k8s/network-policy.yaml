@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: whiteboard-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: whiteboard-allow-http-from-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:
@@ -42,7 +42,7 @@ spec:
     # The kubelet's probes arrive from a node address, not a pod one.
     - from:
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
       ports:
         - port: 3002
           protocol: TCP
@@ -51,7 +51,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: whiteboard-allow-runtime-dependencies-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: whiteboard
 spec:

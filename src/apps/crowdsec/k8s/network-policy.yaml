@@ -6,7 +6,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -21,7 +21,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-lapi-from-bouncer-and-agent
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -48,9 +48,9 @@ spec:
               type: agent
         # kubelet's probes arrive on 8080 from a node address, not a pod one.
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
         - ipBlock:
-            cidr: ${KOSMOS_EDGE_CIDR}
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
       ports:
         - port: 8080
           protocol: TCP
@@ -59,7 +59,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-agent-probes
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -74,9 +74,9 @@ spec:
     # arrive from a node address, not a pod one. No pod may reach 6060.
     - from:
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
         - ipBlock:
-            cidr: ${KOSMOS_EDGE_CIDR}
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
       ports:
         - port: 6060
           protocol: TCP
@@ -85,7 +85,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: crowdsec
 spec:

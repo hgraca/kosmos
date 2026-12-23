@@ -30,7 +30,7 @@ const statuses = [
 ---
 
 <BaseLayoutWithHeader
-  title="Feedback — Kosmos"
+  title="Feedback — Talos Cloud"
   description="Send a suggestion or a bug report and follow the thread."
 >
   <Container class="py-10 sm:py-14">
@@ -186,7 +186,7 @@ const statuses = [
             <div><Button type="submit" variant="small">Post comment</Button></div>
           </form>
           <Notice class="mt-3" tone="info" data-comment-hint hidden>
-            Only the author and Kosmos administrators can post in this thread.
+            Only the author and Talos Cloud administrators can post in this thread.
           </Notice>
           <form data-status-form method="post" class="mt-4 border-t border-border pt-4" data-admin-area hidden>
             <Select id="feedback-status" name="status" label="Status" options={statuses} value="new" />

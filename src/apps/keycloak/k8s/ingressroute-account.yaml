@@ -8,7 +8,7 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   name: account-console-redirect
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: keycloak
 spec:
@@ -21,7 +21,7 @@ apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
   name: keycloak-account
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: keycloak
 spec:
@@ -30,7 +30,7 @@ spec:
   routes:
     # The Ingress for the same host ranks by rule length, so an exact path has
     # to say explicitly that it wins.
-    - match: Host(`${KOSMOS_ISSUER_HOST}`) && Path(`/`)
+    - match: Host(`${TALOS_CLOUD_ISSUER_HOST}`) && Path(`/`)
       kind: Rule
       priority: 100000
       middlewares:
@@ -40,7 +40,7 @@ spec:
           port: 8080
     # The account console belongs to the portal, so it is not an identity-provider
     # page: `sites` answers it with the platform's 404.
-    - match: Host(`${KOSMOS_ISSUER_HOST}`) && (PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`) || PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/master/account`))
+    - match: Host(`${TALOS_CLOUD_ISSUER_HOST}`) && (PathPrefix(`${TALOS_CLOUD_ISSUER_PREFIX}/realms/${TALOS_CLOUD_ISSUER_REALM}/account`) || PathPrefix(`${TALOS_CLOUD_ISSUER_PREFIX}/realms/master/account`))
       kind: Rule
       priority: 100001
       services:
@@ -50,7 +50,7 @@ spec:
     # favicon it links have to answer on this host too. Left unrouted they fall
     # through to the provider, which has neither, and the page renders unstyled
     # while every routing rule above still reads correct.
-    - match: Host(`${KOSMOS_ISSUER_HOST}`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))
+    - match: Host(`${TALOS_CLOUD_ISSUER_HOST}`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))
       kind: Rule
       priority: 100001
       services:

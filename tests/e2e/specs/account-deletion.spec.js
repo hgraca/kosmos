@@ -12,7 +12,7 @@ test('the account page gates removal on the typed phrase and reports the 24-hour
 }) => {
   const member = credentials('user');
   await signInAtPortal(page, member);
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
 
   const card = page.locator('[data-removal-card]');
   await expect(card).toBeVisible();
@@ -34,12 +34,12 @@ test('the account page gates removal on the typed phrase and reports the 24-hour
   await expect(dialog).toBeHidden();
 
   // The portal refuses a wrong phrase and reports no pending removal yet.
-  const refused = await page.request.post('https://kosmos.local/account/deletion', {
-    headers: { origin: 'https://kosmos.local' },
+  const refused = await page.request.post('https://talos-cloud.local/account/deletion', {
+    headers: { origin: 'https://talos-cloud.local' },
     form: { confirm: 'delete it' },
   });
   expect(refused.status()).toBe(400);
-  const status = await page.request.get('https://kosmos.local/account/deletion', {
+  const status = await page.request.get('https://talos-cloud.local/account/deletion', {
     headers: { accept: 'application/json' },
   });
   expect(status.status()).toBe(200);
@@ -82,7 +82,7 @@ test('the account page gates removal on the typed phrase and reports the 24-hour
 test('the platform administrator cannot schedule their own removal', async ({ page }) => {
   const admin = credentials('admin');
   await signInAtPortal(page, admin);
-  await page.goto('https://kosmos.local/account');
+  await page.goto('https://talos-cloud.local/account');
 
   const card = page.locator('[data-removal-card]');
   await expect(card).toBeVisible();

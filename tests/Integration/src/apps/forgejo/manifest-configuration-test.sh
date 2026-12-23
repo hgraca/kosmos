@@ -58,8 +58,8 @@ fi
 if ! grep -Fq 'storageClassName: manual' "$STORAGE"; then
   fail "forgejo storage must use the manual storage class"
 fi
-if ! grep -Fq '${KOSMOS_PROJECT_ROOT}/storage/databases/forgejo' "$STORAGE"; then
-  fail "forgejo must persist under \${KOSMOS_PROJECT_ROOT}/storage/databases/forgejo"
+if ! grep -Fq '${TALOS_CLOUD_PROJECT_ROOT}/storage/databases/forgejo' "$STORAGE"; then
+  fail "forgejo must persist under \${TALOS_CLOUD_PROJECT_ROOT}/storage/databases/forgejo"
 fi
 
 echo "      - checking hardening and resource limits"
@@ -74,7 +74,7 @@ fi
 
 echo "      - checking the ingress"
 if ! grep -Fq 'host: git.${PLATFORM_DOMAIN}' "$INGRESS"; then
-  fail "ingress must route git.kosmos.local"
+  fail "ingress must route git.talos-cloud.local"
 fi
 if ! grep -Fq 'ingressClassName: traefik' "$INGRESS"; then
   fail "ingress must use the traefik class"

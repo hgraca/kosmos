@@ -145,7 +145,7 @@ const ORGS = new Map(
       return [slug || org, org];
     }),
 );
-// `kosmos.local` and `www.kosmos.local` are the platform's own site: the same
+// `talos-cloud.local` and `www.talos-cloud.local` are the platform's own site: the same
 // machinery, addressed without a slug. A branch instance answers on its own
 // hosts, so the list is configuration.
 const { platformHosts, platformScope, platformRef, cookieName } = require('./hosts');
@@ -274,7 +274,7 @@ const {
 // The platform administrator owns the seeder tokens and the platform org; a
 // preview has no seeder watching its volume, so neither may schedule removal.
 const PLATFORM_ADMIN_LOGIN = process.env.PLATFORM_ADMIN_LOGIN || '';
-const ADMIN_GROUP = 'kosmos-admins';
+const ADMIN_GROUP = 'talos-cloud-admins';
 const VOUCHER_FILTER_ERRORS = {
   id: 'the voucher id must be a UUID',
   userId: 'the user id must be a UUID',
@@ -282,7 +282,7 @@ const VOUCHER_FILTER_ERRORS = {
   page: 'the page must be a whole number from 1',
   pageSize: 'the page size must be a whole number from 1 to 100',
 };
-const FEEDBACK_ADMIN_ADDRESS = PLATFORM_ADMIN_LOGIN || 'kosmos-admin@kosmos.local';
+const FEEDBACK_ADMIN_ADDRESS = PLATFORM_ADMIN_LOGIN || 'talos-cloud-admin@talos-cloud.local';
 const FEEDBACK_FIELD_ERRORS = {
   type: 'the type must be suggestion or bug',
   title: `the title must be text of at most ${FEEDBACK_MAX_TITLE} characters`,
@@ -318,11 +318,11 @@ const SIGNUP_DOMAIN = process.env.SIGNUP_EMAIL_DOMAIN || DEFAULT_DOMAIN;
 // The external providers a sign-up may use. The seeder reads the same catalogue
 // and turns it into Keycloak identity providers for sign-in.
 const SOCIAL_PROVIDERS = loadProviders(process.env.SOCIAL_PROVIDERS || '');
-const SIGNUP_IDENTITY_COOKIE = 'kosmos_signup_identity';
-const SIGNUP_STATE_COOKIE = 'kosmos_signup_state';
+const SIGNUP_IDENTITY_COOKIE = 'talos-cloud_signup_identity';
+const SIGNUP_STATE_COOKIE = 'talos-cloud_signup_state';
 
 // Tester sign-ups keep one address with its creation date in the shared
-// PostgreSQL's kosmos-core database, and answer through the configured SMTP.
+// PostgreSQL's talos-cloud-core database, and answer through the configured SMTP.
 const CORE_DB_HOST = process.env.CORE_DB_HOST || '';
 const CORE_DB_PORT = Number(process.env.CORE_DB_PORT || 5432);
 const CORE_DB_NAME = process.env.CORE_DB_NAME || '';
@@ -330,7 +330,7 @@ const CORE_DB_USER = process.env.CORE_DB_USER || '';
 const CORE_DB_PASSWORD = process.env.CORE_DB_PASSWORD || '';
 const MAIL_HOST = process.env.MAIL_HOST || '';
 const MAIL_PORT = Number(process.env.MAIL_PORT || 1025);
-const MAIL_FROM = process.env.MAIL_FROM || `Kosmos <no-reply@${DEFAULT_DOMAIN}>`;
+const MAIL_FROM = process.env.MAIL_FROM || `Talos Cloud <no-reply@${DEFAULT_DOMAIN}>`;
 // A preview writes nothing to the shared database.
 const CORE_DB_ON =
   Boolean(CORE_DB_HOST && CORE_DB_NAME && CORE_DB_USER && CORE_DB_PASSWORD) &&
@@ -516,7 +516,7 @@ function startUsageIngest() {
     platformHosts: process.env.PLATFORM_HOSTS || '',
     users: process.env.USERS || '',
     orgs: process.env.ORGS || '',
-    domain: process.env.KOSMOS_DOMAIN || DEFAULT_DOMAIN,
+    domain: process.env.TALOS_CLOUD_DOMAIN || DEFAULT_DOMAIN,
   });
   const ingest = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -693,7 +693,7 @@ async function withDeletionGuardLock(task) {
   let locked = false;
   try {
     const result = await client.query(
-      "SELECT pg_try_advisory_lock(hashtext('kosmos:deletion')::bigint) AS locked",
+      "SELECT pg_try_advisory_lock(hashtext('talos-cloud:deletion')::bigint) AS locked",
     );
     locked = Boolean(result.rows && result.rows[0] && result.rows[0].locked);
     if (!locked) return { error: 'busy' };
@@ -701,7 +701,7 @@ async function withDeletionGuardLock(task) {
   } finally {
     if (locked) {
       await client
-        .query("SELECT pg_advisory_unlock(hashtext('kosmos:deletion')::bigint)")
+        .query("SELECT pg_advisory_unlock(hashtext('talos-cloud:deletion')::bigint)")
         .catch(() => {});
     }
     client.release();
@@ -848,7 +848,7 @@ function exportDownloadToken(slug, subject, requestId, readyAt) {
     .digest('base64url');
 }
 
-// One sign-in for every Kosmos host: portal and CMS
+// One sign-in for every Talos Cloud host: portal and CMS
 // alike; the cookie sits on the domain they share.
 function cookieScope(host) {
   // The platform's own site is scoped to its instance, not to the domain: a
@@ -1063,7 +1063,7 @@ function unsubscribeConfirm(res, email, token) {
     })[char]);
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Unsubscribe — Kosmos</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Unsubscribe — Talos Cloud</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;line-height:1.6">
   <h1 style="font-size:1.25rem;margin-bottom:.5rem">Unsubscribe from the tester list</h1>
   <p style="color:#444">Confirm that you want to remove <strong>${escape(email)}</strong> from the tester list.</p>
@@ -1079,7 +1079,7 @@ function unsubscribeConfirm(res, email, token) {
 function deny(res, message, status = 403) {
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Not allowed — Kosmos</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Not allowed — Talos Cloud</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;line-height:1.6">
   <h1 style="font-size:1.25rem;margin-bottom:.5rem">You cannot edit this site</h1>
   <p style="color:#444">${message}</p>
@@ -1157,7 +1157,7 @@ const ADMIN_API_ROUTES = Object.freeze([
 // `log` exists to re-derive the table on a developer's own cluster. Elsewhere
 // it would be a way to run the platform with the control switched off.
 const adminApiMode =
-  process.env.ADMIN_API_ALLOWLIST === 'log' && process.env.KOSMOS_ENV === 'local'
+  process.env.ADMIN_API_ALLOWLIST === 'log' && process.env.TALOS_CLOUD_ENV === 'local'
     ? 'log'
     : 'enforce';
 
@@ -1263,7 +1263,7 @@ function throttled(res, limiter, req, message) {
 }
 
 function loginStateName(state) {
-  return /^[A-Za-z0-9_-]{1,128}$/.test(state) ? `kosmos_login_state_${state}` : '';
+  return /^[A-Za-z0-9_-]{1,128}$/.test(state) ? `talos-cloud_login_state_${state}` : '';
 }
 
 function spendLoginState(state) {
@@ -1389,7 +1389,7 @@ function popupResult(res, status, payload, cookie, spendState) {
   if (cookies.length) headers['set-cookie'] = cookies;
   res.writeHead(status, headers);
   res.end(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Kosmos</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>Talos Cloud</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;line-height:1.6">
   <p>${message}</p>
   <script>
@@ -1406,8 +1406,8 @@ function loginResult(res, status, payload, cookie, returnTo, spendState) {
     return;
   }
   let outcome = 'failed';
-  if (payload.type === 'kosmos-signed-in') outcome = 'success';
-  if (payload.type === 'kosmos-action-cancelled') outcome = 'cancelled';
+  if (payload.type === 'talos-cloud-signed-in') outcome = 'success';
+  if (payload.type === 'talos-cloud-action-cancelled') outcome = 'cancelled';
   const cookies = [cookie, spendState].filter(Boolean);
   const headers = {
     location: `/account?second-factor=${outcome}`,
@@ -1559,7 +1559,7 @@ function sameOwner(a, b) {
 // A personal site belongs to the account whose login names it. The address is
 // never proof: a visitor chooses it, and nothing has verified it.
 async function mayEdit(owner, login) {
-  // The login is the address Kosmos issued; the forge knows a person by its
+  // The login is the address Talos Cloud issued; the forge knows a person by its
   // local part, so both a personal site and an org team compare that name.
   const name = String(login).includes('@')
     ? String(login).slice(0, String(login).lastIndexOf('@'))
@@ -1718,7 +1718,7 @@ async function handleBackchannel(req, res) {
 }
 
 // The headers these hosts answer with. They live here rather than in a Traefik
-// middleware because the ingress also serves `auth.kosmos.local`, and the
+// middleware because the ingress also serves `auth.talos-cloud.local`, and the
 // identity provider already sends stronger values than any platform default: an
 // entrypoint middleware would replace them and weaken it.
 //
@@ -1903,7 +1903,7 @@ const server = http.createServer(async (req, res) => {
   const owner = ownerFor(host);
   const origin = `https://${host}`;
 
-  // The portal is `kosmos.local`; the identity provider is not a destination.
+  // The portal is `talos-cloud.local`; the identity provider is not a destination.
   // Its account console is closed — a person manages their account in the portal
   // — so it answers the portal's own 404. The sign-in screen and every protocol
   // endpoint keep working, and /admin/ still admits `admin` alone.
@@ -2196,7 +2196,7 @@ const server = http.createServer(async (req, res) => {
         '"': '&quot;',
         "'": '&#39;',
       })[char]);
-    const subject = `Kosmos contact from ${name}`;
+    const subject = `Talos Cloud contact from ${name}`;
     const text = `Name: ${name}\nEmail: ${email}\n\n${message}\n`;
     const html = `<p><strong>Name:</strong> ${escape(name)}</p><p><strong>Email:</strong> ${escape(email)}</p><p>${escape(message).replace(/\n/g, '<br>')}</p>`;
     let sent = false;
@@ -2211,7 +2211,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── a visitor signs up as a tester ─────────────────────────────────────────
-  // One address, kept once with its creation date, answered with a Kosmos
+  // One address, kept once with its creation date, answered with a Talos Cloud
   // email. A repeat is not a failure and sends no second message.
   if (frontDoor && url.pathname === '/tester-signups/availability' && req.method === 'GET') {
     if (!TESTER_LIST_ON) {
@@ -2540,7 +2540,7 @@ const server = http.createServer(async (req, res) => {
     const signed = `${flow}.${signValue(`${state}.${flow}`)}`;
     res.writeHead(302, {
       location: target.toString(),
-      'set-cookie': `kosmos_login_state_${state}=${signed}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+      'set-cookie': `talos-cloud_login_state_${state}=${signed}; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
     });
     res.end();
     return;
@@ -2566,7 +2566,7 @@ const server = http.createServer(async (req, res) => {
       !sameSecret(signValue(`${state}.${parts.join('.')}`), signature)
     ) {
       finish(400, {
-        type: 'kosmos-sign-in-failed',
+        type: 'talos-cloud-sign-in-failed',
         error: 'The sign-in link has expired. Close this window and start again.',
       });
       return;
@@ -2578,7 +2578,7 @@ const server = http.createServer(async (req, res) => {
           : false;
         if (!cleared) {
           finish(502, {
-            type: 'kosmos-action-failed',
+            type: 'talos-cloud-action-failed',
             error: 'The second factor could not be set up. Try again later.',
           });
           return;
@@ -2591,21 +2591,21 @@ const server = http.createServer(async (req, res) => {
     if (actionStatus || returnedAction) {
       if (returnedAction !== requestedAction) {
         await fail(502, {
-          type: 'kosmos-action-failed',
+          type: 'talos-cloud-action-failed',
           error: 'The second factor could not be set up. Try again later.',
         });
         return;
       }
       if (actionStatus === 'cancelled') {
         await fail(200, {
-          type: 'kosmos-action-cancelled',
+          type: 'talos-cloud-action-cancelled',
           error: 'Cancelled. Nothing was changed.',
         });
         return;
       }
       if (actionStatus !== 'success') {
         await fail(502, {
-          type: 'kosmos-action-failed',
+          type: 'talos-cloud-action-failed',
           error: 'The second factor could not be set up. Try again later.',
         });
         return;
@@ -2613,7 +2613,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!code) {
       await fail(400, {
-        type: 'kosmos-sign-in-failed',
+        type: 'talos-cloud-sign-in-failed',
         error: 'The sign-in link has expired. Close this window and start again.',
       });
       return;
@@ -2635,7 +2635,7 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       console.error('[portal] the identity provider is unreachable:', error.message);
       await fail(502, {
-        type: 'kosmos-sign-in-failed',
+        type: 'talos-cloud-sign-in-failed',
         error: 'The identity provider is unreachable. Try again in a moment.',
       });
       return;
@@ -2643,7 +2643,7 @@ const server = http.createServer(async (req, res) => {
     if (!exchanged.body.id_token) {
       console.error('[portal] token exchange failed', exchanged.status, JSON.stringify(exchanged.body));
       await fail(502, {
-        type: 'kosmos-sign-in-failed',
+        type: 'talos-cloud-sign-in-failed',
         error: 'Signing in failed. Try again in a moment.',
       });
       return;
@@ -2652,14 +2652,14 @@ const server = http.createServer(async (req, res) => {
     const claims = await verifyIdToken(exchanged.body.id_token);
     if (!claims) {
       await fail(502, {
-        type: 'kosmos-sign-in-failed',
+        type: 'talos-cloud-sign-in-failed',
         error: 'Signing in could not be verified. Try again in a moment.',
       });
       return;
     }
     if (requestedAction && claims.sub !== expectedSub) {
       await fail(502, {
-        type: 'kosmos-action-failed',
+        type: 'talos-cloud-action-failed',
         error: 'The second factor could not be set up. Try again later.',
       });
       return;
@@ -2668,14 +2668,14 @@ const server = http.createServer(async (req, res) => {
       const state = await secondFactorState(expectedSub);
       if (!state || state.configured !== true || state.armed !== false) {
         await fail(502, {
-          type: 'kosmos-action-failed',
+          type: 'talos-cloud-action-failed',
           error: 'The second factor could not be set up. Try again later.',
         });
         return;
       }
       if (!expectedFlow || !(await completeSecondFactor(expectedSub, expectedFlow))) {
         await fail(502, {
-          type: 'kosmos-action-failed',
+          type: 'talos-cloud-action-failed',
           error: 'The second factor could not be set up. Try again later.',
         });
         return;
@@ -2702,7 +2702,7 @@ const server = http.createServer(async (req, res) => {
     finish(
       200,
       {
-        type: 'kosmos-signed-in',
+        type: 'talos-cloud-signed-in',
         user: login,
         ...(requestedAction ? { action: requestedAction } : {}),
       },
@@ -2715,7 +2715,7 @@ const server = http.createServer(async (req, res) => {
     // `sessionFor` already answers null for one past its token's life, so the
     // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    const answer = sessionAnswer(session, process.env.KOSMOS_ENV, EXPORT_ON);
+    const answer = sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON);
     if (session) {
       const acceptance = readAcceptance(ACCEPTANCE_DIR, session.login);
       answer.terms = {
@@ -2888,7 +2888,7 @@ const server = http.createServer(async (req, res) => {
 
   // ── the members' feedback board ────────────────────────────────────────────
   // Every signed-in member reads the board and sends reports; only the report's
-  // author or a kosmos-admin comments, and only an admin sets a status. The
+  // author or a talos-cloud-admin comments, and only an admin sets a status. The
   // author always comes from the session, never from the request body.
   if (frontDoor && url.pathname === '/feedback/reports') {
     const { session } = sessionFor(req);
@@ -3518,7 +3518,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // The session proves who is asking; the session service holds the credential
-  // that writes it. The address Kosmos issued is the username and is never set
+  // that writes it. The address Talos Cloud issued is the username and is never set
   // here, so a member can change where a reset reaches them and nothing else.
   if (frontDoor && url.pathname === '/account/email' && req.method === 'POST') {
     // The recovery address is the account's way back in, so a request that can
@@ -4140,7 +4140,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/sso/signout') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(`<!doctype html><html><head><title>Signing out</title></head><body>
-${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
+${['https://garage.talos-cloud.local', 'https://traefik.talos-cloud.local']
   .map((host) => `<iframe src="${host}/oauth2/sign_out" style="display:none"></iframe>`)
   .join('')}
 </body></html>`);
@@ -4240,7 +4240,7 @@ ${['https://garage.kosmos.local', 'https://traefik.kosmos.local']
     }
   }
 
-  // <slug>.kosmos.local -> that user's build. The host is the site's identity;
+  // <slug>.talos-cloud.local -> that user's build. The host is the site's identity;
   // the path is the file inside it.
   serveFromSite(res, owner, url.pathname, req);
 });

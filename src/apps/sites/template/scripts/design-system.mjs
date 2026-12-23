@@ -2,7 +2,7 @@
 // Locates the shared design system from an application directory, so an app can
 // import it by one specifier regardless of where it sits in the tree.
 //
-// The design system lives at <repo>/src/design-system in the Kosmos repository
+// The design system lives at <repo>/src/design-system in the Talos Cloud repository
 // and at <site-repo>/src/design-system in a seeded site, so walking upwards for
 // that relative path finds it in both layouts.
 
@@ -16,7 +16,7 @@ export function findDesignSystem(startDir) {
   for (;;) {
     for (const candidate of CANDIDATES) {
       const root = join(dir, candidate);
-      if (existsSync(join(root, 'tokens', 'kosmos.tokens.json'))) return root;
+      if (existsSync(join(root, 'tokens', 'talos-cloud.tokens.json'))) return root;
     }
     const parent = dirname(dir);
     if (parent === dir) return null;

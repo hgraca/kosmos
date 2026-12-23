@@ -8,7 +8,7 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const SMTP4DEV = 'https://smtp4dev.kosmos.local';
+const SMTP4DEV = 'https://smtp4dev.talos-cloud.local';
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 
 // The provider renders the link into HTML, where a query separator arrives as
@@ -59,7 +59,7 @@ async function waitForResetLink(request, { to, since, timeoutMs = 60_000 }) {
         continue;
       }
       const body = decodeEntities(await detail.text());
-      const match = /https:\/\/auth\.kosmos\.local\/realms\/kosmos\/login-actions\/[^\s"'<>]+/.exec(body);
+      const match = /https:\/\/auth\.talos-cloud\.local\/realms\/talos-cloud\/login-actions\/[^\s"'<>]+/.exec(body);
       if (match) return { url: match[0], subject: message.Subject || message.subject };
       lastError = `message ${id} ("${message.Subject || message.subject}") carries no reset link`;
     }
@@ -81,7 +81,7 @@ function sendMail({ to, subject, body }) {
   const script = [
     'import smtplib, sys',
     'to, subject, body = sys.argv[1:4]',
-    'from_addr = "e2e@kosmos.local"',
+    'from_addr = "e2e@talos-cloud.local"',
     'msg = "From: %s\\r\\nTo: %s\\r\\nSubject: %s\\r\\n\\r\\n%s\\r\\n" % (from_addr, to, subject, body)',
     'client = smtplib.SMTP("smtp4dev", 1025, timeout=10)',
     'client.sendmail(from_addr, [to], msg)',
@@ -93,7 +93,7 @@ function sendMail({ to, subject, body }) {
       '--kubeconfig',
       KUBECONFIG,
       '-n',
-      'kosmos',
+      'talos-cloud',
       'exec',
       '-i',
       '-c',

@@ -18,7 +18,7 @@ function accessEntry(overrides = {}) {
   return {
     ClientHost: '198.51.100.7',
     DownstreamStatus: 200,
-    RequestHost: 'git.kosmos.local',
+    RequestHost: 'git.talos-cloud.local',
     RequestMethod: 'GET',
     RequestPath: '/user/login?next=/',
     StartUTC: `${DAY}T10:00:00Z`,
@@ -65,7 +65,7 @@ test('a log body classifies as a page view only when it is one', () => {
   const view = classifyLogBody(JSON.stringify(accessEntry()));
   assert.deepEqual(view, {
     day: DAY,
-    host: 'git.kosmos.local',
+    host: 'git.talos-cloud.local',
     path: '/user/login',
     clientIp: '198.51.100.7',
   });
@@ -77,7 +77,7 @@ test('only an HTML browser GET for a platform host is a page view', () => {
   const view = classifyAccessEntry(accessEntry());
   assert.deepEqual(view, {
     day: DAY,
-    host: 'git.kosmos.local',
+    host: 'git.talos-cloud.local',
     path: '/user/login',
     clientIp: '198.51.100.7',
   });
@@ -88,34 +88,34 @@ test('only an HTML browser GET for a platform host is a page view', () => {
   assert.equal(classifyAccessEntry(accessEntry({ 'request_User-Agent': 'curl/8.14.1' })), null);
   assert.equal(classifyAccessEntry(accessEntry({ 'request_User-Agent': '' })), null);
   assert.equal(classifyAccessEntry(accessEntry({ RequestHost: 'evil.example' })), null);
-  assert.equal(classifyAccessEntry(accessEntry({ RequestHost: 'kosmos.local:443' })).host, 'kosmos.local');
+  assert.equal(classifyAccessEntry(accessEntry({ RequestHost: 'talos-cloud.local:443' })).host, 'talos-cloud.local');
   assert.equal(classifyAccessEntry(accessEntry({ DownstreamStatus: 304 })).path, '/user/login');
   assert.equal(classifyAccessEntry(null), null);
 });
 
 test('hosts served by the sites server are not counted by the collector', () => {
   const servedHosts = sitesHostsFrom({
-    platformHosts: 'kosmos.local,www.kosmos.local',
-    users: 'user1@kosmos.local=user1',
+    platformHosts: 'talos-cloud.local,www.talos-cloud.local',
+    users: 'user1@talos-cloud.local=user1',
     orgs: 'acme=acme-site',
   });
-  assert.equal(servedHosts.has('kosmos.local'), true);
-  assert.equal(servedHosts.has('www.kosmos.local'), true);
-  assert.equal(servedHosts.has('user1.kosmos.local'), true);
-  assert.equal(servedHosts.has('acme-site.kosmos.local'), true);
-  assert.equal(servedHosts.has('git.kosmos.local'), false);
-  assert.equal(servedHosts.has('auth.kosmos.local'), false);
+  assert.equal(servedHosts.has('talos-cloud.local'), true);
+  assert.equal(servedHosts.has('www.talos-cloud.local'), true);
+  assert.equal(servedHosts.has('user1.talos-cloud.local'), true);
+  assert.equal(servedHosts.has('acme-site.talos-cloud.local'), true);
+  assert.equal(servedHosts.has('git.talos-cloud.local'), false);
+  assert.equal(servedHosts.has('auth.talos-cloud.local'), false);
   const options = { servedHosts };
-  assert.equal(classifyAccessEntry(accessEntry({ RequestHost: 'kosmos.local' }), options), null);
+  assert.equal(classifyAccessEntry(accessEntry({ RequestHost: 'talos-cloud.local' }), options), null);
   assert.equal(
-    classifyAccessEntry(accessEntry({ RequestHost: 'user1.kosmos.local' }), options),
+    classifyAccessEntry(accessEntry({ RequestHost: 'user1.talos-cloud.local' }), options),
     null,
   );
   assert.equal(
-    classifyAccessEntry(accessEntry({ RequestHost: 'auth.kosmos.local' }), options).host,
-    'auth.kosmos.local',
+    classifyAccessEntry(accessEntry({ RequestHost: 'auth.talos-cloud.local' }), options).host,
+    'auth.talos-cloud.local',
   );
-  assert.equal(classifyAccessEntry(accessEntry(), options).host, 'git.kosmos.local');
+  assert.equal(classifyAccessEntry(accessEntry(), options).host, 'git.talos-cloud.local');
 });
 
 test('assets, API routes and operator surfaces are not page views', () => {
@@ -125,7 +125,7 @@ test('assets, API routes and operator surfaces are not page views', () => {
   assert.equal(isPageRequestPath('/assets/logo.PNG'), false);
   assert.equal(isPageRequestPath('/api/v1/versions'), false);
   assert.equal(isPageRequestPath('/oauth2/sign_in'), false);
-  assert.equal(isPageRequestPath('/realms/kosmos/account'), false);
+  assert.equal(isPageRequestPath('/realms/talos-cloud/account'), false);
   assert.equal(isPageRequestPath('/_astro/page'), false);
   assert.equal(isPageRequestPath('/login/callback'), false);
   assert.equal(isPageRequestPath('/logout'), false);
@@ -140,7 +140,7 @@ test('assets, API routes and operator surfaces are not page views', () => {
 
 test('the aggregator rolls views up per day, host and path', () => {
   const aggregator = createAggregator({ secret: 'secret' });
-  const view = { day: DAY, host: 'git.kosmos.local', path: '/user/login', clientIp: '198.51.100.7' };
+  const view = { day: DAY, host: 'git.talos-cloud.local', path: '/user/login', clientIp: '198.51.100.7' };
   aggregator.add(view);
   aggregator.add(view);
   aggregator.add({ ...view, path: '/explore/repos', clientIp: '198.51.100.8' });
@@ -148,8 +148,8 @@ test('the aggregator rolls views up per day, host and path', () => {
   assert.deepEqual(
     batch.daily.sort((a, b) => (a.path < b.path ? -1 : 1)),
     [
-      { day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', path: '/explore/repos', memberLogin: '', views: 1 },
-      { day: DAY, source: SOURCE_EDGE, host: 'git.kosmos.local', path: '/user/login', memberLogin: '', views: 2 },
+      { day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', path: '/explore/repos', memberLogin: '', views: 1 },
+      { day: DAY, source: SOURCE_EDGE, host: 'git.talos-cloud.local', path: '/user/login', memberLogin: '', views: 2 },
     ],
   );
   const hostHashes = batch.visitors
@@ -173,10 +173,10 @@ test('the aggregator rolls views up per day, host and path', () => {
 
 test('the day separates visitor sets and distinct visitors per host', () => {
   const aggregator = createAggregator({ secret: 'secret' });
-  aggregator.add({ day: '2026-12-18', host: 'git.kosmos.local', path: '/', clientIp: '198.51.100.7' });
-  aggregator.add({ day: DAY, host: 'git.kosmos.local', path: '/', clientIp: '198.51.100.7' });
-  aggregator.add({ day: DAY, host: 'git.kosmos.local', path: '/user/login', clientIp: '198.51.100.7' });
-  aggregator.add({ day: DAY, host: 'cloud.kosmos.local', path: '/apps/files', clientIp: '198.51.100.7' });
+  aggregator.add({ day: '2026-12-18', host: 'git.talos-cloud.local', path: '/', clientIp: '198.51.100.7' });
+  aggregator.add({ day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: '198.51.100.7' });
+  aggregator.add({ day: DAY, host: 'git.talos-cloud.local', path: '/user/login', clientIp: '198.51.100.7' });
+  aggregator.add({ day: DAY, host: 'cloud.talos-cloud.local', path: '/apps/files', clientIp: '198.51.100.7' });
   const batch = aggregator.take();
   const perHost = batch.visitors.filter((row) => row.host !== '*');
   const perDay = batch.visitors.filter((row) => row.host === '*');
@@ -192,7 +192,7 @@ test('the day separates visitor sets and distinct visitors per host', () => {
 test('a full key table folds extra paths into one overflow bucket', () => {
   const aggregator = createAggregator({ secret: 'secret', maxKeys: 2 });
   for (const requestPath of ['/a', '/b', '/c', '/d']) {
-    aggregator.add({ day: DAY, host: 'git.kosmos.local', path: requestPath, clientIp: '198.51.100.7' });
+    aggregator.add({ day: DAY, host: 'git.talos-cloud.local', path: requestPath, clientIp: '198.51.100.7' });
   }
   const batch = aggregator.take();
   assert.equal(batch.daily.length, 3);
@@ -210,7 +210,7 @@ test('a full key table folds extra paths into one overflow bucket', () => {
 
 test('a full visitor set refuses the view so the caller flushes, never drops a hash', () => {
   const aggregator = createAggregator({ secret: 'secret', maxKeys: 2 });
-  const view = (ip) => ({ day: DAY, host: 'git.kosmos.local', path: '/', clientIp: ip });
+  const view = (ip) => ({ day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: ip });
   assert.equal(aggregator.add(view('198.51.100.1')), true);
   assert.equal(aggregator.add(view('198.51.100.2')), true);
   assert.equal(aggregator.full, true);
@@ -219,7 +219,7 @@ test('a full visitor set refuses the view so the caller flushes, never drops a h
   assert.equal(aggregator.add(view('198.51.100.3')), false);
   const flushed = aggregator.take();
   assert.equal(flushed.daily[0].views, 3);
-  assert.equal(flushed.visitors.filter((row) => row.host === 'git.kosmos.local').length, 2);
+  assert.equal(flushed.visitors.filter((row) => row.host === 'git.talos-cloud.local').length, 2);
   assert.equal(flushed.visitors.filter((row) => row.host === '*').length, 2);
   assert.equal(aggregator.full, false);
   assert.equal(aggregator.add(view('198.51.100.3')), true);
@@ -228,16 +228,16 @@ test('a full visitor set refuses the view so the caller flushes, never drops a h
 test('the day-level visitor set also refuses at its cap', () => {
   const aggregator = createAggregator({ secret: 'secret', maxKeys: 2 });
   assert.equal(
-    aggregator.add({ day: DAY, host: 'git.kosmos.local', path: '/', clientIp: '198.51.100.1' }),
+    aggregator.add({ day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: '198.51.100.1' }),
     true,
   );
   assert.equal(
-    aggregator.add({ day: DAY, host: 'cloud.kosmos.local', path: '/', clientIp: '198.51.100.2' }),
+    aggregator.add({ day: DAY, host: 'cloud.talos-cloud.local', path: '/', clientIp: '198.51.100.2' }),
     true,
   );
   assert.equal(aggregator.full, true);
   assert.equal(
-    aggregator.add({ day: DAY, host: 'git.kosmos.local', path: '/', clientIp: '198.51.100.3' }),
+    aggregator.add({ day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: '198.51.100.3' }),
     false,
   );
   const flushed = aggregator.take();
@@ -246,7 +246,7 @@ test('the day-level visitor set also refuses at its cap', () => {
 
 test('a failed batch restores every hash even when new records filled the set', () => {
   const aggregator = createAggregator({ secret: 'secret', maxKeys: 2 });
-  const view = (ip) => ({ day: DAY, host: 'git.kosmos.local', path: '/', clientIp: ip });
+  const view = (ip) => ({ day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: ip });
   aggregator.add(view('198.51.100.1'));
   aggregator.add(view('198.51.100.2'));
   const taken = aggregator.take();
@@ -257,13 +257,13 @@ test('a failed batch restores every hash even when new records filled the set', 
   aggregator.merge(taken);
   const restored = aggregator.take();
   assert.equal(restored.daily[0].views, 4);
-  assert.equal(restored.visitors.filter((row) => row.host === 'git.kosmos.local').length, 4);
+  assert.equal(restored.visitors.filter((row) => row.host === 'git.talos-cloud.local').length, 4);
   assert.equal(restored.visitors.filter((row) => row.host === '*').length, 4);
 });
 
 test('a failed flush batch merges back without double-counting the day set', () => {
   const aggregator = createAggregator({ secret: 'secret' });
-  const view = { day: DAY, host: 'git.kosmos.local', path: '/', clientIp: '198.51.100.7' };
+  const view = { day: DAY, host: 'git.talos-cloud.local', path: '/', clientIp: '198.51.100.7' };
   aggregator.add(view);
   aggregator.add(view);
   const taken = aggregator.take();
@@ -273,7 +273,7 @@ test('a failed flush batch merges back without double-counting the day set', () 
   const again = aggregator.take();
   assert.equal(again.daily.find((row) => row.path === '/').views, 2);
   assert.equal(again.daily.find((row) => row.path === '/explore').views, 1);
-  assert.equal(again.visitors.filter((row) => row.host === 'git.kosmos.local').length, 1);
+  assert.equal(again.visitors.filter((row) => row.host === 'git.talos-cloud.local').length, 1);
   assert.equal(again.visitors.filter((row) => row.host === '*').length, 1);
   assert.deepEqual(aggregator.take(), { daily: [], visitors: [] });
 });

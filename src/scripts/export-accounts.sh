@@ -175,9 +175,9 @@ export_cleanup_garage_keys() { # <export_dir>
 }
 
 export_cleanup_nextcloud_tmp() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get deployment nextcloud >/dev/null 2>&1 || return 0
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- \
-        sh -c 'rm -rf /tmp/kosmos-export-* /tmp/kosmos-mail-*' >/dev/null 2>&1 ||
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get deployment nextcloud >/dev/null 2>&1 || return 0
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- \
+        sh -c 'rm -rf /tmp/talos-cloud-export-* /tmp/talos-cloud-mail-*' >/dev/null 2>&1 ||
         echo "WARN: could not clear stale export temp files" >&2
 }
 
@@ -215,15 +215,15 @@ export_account_json() { # <out> <login> <subject>
     account_email="$(jq -r '.email // empty' <<<"${user}" 2>/dev/null || true)"
     esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
     esc_email="$(printf '%s' "${account_email}" | sed "s/'/''/g")"
-    if ! tester_table="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i statefulset/postgresql -- \
-        psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -tAc \
+    if ! tester_table="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i statefulset/postgresql -- \
+        psql -U postgres -d "${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" -tAc \
         "SELECT to_regclass('public.tester_signups') IS NOT NULL" 2>/dev/null)"; then
         export_fail "could not inspect the tester sign-up table"
     fi
     case "${tester_table}" in
         t)
-            if ! tester_json="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i statefulset/postgresql -- \
-                psql -U postgres -d "${KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core}" -tAc \
+            if ! tester_json="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i statefulset/postgresql -- \
+                psql -U postgres -d "${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" -tAc \
                 "SELECT coalesce(json_agg(t), '[]'::json) FROM (SELECT email, created_at, consent_at, consent_version FROM tester_signups WHERE lower(email) IN (lower('${esc_login}'), lower('${esc_email}'))) t" 2>/dev/null)"; then
                 export_fail "could not read the tester sign-up records"
             fi
@@ -278,8 +278,8 @@ export_nextcloud_data() { # <out> <login>
     local out="$1" login="$2"
     local slug
     slug="$(slugify_name "${login%@*}")"
-    local tmp="/tmp/kosmos-export-${slug}-$$"
-    local nc=( "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- )
+    local tmp="/tmp/talos-cloud-export-${slug}-$$"
+    local nc=( "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- )
 
     if ! "${nc[@]}" runuser -u www-data -- sh -c 'set -eu; umask 077; rm -rf "$1"; mkdir -p "$1"' sh "${tmp}" >/dev/null 2>&1; then
         export_fail "could not prepare the Nextcloud export folder"
@@ -313,8 +313,8 @@ export_nextcloud_data() { # <out> <login>
 
 export_mailbox() { # <out> <slug> <login>
     local out="$1" slug="$2" login="$3"
-    local tmp="/tmp/kosmos-mail-${slug}-$$"
-    local nc=( "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- )
+    local tmp="/tmp/talos-cloud-mail-${slug}-$$"
+    local nc=( "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -c nextcloud deployment/nextcloud -- )
     mkdir -p "${out}"
     "${nc[@]}" rm -rf "${tmp}" >/dev/null 2>&1 || true
     if ! "${nc[@]}" runuser -u www-data -- sh -c '
@@ -323,8 +323,8 @@ export_mailbox() { # <out> <slug> <login>
             tmp="$1"; user="$2"
             mkdir -p "$tmp"
             config="$tmp/config.json"
-            php /usr/share/kosmos/export/mail_config.php "$user" > "$config"
-            python3 /usr/share/kosmos/export/mail_export.py "$tmp" < "$config"
+            php /usr/share/talos-cloud/export/mail_config.php "$user" > "$config"
+            python3 /usr/share/talos-cloud/export/mail_export.py "$tmp" < "$config"
             rm -f "$config"
         ' sh "${tmp}" "${login}"; then
         "${nc[@]}" rm -rf "${tmp}" >/dev/null 2>&1 || true
@@ -453,7 +453,7 @@ export_storage() { # <out> <slug> <keys_dir>
     [ "${#owned[@]}" -gt 0 ] || export_fail "the account has no readable storage bucket"
     export_budget "$(dirname "${out}")" "${owned_bytes}"
 
-    local key_name="kosmos-export-${slug}-$(date +%s)-${RANDOM}"
+    local key_name="talos-cloud-export-${slug}-$(date +%s)-${RANDOM}"
     local created key_id secret
     EXPORT_STORAGE_KEYS_DIR="${keys_dir}"
     trap export_storage_cleanup EXIT
@@ -628,7 +628,7 @@ export_process_request() { # <export_dir> <request_file>
         { echo "WARN: could not mark export ${slug} preparing" >&2; return 0; }
 
     local stage
-    stage="$(mktemp -d "/tmp/kosmos-export-${slug}.XXXXXX")" || {
+    stage="$(mktemp -d "/tmp/talos-cloud-export-${slug}.XXXXXX")" || {
         export_write_result "${result_file}" failed "could not prepare the export workspace" "" || true
         return 0
     }

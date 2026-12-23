@@ -30,8 +30,8 @@ grep -Fq 'kind: Deployment' src/apps/euro-office/k8s/workload.yaml || fail "the 
 grep -Fq 'kind: Service' src/apps/euro-office/k8s/workload.yaml || fail "the workload carries its Service"
 
 echo "      - checking the hostPath PV derives its path from the apply loop's one placeholder"
-grep -Fq '${KOSMOS_PROJECT_ROOT}' src/apps/euro-office/k8s/storage.yaml ||
-  fail "the PV must use KOSMOS_PROJECT_ROOT, the only placeholder envsubst expands"
+grep -Fq '${TALOS_CLOUD_PROJECT_ROOT}' src/apps/euro-office/k8s/storage.yaml ||
+  fail "the PV must use TALOS_CLOUD_PROJECT_ROOT, the only placeholder envsubst expands"
 
 echo "      - checking the module ships no compose-era placeholders"
 for dir in tofu migration; do

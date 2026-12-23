@@ -20,7 +20,7 @@ const {
 } = require('../deletion');
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'kosmos-deletion-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-deletion-'));
 }
 
 function files(dir) {
@@ -50,7 +50,7 @@ test('a deletion request is due 24 hours after it is made', () => {
   const dir = scratch();
   const result = requestDeletion(
     dir,
-    { login: 'ada.lovelace@kosmos.local', slug: 'ada-lovelace', sub: SUB },
+    { login: 'ada.lovelace@talos-cloud.local', slug: 'ada-lovelace', sub: SUB },
     NOW,
   );
   const due = Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS;
@@ -60,19 +60,19 @@ test('a deletion request is due 24 hours after it is made', () => {
   assert.equal(names.length, 1);
   assert.equal(names[0], `${deletionKey('ada-lovelace')}.pending.json`);
   const record = readRecord(dir);
-  assert.equal(record.login, 'ada.lovelace@kosmos.local');
+  assert.equal(record.login, 'ada.lovelace@talos-cloud.local');
   assert.equal(record.slug, 'ada-lovelace');
   assert.equal(record.slugHash, deletionKey('ada-lovelace'));
-  assert.equal(record.loginHash, hash('ada.lovelace@kosmos.local'));
+  assert.equal(record.loginHash, hash('ada.lovelace@talos-cloud.local'));
   assert.equal(record.status, 'pending');
   assert.equal(record.dueAt, due);
   assert.equal(record.requestedAt, Math.floor(NOW / 1000));
-  assert.ok(record.emailHashes.includes(hash('ada.lovelace@kosmos.local')));
+  assert.ok(record.emailHashes.includes(hash('ada.lovelace@talos-cloud.local')));
 });
 
 test('a request file name carries the hashed slug, never the plain slug', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   const names = files(dir);
   assert.equal(names.length, 1);
   assert.equal(names[0], `${deletionKey('ada')}.pending.json`);
@@ -84,17 +84,17 @@ test('a request file name carries the hashed slug, never the plain slug', () => 
 test('a request records the Keycloak subject the session named', () => {
   const dir = scratch();
   const sub = '0193A5C4-7B1E-7C2A-8F00-1234567890AB';
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub }, NOW);
   const record = readRecord(dir);
   assert.equal(record.sub, sub.toLowerCase());
-  assert.equal(record.login, 'ada@kosmos.local');
+  assert.equal(record.login, 'ada@talos-cloud.local');
 });
 
 test('a request without a valid Keycloak subject is refused', () => {
   const dir = scratch();
   for (const sub of ['', 'not-a-uuid', undefined]) {
     assert.deepEqual(
-      requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub }, NOW),
+      requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub }, NOW),
       { error: 'invalid' },
       String(sub),
     );
@@ -107,24 +107,24 @@ test('a deletion request records hashes of the addresses known when scheduled', 
   requestDeletion(
     dir,
     {
-      login: 'ada@kosmos.local',
+      login: 'ada@talos-cloud.local',
       slug: 'ada',
       sub: SUB,
-      emails: ['Ada@Kosmos.local', 'recovery@example.com', 'recovery@example.com', ''],
+      emails: ['Ada@Talos-Cloud.local', 'recovery@example.com', 'recovery@example.com', ''],
     },
     NOW,
   );
   const record = readRecord(dir);
   assert.deepEqual(record.emailHashes, [
-    hash('ada@kosmos.local'),
+    hash('ada@talos-cloud.local'),
     hash('recovery@example.com'),
   ]);
 });
 
 test('a second request keeps the first schedule rather than extending the wait', () => {
   const dir = scratch();
-  const first = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
-  const second = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 60_000);
+  const first = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
+  const second = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW + 60_000);
   assert.equal(first.created, true);
   assert.equal(second.created, false);
   assert.equal(second.dueAt, first.dueAt);
@@ -133,7 +133,7 @@ test('a second request keeps the first schedule rather than extending the wait',
 
 test('a published request leaves no temporary file behind', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   assert.equal(files(dir).length, 1);
   assert.deepEqual(
     fs.readdirSync(dir).filter((name) => name.includes('.tmp')),
@@ -143,7 +143,7 @@ test('a published request leaves no temporary file behind', () => {
 
 test('a deleted tombstone is kept when a new request replaces it', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   const oldFile = path.join(dir, files(dir)[0]);
   const record = JSON.parse(fs.readFileSync(oldFile, 'utf8'));
   const tombstone = path.join(dir, `${deletionKey('ada')}.deadbeefdeadbeef.json`);
@@ -158,7 +158,7 @@ test('a deleted tombstone is kept when a new request replaces it', () => {
     }),
   );
   fs.unlinkSync(oldFile);
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 86_400_000);
+  const again = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW + 86_400_000);
   assert.equal(again.created, true);
   assert.equal(again.dueAt, Math.floor((NOW + 86_400_000) / 1000) + DELETION_DELAY_SECONDS);
   assert.equal(files(dir).length, 2);
@@ -170,7 +170,7 @@ test('a deleted tombstone is kept when a new request replaces it', () => {
 test('the status reports a pending request and a refused one', () => {
   const dir = scratch();
   assert.equal(deletionStatus(dir, 'ada'), null);
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   assert.deepEqual(deletionStatus(dir, 'ada'), {
     status: 'pending',
     dueAt: Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS,
@@ -215,11 +215,11 @@ test('a protected manual record blocks self-service deletion', () => {
 
 test('a failed request can be replaced by a new one', () => {
   const dir = scratch();
-  requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   const file = path.join(dir, files(dir)[0]);
   const record = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, JSON.stringify({ ...record, status: 'failed', reason: 'token-owner' }));
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW + 60_000);
+  const again = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW + 60_000);
   assert.equal(again.created, true);
   assert.equal(again.dueAt, Math.floor((NOW + 60_000) / 1000) + DELETION_DELAY_SECONDS);
   assert.equal(files(dir).length, 1);
@@ -229,19 +229,19 @@ test('a failed request can be replaced by a new one', () => {
 test('the seeder publishes the cached token owners next to the requests', () => {
   const dir = scratch();
   assert.deepEqual(deletionTokenOwners(dir), []);
-  fs.writeFileSync(path.join(dir, '.token-owner'), 'kosmos-admin\nold-admin\n');
-  assert.deepEqual(deletionTokenOwners(dir), ['kosmos-admin', 'old-admin']);
-  fs.writeFileSync(path.join(dir, '.token-owner'), '../bad\nkosmos-admin\n');
-  assert.deepEqual(deletionTokenOwners(dir), ['kosmos-admin']);
+  fs.writeFileSync(path.join(dir, '.token-owner'), 'talos-cloud-admin\nold-admin\n');
+  assert.deepEqual(deletionTokenOwners(dir), ['talos-cloud-admin', 'old-admin']);
+  fs.writeFileSync(path.join(dir, '.token-owner'), '../bad\ntalos-cloud-admin\n');
+  assert.deepEqual(deletionTokenOwners(dir), ['talos-cloud-admin']);
 });
 
 test('the seeder publishes the realm-declared accounts next to the requests', () => {
   const dir = scratch();
   assert.throws(() => deletionDeclaredAccounts(dir), /ENOENT/);
-  fs.writeFileSync(path.join(dir, '.declared'), 'user1@kosmos.local\nuser2@kosmos.local\n');
-  assert.deepEqual(deletionDeclaredAccounts(dir), ['user1@kosmos.local', 'user2@kosmos.local']);
-  fs.writeFileSync(path.join(dir, '.declared'), '\nbad line\nuser1@kosmos.local\n');
-  assert.deepEqual(deletionDeclaredAccounts(dir), ['user1@kosmos.local']);
+  fs.writeFileSync(path.join(dir, '.declared'), 'user1@talos-cloud.local\nuser2@talos-cloud.local\n');
+  assert.deepEqual(deletionDeclaredAccounts(dir), ['user1@talos-cloud.local', 'user2@talos-cloud.local']);
+  fs.writeFileSync(path.join(dir, '.declared'), '\nbad line\nuser1@talos-cloud.local\n');
+  assert.deepEqual(deletionDeclaredAccounts(dir), ['user1@talos-cloud.local']);
   fs.rmSync(path.join(dir, '.declared'));
   fs.mkdirSync(path.join(dir, '.declared'));
   assert.throws(() => deletionDeclaredAccounts(dir), /EISDIR/);
@@ -251,7 +251,7 @@ test('a legacy plain-name pending request is still honoured', () => {
   const dir = scratch();
   const due = Math.floor(NOW / 1000) + DELETION_DELAY_SECONDS;
   const legacy = {
-    login: 'ada@kosmos.local',
+    login: 'ada@talos-cloud.local',
     slug: 'ada',
     sub: SUB,
     status: 'pending',
@@ -264,7 +264,7 @@ test('a legacy plain-name pending request is still honoured', () => {
   assert.deepEqual(
     requestDeletion(
       dir,
-      { login: 'ada@kosmos.local', slug: 'ada', sub: SUB, emails: ['recovery@example.com'] },
+      { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB, emails: ['recovery@example.com'] },
       NOW + 1000,
     ),
     { dueAt: due, created: false },
@@ -277,7 +277,7 @@ test('a legacy plain-name pending request is still honoured', () => {
 test('a legacy plain-name deleted tombstone no longer blocks a new request', () => {
   const dir = scratch();
   const legacy = {
-    login: 'ada@kosmos.local',
+    login: 'ada@talos-cloud.local',
     slug: 'ada',
     sub: SUB,
     status: 'deleted',
@@ -285,7 +285,7 @@ test('a legacy plain-name deleted tombstone no longer blocks a new request', () 
   };
   fs.writeFileSync(path.join(dir, 'ada.json'), JSON.stringify(legacy));
   assert.equal(deletionStatus(dir, 'ada'), null);
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  const again = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   assert.equal(again.created, true);
   assert.equal(files(dir).length, 2);
   assert.equal(files(dir).includes('ada.json'), true);
@@ -295,10 +295,10 @@ test('a legacy plain-name failed request is reported and replaceable', () => {
   const dir = scratch();
   fs.writeFileSync(
     path.join(dir, 'ada.json'),
-    JSON.stringify({ login: 'ada@kosmos.local', slug: 'ada', status: 'failed', reason: 'declared' }),
+    JSON.stringify({ login: 'ada@talos-cloud.local', slug: 'ada', status: 'failed', reason: 'declared' }),
   );
   assert.deepEqual(deletionStatus(dir, 'ada'), { status: 'failed', reason: 'declared' });
-  const again = requestDeletion(dir, { login: 'ada@kosmos.local', slug: 'ada', sub: SUB }, NOW);
+  const again = requestDeletion(dir, { login: 'ada@talos-cloud.local', slug: 'ada', sub: SUB }, NOW);
   assert.equal(again.created, true);
   assert.equal(deletionStatus(dir, 'ada').status, 'pending');
 });
@@ -315,7 +315,7 @@ test('a malformed account is refused, never turned into a path', () => {
     'signup',
     'a'.repeat(59),
   ]) {
-    assert.deepEqual(requestDeletion(dir, { login: 'ada@kosmos.local', slug, sub: SUB }, NOW), {
+    assert.deepEqual(requestDeletion(dir, { login: 'ada@talos-cloud.local', slug, sub: SUB }, NOW), {
       error: 'invalid',
     });
   }

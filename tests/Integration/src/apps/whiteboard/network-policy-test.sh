@@ -30,7 +30,7 @@ grep -Fq 'app.kubernetes.io/name: traefik' <<<"$ingress_doc" ||
   fail "Traefik is the only legitimate browser-facing source"
 grep -Fq 'port: 3002' <<<"$ingress_doc" ||
   fail "the browser opens the websocket through Traefik on the server's 3002"
-grep -Fq 'cidr: ${KOSMOS_NODE_CIDR}' <<<"$ingress_doc" ||
+grep -Fq 'cidr: ${TALOS_CLOUD_NODE_CIDR}' <<<"$ingress_doc" ||
   fail "the kubelet probes from the node network and must be admitted on 3002"
 
 echo "      - checking the server reaches Nextcloud through the ingress and resolves names"
@@ -39,7 +39,7 @@ traefik_peer="$(sed -n '/app.kubernetes.io\/name: traefik/,/^    - to:/p' <<<"$e
 grep -Fq 'app.kubernetes.io/name: traefik' <<<"$egress_doc" ||
   fail "egress must admit the ingress that fronts Nextcloud"
 grep -Fq 'port: 443' <<<"$traefik_peer" || fail "egress must admit HTTPS through Traefik"
-grep -Fq 'port: 53' <<<"$egress_doc" || fail "the server resolves cloud.kosmos.local by name"
+grep -Fq 'port: 53' <<<"$egress_doc" || fail "the server resolves cloud.talos-cloud.local by name"
 
 echo "      - checking no peer is a bare namespace"
 if awk '

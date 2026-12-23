@@ -50,12 +50,12 @@ if ! grep -Fq "const SESSIONS_TOKEN = process.env.SESSIONS_TOKEN" "$SERVER"; the
     fail "the bearer must be declared, not assumed"
 fi
 for f in "$MANIFEST" "$SITES"; do
-    if ! grep -A1 'name: KC_ISSUER' "$f" | grep -Fq 'value: ${KOSMOS_ISSUER}'; then
-        fail "$f must bind KC_ISSUER to KOSMOS_ISSUER"
+    if ! grep -A1 'name: KC_ISSUER' "$f" | grep -Fq 'value: ${TALOS_CLOUD_ISSUER}'; then
+        fail "$f must bind KC_ISSUER to TALOS_CLOUD_ISSUER"
     fi
 done
 for f in "$SESSIONS" "$SERVER"; do
-    if grep -Fq 'auth.kosmos.local/realms' "$f"; then
+    if grep -Fq 'auth.talos-cloud.local/realms' "$f"; then
         fail "$f must not carry a second copy of the issuer"
     fi
 done
@@ -64,14 +64,14 @@ if ! grep -Fq "clearCookie(host)" "$SERVER"; then
 fi
 
 echo "      - checking the portal reports the recovery address too"
-# The realm's username is the address Kosmos issued; `email` is the person's own,
+# The realm's username is the address Talos Cloud issued; `email` is the person's own,
 # and the account page shows it as the recovery address.
 if ! grep -Fq "email: session.email" "$SERVER"; then
     fail "the portal session must report the realm's email attribute"
 fi
 
 echo "      - checking the recovery address is written, not the login"
-# The attribute a member owns is `email`. The address Kosmos issued is the
+# The attribute a member owns is `email`. The address Talos Cloud issued is the
 # username, and nothing here may write it.
 if ! grep -Fq '\/accounts\/' "$SESSIONS"; then
     fail "the service must serve the account attribute the portal writes"
@@ -168,7 +168,7 @@ for f in "$SESSIONS" "$SERVER"; do
         *) fail "$f must name the realm rule, got: $out" ;;
     esac
     # A trailing slash leaves the realm segment unterminated.
-    if out="$(run_bounded env KC_ISSUER=https://x/realms/kosmos/ node "$f" 2>&1)"; then
+    if out="$(run_bounded env KC_ISSUER=https://x/realms/talos-cloud/ node "$f" 2>&1)"; then
         fail "$f must refuse an issuer ending at a slash"
     fi
     case "$out" in
@@ -176,7 +176,7 @@ for f in "$SESSIONS" "$SERVER"; do
         *) fail "$f must refuse a trailing slash by name, got: $out" ;;
     esac
     # A query or fragment would be appended into every endpoint.
-    if out="$(run_bounded env KC_ISSUER='https://x/realms/kosmos?x=1' node "$f" 2>&1)"; then
+    if out="$(run_bounded env KC_ISSUER='https://x/realms/talos-cloud?x=1' node "$f" 2>&1)"; then
         fail "$f must refuse an issuer carrying a query"
     fi
     case "$out" in
@@ -184,7 +184,7 @@ for f in "$SESSIONS" "$SERVER"; do
         *) fail "$f must refuse a query by name, got: $out" ;;
     esac
     # Only http(s) is a provider address.
-    if out="$(run_bounded env KC_ISSUER='ftp://x/realms/kosmos' node "$f" 2>&1)"; then
+    if out="$(run_bounded env KC_ISSUER='ftp://x/realms/talos-cloud' node "$f" 2>&1)"; then
         fail "$f must refuse a non-http(s) issuer"
     fi
     case "$out" in
@@ -192,7 +192,7 @@ for f in "$SESSIONS" "$SERVER"; do
         *) fail "$f must refuse the scheme by name, got: $out" ;;
     esac
     # A value the URL parser normalizes maps to another path.
-    if out="$(run_bounded env KC_ISSUER='https://x/a/../realms/kosmos' node "$f" 2>&1)"; then
+    if out="$(run_bounded env KC_ISSUER='https://x/a/../realms/talos-cloud' node "$f" 2>&1)"; then
         fail "$f must refuse an issuer that needs normalization"
     fi
     case "$out" in
@@ -249,7 +249,7 @@ http
         const valid =
           grant.get('client_id') === 'sites-sessions' &&
           grant.get('client_secret') === 'secret' &&
-          grant.get('username') === 'user1@kosmos.local' &&
+          grant.get('username') === 'user1@talos-cloud.local' &&
           grant.get('password') === 'current-secret';
         if (!valid) {
           res.writeHead(401, { 'content-type': 'application/json' });
@@ -281,7 +281,7 @@ http
       res.writeHead(401).end();
       return;
     }
-    if (req.method === 'DELETE' && /^(?:\/keycloak)?\/admin\/realms\/kosmos\/sessions\//.test(req.url)) {
+    if (req.method === 'DELETE' && /^(?:\/keycloak)?\/admin\/realms\/talos-cloud\/sessions\//.test(req.url)) {
       const ending = req.url.split('/').pop();
       // One verification session answers 401 first, modelling a stale cached
       // admin token; the retry must still end it.
@@ -296,7 +296,7 @@ http
       res.writeHead(204).end();
       return;
     }
-    const user = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)$/.exec(req.url);
+    const user = /(?:^|\/)admin\/realms\/talos-cloud\/users\/([^/]+)$/.exec(req.url);
     if (user && req.method === 'GET') {
       const queued =
         actions.get(user[1]) ||
@@ -309,13 +309,13 @@ http
       res.end(
         JSON.stringify({
           requiredActions: queued,
-          username: 'user1@kosmos.local',
+          username: 'user1@talos-cloud.local',
           email: 'current@example.com',
         }),
       );
       return;
     }
-    const reset = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/reset-password$/.exec(req.url);
+    const reset = /(?:^|\/)admin\/realms\/talos-cloud\/users\/([^/]+)\/reset-password$/.exec(req.url);
     if (reset && req.method === 'PUT') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -361,7 +361,7 @@ http
       res.writeHead(204).end();
       return;
     }
-    const credentials = /(?:^|\/)admin\/realms\/kosmos\/users\/([^/]+)\/credentials$/.exec(req.url);
+    const credentials = /(?:^|\/)admin\/realms\/talos-cloud\/users\/([^/]+)\/credentials$/.exec(req.url);
     if (credentials && req.method === 'GET') {
       res.writeHead(200, { 'content-type': 'application/json' });
       const otp = credentials[1] === 'abc-123' || credentials[1] === 'otp-member';
@@ -375,7 +375,7 @@ JS
 node "$sandbox/stub.js" "$sandbox/seen" "$sandbox/seen-path" "$sandbox/actions" "$sandbox/fail-write" "$sandbox/passwords" "$sandbox/overlap" "$sandbox/verify-issued" "$sandbox/names" "$sandbox/email-log" &
 stub_pid=$!
 
-KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
+KC_ISSUER="http://127.0.0.1:18095/realms/talos-cloud" \
     KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
     SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
     SESSIONS_TOKEN=let-me-in PORT=18096 node "$SESSIONS" >"$sandbox/sessions.log" 2>&1 &
@@ -630,7 +630,7 @@ ls "$sandbox/state"/*.json >/dev/null 2>&1 ||
     fail "the hold must be written to the state directory"
 kill "$sessions_pid" 2>/dev/null || true
 unset sessions_pid
-KC_ISSUER="http://127.0.0.1:18095/realms/kosmos" \
+KC_ISSUER="http://127.0.0.1:18095/realms/talos-cloud" \
     KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
     SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
     SESSIONS_TOKEN=let-me-in PORT=18096 node "$SESSIONS" >>"$sandbox/sessions.log" 2>&1 &
@@ -649,7 +649,7 @@ body="$(curl -s -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18096/acc
 # way the shell consumers preserve everything before /realms/.
 kill "$sessions_pid" 2>/dev/null || true
 unset sessions_pid
-KC_ISSUER="http://127.0.0.1:18095/keycloak/realms/kosmos" \
+KC_ISSUER="http://127.0.0.1:18095/keycloak/realms/talos-cloud" \
     KC_SESSIONS_CLIENT_ID=sites-sessions KC_SESSIONS_CLIENT_SECRET=secret \
     SESSIONS_STATE_DIR="$sandbox/state" SESSIONS_SWEEP_MS=100 \
     SESSIONS_TOKEN=let-me-in PORT=18097 node "$SESSIONS" >>"$sandbox/sessions.log" 2>&1 &
@@ -663,7 +663,7 @@ curl -sf "http://127.0.0.1:18097/healthz" >/dev/null 2>&1 ||
 code="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
     -H 'Authorization: Bearer let-me-in' "http://127.0.0.1:18097/sessions/abc-123")"
 [ "$code" = "204" ] || fail "a prefixed issuer must still end a session, got ${code}"
-grep -qx '/keycloak/admin/realms/kosmos/sessions/abc-123' "$sandbox/seen-path" ||
+grep -qx '/keycloak/admin/realms/talos-cloud/sessions/abc-123' "$sandbox/seen-path" ||
     fail "the admin URL dropped the issuer's path prefix"
 
 echo "    session service contract is valid"

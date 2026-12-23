@@ -111,7 +111,7 @@ PASSPHRASE="src/design-system/js/passphrase.mjs"
 if ! grep -Fq 'WORDS[byte]' "$PASSPHRASE"; then
   fail "the words must be picked by index, not concatenated"
 fi
-if ! grep -Fq '>@kosmos.local</span' "$PAGE"; then
+if ! grep -Fq '>@talos-cloud.local</span' "$PAGE"; then
   fail "the domain is the platform's, shown beside the field it does not belong in"
 fi
 

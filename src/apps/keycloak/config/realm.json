@@ -1,7 +1,7 @@
 {
   "realm": "__REALM__",
   "enabled": true,
-  "displayName": "Kosmos",
+  "displayName": "Talos Cloud",
   "loginTheme": "__REALM__",
   "accountTheme": "__REALM__",
   "sslRequired": "external",
@@ -22,7 +22,7 @@
       "enabled": true,
       "emailVerified": true,
       "email": "__ADMIN_EMAIL__",
-      "firstName": "Kosmos",
+      "firstName": "Talos Cloud",
       "lastName": "Admin",
       "credentials": [
         {
@@ -39,7 +39,7 @@
       "enabled": true,
       "emailVerified": true,
       "email": "__USER_EMAIL__",
-      "firstName": "Kosmos",
+      "firstName": "Talos Cloud",
       "lastName": "User",
       "credentials": [
         {
@@ -56,7 +56,7 @@
       "enabled": true,
       "emailVerified": true,
       "email": "__USER2_EMAIL__",
-      "firstName": "Kosmos",
+      "firstName": "Talos Cloud",
       "lastName": "Second User",
       "credentials": [
         {

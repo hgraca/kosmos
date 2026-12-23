@@ -8,7 +8,7 @@
 # collaboration server; the drive's seed takes the new value on its own pass.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -20,7 +20,7 @@ fail() {
 # error is neither: generating a new secret over one would diverge the two sides.
 stored() {
     local raw
-    raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret whiteboard-credentials \
+    raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret whiteboard-credentials \
         --ignore-not-found -o jsonpath="{.data.$1}")" || {
         echo "ERROR: could not read whiteboard-credentials" >&2
         return 2
@@ -55,15 +55,15 @@ fi
 changed=0
 [ "$jwt_secret" = "$previous_jwt" ] || changed=1
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic whiteboard-credentials \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic whiteboard-credentials \
     --from-literal=jwt-secret="${jwt_secret}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 
 # A changed Secret reaches the container only through a new pod: it is an
 # environment variable fixed at container start.
 if [ "$changed" -eq 1 ] &&
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment whiteboard >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/whiteboard >/dev/null
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment whiteboard >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/whiteboard >/dev/null
 fi
 
 echo "Added the Whiteboard JWT secret"

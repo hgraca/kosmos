@@ -39,42 +39,42 @@ case "$out" in
 esac
 
 echo "      - checking it refuses a malformed issuer"
-if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=https://auth.example.com bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse an issuer that names no realm"
 fi
 case "$out" in
     *"must be a realm issuer"*) ;;
     *) fail "the refusal must name the issuer shape, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER=/realms/kosmos bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER=/realms/talos-cloud bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse an issuer with no scheme"
 fi
 case "$out" in
     *"must be an absolute URL"*) ;;
     *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos?x=1' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud?x=1' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse an issuer carrying a query"
 fi
 case "$out" in
     *"query or fragment"*) ;;
     *) fail "the refusal must name the query rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='ftp://auth.kosmos.local/realms/kosmos' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='ftp://auth.talos-cloud.local/realms/talos-cloud' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse a non-http(s) issuer"
 fi
 case "$out" in
     *"must be an absolute URL"*) ;;
     *) fail "the refusal must name the scheme rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://auth.kosmos.local/a/../realms/kosmos' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/a/../realms/talos-cloud' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse dot segments"
 fi
 case "$out" in
     *"dot segments"*) ;;
     *) fail "the refusal must name the dot-segment rule, got: $out" ;;
 esac
-if out="$(KOSMOS_ISSUER='https://x /realms/kosmos' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER='https://x /realms/talos-cloud' bash "$SCRIPT" qa/issuer-probe 2>&1)"; then
     fail "the script must refuse whitespace in the authority"
 fi
 case "$out" in
@@ -94,9 +94,9 @@ cp "$SCRIPT" "$probe/src/scripts/"
 cp src/scripts/load-env.sh src/scripts/merge-env.sh "$probe/src/scripts/"
 cp src/scripts/qa/slug.sh "$probe/src/scripts/qa/"
 git -C "$probe" init -q
-printf 'KOSMOS_ENV=local\n' >"$probe/.env.dist"
-printf 'KOSMOS_ISSUER=https://auth.kosmos.local/realms/kosmos\n' >"$probe/.env"
-if out="$(KOSMOS_ISSUER=https://auth.example.com bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
+printf 'TALOS_CLOUD_ENV=local\n' >"$probe/.env.dist"
+printf 'TALOS_CLOUD_ISSUER=https://auth.talos-cloud.local/realms/talos-cloud\n' >"$probe/.env"
+if out="$(TALOS_CLOUD_ISSUER=https://auth.example.com bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
     fail "an explicit issuer must not be replaced by the checkout's .env"
 fi
 case "$out" in
@@ -106,7 +106,7 @@ esac
 # An explicit empty value is still the caller's choice, not a reason to read
 # the checkout's default.
 echo "      - checking an explicitly empty issuer is not replaced"
-if out="$(KOSMOS_ISSUER= bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
+if out="$(TALOS_CLOUD_ISSUER= bash "$probe/src/scripts/qa-branch.sh" qa/probe 2>&1)"; then
     fail "an explicitly empty issuer must not be replaced by .env"
 fi
 case "$out" in
@@ -124,7 +124,7 @@ fi
 grep -Fq 'worktree add' "$SCRIPT" || fail "the branch needs a worktree of its own"
 grep -Fq 'is checked out in the main checkout' "$SCRIPT" ||
     fail "a branch held by the main checkout has to be refused, not moved"
-grep -Fq 'export KOSMOS_PROJECT_ROOT="$ROOT"' "$SCRIPT" ||
+grep -Fq 'export TALOS_CLOUD_PROJECT_ROOT="$ROOT"' "$SCRIPT" ||
     fail "an invoking worktree must not lend its storage to the instance"
 
 echo "      - checking a checkout-only run stays possible"
@@ -197,7 +197,7 @@ done
 echo "      - checking a branch cannot claim a platform host"
 # shellcheck source=src/scripts/qa/slug.sh
 . src/scripts/qa/slug.sh
-for host in cloud office drawio routing auth git kosmos; do
+for host in cloud office drawio routing auth git talos-cloud; do
     qa_reserved_slug "$host" || fail "the branch slug ${host} would take a platform host"
 done
 grep -Fq 'qa-realm.sh' "$SCRIPT" || fail "the branch host has to be allowed to sign in"

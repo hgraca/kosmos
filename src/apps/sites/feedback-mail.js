@@ -50,7 +50,7 @@ function textBody({ intro, feedback, comment, commentLabel, link, attachments = 
   }
   lines.push('', feedback.title, '', feedback.description);
   if (comment) lines.push('', `${commentLabel} ${comment.author}:`, '', comment.body);
-  lines.push('', `Open the thread: ${link}`, '', 'Kosmos — more than a cloud');
+  lines.push('', `Open the thread: ${link}`, '', 'Talos Cloud — The European Cloud SaaS');
   return lines.join('\n');
 }
 
@@ -83,7 +83,7 @@ function htmlBody({ eyebrow, heading, intro, feedback, comment, commentLabel, li
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SLATE.raised};border:1px solid ${SLATE.border};border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:20px 32px;background:${SLATE.surface};border-bottom:1px solid ${SLATE.border};">
-              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Kosmos</span>
+              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos Cloud</span>
               <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">feedback</span>
             </td>
           </tr>
@@ -100,7 +100,7 @@ function htmlBody({ eyebrow, heading, intro, feedback, comment, commentLabel, li
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Kosmos — more than a cloud. Built in Europe on free software.</td>
+            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS. Built in Europe on free software.</td>
           </tr>
         </table>
       </td>
@@ -133,15 +133,15 @@ function feedbackAuthorEmail({ feedback, kind, comment = null, attachments = [],
   const noun = typeNoun(feedback.type);
   const subject =
     kind === 'status'
-      ? `Your ${noun} is now ${feedback.status} - Kosmos`
-      : `Your ${noun} has a new reply - Kosmos`;
+      ? `Your ${noun} is now ${feedback.status} - Talos Cloud`
+      : `Your ${noun} has a new reply - Talos Cloud`;
   const heading =
     kind === 'status' ? `Your ${noun} is now ${feedback.status}` : `Your ${noun} has a new reply`;
   const eyebrow = typeLabel(feedback.type);
   const intro =
     kind === 'status'
-      ? `The Kosmos team set the status of your ${noun} to ${feedback.status}.`
-      : `${comment ? comment.author : 'A Kosmos administrator'} replied to your ${noun}.`;
+      ? `The Talos Cloud team set the status of your ${noun} to ${feedback.status}.`
+      : `${comment ? comment.author : 'A Talos Cloud administrator'} replied to your ${noun}.`;
   const commentLabel = 'Reply from';
   return {
     subject,

@@ -3,7 +3,7 @@
 # The realm file is the source of truth for the clients, and the only way to know
 # that is to import it into a realm that does not exist yet. Destroying the
 # cluster to find out is not a test, so this imports a disposable copy beside
-# `kosmos` and deletes it again.
+# `talos-cloud` and deletes it again.
 
 set -euo pipefail
 
@@ -14,9 +14,9 @@ fail() {
 
 echo "    - importing the realm file into an empty database"
 
-ISSUER="https://auth.kosmos.local"
+ISSUER="https://auth.talos-cloud.local"
 SCRATCH="$(mktemp -d)"
-NAME="kosmos-import-check-$$"
+NAME="talos-cloud-import-check-$$"
 
 # shellcheck source=src/scripts/load-env.sh
 . src/scripts/load-env.sh .
@@ -66,7 +66,7 @@ done
 
 echo "      - checking the CMS client carries its logout contract"
 cms="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites" | jq '.[0]')"
-[ "$(jq -r '.attributes["backchannel.logout.url"]' <<<"$cms")" = "https://kosmos.local/admin/auth/backchannel" ] ||
+[ "$(jq -r '.attributes["backchannel.logout.url"]' <<<"$cms")" = "https://talos-cloud.local/admin/auth/backchannel" ] ||
   fail "the imported CMS client must carry its back-channel logout URL"
 [ "$(jq -r '.redirectUris | map(select(endswith("/login/callback"))) | length' <<<"$cms")" -gt 0 ] ||
   fail "the imported CMS client must serve the portal's callback too"

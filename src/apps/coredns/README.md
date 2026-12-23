@@ -10,7 +10,7 @@ No `HelmChartConfig` CRD is needed for CoreDNS. The k3s-documented approach for 
 
 ### Why not HelmChartConfig?
 
-`HelmChartConfig` is appropriate for **static** CoreDNS configuration changes (e.g., custom upstream resolvers, different cache TTLs). Our customisation is **dynamic**: every time a new Ingress resource is added or removed, the set of `*.kosmos.local` hostnames that must resolve to Traefik's ClusterIP changes.
+`HelmChartConfig` is appropriate for **static** CoreDNS configuration changes (e.g., custom upstream resolvers, different cache TTLs). Our customisation is **dynamic**: every time a new Ingress resource is added or removed, the set of `*.talos-cloud.local` hostnames that must resolve to Traefik's ClusterIP changes.
 
 A static `HelmChartConfig` cannot handle this dynamism. The `set-coredns-hosts.sh` script is the correct tool: it discovers all Ingress hostnames at apply time and rebuilds the `coredns-custom` ConfigMap on each `make apply` run.
 

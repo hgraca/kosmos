@@ -1,43 +1,43 @@
 // Every cookie the platform's own domains set, with its purpose and lifetime.
 export const COOKIE_STATEMENT =
-  'No analytics, tracking, advertising or third-party cookies are used; Kosmos sets only first-party strictly necessary and functional preference cookies.';
+  'No analytics, tracking, advertising or third-party cookies are used; Talos Cloud sets only first-party strictly necessary and functional preference cookies.';
 
 export const COOKIES = [
   {
-    name: 'kosmos_cms',
-    provider: 'Kosmos portal (kosmos.local)',
+    name: 'talos-cloud_cms',
+    provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'Signed session for the portal, account pages and CMS',
     lifetime: '8 hours (capped by the 30-minute realm idle)',
     category: 'Strictly necessary',
     consent: 'No',
   },
   {
-    name: 'kosmos_cms_state',
-    provider: 'Kosmos portal (kosmos.local)',
+    name: 'talos-cloud_cms_state',
+    provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'OIDC state for the CMS sign-in flow',
     lifetime: '10 minutes',
     category: 'Strictly necessary',
     consent: 'No',
   },
   {
-    name: 'kosmos_login_state_*',
-    provider: 'Kosmos portal (kosmos.local)',
+    name: 'talos-cloud_login_state_*',
+    provider: 'Talos Cloud portal (talos-cloud.local)',
     purpose: 'OIDC state for the portal sign-in and second-factor flow',
     lifetime: '10 minutes',
     category: 'Strictly necessary',
     consent: 'No',
   },
   {
-    name: 'kosmos_cms_<ref>, kosmos_cms_<ref>_state',
-    provider: 'Kosmos preview instance (<branch>.kosmos.local)',
+    name: 'talos-cloud_cms_<ref>, talos-cloud_cms_<ref>_state',
+    provider: 'Talos Cloud preview instance (<branch>.talos-cloud.local)',
     purpose: 'Session and OIDC state on a branch preview, where PLATFORM_REF is not HEAD',
     lifetime: '8 hours / 10 minutes (capped by the 30-minute realm idle)',
     category: 'Strictly necessary',
     consent: 'No',
   },
   {
-    name: 'kosmos-theme',
-    provider: 'Kosmos design system (all Kosmos hosts)',
+    name: 'talos-cloud-theme',
+    provider: 'Talos Cloud design system (all Talos Cloud hosts)',
     purpose: 'Stores the chosen visual variant and light/dark preference',
     lifetime: '1 year',
     category: 'Functional preference',
@@ -53,7 +53,7 @@ export const COOKIES = [
   },
   {
     name: 'AUTH_SESSION_ID, KEYCLOAK_IDENTITY, KEYCLOAK_SESSION',
-    provider: 'Keycloak (auth.kosmos.local)',
+    provider: 'Keycloak (auth.talos-cloud.local)',
     purpose: 'Sign-in and single sign-on session',
     lifetime: 'Idle 30 minutes',
     category: 'Strictly necessary',
@@ -61,7 +61,7 @@ export const COOKIES = [
   },
   {
     name: 'Nextcloud session cookie',
-    provider: 'Nextcloud (cloud.kosmos.local)',
+    provider: 'Nextcloud (cloud.talos-cloud.local)',
     purpose: 'Drive session',
     lifetime: 'Nextcloud session lifetime',
     category: 'Strictly necessary',
@@ -69,7 +69,7 @@ export const COOKIES = [
   },
   {
     name: 'Forgejo session cookie',
-    provider: 'Forgejo (git.kosmos.local)',
+    provider: 'Forgejo (git.talos-cloud.local)',
     purpose: 'Forge session after OIDC sign-in',
     lifetime: 'Forgejo session lifetime',
     category: 'Strictly necessary',

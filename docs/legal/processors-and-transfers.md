@@ -2,13 +2,13 @@
 
 > **Status:** DRAFT — pending legal review.
 > **Source:** the hosting/processor details come from
-> `kosmos-core.compliance_profile.hosting_launch_scope` (**seeded example,
+> `talos-cloud-core.compliance_profile.hosting_launch_scope` (**seeded example,
 > operator confirmation pending**): `Productie bij Leaseweb Amsterdam
 (NL/EEA); publieke testerlancering`.
 
 ## Controller and roles
 
-Kosmos is the controller for the platform and member-account processing described
+Talos Cloud is the controller for the platform and member-account processing described
 in [ropa.md](ropa.md). The software components below are self-hosted services
 operated by the controller; they are not separate processors. If the offering
 later serves organisations, a controller-to-processor relationship and a DPA must
@@ -19,12 +19,12 @@ be put in place for their content.
 | Component                                        | Role                                                                                                                                                            | Location                              | Third-country transfer | DPA            |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------- | -------------- |
 | Keycloak                                         | identity provider                                                                                                                                               | in-cluster                            | none                   | not applicable |
-| PostgreSQL (shared)                              | databases: `keycloak`, `forgejo`, `nextcloud`, `eurooffice`, `kosmos-core`                                                                                      | in-cluster                            | none                   | not applicable |
+| PostgreSQL (shared)                              | databases: `keycloak`, `forgejo`, `nextcloud`, `eurooffice`, `talos-cloud-core`                                                                                      | in-cluster                            | none                   | not applicable |
 | Nextcloud (+ baked-in extensions)                | drive and groupware                                                                                                                                             | in-cluster; data in Garage            | none                   | not applicable |
-| Euro-Office (`office.kosmos.local`)              | document editor for Nextcloud Office; cache/runtime state on `storage/euro-office`, database `eurooffice`                                                       | in-cluster                            | none                   | not applicable |
+| Euro-Office (`office.talos-cloud.local`)              | document editor for Nextcloud Office; cache/runtime state on `storage/euro-office`, database `eurooffice`                                                       | in-cluster                            | none                   | not applicable |
 | Valkey                                           | cache and PHP sessions for Nextcloud                                                                                                                            | in-cluster                            | none                   | not applicable |
-| Whiteboard (`whiteboard.kosmos.local`)           | real-time websocket server for the Nextcloud Whiteboard app; no persistent store (emptyDir `/tmp` scratch, boards saved in Nextcloud Files)                     | in-cluster                            | none                   | not applicable |
-| Talk HPB/SFU and TURN (`signaling.kosmos.local`) | Nextcloud Talk signaling, SFU media relaying and TURN/STUN; no persistent store (abandoned TURN allocations expire after 2 minutes; conversations in Nextcloud) | in-cluster                            | none                   | not applicable |
+| Whiteboard (`whiteboard.talos-cloud.local`)           | real-time websocket server for the Nextcloud Whiteboard app; no persistent store (emptyDir `/tmp` scratch, boards saved in Nextcloud Files)                     | in-cluster                            | none                   | not applicable |
+| Talk HPB/SFU and TURN (`signaling.talos-cloud.local`) | Nextcloud Talk signaling, SFU media relaying and TURN/STUN; no persistent store (abandoned TURN allocations expire after 2 minutes; conversations in Nextcloud) | in-cluster                            | none                   | not applicable |
 | Garage                                           | S3 object storage (member buckets `user-<slug>`)                                                                                                                | in-cluster                            | none                   | not applicable |
 | Forgejo                                          | git forge                                                                                                                                                       | in-cluster                            | none                   | not applicable |
 | Sites portal / builder / sync                    | portal, site hosting, builds                                                                                                                                    | in-cluster                            | none                   | not applicable |
@@ -38,7 +38,7 @@ be put in place for their content.
 | -------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Hosting provider                 | infrastructure hosting (`Leaseweb Amsterdam` per the seeded example)                                      | NL/EEA — **operator confirmation pending** | none if EEA                                                                                                            | `TODO(operator)` — confirm provider, role and DPA            |
 | Mail provider                    | none configured today; local smtp4dev only                                                                | —                                          | —                                                                                                                      | `TODO(operator)` before a production transport is introduced |
-| Member-configured mail providers | external IMAP/SMTP accounts a member adds in Nextcloud Mail; sync and export connect to the chosen server | member-chosen — may be outside the EEA     | member's own arrangement with the provider; `TODO(operator/legal)` record the privacy-notice wording and transfer note | not a Kosmos processor — chosen by the member                |
+| Member-configured mail providers | external IMAP/SMTP accounts a member adds in Nextcloud Mail; sync and export connect to the chosen server | member-chosen — may be outside the EEA     | member's own arrangement with the provider; `TODO(operator/legal)` record the privacy-notice wording and transfer note | not a Talos Cloud processor — chosen by the member                |
 
 **Removed:** the `unpkg.com` Decap CMS bundle request is gone since S8 — the
 bundle is vendored and served from each site's own `/admin/decap-cms.js`. No

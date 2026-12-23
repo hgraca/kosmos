@@ -68,8 +68,8 @@ grep -Fq 'could not clean up the sign-up request for ${deletion_login}' "$SEED" 
 grep -Fq 'find "${done_file}" -maxdepth 0 -mmin +$((30 * 1440))' "$SEED" &&
   grep -Fq 'keeping the tombstone' "$SEED" ||
   fail "seeder must age out finalized tombstones only after cleanup succeeds"
-grep -Fq 'KOSMOS_CORE_POSTGRESQL_DATABASE:-kosmos-core' "$SEED" ||
-  fail "the tester sweep must use the configured Kosmos Core database"
+grep -Fq 'TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core' "$SEED" ||
+  fail "the tester sweep must use the configured Talos Cloud Core database"
 grep -Fq 'basename "$(dirname "$DEST")"' "$BACKUP" &&
   grep -Fq -- "-name '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z'" "$BACKUP" &&
   grep -Fq '! -path "$DEST"' "$BACKUP" ||

@@ -425,7 +425,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ── the recovery address ───────────────────────────────────────────────────
-  // One attribute, on the account the portal already knows: the address Kosmos
+  // One attribute, on the account the portal already knows: the address Talos Cloud
   // issued is the username and is never written here.
   if (account) {
     if (req.method === 'GET') {

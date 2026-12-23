@@ -8,7 +8,7 @@
 #   qa-realm.sh add <slug>      the branch's callback and logout URLs
 #   qa-realm.sh remove <slug>   take them away again
 set -euo pipefail
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 action="${1:-}"
 slug="${2:-}"
@@ -30,9 +30,9 @@ case "$slug" in
         ;;
 esac
 
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 REALM="${ISSUER##*/realms/}"
-CLIENT="${KOSMOS_PORTAL_CLIENT:-sites}"
+CLIENT="${TALOS_CLOUD_PORTAL_CLIENT:-sites}"
 HOST="${slug}.${PLATFORM_DOMAIN}"
 
 fail() {
@@ -41,18 +41,18 @@ fail() {
 }
 
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+    fail "TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}"
 fi
 case "${ISSUER}" in
-*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
-*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*\?* | *\#*) fail "TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" ;;
 esac
 case "${ISSUER}" in
 */realms/*) ;;
-*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+*) fail "TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
 esac
 case "${REALM}" in
-"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+"" | */*) fail "TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 # Strip only the final suffix, so a prefix containing /realms/ survives.
 BASE="${ISSUER%/realms/${REALM}}"

@@ -1,20 +1,20 @@
 # Sites
 
 One static site per Forgejo user or organisation, served at
-`https://<slug>.kosmos.local/`.
+`https://<slug>.talos-cloud.local/`.
 
 Two Astro projects feed it, and neither is shared with the other:
 
 | Project     | Repository                     | Serves                             |
 | ----------- | ------------------------------ | ---------------------------------- |
-| `template/` | `<user>/site`, `<org>/website` | `<slug>.kosmos.local`              |
-| `platform/` | `kosmos/website`               | `kosmos.local`, `www.kosmos.local` |
+| `template/` | `<user>/site`, `<org>/website` | `<slug>.talos-cloud.local`              |
+| `platform/` | `talos-cloud/website`               | `talos-cloud.local`, `www.talos-cloud.local` |
 
 There is no separate website application: the platform's own site is a site like
 the rest, held in its own repository.
 
 Each user owns a `<user>/site` repository (seeded from `template/`) and edits it
-through Decap at `/admin/`, signed in with their own Kosmos account.
+through Decap at `/admin/`, signed in with their own Talos Cloud account.
 
 The seed writes a site **once** and then leaves it alone — the repository is
 where the owner edits, so re-seeding would overwrite their content. A change to
@@ -51,7 +51,7 @@ browser never holds one. The routes serve the platform's hosts only (`frontDoor`
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                                               |
 | `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie                  |
-| `GET /login/session`  | `{signedIn, user, email, slug, dev, export, admin}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`, its Backoffice tile uses `admin`: true only for `kosmos-admins`), `/account`, `/storage` and `/backoffice` |
+| `GET /login/session`  | `{signedIn, user, email, slug, dev, export, admin}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`, its Backoffice tile uses `admin`: true only for `talos-cloud-admins`), `/account`, `/storage` and `/backoffice` |
 | `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                                                |
 
 The session is **identity only**: what it may edit is decided per host, by
@@ -128,7 +128,7 @@ platform's own session cookie:
 | `/admin/auth/callback` | checks the state, exchanges the code with the secret, refuses a token whose account does not own this host, sets a signed cookie |
 | `/admin/auth/session`  | returns the token to the page, or `401`                                                                                          |
 
-The cookie is `kosmos_cms`: HMAC-signed, `HttpOnly`, `Secure`, and set on the
+The cookie is `talos-cloud_cms`: HMAC-signed, `HttpOnly`, `Secure`, and set on the
 parent domain, so one sign-in covers the portal, both platform hostnames and
 every `<slug>` site. It names who is signed in and nothing more — what a session
 may edit is decided on the server, from the host it was authorised for.
@@ -258,7 +258,7 @@ error code on the page.
 
 ## Tester sign-up
 
-The landing page carries **Sign up as a tester to use Kosmos for free while
+The landing page carries **Sign up as a tester to use Talos Cloud for free while
 testing**: a form asking only for an email address. The copy and its messages
 live in the platform site's content file, so the CMS edits them like every other
 word on the page (`public/admin/config.yml` exposes the `tester` block).
@@ -266,7 +266,7 @@ word on the page (`public/admin/config.yml` exposes the `tester` block).
 | Route                              | Does                                                                                                                                                                                                                                                                                                         |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /tester-signups/availability` | `{available: true}` where the sign-up can run; `404` on a preview, where the page hides the section                                                                                                                                                                                                          |
-| `POST /tester-signups`             | validates and normalises the address, stores it in `tester_signups` (`email` primary key, `created_at` timestamptz default now()) in the **`kosmos-core`** database, sends the Kosmos-styled confirmation mail, and answers `303` to `/?tester=joined#tester` (or `?tester=invalid` / `?tester=unavailable`) |
+| `POST /tester-signups`             | validates and normalises the address, stores it in `tester_signups` (`email` primary key, `created_at` timestamptz default now()) in the **`talos-cloud-core`** database, sends the Talos Cloud-styled confirmation mail, and answers `303` to `/?tester=joined#tester` (or `?tester=invalid` / `?tester=unavailable`) |
 
 The sign-up is off on a preview instance (`PLATFORM_REF !== HEAD`), like account
 sign-up: a branch cannot write the shared tester list. It is also off where no
@@ -285,21 +285,21 @@ A changed database password rotates the role through
 secret is written and the deployment restarted, so the role and the pod stay in
 step.
 
-The database is provisioned by the postgresql app (`KOSMOS_CORE_POSTGRESQL_*`,
-database `kosmos-core`, role `kosmos_core`); the portal reads the credentials from
+The database is provisioned by the postgresql app (`TALOS_CLOUD_CORE_POSTGRESQL_*`,
+database `talos-cloud-core`, role `talos_cloud_core`); the portal reads the credentials from
 the `sites-core-db` secret. Its NetworkPolicy admits PostgreSQL 5432, and the
 smtp4dev app's policy carries the sites→smtp4dev 1025 edge so it exists only
 where smtp4dev runs.
 
 ## Voucher backoffice
 
-Members of the `kosmos-admins` group reach `/backoffice`, a compact left-rail
+Members of the `talos-cloud-admins` group reach `/backoffice`, a compact left-rail
 area for platform administration. The session keeps the ID token's `groups`
 claim, so `/login/session` answers `admin: true` for an administrator and the
 apps menu reveals the Backoffice tile only then; the routes refuse anyone else.
 
 The first page manages voucher codes: UUIDv7 identifiers kept in the `vouchers`
-table of the **`kosmos-core`** database (`id uuid PRIMARY KEY`,
+table of the **`talos-cloud-core`** database (`id uuid PRIMARY KEY`,
 `created_at timestamptz NOT NULL DEFAULT now()`, `used_at timestamptz`,
 `used_by uuid`).
 
@@ -313,7 +313,7 @@ Codes are minted and queried only; nothing spends a voucher yet.
 ## Compliance profile backoffice
 
 The same `/backoffice` left rail carries **Compliance** (`/backoffice/compliance`). The
-`compliance_profile` table in **`kosmos-core`** keeps one singleton row
+`compliance_profile` table in **`talos-cloud-core`** keeps one singleton row
 (`id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1)`) with the eleven operator inputs
 (`controller_identity`, `supervisory_authority`, `eu_representative`, `jurisdiction_languages`,
 `imprint_fields`, `dpo_decision`, `retention_periods`, `privacy_contact`, `legal_reviewer`,
@@ -333,7 +333,7 @@ label) that explains what the input is for.
 
 Signed-in members reach `/feedback` (the **Feedback** tile in the apps menu) to send a
 **suggestion** or a **bug report** and read the whole board. Reports live in the `feedback`
-table of **`kosmos-core`** (`id uuid PRIMARY KEY`, `type` `suggestion`/`bug`, `author_sub`
+table of **`talos-cloud-core`** (`id uuid PRIMARY KEY`, `type` `suggestion`/`bug`, `author_sub`
 — the author's `session.sub` —, `author_login`, `title`, `description`, `status`
 `new`/`approved`/`rejected`/`done`, `severity` `blocker`/`major`/`minor` for a bug only,
 `created_at`, `updated_at`); comments in `feedback_comments` (`feedback_id`, `author_sub`,
@@ -348,15 +348,15 @@ after the purge marks the subject (the seeder writes the marker before it delete
 | `GET /feedback/reports`                               | lists reports newest first, 30 per page, filtered by `type` (`suggestion`, `bug`, or empty for all) and paged by `page`; `400` with a sentence on a bad filter or page, `401` without a session, `405` on another method, `502` on a database failure and `503` when the database is not configured                                                                                                                                                                                                                                                            |
 | `POST /feedback/reports`                              | takes a multipart form — `type`, `title` (≤120), `description` (≤4000), `severity` for a bug, up to three `screenshot` files (≤5 MB each, PNG/JPEG/WebP by their bytes) — stores the screenshots in the `feedback-attachments` Garage bucket through `sites-storage`, writes the rows and mails the platform admin (`[SUGGESTION]` / `[BUG]` subject prefix); answers `201` with the report, `400` naming the field, `401`, `403` off-origin, `405`, `413` on an oversized body, `429` when throttled, `502`/`503` on a store failure or missing configuration |
 | `GET /feedback/reports/:id`                           | one report with its thread and attachment names, plus `mine` and `admin` for the page; `401`, `404` when unknown, `405` on another method                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `POST /feedback/reports/:id/comments`                 | adds a comment (`body` ≤2000) to the thread; only the report's author or a kosmos-admin may post (`403` otherwise); an admin reply mails the author, an author comment mails the admin; answers `201` with the comment, `400` on an invalid body, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                            |
-| `POST /feedback/reports/:id/status`                   | kosmos-admins only (`403` otherwise); sets `status` to `new`, `approved`, `rejected` or `done` and mails the author when it changed; answers `200` with the report, `400`, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                                                                                                   |
+| `POST /feedback/reports/:id/comments`                 | adds a comment (`body` ≤2000) to the thread; only the report's author or a talos-cloud-admin may post (`403` otherwise); an admin reply mails the author, an author comment mails the admin; answers `201` with the comment, `400` on an invalid body, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                            |
+| `POST /feedback/reports/:id/status`                   | talos-cloud-admins only (`403` otherwise); sets `status` to `new`, `approved`, `rejected` or `done` and mails the author when it changed; answers `200` with the report, `400`, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                                                                                                   |
 | `GET /feedback/reports/:id/attachments/:attachmentId` | streams one screenshot to a signed-in member from the storage service; `401`, `404` when unknown, `405`, `503` without the attachment store                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-Both mails are Kosmos-styled, carry the report (title, author, type, status, severity,
+Both mails are Talos Cloud-styled, carry the report (title, author, type, status, severity,
 description, the new comment, screenshot names) and a button to
 `https://<platform host>/feedback?feedback=<id>`, which opens that report's modal. The
-author mail goes to the stored author login — the Kosmos-issued address — and carries no
-subject prefix (`Your suggestion has a new reply - Kosmos`, `… is now <status> - Kosmos`);
+author mail goes to the stored author login — the Talos Cloud-issued address — and carries no
+subject prefix (`Your suggestion has a new reply - Talos Cloud`, `… is now <status> - Talos Cloud`);
 the admin mail goes to the platform administrator login with a `[SUGGESTION]` or `[BUG]`
 prefix. Sending is best effort and skipped when no SMTP host is configured. A failed save
 removes the screenshots it uploaded, and a report and its attachment rows commit in one
@@ -367,7 +367,7 @@ and is bounded by the bucket's quota. A preview writes nothing (`CORE_DB_ON`).
 
 The same rail carries **Usage** (`/backoffice/usage`): page views and distinct visitors over time,
 across the portal and the apps behind ingress. Views come from two collection points and land in
-the **`kosmos-core`** database:
+the **`talos-cloud-core`** database:
 
 - **Sites pages** — `server.js` records an HTML `GET` `200` response as a page view, attributed to
   the session's login when the visitor is signed in. Views enter a bounded in-memory buffer
@@ -428,7 +428,7 @@ The page composes the design system (`Select`, `BarChart`) and draws the daily b
 | Route                    | What it does                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------- |
 | `GET /account`           | the account's own details: both addresses and the second factor                         |
-| `POST /account/email`    | sets the recovery address, through the session service; never the address Kosmos issued |
+| `POST /account/email`    | sets the recovery address, through the session service; never the address Talos Cloud issued |
 | `GET /account/deletion`  | the pending account removal's due time, if there is one                                 |
 | `POST /account/deletion` | confirms `delete my account` and records the removal request due 24 hours later         |
 
@@ -447,7 +447,7 @@ no seeder drains the volume.
 who the page describes. The one attribute it may write is the person's own
 address: the page posts here, this server asks [the session service](#signing-out)
 with the credential only it holds, and that service writes the realm's `email`
-through the admin API. The address Kosmos issued is the username, and no route
+through the admin API. The address Talos Cloud issued is the username, and no route
 writes it.
 
 The second-factor control opens a blank popup synchronously, asks
@@ -478,7 +478,7 @@ The page asks `GET /login/session` for `{signedIn, user, email, slug, dev}` and
 renders nothing until the answer arrives; the header uses `slug` as the site
 editor's host and reveals the dev-only apps when `dev` is true (local alone).
 `user` is the realm **username**,
-which is the address Kosmos issued; `email` is the person's own recovery address —
+which is the address Talos Cloud issued; `email` is the person's own recovery address —
 two different attributes, shown as two rows, and the page never derives one from
 the other. A visitor with no session is told to sign in; a failed request says so
 rather than impersonating a signed-out visitor.
@@ -543,11 +543,11 @@ files kept by recipients, federated shares and some conversation records); see
 
 ### The address
 
-A name yields `first.last@kosmos.local`, then a middle initial taken from the
+A name yields `first.last@talos-cloud.local`, then a middle initial taken from the
 right (`aaaa.c.dddd`), then the whole thing numbered (`aaaa.c.dddd.1`, to `.50`).
 One name is the address on its own — `ada`, then `ada.1` to `ada.50`.
 The address's **local part is the site's hostname** (`aaaa.c.dddd` →
-`aaaa-c-dddd.kosmos.local`) and the **forge username** — one identity, and no `@`
+`aaaa-c-dddd.talos-cloud.local`) and the **forge username** — one identity, and no `@`
 where a username is expected. A local part that would shadow a platform host
 (`auth`, `git`, `garage`, `www`, …) or take an organisation's hostname is refused.
 
@@ -570,7 +570,7 @@ named after the address, created with `O_EXCL`:
   _failed_ — never a quietly substituted address. A failure is a failure.
 
 The seeder creates the account: the name's first word is the given name and the
-rest the surname, empty when the name is one word. It joins `kosmos-users`, and marks the request. Everything the account owns
+rest the surname, empty when the name is one word. It joins `talos-cloud-users`, and marks the request. Everything the account owns
 then follows from the realm in the same run: a Forgejo account, `<local-part>-org`,
 a `site` repository, an ingress rule, a `sites-sync` entry and a bucket. The site
 itself appears when the sync loop builds it, so the page says "within a minute"
@@ -593,7 +593,7 @@ before this route serves anything but a development cluster.
 `/storage` is a static page of the platform site, like `/account`: it asks
 `GET /login/session` and renders nothing until the answer arrives. The bucket and
 credential controls call the portal routes under [The storage service](#the-storage-service).
-Its "Open your drive in Nextcloud" link points at `cloud.kosmos.local/apps/files/`.
+Its "Open your drive in Nextcloud" link points at `cloud.talos-cloud.local/apps/files/`.
 
 ## Organisation sites
 
@@ -606,7 +606,7 @@ server simply asks.
 An organisation is declared by a `<name>-admins` group in the realm. `make seed`
 creates the Forgejo organisation under its first admin, puts the other admins in
 the Owners team, creates and seeds `<org>/website`, and serves it at
-`<org>.kosmos.local`. The forge's OIDC source maps `<org>-admins` to that
+`<org>.talos-cloud.local`. The forge's OIDC source maps `<org>-admins` to that
 organisation's Owners team, and `make apply` reconciles that map from the realm:
 run it after declaring an organisation, and an admin added to the group later
 joins the team on their next sign-in rather than needing a re-seed. The
@@ -615,7 +615,7 @@ separately, from `platform/`.
 
 ## The platform site
 
-`platform/` is the Kosmos landing page — its own Astro project, with its own
+`platform/` is the Talos Cloud landing page — its own Astro project, with its own
 dependencies: Tailwind 4 through `@tailwindcss/vite` and daisyUI 5 on the
 `dracula` theme, dark only. The user-site template keeps none of that framework,
 but it wears the same design-system tokens: it composes them in plain CSS, so a
@@ -626,7 +626,7 @@ Every word of copy lives in `src/content/site/index.md` frontmatter, and
 end to end — the collection is a single file because the landing page is a single
 document.
 
-The seed writes `kosmos/website` from `platform/` **only while that content file
+The seed writes `talos-cloud/website` from `platform/` **only while that content file
 is absent**, then leaves the repository alone. From the first seed on, the
 repository is the source: an edit made through the CMS or straight out of git is
 never overwritten by a later `make seed`.
@@ -634,11 +634,11 @@ never overwritten by a later `make seed`.
 That guard freezes the whole project, not only the copy, so the seed is not how a
 project change ships: **`make sites-publish` is.** It runs
 `src/scripts/publish-platform-site.sh`, which stages `platform/` and
-`src/design-system/` into a working clone of `kosmos/website`, leaves
+`src/design-system/` into a working clone of `talos-cloud/website`, leaves
 `src/content/` as the CMS has it, commits and pushes — the sites service rebuilds
 within a minute. `CONTENT=1` takes this repository's copy of the content as well.
 
-Deleting `src/content/site/index.md` in `kosmos/website` and re-running `make seed`
+Deleting `src/content/site/index.md` in `talos-cloud/website` and re-running `make seed`
 still replaces the live project whole. Treat that as recovery for a repository that
 lost its content file, not as the publishing path: it overwrites everything, so the
 previous content has to be restored and any CMS edits re-applied.
@@ -684,10 +684,10 @@ Kubernetes: adding a user re-runs the seed and the next sync picks the site up.
 
 The `sites` service publishes no static Ingress. `seed-platform.sh` generates one
 Ingress (`sites-users`) that routes every site **by host** to this service — one
-rule each for `<slug>.kosmos.local`, `kosmos.local` and `www.kosmos.local` —
+rule each for `<slug>.talos-cloud.local`, `talos-cloud.local` and `www.talos-cloud.local` —
 because the host list is data, not configuration.
 
-The identity host is not one of them: `auth.kosmos.local` is routed from
+The identity host is not one of them: `auth.talos-cloud.local` is routed from
 `src/apps/keycloak/k8s/ingressroute-account.yaml`, because its rules are the
 provider's, not a site's. Two of those rules reach this service — the closed
 account console, which answers the portal's 404, and the rule for the assets that
@@ -704,8 +704,8 @@ go through Traefik to Forgejo, which is why 443 is also listed for `kube-system`
 ## Building the image
 
 ```sh
-docker build -t kosmos-sites:local src/apps/sites
-k3d image import kosmos-sites:local -c kosmos
+docker build -t talos-cloud-sites:local src/apps/sites
+k3d image import talos-cloud-sites:local -c talos-cloud
 ```
 
 The manifests pull that tag **never**, so an imported image reaches nothing until

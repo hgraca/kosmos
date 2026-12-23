@@ -1,9 +1,9 @@
 ---
 title: Welcome
-description: What Kosmos is
+description: What Talos Cloud is
 ---
 
-Kosmos is a self-hosted cloud: one account, one instance, and the tools you
+Talos Cloud is a self-hosted cloud: one account, one instance, and the tools you
 already expect — email, a website, file sync and git hosting — without handing
 your data to a hyperscaler.
 

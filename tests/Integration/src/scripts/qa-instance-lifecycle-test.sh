@@ -55,11 +55,11 @@ if [ -z "$guard_line" ] || [ -z "$delete_line" ] || [ "$guard_line" -ge "$delete
     fail "the issuer guard must precede the namespace deletion"
 fi
 # A caller's issuer must survive the .env read, or teardown can hit another realm.
-grep -Fq 'caller_issuer="${KOSMOS_ISSUER:-}"' "$DOWN" ||
+grep -Fq 'caller_issuer="${TALOS_CLOUD_ISSUER:-}"' "$DOWN" ||
     fail "an explicit issuer must be remembered before sourcing .env"
-grep -Fq 'issuer_set="${KOSMOS_ISSUER+x}"' "$DOWN" ||
+grep -Fq 'issuer_set="${TALOS_CLOUD_ISSUER+x}"' "$DOWN" ||
     fail "an explicitly empty issuer must be preserved, not read from .env"
-grep -Fq 'export KOSMOS_ISSUER="${caller_issuer}"' "$DOWN" ||
+grep -Fq 'export TALOS_CLOUD_ISSUER="${caller_issuer}"' "$DOWN" ||
     fail "an explicit issuer must win over the checkout's .env"
 grep -Fq '^https?://[^/[:space:]]+(/|$)' "$DOWN" ||
     fail "the issuer guard must reject whitespace in the authority"

@@ -42,9 +42,9 @@ function encodeSubject(value) {
 }
 
 function buildMessage({ from, to, subject, text, html }) {
-  const boundary = `kosmos-${crypto.randomBytes(12).toString('hex')}`;
+  const boundary = `talos-cloud-${crypto.randomBytes(12).toString('hex')}`;
   const id = crypto.randomBytes(12).toString('hex');
-  const senderDomain = addressOf(from).split('@').pop() || 'kosmos.local';
+  const senderDomain = addressOf(from).split('@').pop() || 'talos-cloud.local';
   return [
     `From: ${headerValue(from)}`,
     `To: ${headerValue(to)}`,
@@ -89,7 +89,7 @@ function deliver({
   return new Promise((resolve, reject) => {
     const socket = net.createConnection({ host, port });
     const steps = [
-      { expect: [220], send: 'EHLO kosmos.local' },
+      { expect: [220], send: 'EHLO talos-cloud.local' },
       { expect: [250], send: `MAIL FROM:<${addressOf(from)}>` },
       { expect: [250], send: `RCPT TO:<${to}>` },
       { expect: [250, 251], send: 'DATA' },

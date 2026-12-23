@@ -93,11 +93,11 @@ if ! grep -Fq -- '--kubeconfig ".kube/config"' <<< "$seed_content"; then
 fi
 
 # ============================================================================
-# Test 10: Script uses KOSMOS_NAMESPACE with default kosmos
+# Test 10: Script uses TALOS_CLOUD_NAMESPACE with default talos-cloud
 # ============================================================================
-echo "      - (10) checking script uses KOSMOS_NAMESPACE with default 'kosmos'"
-if ! grep -Eq 'KOSMOS_NAMESPACE.*:-.*kosmos' <<< "$seed_content"; then
-  fail "Seed script must use KOSMOS_NAMESPACE with default 'kosmos' (e.g. KOSMOS_NAMESPACE=\"\${KOSMOS_NAMESPACE:-kosmos}\")"
+echo "      - (10) checking script uses TALOS_CLOUD_NAMESPACE with default 'talos-cloud'"
+if ! grep -Eq 'TALOS_CLOUD_NAMESPACE.*:-.*talos-cloud' <<< "$seed_content"; then
+  fail "Seed script must use TALOS_CLOUD_NAMESPACE with default 'talos-cloud' (e.g. TALOS_CLOUD_NAMESPACE=\"\${TALOS_CLOUD_NAMESPACE:-talos-cloud}\")"
 fi
 
 # ============================================================================

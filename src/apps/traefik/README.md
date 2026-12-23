@@ -10,10 +10,10 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
   matches the `helmchart*` glob the Makefile applies directly.
 - `k8s/middleware.yaml` — the `traefik-dashboard-auth` basic-auth middleware, in `kube-system`
   because Traefik resolves a middleware only inside its route's namespace; and
-  `security-headers`, in `kosmos` for the same reason, attached per host.
+  `security-headers`, in `talos-cloud` for the same reason, attached per host.
 - `k8s/security-middlewares.yaml` — the three edge IP filters: `security-blocklist`
   (`denyip`), `security-reputation` (`threatdb`) and `security-crowdsec` (the CrowdSec
-  bouncer), all in `kosmos` and attached at the `websecure` entrypoint in `helmchart.yaml`.
+  bouncer), all in `talos-cloud` and attached at the `websecure` entrypoint in `helmchart.yaml`.
 - The chart also enables JSON access logs (headers dropped except `User-Agent` and
   `Accept`) and exports them over OpenTelemetry to the portal's internal
   `sites-usage-ingest` Service (`:8092/v1/logs`), while `dualOutput: true` keeps the
@@ -34,7 +34,7 @@ release, so `image.tag` names the Traefik build actually run. Both are asserted 
 
 ## Dashboard
 
-`https://traefik.kosmos.local/dashboard/` on the `websecure` entrypoint, behind bcrypt basic auth
+`https://traefik.talos-cloud.local/dashboard/` on the `websecure` entrypoint, behind bcrypt basic auth
 (`traefik-dashboard-basic-auth`, written by `scripts/set-secrets.sh`) and served with the
 `traefik-dashboard-tls` certificate.
 
@@ -56,12 +56,12 @@ pod in the cluster**, because no NetworkPolicy selected this pod.
 | Port       | Open to                                                                    | Why                                                                                                     |
 | ---------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | 8000, 8443 | everyone                                                                   | the public entrypoints; their source is a client address or the node's, so a selector cannot express it |
-| 8080       | `kosmos` namespace, pods labelled `oauth2-proxy` or `oauth2-proxy-traefik` | the two proxies are the only things that front the API                                                  |
-| 8080       | `KOSMOS_NODE_CIDR` and `KOSMOS_EDGE_CIDR`                                  | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
+| 8080       | `talos-cloud` namespace, pods labelled `oauth2-proxy` or `oauth2-proxy-traefik` | the two proxies are the only things that front the API                                                  |
+| 8080       | `TALOS_CLOUD_NODE_CIDR` and `TALOS_CLOUD_EDGE_CIDR`                                  | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
 
-The ranges are Make variables (`KOSMOS_CLUSTER_CIDR`, `KOSMOS_SERVICE_CIDR`, `KOSMOS_NODE_CIDR`,
-`KOSMOS_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a
-manifest is a copy that drifts. Egress is deliberately unpoliced: Traefik proxies into `kosmos`,
+The ranges are Make variables (`TALOS_CLOUD_CLUSTER_CIDR`, `TALOS_CLOUD_SERVICE_CIDR`, `TALOS_CLOUD_NODE_CIDR`,
+`TALOS_CLOUD_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a
+manifest is a copy that drifts. Egress is deliberately unpoliced: Traefik proxies into `talos-cloud`,
 `kube-system` and the API server, and an egress list here would be a second place to forget a route.
 
 The metrics port is **not** opened. Nothing scrapes it — SigNoz is deferred — and an unused door is
@@ -88,8 +88,8 @@ browser request.
 
 ## Security headers are attached per host, not per entrypoint
 
-`k8s/middleware.yaml` defines a `security-headers` Middleware in `kosmos`, attached to
-`git.kosmos.local` by one annotation on the forge's Ingress. `sites` sets the same headers itself,
+`k8s/middleware.yaml` defines a `security-headers` Middleware in `talos-cloud`, attached to
+`git.talos-cloud.local` by one annotation on the forge's Ingress. `sites` sets the same headers itself,
 in `server.js`, because it serves every byte of the portal and every user site.
 
 They are **not** attached to the `websecure` entrypoint, and that is a measurement rather than a
@@ -105,7 +105,7 @@ x-content-type-options: nosniff
 An entrypoint middleware replaces those values for every host it serves, so it would have shortened
 HSTS from a year to a day, loosened the referrer policy, and dropped `object-src 'none'` and
 `frame-src 'self'` — weakening the identity provider in order to add headers to the forge and the
-portal. `auth.kosmos.local` is therefore left alone, deliberately, and it already satisfies the
+portal. `auth.talos-cloud.local` is therefore left alone, deliberately, and it already satisfies the
 policy on its own.
 
 The platform middleware sets no `X-Frame-Options` — it neither adds nor overrides one: single
@@ -114,6 +114,6 @@ it. `frame-ancestors` is the only expression that allows one, which is why the p
 policy is a CSP rather than an XFO header.
 
 That is not the same as "no X-Frame-Options anywhere": Forgejo sends its own `SAMEORIGIN` and the
-middleware leaves it alone, which is why `git.kosmos.local` answers with both models' shapes. Adding
-`frame-ancestors` there would loosen Forgejo's policy to every Kosmos host, so it is deliberately
+middleware leaves it alone, which is why `git.talos-cloud.local` answers with both models' shapes. Adding
+`frame-ancestors` there would loosen Forgejo's policy to every Talos Cloud host, so it is deliberately
 left out of the forge's route.

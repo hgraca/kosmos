@@ -2,7 +2,7 @@
 
 > **Status:** DRAFT — pending legal review.
 > **Source:** the controller's decision is recorded in
-> `kosmos-core.compliance_profile.lawful_basis_dpia_signoff` (**seeded example,
+> `talos-cloud-core.compliance_profile.lawful_basis_dpia_signoff` (**seeded example,
 > operator confirmation pending**): `Akkoord: overeenkomst voor kern, toestemming
 voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
 
@@ -81,7 +81,7 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
    in one recordable place (Art. 30 accountability).
 2. **Necessity:** the eleven inputs feed the registers and legal pages; only
    business contact details are held.
-3. **Balancing:** accessible only to members of `kosmos-admins`; no data subject
+3. **Balancing:** accessible only to members of `talos-cloud-admins`; no data subject
    is monitored.
 4. **Conclusion:** legitimate interest; `TODO(operator/legal)` confirm, or
    Art. 6(1)(c) if a legal obligation to maintain the record is preferred.
@@ -111,7 +111,7 @@ voor testerlijst, gerechtvaardigd belang voor auditlogs; DPIA niet vereist`.
    hash for distinct counts; no IP address, no cookie, no tracking script and no
    cross-site profile are stored. Signed-in views are attributed to the member
    login so the operator can see which surfaces members use.
-3. **Balancing:** readable only by `kosmos-admins`; raw views and visitor hashes
+3. **Balancing:** readable only by `talos-cloud-admins`; raw views and visitor hashes
    are deleted after 30 days; aggregate rollups, plus per-member daily counts
    keyed by login in `usage_daily`, remain for the report until account deletion
    erases them (requesting deletion erases the member's rows and later views

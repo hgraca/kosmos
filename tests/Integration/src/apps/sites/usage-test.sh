@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Page-view usage: the sites server records its own pages and receives Traefik's
 # OTLP access-log export for the other apps; the admin backoffice reads the
-# rollups in kosmos-core.
+# rollups in talos-cloud-core.
 
 set -euo pipefail
 
@@ -209,7 +209,7 @@ grep -Fq 'otlpLogs: true' "$TRAEFIK_CHART" ||
   fail "Traefik must enable OTLP access logs"
 grep -Fq 'dualOutput: true' "$TRAEFIK_CHART" ||
   fail "Traefik must keep stdout access logs for CrowdSec"
-grep -Fq 'http://sites-usage-ingest.kosmos.svc.cluster.local:8092/v1/logs' "$TRAEFIK_CHART" ||
+grep -Fq 'http://sites-usage-ingest.talos-cloud.svc.cluster.local:8092/v1/logs' "$TRAEFIK_CHART" ||
   fail "Traefik must post its access logs to the portal's ingest service"
 grep -Fq 'create secret generic sites-usage' "$SET_SECRETS" ||
   fail "set-secrets must provision the usage hash secret"

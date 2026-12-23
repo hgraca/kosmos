@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The landing page's tester sign-up: the form, the row it keeps in kosmos-core,
-# and the Kosmos-styled mail that says we will notify when testing starts.
+# The landing page's tester sign-up: the form, the row it keeps in talos-cloud-core,
+# and the Talos Cloud-styled mail that says we will notify when testing starts.
 
 set -euo pipefail
 
@@ -33,7 +33,7 @@ for f in "$SERVER" "$TESTER" "$MAIL" "$PAGE" "$CONTENT" "$DECAP" "$MANIFEST" \
 done
 
 echo "      - checking the form is on the landing page and speaks the message"
-grep -Fq 'Sign up as a tester to use Kosmos for free while testing' "$CONTENT" ||
+grep -Fq 'Sign up as a tester to use Talos Cloud for free while testing' "$CONTENT" ||
     fail "the landing page copy must offer the tester sign-up"
 grep -Fq "frontmatter.tester" "$PAGE" || fail "the page must render the tester block"
 grep -Fq 'method="post" action="/tester-signups"' "$PAGE" ||
@@ -59,7 +59,7 @@ grep -Fq 'Boolean(MAIL_HOST)' <<<"$tester_gate" ||
     fail "without a mail host the sign-up must not offer itself"
 grep -Fq '/tester-signups/availability' "$PAGE" ||
     fail "the page must hide the form when the portal says it cannot run"
-grep -Fq 'refuse_template_secret KOSMOS_CORE_POSTGRESQL_PASSWORD' "$SECRETS" ||
+grep -Fq 'refuse_template_secret TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD' "$SECRETS" ||
     fail "the sites hook must refuse a template database password"
 grep -Fq 'validateTesterEmail' "$TESTER" || fail "the address must be validated"
 grep -Fq 'CREATE TABLE IF NOT EXISTS tester_signups' "$TESTER" ||
@@ -75,21 +75,21 @@ grep -Fq 'ON CONFLICT (email) DO NOTHING' "$TESTER" ||
 grep -Fq 'DELETE FROM tester_signups WHERE email = $1' "$TESTER" ||
     fail "a failed mail must take the new row back"
 
-echo "      - checking the confirmation mail is Kosmos-styled and says what comes next"
+echo "      - checking the confirmation mail is Talos Cloud-styled and says what comes next"
 grep -Fq 'We will notify you when the testing phase starts.' "$TESTER" ||
     fail "the mail must say we will notify them when the testing phase starts"
 grep -Fq 'multipart/alternative' "$MAIL" ||
     fail "the mail must carry text and HTML alternatives"
 grep -Fq "'#f4f6f8'" "$TESTER" &&
     grep -Fq "'#215da5'" "$TESTER" ||
-    fail "the mail must paint from the Kosmos slate palette"
+    fail "the mail must paint from the Talos Cloud slate palette"
 grep -Fq 'net.createConnection' "$MAIL" || fail "the mail must go over SMTP"
 
-echo "      - checking the database is named kosmos-core"
-grep -Fq 'KOSMOS_CORE_POSTGRESQL_DATABASE=kosmos-core' "$ENV_TEMPLATE" ||
-    fail ".env.dist must declare the kosmos-core database"
-grep -Fq 'KOSMOS_CORE' "$BOOTSTRAP" ||
-    fail "the postgresql bootstrap must provision the Kosmos Core consumer"
+echo "      - checking the database is named talos-cloud-core"
+grep -Fq 'TALOS_CLOUD_CORE_POSTGRESQL_DATABASE=talos-cloud-core' "$ENV_TEMPLATE" ||
+    fail ".env.dist must declare the talos-cloud-core database"
+grep -Fq 'TALOS_CLOUD_CORE' "$BOOTSTRAP" ||
+    fail "the postgresql bootstrap must provision the Talos Cloud Core consumer"
 grep -Fq 'CREATE DATABASE %I OWNER %I' "$BOOTSTRAP" ||
     fail "the bootstrap must quote the hyphenated database name"
 

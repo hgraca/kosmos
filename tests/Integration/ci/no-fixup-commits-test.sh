@@ -34,8 +34,8 @@ repo="$workdir/repo"
 
 git init -q --bare "$workdir/remote.git"
 git init -q -b main "$repo"
-git -C "$repo" config user.name "kosmos test"
-git -C "$repo" config user.email "test@kosmos.local"
+git -C "$repo" config user.name "talos-cloud test"
+git -C "$repo" config user.email "test@talos-cloud.local"
 git -C "$repo" commit -q --allow-empty -m "feat: base"
 git -C "$repo" remote add origin "$workdir/remote.git"
 git -C "$repo" push -q -u origin main

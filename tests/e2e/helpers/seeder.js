@@ -12,7 +12,7 @@ const { execFileSync } = require('node:child_process');
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 
 function kubectl(args, options = {}) {
-  return execFileSync('kubectl', ['--kubeconfig', KUBECONFIG, '-n', 'kosmos', ...args], {
+  return execFileSync('kubectl', ['--kubeconfig', KUBECONFIG, '-n', 'talos-cloud', ...args], {
     encoding: 'utf8',
     ...options,
   });

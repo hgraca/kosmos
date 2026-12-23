@@ -15,7 +15,7 @@ fail() {
 
 echo "    - probing the running diagrams.net editor"
 
-URL="https://drawio.kosmos.local/"
+URL="https://drawio.talos-cloud.local/"
 wait_for_status "$URL" 200 180 ||
   fail "the editor did not answer on $URL — is drawio applied?"
 

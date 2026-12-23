@@ -50,7 +50,7 @@ run_config() {
   : >"$TESTDIR/rendered"
   PATH="$TESTDIR/bin:$PATH" \
     STUB_LOG="$TESTDIR/log" STUB_RENDERED="$TESTDIR/rendered" \
-    KOSMOS_NAMESPACE=kosmos \
+    TALOS_CLOUD_NAMESPACE=talos-cloud \
     STUB_INTERNAL="${CASE_INTERNAL:-}" \
     STUB_STORED="${CASE_STORED:-}" \
     STUB_GET_EXIT="${CASE_GET_EXIT:-0}" \

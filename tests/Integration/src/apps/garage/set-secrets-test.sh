@@ -106,11 +106,11 @@ if ! grep -Fq -- '--kubeconfig ".kube/config"' "$SET_SECRETS_SCRIPT"; then
 fi
 
 # ============================================================================
-# Test 12: Uses KOSMOS_NAMESPACE with default kosmos
+# Test 12: Uses TALOS_CLOUD_NAMESPACE with default talos-cloud
 # ============================================================================
-echo "      - checking script uses KOSMOS_NAMESPACE with default 'kosmos'"
-if ! grep -Eq 'KOSMOS_NAMESPACE.*:-.*kosmos' "$SET_SECRETS_SCRIPT"; then
-  fail "Garage set-secrets script must use KOSMOS_NAMESPACE with default 'kosmos'"
+echo "      - checking script uses TALOS_CLOUD_NAMESPACE with default 'talos-cloud'"
+if ! grep -Eq 'TALOS_CLOUD_NAMESPACE.*:-.*talos-cloud' "$SET_SECRETS_SCRIPT"; then
+  fail "Garage set-secrets script must use TALOS_CLOUD_NAMESPACE with default 'talos-cloud'"
 fi
 
 # ============================================================================
@@ -222,11 +222,11 @@ if ! grep -Fq 'Garage' "$SHOW_CREDENTIALS_SCRIPT"; then
 fi
 
 # ============================================================================
-# Test 21: show-credentials.sh contains garage.kosmos.local in Service URLs section
+# Test 21: show-credentials.sh contains garage.talos-cloud.local in Service URLs section
 # ============================================================================
-echo "      - checking show-credentials.sh contains garage.kosmos.local in Service URLs section"
-if ! grep -Fq 'garage.kosmos.local' "$SHOW_CREDENTIALS_SCRIPT"; then
-  fail "show-credentials.sh Service URLs section must include 'garage.kosmos.local'"
+echo "      - checking show-credentials.sh contains garage.talos-cloud.local in Service URLs section"
+if ! grep -Fq 'garage.talos-cloud.local' "$SHOW_CREDENTIALS_SCRIPT"; then
+  fail "show-credentials.sh Service URLs section must include 'garage.talos-cloud.local'"
 fi
 
 echo "    - garage set-secrets script, env template, and credentials reporting are valid"

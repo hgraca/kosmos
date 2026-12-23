@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes the platform site into the kosmos/website repository.
+# Publishes the platform site into the talos-cloud/website repository.
 #
 # Seeding runs once per site and then leaves it alone, so a change to the platform
 # project only reaches the live site through this. Two steps are separated on
@@ -12,19 +12,19 @@
 # By default `src/content/` is left as the CMS has it; --with-content takes the
 # copy held in this repository as well.
 set -euo pipefail
-PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # What is published is the tree this names — a branch's worktree when a branch
 # instance is being published, this checkout otherwise.
-SOURCE="${KOSMOS_PUBLISH_SOURCE:-$ROOT}"
+SOURCE="${TALOS_CLOUD_PUBLISH_SOURCE:-$ROOT}"
 PROJECT="${SOURCE}/src/apps/sites/platform"
 DESIGN_SYSTEM="${SOURCE}/src/design-system"
-PLATFORM_ORG="${PLATFORM_ORG:-kosmos}"
-FORGE_USER="${FORGEJO_SEED_USER:-kosmos-admin}"
-WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish}"
-KUBECTL=(kubectl --kubeconfig "${KOSMOS_KUBECONFIG:-${ROOT}/.kube/config}")
-NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+PLATFORM_ORG="${PLATFORM_ORG:-talos-cloud}"
+FORGE_USER="${FORGEJO_SEED_USER:-talos-cloud-admin}"
+WORK="${PUBLISH_WORK:-/tmp/talos-cloud-website-publish}"
+KUBECTL=(kubectl --kubeconfig "${TALOS_CLOUD_KUBECONFIG:-${ROOT}/.kube/config}")
+NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 

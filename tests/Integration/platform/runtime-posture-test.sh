@@ -16,7 +16,7 @@ fail() {
 
 echo "    - probing the running cluster's posture"
 
-NS="kosmos"
+NS="talos-cloud"
 
 echo "      - checking the probe can reach the ingress at all"
 # The control comes first and is asserted: without it a refusal cannot be told

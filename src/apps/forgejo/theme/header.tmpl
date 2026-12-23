@@ -1,12 +1,12 @@
 {{/*
-  Kosmos design-system hook.
+  Talos Cloud design-system hook.
 
   Forgejo renders this template at the end of <head>, after its own stylesheets,
   which is why the two files below win the cascade without !important.
 
-  The variant and the mode are the choice the visitor made on the Kosmos site.
+  The variant and the mode are the choice the visitor made on the Talos Cloud site.
   That choice lives in localStorage, which does not cross origins, so the design
-  system's runtime mirrors it into a `kosmos-theme=<variant>:<mode>` cookie on
+  system's runtime mirrors it into a `talos-cloud-theme=<variant>:<mode>` cookie on
   the shared parent domain and this reads it back — the same contract the
   Keycloak login theme uses. The script runs before the first paint, so the page
   never flashes the Forgejo palette.
@@ -21,14 +21,14 @@
     var VARIANTS = ['slate', 'zinc', 'nord', 'dracula', 'night', 'safe', 'contrast'];
     var variant = 'slate';
     var mode = null;
-    var match = document.cookie.match(/(?:^|;\s*)kosmos-theme=([^;]*)/);
+    var match = document.cookie.match(/(?:^|;\s*)talos-cloud-theme=([^;]*)/);
     if (match) {
       var parts = decodeURIComponent(match[1]).split(':');
       if (VARIANTS.indexOf(parts[0]) !== -1) variant = parts[0];
       if (parts[1] === 'dark' || parts[1] === 'light') mode = parts[1];
     }
     var root = document.documentElement;
-    root.setAttribute('data-kosmos', variant);
+    root.setAttribute('data-talos-cloud', variant);
     if (mode) {
       root.setAttribute('data-mode', mode);
       root.style.colorScheme = mode;
@@ -44,5 +44,5 @@
     }
   })();
 </script>
-<link rel="stylesheet" href="/assets/css/kosmos-tokens.css" />
-<link rel="stylesheet" href="/assets/css/kosmos.css" />
+<link rel="stylesheet" href="/assets/css/talos-cloud-tokens.css" />
+<link rel="stylesheet" href="/assets/css/talos-cloud.css" />

@@ -30,7 +30,7 @@ case " $* " in
     exit "${STUB_GET_EXIT:-0}"
     ;;
   *" get secret crowdsec-keys "*)
-    [ -n "${STUB_KOSMOS_KEY:-}" ] && printf '%s' "$STUB_KOSMOS_KEY" | base64 -w0
+    [ -n "${STUB_TALOS_CLOUD_KEY:-}" ] && printf '%s' "$STUB_TALOS_CLOUD_KEY" | base64 -w0
     exit "${STUB_GET_EXIT:-0}"
     ;;
   *" get secret crowdsec-bouncer-applied "*)
@@ -65,10 +65,10 @@ run_secrets() {
   : > "$TESTDIR/applied"
   PATH="$TESTDIR/bin:$PATH" \
     STUB_LOG="$TESTDIR/log" STUB_APPLIED="$TESTDIR/applied" \
-    KOSMOS_ENV="${CASE_ENV:-local}" KOSMOS_NAMESPACE=kosmos \
+    TALOS_CLOUD_ENV="${CASE_ENV:-local}" TALOS_CLOUD_NAMESPACE=talos-cloud \
     TRAEFIK_DASHBOARD_PASSWORD="${CASE_PASSWORD:-admin}" \
     CROWDSEC_BOUNCER_KEY="${CASE_BOUNCER:-CHANGE_ME_CROWDSEC_BOUNCER_KEY}" \
-    STUB_STORED_KEY="${CASE_STORED_KEY:-}" STUB_KOSMOS_KEY="${CASE_KOSMOS_KEY:-}" \
+    STUB_STORED_KEY="${CASE_STORED_KEY:-}" STUB_TALOS_CLOUD_KEY="${CASE_TALOS_CLOUD_KEY:-}" \
     STUB_MARKER="${CASE_MARKER:-}" STUB_GET_EXIT="${CASE_GET_EXIT:-0}" \
     STUB_DEPLOY_EXIT="${CASE_DEPLOY_EXIT:-1}" STUB_STATUS_EXIT="${CASE_STATUS_EXIT:-0}" \
     bash "$SECRETS" >"$TESTDIR/out" 2>&1
@@ -78,8 +78,8 @@ echo "      - checking the first apply mints one key and writes both namespaces"
 run_secrets || fail "the script should succeed on a fresh cluster"
 grep -Fq -- '-n kube-system create secret generic crowdsec-bouncer-key' "$TESTDIR/log" ||
   fail "the bouncer key secret must live in kube-system, where the Traefik pod mounts it"
-grep -Fq -- "-n kosmos create secret generic crowdsec-keys" "$TESTDIR/log" ||
-  fail "the LAPI reads crowdsec-keys from the kosmos namespace"
+grep -Fq -- "-n talos-cloud create secret generic crowdsec-keys" "$TESTDIR/log" ||
+  fail "the LAPI reads crowdsec-keys from the talos-cloud namespace"
 key="$(sed -n 's/^BOUNCER_KEY_traefik=//p' "$TESTDIR/applied" | head -1)"
 [ -n "$key" ] || fail "no BOUNCER_KEY_traefik was written"
 [ "${#key}" -ge 32 ] || fail "the generated bouncer key must be at least 32 characters, got ${#key}"
@@ -109,8 +109,8 @@ if grep -Fq 'create secret generic crowdsec-bouncer-applied' "$TESTDIR/log"; the
   fail "an unchanged key must not rewrite the applied-key marker"
 fi
 
-echo "      - checking the kosmos copy is the fallback when one Secret is lost"
-CASE_STORED_KEY="" CASE_KOSMOS_KEY="$stored" CASE_MARKER="$(sha "$stored")" run_secrets ||
+echo "      - checking the talos-cloud copy is the fallback when one Secret is lost"
+CASE_STORED_KEY="" CASE_TALOS_CLOUD_KEY="$stored" CASE_MARKER="$(sha "$stored")" run_secrets ||
   fail "a re-apply must keep the key the other Secret still holds"
 applied_key="$(sed -n 's/^BOUNCER_KEY_traefik=//p' "$TESTDIR/applied" | head -1)"
 [ "$applied_key" = "$stored" ] ||
@@ -150,7 +150,7 @@ if grep -Fq 'key-sha256=' "$TESTDIR/applied"; then
 fi
 
 echo "      - checking a partial secret update is repaired on the next run"
-CASE_STORED_KEY="$newkey" CASE_KOSMOS_KEY="$stored" CASE_MARKER="$(sha "$stored")" \
+CASE_STORED_KEY="$newkey" CASE_TALOS_CLOUD_KEY="$stored" CASE_MARKER="$(sha "$stored")" \
   CASE_BOUNCER="$newkey" CASE_DEPLOY_EXIT=0 run_secrets ||
   fail "a half-written pair must be repaired"
 applied_key="$(sed -n 's/^BOUNCER_KEY_traefik=//p' "$TESTDIR/applied" | head -1)"
@@ -161,14 +161,14 @@ grep -Fq "key-sha256=$(sha "$newkey")" "$TESTDIR/applied" ||
   fail "the marker catches up once the restart is issued"
 
 echo "      - checking a crash before the marker restarts again on the next run"
-CASE_STORED_KEY="$newkey" CASE_KOSMOS_KEY="$newkey" CASE_MARKER="$(sha "$stored")" \
+CASE_STORED_KEY="$newkey" CASE_TALOS_CLOUD_KEY="$newkey" CASE_MARKER="$(sha "$stored")" \
   CASE_BOUNCER="$newkey" CASE_DEPLOY_EXIT=0 run_secrets ||
   fail "the retry after a crash must succeed"
 grep -Fq 'rollout restart deployment/crowdsec-lapi' "$TESTDIR/log" ||
   fail "the marker is written only after the restarts, so a retry restarts again"
 
 echo "      - checking lost Secrets with a marker still rotate"
-CASE_STORED_KEY="" CASE_KOSMOS_KEY="" CASE_MARKER="$(sha "$stored")" \
+CASE_STORED_KEY="" CASE_TALOS_CLOUD_KEY="" CASE_MARKER="$(sha "$stored")" \
   CASE_DEPLOY_EXIT=0 run_secrets ||
   fail "both Secrets lost must still publish a usable key"
 applied_key="$(sed -n 's/^BOUNCER_KEY_traefik=//p' "$TESTDIR/applied" | head -1)"

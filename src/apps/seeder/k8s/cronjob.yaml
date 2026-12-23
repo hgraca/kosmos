@@ -6,7 +6,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: seeder
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: seeder
 spec:
@@ -38,7 +38,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: seeder
-              image: kosmos-seeder:local
+              image: talos-cloud-seeder:local
               imagePullPolicy: Never
               command: ["bash", "/app/seed-platform.sh"]
               envFrom:

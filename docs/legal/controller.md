@@ -1,7 +1,7 @@
 # Controller, DPO and representative record
 
 > **Status:** DRAFT — pending legal review.
-> **Source:** `kosmos-core.compliance_profile` (singleton row `id = 1`, edited at
+> **Source:** `talos-cloud-core.compliance_profile` (singleton row `id = 1`, edited at
 > `/backoffice/compliance`). Values quoted are the seeded Dutch examples and are
 > marked **operator confirmation pending**.
 
@@ -9,14 +9,14 @@
 
 | Field                      | Recorded value                                                                     | State                         |
 | -------------------------- | ---------------------------------------------------------------------------------- | ----------------------------- |
-| Legal name and address     | `Kosmos B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland`                     | operator confirmation pending |
-| Contact                    | `hallo@kosmos.nl`                                                                  | operator confirmation pending |
-| Privacy / DSAR contact     | `privacy@kosmos.nl, beheerd door de ops-mailbox; mailto:-link op /privacy`         | operator confirmation pending |
+| Legal name and address     | `Talos Cloud B.V., Keizersgracht 123, 1015 CJ Amsterdam, Nederland`                     | operator confirmation pending |
+| Contact                    | `hallo@talos-cloud.eu`                                                                  | operator confirmation pending |
+| Privacy / DSAR contact     | `privacy@talos-cloud.eu, beheerd door de ops-mailbox; mailto:-link op /privacy`         | operator confirmation pending |
 | Jurisdiction and languages | `Nederlands recht; geen Duitse §5 DDG-impressum; pagina's in Nederlands en Engels` | operator confirmation pending |
 
 - The identity above feeds the planned `/privacy`, `/imprint` and `/terms` pages
   (S2 — not published yet) and the permission notices. The privacy contact value
-  above is the seeded string verbatim; it means the `privacy@kosmos.nl` mailbox,
+  above is the seeded string verbatim; it means the `privacy@talos-cloud.eu` mailbox,
   monitored by the ops mailbox, to be linked from `/privacy` once S2 lands.
 - `TODO(operator)`: replace the seeded example identity, address and contacts with
   the real ones before any real processing; `privacy@` must be a monitored mailbox.
@@ -41,9 +41,9 @@ Used as the Art. 13(2)(d) complaint pointer in the privacy notice (S2 Task 1).
 
 ## Data Protection Officer (Art. 37)
 
-- Decision: `Geen FG vereist; privacyverzoeken naar privacy@kosmos.nl`
+- Decision: `Geen FG vereist; privacyverzoeken naar privacy@talos-cloud.eu`
   (**operator confirmation pending**).
-- Art. 37(1) screening (engineering reading, for counsel to confirm): Kosmos is
+- Art. 37(1) screening (engineering reading, for counsel to confirm): Talos Cloud is
   not a public authority and does not carry out large-scale systematic monitoring
   of data subjects or large-scale processing of special-category or criminal
   data. No DPO is designated; the privacy contact handles requests. If a DPO is

@@ -1,4 +1,4 @@
-# The namespace every Kosmos workload runs in, with the posture it is admitted
+# The namespace every Talos Cloud workload runs in, with the posture it is admitted
 # under and the ceiling it runs against.
 #
 # `enforce: baseline` rather than `restricted`: four `fix-permissions` init
@@ -9,9 +9,9 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: ${KOSMOS_NAMESPACE}
+  name: ${TALOS_CLOUD_NAMESPACE}
   labels:
-    app.kubernetes.io/part-of: ${KOSMOS_NAMESPACE}
+    app.kubernetes.io/part-of: ${TALOS_CLOUD_NAMESPACE}
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
@@ -23,8 +23,8 @@ metadata:
 apiVersion: v1
 kind: ResourceQuota
 metadata:
-  name: ${KOSMOS_NAMESPACE}-platform
-  namespace: ${KOSMOS_NAMESPACE}
+  name: ${TALOS_CLOUD_NAMESPACE}-platform
+  namespace: ${TALOS_CLOUD_NAMESPACE}
 spec:
   hard:
     requests.cpu: "5"
@@ -49,8 +49,8 @@ spec:
 apiVersion: v1
 kind: LimitRange
 metadata:
-  name: ${KOSMOS_NAMESPACE}-container-defaults
-  namespace: ${KOSMOS_NAMESPACE}
+  name: ${TALOS_CLOUD_NAMESPACE}-container-defaults
+  namespace: ${TALOS_CLOUD_NAMESPACE}
 spec:
   limits:
     - type: Container

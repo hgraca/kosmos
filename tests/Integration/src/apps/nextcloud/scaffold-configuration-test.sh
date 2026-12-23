@@ -22,8 +22,8 @@ for script in set-secrets.sh bootstrap.sh seed.sh build-image.sh; do
 done
 
 echo "      - checking the envsubst placeholder the storage PV needs"
-grep -Fq '${KOSMOS_PROJECT_ROOT}' src/apps/nextcloud/k8s/storage.yaml ||
-  fail "the hostPath PV must derive its path from KOSMOS_PROJECT_ROOT, the only placeholder the apply loop expands"
+grep -Fq '${TALOS_CLOUD_PROJECT_ROOT}' src/apps/nextcloud/k8s/storage.yaml ||
+  fail "the hostPath PV must derive its path from TALOS_CLOUD_PROJECT_ROOT, the only placeholder the apply loop expands"
 
 echo "      - checking a HelmChart carries no placeholder"
 # `helmchart*.yaml` is applied as-is; a `${…}` there would reach the cluster as
@@ -66,7 +66,7 @@ grep -Fq 'nextcloud-password}' src/apps/nextcloud/scripts/bootstrap.sh ||
 echo "      - checking the bootstrap waits in an order a fresh boot survives"
 BOOTSTRAP="src/apps/nextcloud/scripts/bootstrap.sh"
 line_of() { grep -nF -- "$1" "$BOOTSTRAP" | head -1 | cut -d: -f1 || true; }
-deployment_wait="$(line_of 'wait_for_workload "$KOSMOS_NAMESPACE" deployment nextcloud')"
+deployment_wait="$(line_of 'wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment nextcloud')"
 server_wait="$(line_of 'pgrep -x apache2')"
 status_query="$(line_of 'occ status --output=json')"
 install="$(line_of 'occ maintenance:install')"
@@ -86,7 +86,7 @@ if grep -Fq -- '--admin-pass "$NEXTCLOUD_ADMIN_PASSWORD"' src/apps/nextcloud/scr
 fi
 
 echo "      - checking a changed configuration rolls the pod"
-grep -Fq 'kosmos-config-hash' src/apps/nextcloud/scripts/seed.sh ||
+grep -Fq 'talos-cloud-config-hash' src/apps/nextcloud/scripts/seed.sh ||
   fail "a mounted ConfigMap reaches a running pod minutes late; the hash annotation rolls it"
 
 echo "    - nextcloud module layout is valid"

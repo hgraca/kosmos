@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Configure CoreDNS custom hosts to resolve all *.kosmos.local ingress
+# Configure CoreDNS custom hosts to resolve all *.talos-cloud.local ingress
 # hostnames to the Traefik LoadBalancer ClusterIP.
 #
 # K3s CoreDNS imports /etc/coredns/custom/*.server files as additional
 # server blocks. This script creates/updates a 'coredns-custom' ConfigMap
-# in kube-system with a 'kosmos.server' key containing a CoreDNS server
+# in kube-system with a 'talos-cloud.server' key containing a CoreDNS server
 # block with a 'hosts' plugin for all discovered ingress hostnames.
 #
 # NOTE: *.override files are imported INSIDE the main .:53 server block
@@ -102,7 +102,7 @@ ${hosts_entries}    fallthrough
 printf "  [coredns] Applying coredns-custom ConfigMap to kube-system...\n"
 
 kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system create configmap coredns-custom \
-  --from-literal="kosmos.server=${server_block}" \
+  --from-literal="talos-cloud.server=${server_block}" \
   --dry-run=client -o yaml \
   | kubectl --kubeconfig "$KUBECONFIG_PATH" apply -f -
 

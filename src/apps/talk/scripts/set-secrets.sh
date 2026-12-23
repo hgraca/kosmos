@@ -7,7 +7,7 @@
 # seed takes the new signaling and TURN secrets on its own pass.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
@@ -19,7 +19,7 @@ fail() {
 # error is neither: generating a new secret over one would diverge the services.
 stored() {
     local raw
-    raw="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret talk-credentials \
+    raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret talk-credentials \
         --ignore-not-found -o jsonpath="{.data.$1}")" || {
         echo "ERROR: could not read talk-credentials" >&2
         return 2
@@ -73,7 +73,7 @@ changed=0
 [ "$turn_secret" = "$turn_previous" ] || changed=1
 [ "$internal_secret" = "$internal_previous" ] || changed=1
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" create secret generic talk-credentials \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic talk-credentials \
     --from-literal=signaling-secret="${signaling_secret}" \
     --from-literal=turn-secret="${turn_secret}" \
     --from-literal=internal-secret="${internal_secret}" \
@@ -83,8 +83,8 @@ changed=0
 # environment variables fixed at container start.
 if [ "$changed" -eq 1 ]; then
     for deployment in talk talk-turn; do
-        if "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment "$deployment" >/dev/null 2>&1; then
-            "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout restart deployment/"$deployment" >/dev/null
+        if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "$deployment" >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/"$deployment" >/dev/null
         fi
     done
 fi

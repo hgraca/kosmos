@@ -41,7 +41,7 @@ spec:
       kubernetesIngress:
         publishedService:
           enabled: true
-      # The security middlewares live in kosmos and are referenced from the
+      # The security middlewares live in talos-cloud and are referenced from the
       # websecure entrypoint on this controller in kube-system: cross-namespace
       # references are off by default and would reject them.
       kubernetesCRD:
@@ -85,7 +85,7 @@ spec:
         enabled: true
         http:
           enabled: true
-          endpoint: http://sites-usage-ingest.kosmos.svc.cluster.local:8092/v1/logs
+          endpoint: http://sites-usage-ingest.talos-cloud.svc.cluster.local:8092/v1/logs
     ports:
       # Nothing routes on plain HTTP: port 80 exists only to answer the request
       # with a redirect to https.
@@ -98,9 +98,9 @@ spec:
       websecure:
         http:
           middlewares:
-            - kosmos-security-blocklist@kubernetescrd
-            - kosmos-security-reputation@kubernetescrd
-            - kosmos-security-crowdsec@kubernetescrd
+            - talos-cloud-security-blocklist@kubernetescrd
+            - talos-cloud-security-reputation@kubernetescrd
+            - talos-cloud-security-crowdsec@kubernetescrd
     additionalArguments:
       - --api.dashboard=true
       # Serves the dashboard and API on the internal `traefik` entrypoint, which
@@ -116,7 +116,7 @@ spec:
         enabled: false
         entryPoints:
           - websecure
-        matchRule: Host(`traefik.kosmos.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
+        matchRule: Host(`traefik.talos-cloud.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
         # Traefik resolves a middleware only inside its route's namespace.
         middlewares:
           - name: traefik-dashboard-auth

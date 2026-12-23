@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Boots a branch's own Kosmos instance from its worktree.
+# Boots a branch's own Talos Cloud instance from its worktree.
 #
 #   qa-branch.sh <branch>     QA_NO_DEPLOY=1 stops after the worktree
 #
 # The main checkout is never touched: it may be on any branch, mid-change, or
 # busy. The branch gets a worktree of its own, and everything the instance runs
 # comes from there — its own namespace, its own pods, its own hosts
-# `<slug>.kosmos.local`. What identifies the platform rather than the branch is
+# `<slug>.talos-cloud.local`. What identifies the platform rather than the branch is
 # shared: the identity provider, the forge, the object store and the database.
 set -euo pipefail
 
@@ -34,44 +34,44 @@ fi
 NAMESPACE="qa-${SLUG}"
 HOST="${SLUG}.${PLATFORM_DOMAIN}"
 REF="qa-${SLUG}"
-IMAGE="kosmos-sites:${NAMESPACE}"
+IMAGE="talos-cloud-sites:${NAMESPACE}"
 
 # The platform's own configuration, the way the Makefile exports it. The project
 # root is the main checkout: an invoking worktree must not lend its storage.
-export KOSMOS_PROJECT_ROOT="$ROOT"
+export TALOS_CLOUD_PROJECT_ROOT="$ROOT"
 # An explicitly-set issuer wins over the file: .env is this checkout's default,
 # not an override of what the caller already chose. Under `make qa` from a
 # linked worktree, that is the invoking checkout's value — read the file for
 # the platform's, not the issuer's.
-issuer_set="${KOSMOS_ISSUER+x}"
-caller_issuer="${KOSMOS_ISSUER:-}"
+issuer_set="${TALOS_CLOUD_ISSUER+x}"
+caller_issuer="${TALOS_CLOUD_ISSUER:-}"
 # shellcheck source=src/scripts/load-env.sh
 . "${SCRIPT_DIR}/load-env.sh" "${ROOT}"
 # Restore when it was set at all, so an empty value stays empty.
-[ -z "${issuer_set}" ] || export KOSMOS_ISSUER="${caller_issuer}"
+[ -z "${issuer_set}" ] || export TALOS_CLOUD_ISSUER="${caller_issuer}"
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 # The issuer is shared by every instance, and a malformed one would boot a
 # preview against a realm that does not exist.
-ISSUER="${KOSMOS_ISSUER:?KOSMOS_ISSUER must be set (see .env.dist)}"
+ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 if [[ ! "${ISSUER}" =~ ^https?://[^/[:space:]]+(/|$) ]]; then
-    fail "KOSMOS_ISSUER must be an absolute URL: ${ISSUER}"
+    fail "TALOS_CLOUD_ISSUER must be an absolute URL: ${ISSUER}"
 fi
 case "${ISSUER}" in
-*\?* | *\#*) fail "KOSMOS_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
-*/./* | */../* | */. | */..) fail "KOSMOS_ISSUER must not contain dot segments: ${ISSUER}" ;;
+*\?* | *\#*) fail "TALOS_CLOUD_ISSUER must not carry a query or fragment: ${ISSUER}" ;;
+*/./* | */../* | */. | */..) fail "TALOS_CLOUD_ISSUER must not contain dot segments: ${ISSUER}" ;;
 esac
 case "${ISSUER}" in
 */realms/*) ;;
-*) fail "KOSMOS_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
+*) fail "TALOS_CLOUD_ISSUER must be a realm issuer (…/realms/<realm>): ${ISSUER}" ;;
 esac
 case "${ISSUER##*/realms/}" in
-"" | */*) fail "KOSMOS_ISSUER must end at the realm name: ${ISSUER}" ;;
+"" | */*) fail "TALOS_CLOUD_ISSUER must end at the realm name: ${ISSUER}" ;;
 esac
 KUBECTL=(kubectl --kubeconfig "${ROOT}/.kube/config")
-WORKTREES="${KOSMOS_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
+WORKTREES="${TALOS_CLOUD_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 DATA_ROOT="${ROOT}/storage/qa/${SLUG}"
-PUBLISH_WORK="${PUBLISH_WORK:-/tmp/kosmos-website-publish-${SLUG}}"
+PUBLISH_WORK="${PUBLISH_WORK:-/tmp/talos-cloud-website-publish-${SLUG}}"
 
 # Apps that are the platform's, not the branch's to duplicate: the identity
 # provider, the forge, the object store and the database are shared by every
@@ -186,7 +186,7 @@ fi
 # copied rather than re-seeded: the instance is a view of one platform.
 copy_object() {
     local kind="$1" name="$2"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get "$kind" "$name" -o json |
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "$kind" "$name" -o json |
         jq --arg ns "$NAMESPACE" '
             del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp,
                 .metadata.managedFields, .metadata.ownerReferences,
@@ -206,7 +206,7 @@ copy_object secret decap-oauth
 # The sync controller keeps the forge credentials, but serves this instance's
 # platform site only: an empty owner list means no user or organisation site is
 # built a second time, in a second place.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret sites-sync -o json |
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-sync -o json |
     jq --arg ns "$NAMESPACE" --arg empty "$(printf '' | base64)" '
         del(.metadata.uid, .metadata.resourceVersion, .metadata.creationTimestamp,
             .metadata.managedFields, .metadata.ownerReferences,
@@ -264,8 +264,8 @@ echo "==> building the sites image from ${BRANCH}"
 
 # ── 6. the platform site, published onto the branch's own ref ─────────────────
 echo "==> publishing the platform site onto ${REF}"
-KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" KOSMOS_KUBECONFIG="${ROOT}/.kube/config" \
-    KOSMOS_PUBLISH_SOURCE="$WORKTREE" PUBLISH_WORK="$PUBLISH_WORK" \
+TALOS_CLOUD_NAMESPACE="$TALOS_CLOUD_NAMESPACE" TALOS_CLOUD_KUBECONFIG="${ROOT}/.kube/config" \
+    TALOS_CLOUD_PUBLISH_SOURCE="$WORKTREE" PUBLISH_WORK="$PUBLISH_WORK" \
     "${SCRIPT_DIR}/publish-platform-site.sh" publish --ref "$REF" >/dev/null ||
     fail "could not publish the branch's site"
 
@@ -293,20 +293,20 @@ render_and_apply() {
         # Only the raw issuer travels: the derived host, prefix and realm are
         # used by the shared apps, which a branch never renders.
         "$RENDER" "$SLUG" <"$manifest" |
-            KOSMOS_PROJECT_ROOT="$ROOT" \
-            KOSMOS_CLUSTER_CIDR="${KOSMOS_CLUSTER_CIDR:-10.42.0.0/16}" \
-            KOSMOS_SERVICE_CIDR="${KOSMOS_SERVICE_CIDR:-10.43.0.0/16}" \
-            KOSMOS_NODE_CIDR="${KOSMOS_NODE_CIDR:-172.31.0.0/16}" \
-            KOSMOS_EDGE_CIDR="${KOSMOS_EDGE_CIDR:-198.18.0.0/15}" \
-            KOSMOS_ISSUER="${ISSUER}" \
-            KOSMOS_ENV="${KOSMOS_ENV:-local}" \
-            PLATFORM_NAME="${PLATFORM_NAME:-kosmos}" \
-            PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-kosmos}.local}" \
-            KOSMOS_NAMESPACE="$KOSMOS_NAMESPACE" \
-            PUBLIC_CONTROLLER_CONTACT="${PUBLIC_CONTROLLER_CONTACT:-hallo@kosmos.nl}" \
-            PUBLIC_PRIVACY_CONTACT="${PUBLIC_PRIVACY_CONTACT:-privacy@kosmos.nl}" \
-            KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-kosmos-admin@${PLATFORM_DOMAIN}}" \
-            envsubst '$KOSMOS_PROJECT_ROOT $KOSMOS_CLUSTER_CIDR $KOSMOS_SERVICE_CIDR $KOSMOS_NODE_CIDR $KOSMOS_EDGE_CIDR $KOSMOS_ISSUER $KOSMOS_ENV $PLATFORM_NAME $PLATFORM_DOMAIN $KOSMOS_NAMESPACE $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
+            TALOS_CLOUD_PROJECT_ROOT="$ROOT" \
+            TALOS_CLOUD_CLUSTER_CIDR="${TALOS_CLOUD_CLUSTER_CIDR:-10.42.0.0/16}" \
+            TALOS_CLOUD_SERVICE_CIDR="${TALOS_CLOUD_SERVICE_CIDR:-10.43.0.0/16}" \
+            TALOS_CLOUD_NODE_CIDR="${TALOS_CLOUD_NODE_CIDR:-172.31.0.0/16}" \
+            TALOS_CLOUD_EDGE_CIDR="${TALOS_CLOUD_EDGE_CIDR:-198.18.0.0/15}" \
+            TALOS_CLOUD_ISSUER="${ISSUER}" \
+            TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}" \
+            PLATFORM_NAME="${PLATFORM_NAME:-talos-cloud}" \
+            PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}" \
+            TALOS_CLOUD_NAMESPACE="$TALOS_CLOUD_NAMESPACE" \
+            PUBLIC_CONTROLLER_CONTACT="${PUBLIC_CONTROLLER_CONTACT:-hallo@talos-cloud.eu}" \
+            PUBLIC_PRIVACY_CONTACT="${PUBLIC_PRIVACY_CONTACT:-privacy@talos-cloud.eu}" \
+            KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-talos-cloud-admin@${PLATFORM_DOMAIN}}" \
+            envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_ISSUER $TALOS_CLOUD_ENV $PLATFORM_NAME $PLATFORM_DOMAIN $TALOS_CLOUD_NAMESPACE $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then
@@ -355,7 +355,7 @@ run_app_scripts() {
         # SIGNUP_ENABLED=false keeps set-secrets from minting `signup-key` here:
         # a preview serves no sign-up, so the key would be a credential held by a
         # namespace for a feature it does not run.
-        (cd "$WORKTREE" && APP="$app" KOSMOS_NAMESPACE="$NAMESPACE" SIGNUP_ENABLED=false "$path") ||
+        (cd "$WORKTREE" && APP="$app" TALOS_CLOUD_NAMESPACE="$NAMESPACE" SIGNUP_ENABLED=false "$path") ||
             fail "${app}: ${script} failed"
     done
 }
@@ -367,7 +367,7 @@ for app in "${apps[@]:-}"; do
     # The branch's own rule, not a copy: a preview of a branch that changes what
     # applies renders that branch's answer.
     if ! (cd "$WORKTREE" && . src/scripts/app-applies.sh && app_applies "$app"); then
-        echo "==> ${app} is parked or not for ${KOSMOS_ENV:-local}: skipped"
+        echo "==> ${app} is parked or not for ${TALOS_CLOUD_ENV:-local}: skipped"
         continue
     fi
     echo "==> applying ${app} to ${NAMESPACE}"

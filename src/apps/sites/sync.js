@@ -24,8 +24,8 @@ const PLATFORM_ORG = process.env.PLATFORM_ORG || '';
 // instance follows the default branch.
 const PLATFORM_REF = platformRef(process.env.PLATFORM_REF);
 const INTERVAL_MS = Number(process.env.SYNC_INTERVAL_SECONDS || 60) * 1000;
-const NAMESPACE = process.env.NAMESPACE || process.env.PLATFORM_NAME || 'kosmos';
-const IMAGE = process.env.BUILDER_IMAGE || 'kosmos-sites:local';
+const NAMESPACE = process.env.NAMESPACE || process.env.PLATFORM_NAME || 'talos-cloud';
+const IMAGE = process.env.BUILDER_IMAGE || 'talos-cloud-sites:local';
 const DEADLINE_SECONDS = Number(process.env.BUILD_DEADLINE_SECONDS || 900);
 const TTL_SECONDS = Number(process.env.JOB_TTL_SECONDS || 300);
 const RETRY_MS = Number(process.env.BUILD_RETRY_SECONDS || 900) * 1000;

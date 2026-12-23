@@ -72,7 +72,7 @@ for method in GET POST; do
   grep -Fq 'TESTER_LIST_ON' <<<"$unsub_region" ||
     fail "unsubscribe $method must work without SMTP when the database and key are available"
 done
-if grep -Fq "'kosmos-tester'" "$SERVER"; then
+if grep -Fq "'talos-cloud-tester'" "$SERVER"; then
   fail "the unsubscribe HMAC must not fall back to a constant secret"
 fi
 grep -Fq 'unsubscribeConfirm(res, email, token)' "$SERVER" ||
@@ -137,7 +137,7 @@ grep -Fq 'request_proof=' "$SEED" ||
   fail "the seeder must derive a request-specific proof"
 grep -Fq 'SEED_PROOF="${request_proof}"' "$SEED" ||
   fail "the provisioning script must receive the request proof"
-grep -Fq 'attributes.kosmosSignup' "$SEED" ||
+grep -Fq 'attributes.talos-cloudSignup' "$SEED" ||
   fail "the seeder must store the proof on the realm user"
 grep -Fq '${SEED_PROOF}:ready' "$SEED" ||
   fail "a ready attribute must let a retry skip provisioning"

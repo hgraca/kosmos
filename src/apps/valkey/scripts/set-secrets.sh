@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 if [ -z "${VALKEY_ADMIN_PASSWORD:-}" ]; then
     echo "VALKEY_ADMIN_PASSWORD must be set in .env" >&2
@@ -55,19 +55,19 @@ done
 # The server reads the ACL file at startup, so a changed one only takes effect
 # on a restart. Comparing first keeps an apply that changed nothing from
 # restarting the cache under every consumer.
-previous_acl="$(kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get secret valkey-acl \
+previous_acl="$(kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" get secret valkey-acl \
     -o go-template='{{index .data "users.acl"}}' 2>/dev/null | base64 -d 2>/dev/null || true)"
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic valkey-acl --from-literal=users.acl="$acl_content" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic valkey-admin-credentials --from-literal=username="admin" --from-literal=password="${VALKEY_ADMIN_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 if [ "$previous_acl" != "${acl_content%$'\n'}" ]; then
     # A changed ACL only takes effect on a restart, and a restart that does not
     # land leaves every consumer on the old rules — a failure the apply has to
     # see, or a rotated credential silently stops working.
-    if kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get deployment/valkey >/dev/null 2>&1; then
-        kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart deployment/valkey >/dev/null ||
+    if kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" get deployment/valkey >/dev/null 2>&1; then
+        kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/valkey >/dev/null ||
             { echo "ERROR: could not restart valkey to load the new ACL" >&2; exit 1; }
-        kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout status deployment/valkey --timeout=180s >/dev/null ||
+        kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/valkey --timeout=180s >/dev/null ||
             { echo "ERROR: valkey did not come back with the new ACL" >&2; exit 1; }
     else
         echo "WARN: the ACL changed; valkey is not deployed yet, so nothing reloads it" >&2

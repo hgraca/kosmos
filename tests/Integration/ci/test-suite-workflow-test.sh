@@ -117,7 +117,7 @@ for test_script in tests/Integration/**/*.sh; do
   fi
   # Executed live commands, not prose, greps, printed expectations or
   # assignments: those name the same strings without touching a cluster.
-  live="$(grep -nE '"\$\{KUBECTL\[@\]\}"|\bkubectl[[:space:]]+--kubeconfig|\bprobe_from_pod\b|\bcurl\b.*https?://[^ ]*\.kosmos\.local' "$test_script" \
+  live="$(grep -nE '"\$\{KUBECTL\[@\]\}"|\bkubectl[[:space:]]+--kubeconfig|\bprobe_from_pod\b|\bcurl\b.*https?://[^ ]*\.talos-cloud\.local' "$test_script" \
     | grep -vE 'grep |echo |printf |fail |cat >|KUBECTL=\(' || true)"
   if [ -n "$live" ]; then
     printf '%s\n' "$live" >&2

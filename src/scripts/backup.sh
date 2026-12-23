@@ -22,7 +22,7 @@
 set -euo pipefail
 umask 077
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 DEST_ARG="${1:-}"
 
@@ -123,7 +123,7 @@ trap cleanup_backup EXIT
 lease_lock_acquire ||
     fail "another backup or restore holds the backup lock; nothing was copied"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get deployment nextcloud >/dev/null 2>&1 ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud >/dev/null 2>&1 ||
     fail "the drive is not deployed; there is no drive archive to take"
 
 # Named under the lock: a default stamp taken before it would give two runs that
@@ -151,12 +151,12 @@ printf '==> Quiescing Garage\n'
 garage_stop
 
 printf '==> Postgres\n'
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
     fail "postgresql is not ready; a dump of a starting server is a dump of nothing"
 
 # `pg_dumpall` streams to stdout; writing it here keeps the whole database in one
 # file, roles included, so a restore does not depend on re-running the bootstrap.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
     pg_dumpall -U postgres --clean --if-exists >"$DEST/postgres.dump" ||
     fail "pg_dumpall failed"
 [ -s "$DEST/postgres.dump" ] || fail "the postgres dump is empty"
@@ -164,7 +164,7 @@ printf '==> Postgres\n'
 printf '==> Forgejo data\n'
 # Tarred from inside the pod: the volume is a hostPath in development and a PVC
 # anywhere else, and the pod is the one place both are the same path.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deploy/forgejo -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deploy/forgejo -- \
     tar czf - -C /data . >"$DEST/forgejo-data.tar" ||
     fail "tar of /data failed"
 [ -s "$DEST/forgejo-data.tar" ] || fail "the forgejo archive is empty"
@@ -176,7 +176,7 @@ printf '==> Nextcloud data\n'
 # `/var/www/html` layout, so a restore extracts the same paths.
 # Tarred as www-data, the user that owns the volume: an archive written as root
 # restores root-owned files, and the instance cannot write its own drive.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/nextcloud -c nextcloud -- \
     runuser -u www-data -- tar czf - -C /var/www/html config data custom_apps themes >"$DEST/nextcloud-data.tar" ||
     fail "tar of the drive failed"
 [ -s "$DEST/nextcloud-data.tar" ] || fail "the drive archive is empty"
@@ -185,7 +185,7 @@ printf '==> Portal audit trail\n'
 # The accountability evidence lives on the sites volume and nowhere else, so it
 # travels with the backup. A live append can leave a partial last line, so the
 # snapshot keeps the complete lines only before the archive is built from it.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i deployment/sites -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/sites -- \
     sh -ec 'umask 077
         if [ ! -d /data/audit ]; then tar czf - -T /dev/null; exit 0; fi
         snap="$(mktemp -d)"
@@ -210,7 +210,7 @@ printf '==> Garage data\n'
 garage_manifest_line=""
 garage_secrets_line=""
 if [ "${GARAGE_STOPPED}" = yes ]; then
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret -o json |
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret -o json |
         jq '{
           apiVersion: "v1",
           kind: "List",
@@ -227,7 +227,7 @@ if [ "${GARAGE_STOPPED}" = yes ]; then
     chmod 600 "$DEST/garage-secrets.json"
     GARAGE_HELPER_POD="garage-backup-${HELPER_SUFFIX}"
     garage_volume_pod_start "${GARAGE_HELPER_POD}"
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i "${GARAGE_HELPER_POD}" -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "${GARAGE_HELPER_POD}" -- \
         tar czf - -C /var/lib/garage meta data >"$DEST/garage-data.tar" ||
         fail "tar of Garage's volumes failed"
     [ -s "$DEST/garage-data.tar" ] || fail "the Garage archive is empty"
@@ -248,7 +248,7 @@ if [ -s "$DEST/garage-data.tar" ]; then manifest_files+=(garage-data.tar); fi
 if [ -s "$DEST/garage-secrets.json" ]; then manifest_files+=(garage-secrets.json); fi
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
-namespace: ${KOSMOS_NAMESPACE}
+namespace: ${TALOS_CLOUD_NAMESPACE}
 postgres: pg_dumpall --clean --if-exists, all databases and roles
 forgejo: /data from deploy/forgejo
 nextcloud: the nextcloud-data-pvc volume

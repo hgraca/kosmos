@@ -8,7 +8,7 @@
 # the pod reads move together instead of one running ahead of the other.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 if [ "$#" -ne 3 ]; then
@@ -30,7 +30,7 @@ sql_identifier() {
     printf '%s' "$1"
 }
 
-# Database names may carry a hyphen (`kosmos-core`); they are quoted below.
+# Database names may carry a hyphen (`talos-cloud-core`); they are quoted below.
 sql_database() {
     case "$1" in
         '' | *[!A-Za-z0-9_-]*)
@@ -58,7 +58,7 @@ refuse_template_value "the password for role ${user}" "$password" || exit 1
 
 password="$(sql_literal "$password")"
 
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i statefulset/postgresql -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
     psql -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
 DO \$\$
 BEGIN

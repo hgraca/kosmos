@@ -8,7 +8,7 @@
 # one forever.
 #
 # The caller sets LEASE_NAME and LEASE_LABEL, chooses LEASE_SECONDS and
-# LEASE_WAIT_SECONDS, provides KUBECTL (an array) and KOSMOS_NAMESPACE, then:
+# LEASE_WAIT_SECONDS, provides KUBECTL (an array) and TALOS_CLOUD_NAMESPACE, then:
 #
 #   . src/scripts/lease-lock.sh
 #   lease_lock_init
@@ -32,7 +32,7 @@ LEASE_HOLDER="${HOSTNAME:-host}-$$-$(date +%s)"
 LEASE_RENEW_SECONDS=60
 # An annotation on the lease is the durable record of a fence a run could not
 # clear: the lock expires, and the next run must refuse until it is gone.
-LEASE_FENCE_ANNOTATION="kosmos.local/uncleared-fence"
+LEASE_FENCE_ANNOTATION="talos-cloud.local/uncleared-fence"
 LEASE_EXPIRY_MARGIN=5
 LEASE_RENEWED_RV=""
 LEASE_RENEWED_RV_FILE=""
@@ -55,7 +55,7 @@ lease_lock_init() {
     [ "${LEASE_RENEW_SECONDS}" -le 60 ] || LEASE_RENEW_SECONDS=60
 # An annotation on the lease is the durable record of a fence a run could not
 # clear: the lock expires, and the next run must refuse until it is gone.
-LEASE_FENCE_ANNOTATION="kosmos.local/uncleared-fence"
+LEASE_FENCE_ANNOTATION="talos-cloud.local/uncleared-fence"
     # The renewal loop runs in a subshell and cannot set a variable in this one:
     # it signals, and this trap is how the run learns it lost the lease. The run
     # then stops, and its cleanup reads LEASE_LOST to leave the fences alone.
@@ -65,19 +65,19 @@ LEASE_FENCE_ANNOTATION="kosmos.local/uncleared-fence"
 
 # The lease's identity; a failed read is not "no holder", so callers fail closed.
 lease_lock_exists() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o name --ignore-not-found 2>/dev/null
 }
 
 lease_lock_holder() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.holderIdentity}' 2>/dev/null
 }
 
 # "<holder>|<resourceVersion>" in one read, so the two cannot come from
 # different states of the object.
 lease_lock_state() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.holderIdentity}{"|"}{.metadata.resourceVersion}' 2>/dev/null
 }
 
@@ -85,7 +85,7 @@ lease_lock_state() {
 # decision and the version it is guarded by must describe the same object, or a
 # renewal between the two reads is read as an expired lease and taken over.
 lease_lock_snapshot() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.renewTime}{"|"}{.spec.leaseDurationSeconds}{"|"}{.metadata.resourceVersion}' 2>/dev/null
 }
 
@@ -100,9 +100,9 @@ lease_lock_epoch() {
 # Seconds left on the holder's lease; fails when that cannot be told.
 lease_lock_remaining() {
     local renew duration epoch left
-    renew="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    renew="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.renewTime}' 2>/dev/null)" || return 1
-    duration="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    duration="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.leaseDurationSeconds}' 2>/dev/null)" || return 1
     [ -n "${renew}" ] && [ -n "${duration}" ] || return 1
     epoch="$(lease_lock_epoch "${renew}")" || return 1
@@ -128,7 +128,7 @@ apiVersion: coordination.k8s.io/v1
 kind: Lease
 metadata:
   name: ${LEASE_NAME}
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
 spec:
   holderIdentity: "${LEASE_HOLDER}"
   leaseDurationSeconds: ${LEASE_SECONDS}
@@ -168,7 +168,7 @@ EOF
             {op: "add", path: "/spec/renewTime", value: $now},
             {op: "add", path: "/spec/leaseDurationSeconds", value: $seconds}
         ]')"
-    state="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" patch lease "${LEASE_NAME}" \
+    state="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
         --type=json -p "${payload}" -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null)" ||
         return 1
     [ -n "${state}" ] || return 1
@@ -195,7 +195,7 @@ lease_lock_renew() {
         {op: "test", path: "/metadata/resourceVersion", value: $rv},
         {op: "add", path: "/spec/renewTime", value: $now}
     ]')"
-    version="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" patch lease "${LEASE_NAME}" \
+    version="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
         --type=json -p "${payload}" -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null)" ||
         return 1
     [ -n "${version}" ] || return 1
@@ -245,7 +245,7 @@ lease_lock_release() {
             {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
             {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
         ]')"
-        "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" patch lease "${LEASE_NAME}" \
+        "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
             --type=json -p "${payload}" >/dev/null 2>&1 || true
         return 0
     fi
@@ -254,7 +254,7 @@ lease_lock_release() {
         {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
         {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
     ]')"
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" patch lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
         --type=json -p "${payload}" >/dev/null 2>&1 || true
 }
 
@@ -278,7 +278,7 @@ lease_lock_mark_fence() { # <what>
             payload="$(jq -nc --arg key "${LEASE_FENCE_ANNOTATION}" --arg value "$1" \
                 --arg rv "${version}" \
                 '{metadata: {resourceVersion: $rv, annotations: {($key): $value}}}')"
-            if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" patch lease "${LEASE_NAME}" \
+            if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
                 --type merge -p "${payload}" >/dev/null 2>&1; then
                 return 0
             fi
@@ -290,7 +290,7 @@ lease_lock_mark_fence() { # <what>
 
 # What a previous run could not clear; empty when there is nothing.
 lease_lock_pending_fence() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get lease "${LEASE_NAME}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath="{.metadata.annotations.${LEASE_FENCE_ANNOTATION//./\\.}}" 2>/dev/null
 }
 

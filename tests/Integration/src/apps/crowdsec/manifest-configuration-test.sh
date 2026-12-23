@@ -13,13 +13,13 @@ CHART="src/apps/crowdsec/k8s/helmchart.yaml"
 [ -f "$CHART" ] || fail "Missing $CHART"
 content="$(cat "$CHART")"
 
-echo "      - checking it is a k3s chart CR applied into kosmos"
+echo "      - checking it is a k3s chart CR applied into talos-cloud"
 grep -Eq '^kind:[[:space:]]+HelmChart$' <<<"$content" ||
   fail "helmchart.yaml must declare kind: HelmChart"
 grep -Eq '^apiVersion:[[:space:]]+helm\.cattle\.io/v1$' <<<"$content" ||
   fail "helmchart.yaml must use apiVersion: helm.cattle.io/v1"
-grep -Eq '^[[:space:]]+targetNamespace:[[:space:]]+kosmos$' <<<"$content" ||
-  fail "the chart must install its workloads into kosmos"
+grep -Eq '^[[:space:]]+targetNamespace:[[:space:]]+talos-cloud$' <<<"$content" ||
+  fail "the chart must install its workloads into talos-cloud"
 grep -Eq '^[[:space:]]+namespace:[[:space:]]+kube-system$' <<<"$content" ||
   fail "the HelmChart CR itself lives in kube-system, like the traefik one"
 

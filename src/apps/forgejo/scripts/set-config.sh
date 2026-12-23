@@ -4,7 +4,7 @@
 # transport the environment can actually reach.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 rendered="$(mktemp "${TMPDIR:-/tmp}/forgejo-app-ini.XXXXXX")"
 tokens_css="$(mktemp "${TMPDIR:-/tmp}/forgejo-tokens.XXXXXX.css")"
@@ -12,19 +12,19 @@ trap 'rm -f "$rendered" "$tokens_css"' EXIT
 
 src/apps/forgejo/scripts/render-config.sh "$rendered"
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap forgejo-config --from-file=app.ini="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap forgejo-config --from-file=app.ini="$rendered" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Forgejo config"
 
 # --- the theme -------------------------------------------------------------
 # The look is the design system's, not Forgejo's: one generated stylesheet holds
-# every variant exactly as the site builds it, and `theme/kosmos.css` maps
+# every variant exactly as the site builds it, and `theme/talos-cloud.css` maps
 # Forgejo's palette properties onto the tokens. The template in `theme/header.tmpl`
 # is the hook Forgejo provides at the end of <head>; it reads the variant and
-# mode the site mirrored into the `kosmos-theme` cookie.
+# mode the site mirrored into the `talos-cloud-theme` cookie.
 THEME_DIR="src/apps/forgejo/theme"
 
-for var in "$THEME_DIR/header.tmpl" "$THEME_DIR/kosmos.css" src/design-system/build.mjs; do
+for var in "$THEME_DIR/header.tmpl" "$THEME_DIR/talos-cloud.css" src/design-system/build.mjs; do
     if [ ! -f "$var" ]; then
         echo "Missing Forgejo theme file: $var" >&2
         exit 1
@@ -40,16 +40,16 @@ node src/design-system/build.mjs --out "$tokens_css" >/dev/null || {
     exit 1
 }
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create configmap forgejo-theme \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap forgejo-theme \
     --from-file=header.tmpl="$THEME_DIR/header.tmpl" \
-    --from-file=kosmos-tokens.css="$tokens_css" \
-    --from-file=kosmos.css="$THEME_DIR/kosmos.css" \
+    --from-file=talos-cloud-tokens.css="$tokens_css" \
+    --from-file=talos-cloud.css="$THEME_DIR/talos-cloud.css" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added Forgejo theme config"
 
 # A subPath mount is not refreshed in a running pod, so a changed app.ini or a
 # rebuilt theme only takes effect after a restart.
-if kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" get deployment forgejo >/dev/null 2>&1; then
-    kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" rollout restart deployment/forgejo >/dev/null
+if kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" get deployment forgejo >/dev/null 2>&1; then
+    kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/forgejo >/dev/null
 fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The platform administrator's backoffice: UUIDv7 voucher codes kept in
-# kosmos-core, minted and queried only through the kosmos-admins group.
+# talos-cloud-core, minted and queried only through the talos-cloud-admins group.
 
 set -euo pipefail
 
@@ -56,8 +56,8 @@ grep -Fq 'ORDER BY id DESC' "$VOUCHERS" ||
 grep -Fq 'LIMIT $' "$VOUCHERS" || grep -Eq 'LIMIT \$\{' "$VOUCHERS" ||
   fail "the query must limit its page"
 
-echo "      - checking the routes belong to the kosmos-admins group"
-grep -Fq "const ADMIN_GROUP = 'kosmos-admins'" "$SERVER" ||
+echo "      - checking the routes belong to the talos-cloud-admins group"
+grep -Fq "const ADMIN_GROUP = 'talos-cloud-admins'" "$SERVER" ||
   fail "the admin group must be the one the realm names"
 grep -Fq "url.pathname === '/backoffice/vouchers'" "$SERVER" ||
   fail "the portal must serve the voucher backoffice routes"

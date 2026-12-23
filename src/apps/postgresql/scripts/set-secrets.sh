@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 
 if [ -z "${POSTGRESQL_PASSWORD:-}" ]; then
     echo "POSTGRESQL_PASSWORD must be set in .env" >&2
@@ -15,5 +15,5 @@ case "${POSTGRESQL_PASSWORD}" in
         ;;
 esac
 
-kubectl --kubeconfig ".kube/config" -n "$KOSMOS_NAMESPACE" create secret generic postgresql-credentials --from-literal=user="postgres" --from-literal=password="${POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret generic postgresql-credentials --from-literal=user="postgres" --from-literal=password="${POSTGRESQL_PASSWORD}" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 echo "Added PostgreSQL secrets"

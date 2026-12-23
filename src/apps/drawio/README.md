@@ -3,7 +3,7 @@
 The diagrams.net editor behind the Nextcloud Diagramming app — flowcharts,
 whiteboards and diagrams, edited in the browser, on our own infrastructure.
 
-    https://drawio.kosmos.local
+    https://drawio.talos-cloud.local
 
 It is a second process, not a Nextcloud app: the drive stores the `.drawio` and
 `.dwb` files and decides who may open them; this pod serves the editor the
@@ -17,7 +17,7 @@ Raw manifests, because the vendor publishes an image and no chart:
 | File                      | What it carries                                 |
 | ------------------------- | ----------------------------------------------- |
 | `k8s/workload.yaml`       | the Deployment and the Service                  |
-| `k8s/ingress.yaml`        | `drawio.kosmos.local`, Traefik, TLS             |
+| `k8s/ingress.yaml`        | `drawio.talos-cloud.local`, Traefik, TLS             |
 | `k8s/network-policy.yaml` | deny-all, the ingress in — and no egress at all |
 
 `docker.io/jgraph/drawio:32.8.8` is pinned by tag and digest. It is the vendor's
@@ -34,8 +34,8 @@ another host.
 
 | Env var           | Value                         | Why                                            |
 | ----------------- | ----------------------------- | ---------------------------------------------- |
-| `PUBLIC_DNS`      | `drawio.kosmos.local`         | the hostname the container's certificate names |
-| `DRAWIO_BASE_URL` | `https://drawio.kosmos.local` | where the embedded editor resolves its assets  |
+| `PUBLIC_DNS`      | `drawio.talos-cloud.local`         | the hostname the container's certificate names |
+| `DRAWIO_BASE_URL` | `https://drawio.talos-cloud.local` | where the embedded editor resolves its assets  |
 
 The image's entrypoint generates a self-signed certificate for the Tomcat HTTPS
 connector; TLS is terminated at Traefik, so only the HTTP port 8080 is exposed
@@ -45,6 +45,6 @@ to the Service and admitted by the network policy.
 
 - Real-time collaboration is a diagrams.net-hosted feature; the self-hosted
   editor edits one file at a time.
-- The visual chrome of the editor does not follow the Kosmos design tokens —
+- The visual chrome of the editor does not follow the Talos Cloud design tokens —
   it is a third-party application embedded on its own hostname, like the office
   editors beside it.

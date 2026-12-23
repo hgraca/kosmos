@@ -27,7 +27,7 @@ run_rotate() {
   : > "$TESTDIR/log"
   : > "$TESTDIR/sql"
   PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" STUB_SQL="$TESTDIR/sql" \
-    KOSMOS_NAMESPACE=kosmos bash "$ROTATE" "$@" >"$TESTDIR/out" 2>&1
+    TALOS_CLOUD_NAMESPACE=talos-cloud bash "$ROTATE" "$@" >"$TESTDIR/out" 2>&1
 }
 
 echo "      - checking the arguments are required and named"
@@ -45,7 +45,7 @@ fi
 
 echo "      - checking the role is created or altered, idempotently"
 run_rotate eurooffice eurooffice "new'password" || fail "the helper should succeed against the stub"
-grep -Fq -- '-n kosmos exec -i statefulset/postgresql -- psql -U postgres -d postgres -v ON_ERROR_STOP=1' "$TESTDIR/log" ||
+grep -Fq -- '-n talos-cloud exec -i statefulset/postgresql -- psql -U postgres -d postgres -v ON_ERROR_STOP=1' "$TESTDIR/log" ||
   fail "the helper runs psql in the postgresql pod with errors fatal"
 grep -Fq "ALTER ROLE eurooffice WITH LOGIN PASSWORD 'new''password'" "$TESTDIR/sql" ||
   fail "an existing role's password must be altered, with the quote escaped"
@@ -57,11 +57,11 @@ grep -Fq 'ALTER DATABASE "eurooffice" OWNER TO eurooffice' "$TESTDIR/sql" ||
   fail "a database that already existed must change hands with the role"
 
 echo "      - checking a hyphenated database name is quoted"
-run_rotate kosmos-core kosmos_core secret || fail "kosmos-core must be a valid database"
-grep -Fq 'ALTER DATABASE "kosmos-core" OWNER TO kosmos_core' "$TESTDIR/sql" ||
+run_rotate talos-cloud-core talos_cloud_core secret || fail "talos-cloud-core must be a valid database"
+grep -Fq 'ALTER DATABASE "talos-cloud-core" OWNER TO talos_cloud_core' "$TESTDIR/sql" ||
   fail "a hyphenated database name must reach ALTER DATABASE quoted"
-run_rotate kosmos-core 'kosmos-core' secret && fail "a hyphenated role is still refused" || true
-grep -Fq "invalid SQL identifier: 'kosmos-core'" "$TESTDIR/out" ||
+run_rotate talos-cloud-core 'talos-cloud-core' secret && fail "a hyphenated role is still refused" || true
+grep -Fq "invalid SQL identifier: 'talos-cloud-core'" "$TESTDIR/out" ||
   fail "the hyphenated role must be refused by the identifier guard"
 
 echo "    - the role rotation helper is valid"

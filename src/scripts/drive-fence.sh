@@ -32,7 +32,7 @@
 # left in maintenance mode or a database left closed is a failure the run
 # reports, not a state the operator discovers.
 #
-# Needs: KUBECTL (array), KOSMOS_NAMESPACE and `fail` in the caller.
+# Needs: KUBECTL (array), TALOS_CLOUD_NAMESPACE and `fail` in the caller.
 
 DRIVE_DEPLOYMENT=deployment/nextcloud
 DRIVE_APP_CONTAINER=nextcloud
@@ -61,7 +61,7 @@ _drive_exec_target() {
 }
 
 _drive_occ() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
         -c "${DRIVE_APP_CONTAINER}" -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
@@ -70,7 +70,7 @@ _drive_occ() {
 # transient API error would turn a required fence into a successful no-op.
 _drive_deployment_state() {
     local err
-    if err="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get "${DRIVE_DEPLOYMENT}" 2>&1 >/dev/null)"; then
+    if err="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get "${DRIVE_DEPLOYMENT}" 2>&1 >/dev/null)"; then
         printf 'present'
         return 0
     fi
@@ -83,7 +83,7 @@ _drive_deployment_state() {
 # Prints the pod's name, empty when the deployment runs none. The exit status is
 # the read's own: callers must not read a failed read as "no pod".
 _drive_pod() {
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" get pod -l "${DRIVE_POD_LABEL}" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get pod -l "${DRIVE_POD_LABEL}" \
         -o jsonpath='{.items[0].metadata.name}' 2>/dev/null
 }
 
@@ -126,13 +126,13 @@ _drive_stop_drive() { # <why>
     # Before the request: a scaling that applied but whose answer was lost must
     # still be this run's to start again.
     DRIVE_FENCE_WEB_ACTION=stopped
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" scale "${DRIVE_DEPLOYMENT}" --replicas=0 >/dev/null ||
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" scale "${DRIVE_DEPLOYMENT}" --replicas=0 >/dev/null ||
         fail "the drive can neither be fenced nor stopped"
     if ! pod="$(_drive_pod)"; then
         fail "could not ask for the drive's pod after stopping it"
     fi
     if [ -n "${pod}" ]; then
-        "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" wait --for=delete "pod/${pod}" \
+        "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" wait --for=delete "pod/${pod}" \
             --timeout=180s >/dev/null ||
             fail "the drive's pod did not stop; it would keep writing"
     fi
@@ -206,7 +206,7 @@ _drive_web_up() {
 # status is the only failure signal.
 _drive_job_state() {
     local answer
-    if ! answer="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+    if ! answer="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
         -c "${DRIVE_CRON_CONTAINER}" -- \
         sh -c 'pgrep -f [c]ron\.php >/dev/null 2>&1; case $? in 0) echo running ;; 1) echo idle ;; *) echo unknown ;; esac' 2>/dev/null)"; then
         printf 'unknown'
@@ -245,7 +245,7 @@ _drive_worker_up() {
     # worker": it fails, rather than leaving an unfenced schedule behind.
     err="$(mktemp)"
     _drive_cron_saved="$(mktemp)"
-    if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+    if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
         -c "${DRIVE_CRON_CONTAINER}" -- cat "${DRIVE_CRON_FILE}" \
         >"${_drive_cron_saved}" 2>"${err}"; then
         taken=yes
@@ -253,7 +253,7 @@ _drive_worker_up() {
         # Recorded before the request, so a removal whose answer was lost is
         # still this run's to put back.
         DRIVE_FENCE_WORKER_TAKEN=yes
-        "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+        "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
             -c "${DRIVE_CRON_CONTAINER}" -- rm -f "${DRIVE_CRON_FILE}" >/dev/null 2>&1 ||
             fail "could not take the drive's crontab away; its worker would keep writing"
     elif grep -qi "is not valid for pod\|container not found" "${err}"; then
@@ -272,12 +272,12 @@ _drive_worker_up() {
             while [ "${tries}" -lt 20 ]; do
                 sleep 2
                 tries=$((tries + 2))
-                if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+                if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
                     -c "${DRIVE_CRON_CONTAINER}" -- cat "${DRIVE_CRON_FILE}" \
                     >"${_drive_cron_saved}" 2>"${err}"; then
                     taken=yes
                     DRIVE_FENCE_WORKER_TAKEN=yes
-                    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+                    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
                         -c "${DRIVE_CRON_CONTAINER}" -- rm -f "${DRIVE_CRON_FILE}" >/dev/null 2>&1 ||
                         fail "could not take the drive's crontab away; its worker would keep writing"
                     break
@@ -301,7 +301,7 @@ _drive_worker_up() {
     # not stopped by that, and it is the one that writes mid-copy. It is a fence
     # of its own: there is no crontab to put back, only a writer to wait out.
     DRIVE_FENCE_JOB_RUNNING=yes
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
         -c "${DRIVE_CRON_CONTAINER}" -- pkill -f cron.php >/dev/null 2>&1 || true
     while [ "${waited}" -lt 60 ]; do
         case "$(_drive_job_state)" in
@@ -340,7 +340,7 @@ _drive_worker_down() {
     if [ "${DRIVE_FENCE_WORKER_FOUND}" = absent ]; then
         # It had no schedule before this run, so the fresh pod's is removed
         # rather than written back: a worker somebody turned off stays off.
-        if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+        if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
             -c "${DRIVE_CRON_CONTAINER}" -- rm -f "${DRIVE_CRON_FILE}" >/dev/null 2>&1; then
             DRIVE_FENCE_WORKER_FOUND=unknown  # taken | absent | none | unknown
 DRIVE_FENCE_WORKER_TAKEN=no
@@ -355,7 +355,7 @@ DRIVE_FENCE_WORKER_TAKEN=no
         printf 'WARN: could not take the drive crontab away; its worker may be on\n' >&2
         return 0
     fi
-    if "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec -i "$(_drive_exec_target)" \
+    if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec -i "$(_drive_exec_target)" \
         -c "${DRIVE_CRON_CONTAINER}" -- sh -c "cat > ${DRIVE_CRON_FILE}" \
         <"${_drive_cron_saved}" >/dev/null 2>&1; then
         DRIVE_FENCE_WORKER_FOUND=unknown  # taken | absent | none | unknown
@@ -372,7 +372,7 @@ DRIVE_FENCE_WORKER_TAKEN=no
 }
 
 _drive_pg_sql() { # <sql> — ON_ERROR_STOP, because psql -c exits 0 after an SQL error
-    "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec statefulset/postgresql -- \
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec statefulset/postgresql -- \
         psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "$1" >/dev/null
 }
 
@@ -380,7 +380,7 @@ _drive_pg_sql() { # <sql> — ON_ERROR_STOP, because psql -c exits 0 after an SQ
 # a database somebody else already closed is not this run's to reopen.
 _drive_database_state() {
     local answer
-    if ! answer="$("${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" exec statefulset/postgresql -- \
+    if ! answer="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" exec statefulset/postgresql -- \
         psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc \
         "select datallowconn from pg_database where datname = '${DRIVE_DATABASE}'" 2>/dev/null)"; then
         printf 'unknown'
@@ -510,7 +510,7 @@ _drive_web_down() {
     stopped)
         # The drive comes back the way it was found: running, and answering. The
         # fresh pod reads the restored config.php, which is fenced.
-        if ! "${KUBECTL[@]}" -n "${KOSMOS_NAMESPACE}" scale "${DRIVE_DEPLOYMENT}" --replicas=1 >/dev/null 2>&1; then
+        if ! "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" scale "${DRIVE_DEPLOYMENT}" --replicas=1 >/dev/null 2>&1; then
             if [ "${mode}" = fatal ]; then
                 fail "could not start the drive again"
             fi

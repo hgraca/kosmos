@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-allow-http-from-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:
@@ -51,7 +51,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-allow-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites
 spec:
@@ -85,7 +85,7 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
-    # The shared PostgreSQL: the tester sign-up list in kosmos-core.
+    # The shared PostgreSQL: the tester sign-up list in talos-cloud-core.
     - to:
         - podSelector:
             matchLabels:
@@ -136,7 +136,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-builder
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-builder
 spec:
@@ -153,8 +153,8 @@ spec:
         - ipBlock:
             cidr: 0.0.0.0/0
             except:
-              - ${KOSMOS_CLUSTER_CIDR}
-              - ${KOSMOS_SERVICE_CIDR}
+              - ${TALOS_CLOUD_CLUSTER_CIDR}
+              - ${TALOS_CLOUD_SERVICE_CIDR}
       ports:
         - port: 443
           protocol: TCP
@@ -182,7 +182,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-sync
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-sync
 spec:
@@ -207,17 +207,17 @@ spec:
     # rewrites that to a node on 6443, so the nodes are named by address.
     - to:
         - ipBlock:
-            cidr: ${KOSMOS_SERVICE_CIDR}
+            cidr: ${TALOS_CLOUD_SERVICE_CIDR}
       ports:
         - port: 443
           protocol: TCP
     - to:
         # The node network this project runs on, as forgejo's policy names it.
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
         # k3d's own node range: the dev cluster's nodes live here.
         - ipBlock:
-            cidr: ${KOSMOS_EDGE_CIDR}
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
       ports:
         - port: 6443
           protocol: TCP
@@ -245,7 +245,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-sessions
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:
@@ -305,7 +305,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sites-storage
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: sites-storage
 spec:

@@ -16,14 +16,14 @@ while IFS= read -r _enenv_line; do
 done <<<"${_enenv_merged}"
 # Derived from PLATFORM_NAME when the files do not set them, so a script run
 # without make still knows the domain, issuer and namespace.
-PLATFORM_NAME="${PLATFORM_NAME:-kosmos}"
+PLATFORM_NAME="${PLATFORM_NAME:-talos-cloud}"
 PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME}.local}"
-if [ "${KOSMOS_ENV:-local}" = "demo" ]; then
-    _enenv_issuer_domain="${KOSMOS_PUBLIC_DOMAIN:-}"
+if [ "${TALOS_CLOUD_ENV:-local}" = "demo" ]; then
+    _enenv_issuer_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-}"
 else
     _enenv_issuer_domain="${PLATFORM_DOMAIN}"
 fi
-KOSMOS_ISSUER="${KOSMOS_ISSUER:-https://auth.${_enenv_issuer_domain}/realms/${PLATFORM_NAME}}"
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME}}"
-export PLATFORM_NAME PLATFORM_DOMAIN KOSMOS_ISSUER KOSMOS_NAMESPACE
+TALOS_CLOUD_ISSUER="${TALOS_CLOUD_ISSUER:-https://auth.${_enenv_issuer_domain}/realms/${PLATFORM_NAME}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME}}"
+export PLATFORM_NAME PLATFORM_DOMAIN TALOS_CLOUD_ISSUER TALOS_CLOUD_NAMESPACE
 unset _enenv_dir _enenv_root _enenv_merged _enenv_line _enenv_key _enenv_issuer_domain

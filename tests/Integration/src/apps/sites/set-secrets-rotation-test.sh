@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The sites hook rotates the kosmos_core role when its password changes, and
+# The sites hook rotates the talos_cloud_core role when its password changes, and
 # fails closed when the existing Secret cannot be read rather than overwriting it.
 set -euo pipefail
 
@@ -33,15 +33,15 @@ case "$*" in
             ok)
                 case "$*" in
                     *password*) printf '%s' "$(printf old-password | base64 -w0)" ;;
-                    *database*) printf '%s' "$(printf kosmos-core | base64 -w0)" ;;
-                    *username*) printf '%s' "$(printf kosmos_core | base64 -w0)" ;;
+                    *database*) printf '%s' "$(printf talos-cloud-core | base64 -w0)" ;;
+                    *username*) printf '%s' "$(printf talos_cloud_core | base64 -w0)" ;;
                 esac
                 ;;
             mail-changed)
                 case "$*" in
                     *password*) printf '%s' "$(printf new-password | base64 -w0)" ;;
-                    *database*) printf '%s' "$(printf kosmos-core | base64 -w0)" ;;
-                    *username*) printf '%s' "$(printf kosmos_core | base64 -w0)" ;;
+                    *database*) printf '%s' "$(printf talos-cloud-core | base64 -w0)" ;;
+                    *username*) printf '%s' "$(printf talos_cloud_core | base64 -w0)" ;;
                 esac
                 ;;
         esac
@@ -80,16 +80,16 @@ run_secrets() {
     : > "$TESTDIR/log"
     : > "$TESTDIR/sql"
     PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" STUB_SQL="$TESTDIR/sql" \
-        STUB_MODE="${1:-ok}" KOSMOS_NAMESPACE=kosmos KOSMOS_ENV=local \
-        KOSMOS_CORE_POSTGRESQL_DATABASE=kosmos-core \
-        KOSMOS_CORE_POSTGRESQL_USERNAME=kosmos_core \
-        KOSMOS_CORE_POSTGRESQL_PASSWORD=new-password \
+        STUB_MODE="${1:-ok}" TALOS_CLOUD_NAMESPACE=talos-cloud TALOS_CLOUD_ENV=local \
+        TALOS_CLOUD_CORE_POSTGRESQL_DATABASE=talos-cloud-core \
+        TALOS_CLOUD_CORE_POSTGRESQL_USERNAME=talos_cloud_core \
+        TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD=new-password \
         bash src/apps/sites/scripts/set-secrets.sh >"$TESTDIR/out" 2>&1
 }
 
 echo "      - checking a changed password rotates the role and restarts the pod"
 run_secrets ok || fail "the changed password should apply: $(cat "$TESTDIR/out")"
-grep -Fq "ALTER ROLE kosmos_core WITH LOGIN PASSWORD 'new-password'" "$TESTDIR/sql" ||
+grep -Fq "ALTER ROLE talos_cloud_core WITH LOGIN PASSWORD 'new-password'" "$TESTDIR/sql" ||
     fail "the role password must move with the Secret"
 grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log" ||
     fail "the sites deployment must restart to read the new Secret"

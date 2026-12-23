@@ -1,4 +1,4 @@
-// Playwright config for Kosmos stack smoke coverage.
+// Playwright config for Talos Cloud stack smoke coverage.
 const { defineConfig } = require('@playwright/test');
 
 module.exports = defineConfig({
@@ -10,9 +10,9 @@ module.exports = defineConfig({
   retries: 1,
   workers: 1,
   reporter: 'list',
-  outputDir: '/tmp/kosmos-playwright-test-results',
+  outputDir: '/tmp/talos-cloud-playwright-test-results',
   use: {
-    baseURL: 'https://git.kosmos.local',
+    baseURL: 'https://git.talos-cloud.local',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },
@@ -25,10 +25,10 @@ module.exports = defineConfig({
         browserName: 'chromium',
         channel: 'chromium',
         launchOptions: {
-          // Every *.kosmos.local name, including per-user ones, is the same
+          // Every *.talos-cloud.local name, including per-user ones, is the same
           // ingress IP. Mapping it here keeps the suite independent of how the
           // host resolves wildcard names.
-          args: ['--host-resolver-rules=MAP *.kosmos.local 127.0.0.2'],
+          args: ['--host-resolver-rules=MAP *.talos-cloud.local 127.0.0.2'],
         },
       },
     },

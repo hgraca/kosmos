@@ -53,9 +53,9 @@ for var in PUBLIC_PRIVACY_CONTACT PUBLIC_CONTROLLER_CONTACT; do
   grep -Fq "$var" src/scripts/qa-branch.sh ||
     fail "branch preview rendering must pass ${var} through envsubst"
 done
-grep -Fq 'PUBLIC_PRIVACY_CONTACT=privacy@kosmos.nl' .env.dist ||
+grep -Fq 'PUBLIC_PRIVACY_CONTACT=privacy@talos-cloud.eu' .env.dist ||
   fail ".env.dist must declare the default privacy contact"
-grep -Fq 'PUBLIC_CONTROLLER_CONTACT=hallo@kosmos.nl' .env.dist ||
+grep -Fq 'PUBLIC_CONTROLLER_CONTACT=hallo@talos-cloud.eu' .env.dist ||
   fail ".env.dist must declare the default controller contact"
 grep -Fq 'CONTACT_TAG' src/apps/sites/sync.js &&
   grep -Fq 'wantedStamp(head) === stampFor(owner)' src/apps/sites/sync.js ||

@@ -11,8 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const AUTH = 'https://auth.kosmos.local';
-const REALM = 'kosmos';
+const AUTH = 'https://auth.talos-cloud.local';
+const REALM = 'talos-cloud';
 
 const { credentials, slugFor } = require('./auth');
 
@@ -20,8 +20,8 @@ const { credentials, slugFor } = require('./auth');
 // where the portal writes one, with the grace already over, so the next seed
 // pass erases it instead of reconciling it on every pass from now on.
 function deletionDir() {
-  if (process.env.KOSMOS_PROJECT_ROOT) {
-    return path.join(process.env.KOSMOS_PROJECT_ROOT, 'storage/sites/deletions');
+  if (process.env.TALOS_CLOUD_PROJECT_ROOT) {
+    return path.join(process.env.TALOS_CLOUD_PROJECT_ROOT, 'storage/sites/deletions');
   }
   const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
     cwd: __dirname,

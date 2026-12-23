@@ -1,9 +1,9 @@
 ---
-title: Kosmos — more than a cloud
+title: Talos Cloud — The European Cloud SaaS
 description: An EU-sovereign, open-source cloud. One account for identity, websites, git hosting, files, mail and office — hosted in Europe and yours to audit.
 badge: Built in Europe
 status: In development
-headline: Kosmos — more than a cloud
+headline: Talos Cloud — The European Cloud SaaS
 intro: One account for everything you need to work. Email, a website, git
   hosting and a complete office suite, hosted in Europe and built entirely on
   open source.
@@ -11,7 +11,7 @@ primaryCta:
   label: See what you get
   href: "#suite"
 secondaryCta:
-  label: Why Kosmos
+  label: Why Talos Cloud
   href: "#commitments"
 stack:
   - name: Kubernetes
@@ -36,7 +36,7 @@ stats:
     label: foreign jurisdiction
 tester:
   label: Tester sign-up
-  heading: Sign up as a tester to use Kosmos for free while testing
+  heading: Sign up as a tester to use Talos Cloud for free while testing
   intro: Leave your email address and we will let you know as soon as the
     testing phase opens.
   fieldLabel: Your email address
@@ -47,47 +47,47 @@ tester:
   invalid: That does not look like an email address. Try again.
   unavailable: We could not save your sign-up just now. Try again in a moment.
 suite:
-  label: The Kosmos suite
+  label: The Talos Cloud suite
   heading: Your European cloud
   intro: Every app signs in through one identity, so a person who signs in once
     moves between them without a second password.
   products:
-    - name: Kosmos Identity
+    - name: Talos Cloud Identity
       status: At launch
       live: true
       summary: Single sign-on across every service. Sign in once, and every app
         already knows who you are.
       variant: identity
       accent: info
-    - name: Kosmos Sites
+    - name: Talos Cloud Sites
       status: At launch
       live: true
       summary: A website at your own address, edited in the browser and served
         from the same account.
       variant: web
       accent: secondary
-    - name: Kosmos Git
+    - name: Talos Cloud Git
       status: At launch
       live: true
       summary: Repositories, review and CI, held on infrastructure you can point
         at and read.
       variant: git
       accent: accent
-    - name: Kosmos Drive
+    - name: Talos Cloud Drive
       status: At launch
       live: true
       summary: Files and sync that stay in Europe, with sharing that answers to
         you rather than to an advertiser.
       variant: files
       accent: success
-    - name: Kosmos Mail
+    - name: Talos Cloud Mail
       status: At launch
       live: true
       summary: Email and calendar on the same account and the same domain as
         everything else.
       variant: mail
       accent: primary
-    - name: Kosmos Office
+    - name: Talos Cloud Office
       status: At launch
       live: true
       summary: Documents, spreadsheets and presentations that open the formats
@@ -126,7 +126,7 @@ migration:
   steps:
     - step: "01"
       name: Connect
-      summary: Point Kosmos at the account you use today.
+      summary: Point Talos Cloud at the account you use today.
     - step: "02"
       name: Import
       summary: Bring your mail, calendars and files across.
@@ -143,37 +143,37 @@ migration:
       throughout.
 compare:
   label: Compare
-  heading: Kosmos, Google Workspace, Microsoft 365
+  heading: Talos Cloud, Google Workspace, Microsoft 365
   intro: The differences are structural, not cosmetic.
   rows:
     - feature: Infrastructure jurisdiction
-      kosmos: European
+      talos-cloud: European
       google: US
       microsoft: US
     - feature: Source code
-      kosmos: Open, auditable
+      talos-cloud: Open, auditable
       google: Proprietary
       microsoft: Proprietary
     - feature: Where data is held
-      kosmos: Europe
+      talos-cloud: Europe
       google: Global
       microsoft: Global
     - feature: US CLOUD Act exposure
-      kosmos: None
+      talos-cloud: None
       google: Exposed
       microsoft: Exposed
     - feature: Signing out across apps
-      kosmos: One action, most apps
+      talos-cloud: One action, most apps
       google: Per app
       microsoft: Per app
     - feature: Leaving with your data
-      kosmos: Export any time
+      talos-cloud: Export any time
       google: Vendor tooling
       microsoft: Vendor tooling
 commitments:
   label: Our commitments
   heading: Built on trust, not surveillance
-  intro: While others profit from your data, we protect it. Kosmos is designed
+  intro: While others profit from your data, we protect it. Talos Cloud is designed
     around privacy, security and user sovereignty.
   points:
     - text: Your data stays in Europe.
@@ -185,8 +185,8 @@ commitments:
 faq:
   heading: Frequently asked questions
   items:
-    - question: What is Kosmos?
-      answer: Kosmos is a European cloud platform. One account gives a person or
+    - question: What is Talos Cloud?
+      answer: Talos Cloud is a European cloud platform. One account gives a person or
         an organisation identity, a website, git hosting and a full office suite,
         all running on European infrastructure, under European law.
     - question: What do I get with one account?
@@ -201,20 +201,20 @@ faq:
       answer: In Europe, under European law. Jurisdiction decides who can compel
         access to your data, which is why it is the first question we answer
         rather than the last.
-    - question: How does Kosmos handle privacy and data protection?
+    - question: How does Talos Cloud handle privacy and data protection?
       answer: Privacy by design — data minimisation, export and deletion are part of
         how the platform works. See the privacy notice at /privacy and the terms at
         /terms; the compliance records are published as drafts pending legal review.
     - question: Can I use my own domain?
-      answer: Not yet. Sites answer at your own kosmos.local address today; a domain
+      answer: Not yet. Sites answer at your own talos-cloud.local address today; a domain
         of your own is planned for after launch.
-    - question: Can I share files with people outside Kosmos?
+    - question: Can I share files with people outside Talos Cloud?
       answer: Sharing is part of the plan — explicit, scoped and revocable, and it
         works for people who do not have an account.
-    - question: When can I start using Kosmos?
-      answer: Kosmos is in development. The site you are reading will say so until
+    - question: When can I start using Talos Cloud?
+      answer: Talos Cloud is in development. The site you are reading will say so until
         it is not, and we would rather under-promise than publish a date we then
         move.
-footerTagline: Kosmos — more than a cloud
+footerTagline: Talos Cloud — The European Cloud SaaS
 footerNote: Built in Europe on free software.
 ---

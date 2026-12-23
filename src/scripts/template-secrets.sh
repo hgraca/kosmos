@@ -6,7 +6,7 @@
 # credentials; every other environment refuses it before it becomes a role
 # password or a Secret a pod reads.
 #
-# An unset KOSMOS_ENV means local, as it does in the Makefile and app-applies.
+# An unset TALOS_CLOUD_ENV means local, as it does in the Makefile and app-applies.
 # The admin and superuser passwords keep their own, stricter hooks; this rule
 # covers the credentials those hooks did not check.
 
@@ -17,7 +17,7 @@ refuse_template_value() { # <label> <value>
         CHANGE_ME*) ;;
         *) return 0 ;;
     esac
-    if [ "${KOSMOS_ENV:-local}" = "local" ]; then
+    if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
         return 0
     fi
     echo "ERROR: ${label} still holds its template value" >&2
@@ -51,7 +51,7 @@ refuse_template_file() { # <file> [label]
     if [ -z "$offenders" ]; then
         return 0
     fi
-    if [ "${KOSMOS_ENV:-local}" = "local" ]; then
+    if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
         return 0
     fi
     echo "ERROR: ${label} still holds template credentials: $(tr '\n' ' ' <<<"$offenders")" >&2

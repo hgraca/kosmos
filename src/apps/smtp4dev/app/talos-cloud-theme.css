@@ -1,15 +1,15 @@
 /*
- * Draws smtp4dev from the Kosmos tokens.
+ * Draws smtp4dev from the Talos Cloud tokens.
  *
  * The UI is Vue with Element Plus, painted from `--el-…` custom properties.
  * Pointing those names at the semantic tokens repaints the controls, panels and
- * overlays from the same sheet as every other Kosmos surface; no colour is
+ * overlays from the same sheet as every other Talos Cloud surface; no colour is
  * written out here. The selector carries the attribute the cookie reader sets,
  * so it outranks Element Plus's own `:root` and `html.dark` blocks whatever
  * order the stylesheets land in.
  */
 
-:root[data-kosmos] {
+:root[data-talos-cloud] {
   /* The accent: primary buttons, links, focus */
   --el-color-primary: var(--primary);
   --el-color-primary-light-3: color-mix(in srgb, var(--primary) 70%, var(--background));
@@ -93,25 +93,25 @@
   --el-box-shadow-lighter: var(--shadow-raised);
 }
 
-:root[data-kosmos] body {
+:root[data-talos-cloud] body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
 }
 
-:root[data-kosmos] a {
+:root[data-talos-cloud] a {
   color: var(--primary);
 }
 
-:root[data-kosmos] ::selection {
+:root[data-talos-cloud] ::selection {
   background: var(--primary-muted);
   color: var(--foreground);
 }
 
-:root[data-kosmos] ::-webkit-scrollbar-thumb {
+:root[data-talos-cloud] ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
 }
 
-:root[data-kosmos] ::-webkit-scrollbar-track {
+:root[data-talos-cloud] ::-webkit-scrollbar-track {
   background: var(--surface);
 }

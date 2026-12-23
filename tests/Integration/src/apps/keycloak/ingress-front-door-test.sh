@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # requires-cluster: follows the identity provider's live front door
-# The identity provider is not a destination: `auth.kosmos.local` leads to the
+# The identity provider is not a destination: `auth.talos-cloud.local` leads to the
 # portal, its account console is closed, and only the master-realm admin console
 # under `/admin/` stays reachable — which admits `admin` alone.
 #
@@ -25,7 +25,7 @@ ROUTE="src/apps/keycloak/k8s/ingressroute-account.yaml"
 INGRESS="src/apps/keycloak/k8s/ingress.yaml"
 # The manifests render the issuer, so the live host is the configured one — the
 # Makefile's default when the suite runs without the variable.
-issuer="${KOSMOS_ISSUER:-$(sed -n 's/^KOSMOS_ISSUER ?= //p' Makefile)}"
+issuer="${TALOS_CLOUD_ISSUER:-$(sed -n 's/^TALOS_CLOUD_ISSUER ?= //p' Makefile)}"
 IDENTITY="${issuer%/realms/*}"
 # `sites` is deployed from a fixed image tag and nothing rebuilds it but `make up`
 # and its own build script, so a tree ahead of the running image fails here exactly
@@ -36,20 +36,20 @@ REMINDER="a deployed image older than the tree looks the same: run src/apps/site
 [ -f "$INGRESS" ] || fail "missing $INGRESS"
 
 echo "      - checking the bare host leads to the portal, not to an account page"
-if ! grep -Fq 'replacement: https://kosmos.local/' "$ROUTE"; then
-  fail "auth.kosmos.local/ must lead to the portal"
+if ! grep -Fq 'replacement: https://talos-cloud.local/' "$ROUTE"; then
+  fail "auth.talos-cloud.local/ must lead to the portal"
 fi
 # The host and the console path are the issuer's, rendered — a literal left in
 # either file is the drift the refactor removes.
-if grep -v '^[[:space:]]*#' "$ROUTE" "$INGRESS" | grep -Fq 'auth.kosmos.local'; then
+if grep -v '^[[:space:]]*#' "$ROUTE" "$INGRESS" | grep -Fq 'auth.talos-cloud.local'; then
   fail "the identity-provider manifests must render the issuer, not repeat it"
 fi
-if ! grep -Fq 'PathPrefix(`${KOSMOS_ISSUER_PREFIX}/realms/${KOSMOS_ISSUER_REALM}/account`)' "$ROUTE"; then
+if ! grep -Fq 'PathPrefix(`${TALOS_CLOUD_ISSUER_PREFIX}/realms/${TALOS_CLOUD_ISSUER_REALM}/account`)' "$ROUTE"; then
   fail "the account console must be routed at the issuer's own path"
 fi
 
 echo "      - checking the account console is closed to everyone"
-for realm in kosmos master; do
+for realm in talos-cloud master; do
   # A status alone would pass on the provider's own 404, so the body is what
   # proves which service answered: this wording is the portal's 404 page.
   answer="$(curl -sS --max-time 10 -w '\n%{http_code}' "${IDENTITY}/realms/${realm}/account/" 2>/dev/null || true)"
@@ -58,13 +58,13 @@ for realm in kosmos master; do
   [ "$status" = "404" ] ||
     fail "the ${realm} realm's account console must answer 404, observed ${status:-no answer} (${REMINDER})"
   case "$body" in
-    *"This page is not part of Kosmos."*) ;;
+    *"This page is not part of Talos Cloud."*) ;;
     *) fail "the ${realm} realm's account console is not answered by the portal (${REMINDER})" ;;
   esac
 done
 
 echo "      - checking the portal's 404 can load every asset it is built from"
-page="$(curl -sS --max-time 10 "${IDENTITY}/realms/kosmos/account/" 2>/dev/null || true)"
+page="$(curl -sS --max-time 10 "${IDENTITY}/realms/talos-cloud/account/" 2>/dev/null || true)"
 # Every absolute path a <link> or <script> carries — not only the two the route
 # names — so an asset the design system adds later fails here until it is routed,
 # instead of arriving broken with the suite still green.
@@ -78,14 +78,14 @@ assets="$(printf '%s' "$page" \
 while read -r asset; do
   [ -n "$asset" ] || continue
   expect_status "${IDENTITY}${asset}" 200 "the portal 404's ${asset} on the identity host" ||
-    fail "the portal 404 cannot load ${asset} from auth.kosmos.local (${REMINDER})"
+    fail "the portal 404 cannot load ${asset} from auth.talos-cloud.local (${REMINDER})"
 done <<< "$assets"
 
 echo "      - checking the admin console still admits the master-realm admin"
 if grep -Fq 'PathPrefix(`/admin`' "$ROUTE"; then
   fail "no rule may capture /admin/: it is the only way into keycloak"
 fi
-if ! grep -Fq 'host: ${KOSMOS_ISSUER_HOST}' "$INGRESS"; then
+if ! grep -Fq 'host: ${TALOS_CLOUD_ISSUER_HOST}' "$INGRESS"; then
   fail "the ingress must keep routing the configured issuer host"
 fi
 # Absence of a rule is not reachability: the console is the provider's answer, and
@@ -102,14 +102,14 @@ case "$admin_where" in
   *) fail "/admin/ left the identity host for ${admin_where:-nowhere}" ;;
 esac
 case "$admin_body" in
-  *"This page is not part of Kosmos."*) fail "/admin/ is answered by the portal, not the provider" ;;
+  *"This page is not part of Talos Cloud."*) fail "/admin/ is answered by the portal, not the provider" ;;
 esac
 
 echo "      - checking the sign-in and protocol endpoints are untouched"
 if grep -Eq "PathPrefix\(\`/realms/[^\`]*protocol" "$ROUTE"; then
   fail "no route may capture the protocol endpoints: every client depends on them"
 fi
-expect_status "${IDENTITY}/realms/kosmos/protocol/openid-connect/certs" 200 \
+expect_status "${IDENTITY}/realms/talos-cloud/protocol/openid-connect/certs" 200 \
   "the realm's JWKS on the identity host" ||
   fail "the realm's protocol endpoints no longer reach the provider"
 

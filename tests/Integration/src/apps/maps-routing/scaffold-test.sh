@@ -43,8 +43,8 @@ for profile in car bicycle foot; do
     fail "the ingress must route /route/v1/${profile}"
 done
 grep -Fq 'host: routing.${PLATFORM_DOMAIN}' src/apps/maps-routing/k8s/ingress.yaml ||
-  fail "the engines answer on routing.kosmos.local"
-grep -Fq 'kosmos-security-headers@kubernetescrd' src/apps/maps-routing/k8s/ingress.yaml ||
+  fail "the engines answer on routing.talos-cloud.local"
+grep -Fq 'talos-cloud-security-headers@kubernetescrd' src/apps/maps-routing/k8s/ingress.yaml ||
   fail "the routing ingress carries the platform security headers"
 grep -Fq 'readOnly: true' "$WORKLOAD" ||
   fail "the engine pods only read the data volume"
@@ -57,7 +57,7 @@ grep -Fq 'runAsNonRoot: true' "$WORKLOAD" || fail "the workload must run as non-
 
 echo "      - checking the data volume lives on the project storage"
 STORAGE="src/apps/maps-routing/k8s/storage.yaml"
-grep -Fq 'path: "${KOSMOS_PROJECT_ROOT}/storage/maps-routing"' "$STORAGE" ||
+grep -Fq 'path: "${TALOS_CLOUD_PROJECT_ROOT}/storage/maps-routing"' "$STORAGE" ||
   fail "the PV must point at the project's storage volume"
 grep -Fq 'type: Directory' "$STORAGE" ||
   fail "the PV must require the data directory the pre-manifest build creates"

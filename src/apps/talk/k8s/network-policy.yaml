@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-allow-http-from-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -42,7 +42,7 @@ spec:
     # The kubelet's probes arrive from a node address, not a pod one.
     - from:
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
       ports:
         - port: 8081
           protocol: TCP
@@ -51,7 +51,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-allow-media-from-turn
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -72,7 +72,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-allow-runtime-dependencies-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk
 spec:
@@ -130,7 +130,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-turn-default-deny
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -145,7 +145,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-turn-allow-turn-ingress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -160,11 +160,11 @@ spec:
     # SNATing the source before it reaches the pod.
     - from:
         - ipBlock:
-            cidr: ${KOSMOS_EDGE_CIDR}
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
         - ipBlock:
-            cidr: ${KOSMOS_NODE_CIDR}
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
         - ipBlock:
-            cidr: ${KOSMOS_CLUSTER_CIDR}
+            cidr: ${TALOS_CLOUD_CLUSTER_CIDR}
       ports:
         - port: 3478
           protocol: UDP
@@ -237,7 +237,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-turn-allow-janus-turn
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:
@@ -260,7 +260,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: talk-turn-allow-relay-egress
-  namespace: ${KOSMOS_NAMESPACE}
+  namespace: ${TALOS_CLOUD_NAMESPACE}
   labels:
     app.kubernetes.io/name: talk-turn
 spec:

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace OCA\KosmosTheme\AppInfo;
+namespace OCA\TalosCloudTheme\AppInfo;
 
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
@@ -19,7 +19,7 @@ use OCP\Util;
  * mechanism Nextcloud's own theming app uses.
  */
 class Application extends App implements IBootstrap {
-	public const APP_ID = 'kosmos_theme';
+	public const APP_ID = 'talos_cloud_theme';
 
 	public function __construct() {
 		parent::__construct(self::APP_ID);
@@ -31,9 +31,9 @@ class Application extends App implements IBootstrap {
 	public function boot(IBootContext $context): void {
 		// Order matters: the mapping reads the custom properties the token
 		// sheet declares, and the runtime sets the attributes both select on.
-		Util::addStyle(self::APP_ID, 'kosmos-tokens');
-		Util::addStyle(self::APP_ID, 'kosmos-rgb');
-		Util::addStyle(self::APP_ID, 'kosmos');
-		Util::addScript(self::APP_ID, 'kosmos-theme');
+		Util::addStyle(self::APP_ID, 'talos-cloud-tokens');
+		Util::addStyle(self::APP_ID, 'talos-cloud-rgb');
+		Util::addStyle(self::APP_ID, 'talos-cloud');
+		Util::addScript(self::APP_ID, 'talos-cloud-theme');
 	}
 }

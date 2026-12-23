@@ -7,7 +7,7 @@ variable "domain" {
 variable "cluster_name" {
   description = "Name prefix for the server, firewall, SSH key and primary IP."
   type        = string
-  default     = "kosmos-demo"
+  default     = "talos-cloud-demo"
 }
 
 variable "server_type" {

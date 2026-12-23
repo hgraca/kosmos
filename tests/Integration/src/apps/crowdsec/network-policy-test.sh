@@ -36,7 +36,7 @@ grep -Fq 'type: agent' <<<"$lapi_doc" ||
 grep -Fq 'port: 8080' <<<"$lapi_doc" ||
   fail "the LAPI listens on 8080"
 # The chart probes 8080 itself, and a probe is node->pod traffic.
-for cidr in KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+for cidr in TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
   grep -Fq "\${$cidr}" <<<"$lapi_doc" ||
     fail "the LAPI policy must admit ${cidr} on the probe port"
 done
@@ -61,7 +61,7 @@ grep -Fq 'type: agent' <<<"$probe_doc" ||
   fail "the probe allowance must select the agent pods"
 grep -Fq 'port: 6060' <<<"$probe_doc" ||
   fail "the agent probes use its metrics port 6060"
-for cidr in KOSMOS_NODE_CIDR KOSMOS_EDGE_CIDR; do
+for cidr in TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
   grep -Fq "\${$cidr}" <<<"$probe_doc" ||
     fail "the agent probe allowance must admit ${cidr}"
 done

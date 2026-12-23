@@ -8,7 +8,7 @@
 # where the database and the admin account are known.
 set -euo pipefail
 
-KOSMOS_NAMESPACE="${KOSMOS_NAMESPACE:-${PLATFORM_NAME:-kosmos}}"
+TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
 PROVISION="src/apps/keycloak/scripts/provision-client.sh"
@@ -28,11 +28,11 @@ refuse_template_secret NEXTCLOUD_POSTGRESQL_PASSWORD || exit 1
 # template placeholder, and one rule — in set-secrets — decides what the password
 # actually is. Reading the Secret means the instance, `make creds` and the
 # break-glass login cannot disagree.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials >/dev/null 2>&1 ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials >/dev/null 2>&1 ||
     fail "nextcloud-credentials is missing; set-secrets must run first"
-admin_username="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials \
+admin_username="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials \
     -o jsonpath='{.data.nextcloud-username}' | base64 -d)"
-admin_password="$("${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" get secret nextcloud-credentials \
+admin_password="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials \
     -o jsonpath='{.data.nextcloud-password}' | base64 -d)"
 [ -n "$admin_username" ] && [ -n "$admin_password" ] || fail "the admin credentials in the Secret are empty"
 
@@ -42,21 +42,21 @@ done
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$KOSMOS_NAMESPACE" deployment nextcloud || fail "nextcloud deployment did not appear"
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment nextcloud || fail "nextcloud deployment did not appear"
 
 # The entrypoint syncs and installs before starting Apache; waiting for the web
 # server keeps the status query from racing the image's own first-boot install.
 for _ in {1..180}; do
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         pgrep -x apache2 >/dev/null 2>&1 && break
     sleep 2
 done
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
     pgrep -x apache2 >/dev/null 2>&1 ||
     fail "the nextcloud web server did not start"
 
 occ() {
-    "${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
@@ -84,7 +84,7 @@ case "$installed" in
 esac
 
 # Confirm the deployment is ready after the install.
-"${KUBECTL[@]}" -n "$KOSMOS_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=600s >/dev/null ||
     fail "nextcloud did not become ready"
 
 # The realm import runs once, for a realm that does not exist yet, so the client
