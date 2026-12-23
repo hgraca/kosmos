@@ -112,6 +112,10 @@ grep -Eq 'path[[:space:]]*=[[:space:]]*var\.apps_path' "$ARGOCD/main.tf" ||
 echo "      - checking the GitOps applications"
 grep -Fq 'chart: argo-cd' "$GITOPS/argocd.yaml" ||
   fail "argocd.yaml must self-manage Argo CD from its Helm chart"
+grep -Fq "hostname: argocd.$DOMAIN" "$GITOPS/argocd.yaml" ||
+  fail "argocd.yaml must publish Argo CD on argocd.$DOMAIN"
+grep -Fq 'ingressClassName: traefik' "$GITOPS/argocd.yaml" ||
+  fail "the Argo CD ingress must use the traefik ingress class"
 grep -Fq 'chart: traefik' "$GITOPS/traefik.yaml" ||
   fail "traefik.yaml must reconcile the Traefik Helm chart"
 grep -Fq 'provider: hetzner' "$GITOPS/traefik.yaml" ||
@@ -169,6 +173,11 @@ if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
     KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the demo environment must reject a kosmos.local issuer"
+fi
+if make -s KOSMOS_ENV=demo KOSMOS_PUBLIC_DOMAIN='demo.example.com' \
+    KOSMOS_ISSUER='https://auth.demo.example.com/realms/kosmos' \
+    --eval='p: ; @:' p >/dev/null 2>&1; then
+  fail "the demo must refuse a public domain other than $DOMAIN"
 fi
 if ! make -s KOSMOS_ENV=local KOSMOS_PUBLIC_DOMAIN="$DOMAIN" \
     KOSMOS_ISSUER='https://auth.kosmos.local/realms/kosmos' \

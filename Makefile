@@ -59,6 +59,14 @@ KOSMOS_PUBLIC_DOMAIN_VALID := $(shell printf '%s\n' '$(KOSMOS_PUBLIC_DOMAIN_SH)'
 ifeq ($(KOSMOS_PUBLIC_DOMAIN_VALID),)
 $(error KOSMOS_PUBLIC_DOMAIN must be a bare domain name: $(value KOSMOS_PUBLIC_DOMAIN))
 endif
+# The GitOps layer publishes Argo CD on argocd.talos-cloud.eu, so the demo
+# domain is fixed there too: another domain would provision DNS for one host
+# while the Ingress routes and requests a certificate for another.
+ifeq ($(KOSMOS_ENV),demo)
+ifneq ($(value KOSMOS_PUBLIC_DOMAIN),talos-cloud.eu)
+$(error the demo publishes argocd.talos-cloud.eu from gitops/demo/apps/argocd.yaml, so KOSMOS_PUBLIC_DOMAIN must be talos-cloud.eu: $(value KOSMOS_PUBLIC_DOMAIN))
+endif
+endif
 # The issuer's host must belong to the environment's domain.
 KOSMOS_ISSUER_DOMAIN := $(if $(filter demo,$(KOSMOS_ENV)),$(KOSMOS_PUBLIC_DOMAIN),kosmos.local)
 KOSMOS_ISSUER_DOMAIN_SH := $(subst ','\'',$(value KOSMOS_ISSUER_DOMAIN))

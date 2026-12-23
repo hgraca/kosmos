@@ -15,6 +15,11 @@ spec:
         configs:
           params:
             server.insecure: true
+        server:
+          ingress:
+            enabled: true
+            ingressClassName: traefik
+            hostname: argocd.talos-cloud.eu
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
