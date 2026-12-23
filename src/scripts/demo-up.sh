@@ -13,23 +13,54 @@ demo_require_token KOSMOS_DEMO_DNS_TOKEN "${KOSMOS_DEMO_DNS_TOKEN:-}" || exit 1
 demo_require_token ARGOCD_REPO_TOKEN "${ARGOCD_REPO_TOKEN:-}" || exit 1
 : "${KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE:?KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE is required (see .env.dist)}"
 : "${KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE:?KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE is required (see .env.dist)}"
+: "${KOSMOS_DEMO_SOPS_AGE_KEY_FILE:?KOSMOS_DEMO_SOPS_AGE_KEY_FILE is required (see .env.dist)}"
 operator_cidrs_hcl="$(demo_operator_cidrs_hcl)" || exit 1
 
-for tool in tofu kubectl scp; do
+for tool in tofu kubectl scp git; do
   command -v "$tool" >/dev/null 2>&1 || {
     printf 'ERROR: %s is not installed\n' "$tool" >&2
     exit 1
   }
 done
 
+# The ApplicationSet generates one Application per overlay at the tracked
+# revision, prefixed with its namespace. The revision is resolved here, before
+# anything is provisioned: the readiness check below waits for exactly these
+# names, and must never report success without knowing them.
+# Fetch the selected revision first: Argo CD reads the remote, so a stale local
+# branch must not be what the expected list is computed from. The fetched
+# commit lives in FETCH_HEAD (fetching a branch does not move a local ref).
+demo_revision="${KOSMOS_DEMO_REVISION:-main}"
+demo_commit=""
+if git -C "$demo_repo_root" fetch --quiet origin "$demo_revision" 2>/dev/null; then
+  demo_commit="$(git -C "$demo_repo_root" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' || true)"
+fi
+if [ -z "$demo_commit" ]; then
+  # No remote ref matched (a local-only tag, a commit already present, an
+  # offline run): fall back to the local ref and verify it resolves.
+  demo_commit="$(git -C "$demo_repo_root" rev-parse --verify --quiet "${demo_revision}^{commit}" || true)"
+fi
+if [ -z "$demo_commit" ]; then
+  printf 'ERROR: cannot resolve the tracked revision %s in %s; the readiness check cannot know which Applications to expect\n' \
+    "$demo_revision" "$demo_repo_root" >&2
+  exit 1
+fi
+expected_apps="$(git -C "$demo_repo_root" ls-tree -r --name-only "$demo_commit" \
+  -- gitops/demo/manifests | awk -F/ 'NF >= 6 { print $4 "-" $5 }' | sort -u)"
+
 ssh_public_key_file="$(demo_expand_path "$KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE")"
 ssh_private_key_file="$(demo_expand_path "$KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE")"
+sops_age_key_file="$(demo_expand_path "$KOSMOS_DEMO_SOPS_AGE_KEY_FILE")"
 [ -r "$ssh_public_key_file" ] || {
   printf 'ERROR: cannot read the SSH public key at %s\n' "$ssh_public_key_file" >&2
   exit 1
 }
 [ -r "$ssh_private_key_file" ] || {
   printf 'ERROR: cannot read the SSH private key at %s\n' "$ssh_private_key_file" >&2
+  exit 1
+}
+[ -r "$sops_age_key_file" ] || {
+  printf 'ERROR: cannot read the SOPS age key at %s\n' "$sops_age_key_file" >&2
   exit 1
 }
 
@@ -48,19 +79,38 @@ tofu -chdir="$demo_tofu_dir/argocd" init -input=false
 TF_VAR_kubeconfig_path="$demo_kubeconfig" \
   TF_VAR_hetzner_dns_token="$KOSMOS_DEMO_DNS_TOKEN" \
   TF_VAR_repo_token="$ARGOCD_REPO_TOKEN" \
-  TF_VAR_revision="${KOSMOS_DEMO_REVISION:-main}" \
+  TF_VAR_revision="$demo_revision" \
   tofu -chdir="$demo_tofu_dir/argocd" apply -input=false -auto-approve
 
-printf '\n==> Waiting for the GitOps root application to sync\n'
+# KSOPS in the repo-server reads the age private key from this secret. It is
+# written here, not by OpenTofu: a Kubernetes secret's data lands in the
+# state file, and the key must not.
+printf '\n==> Handing the SOPS age key to the cluster\n'
+kubectl --kubeconfig "$demo_kubeconfig" -n argocd create secret generic sops-age \
+  --from-file=keys.txt="$sops_age_key_file" --dry-run=client -o yaml |
+  kubectl --kubeconfig "$demo_kubeconfig" apply -f -
+
+printf '\n==> Waiting for the GitOps Applications to sync\n'
 for _ in $(seq 1 60); do
-  sync_status="$(kubectl --kubeconfig "$demo_kubeconfig" -n argocd get application kosmos-demo-root -o jsonpath='{.status.sync.status}' 2>/dev/null || true)"
-  health_status="$(kubectl --kubeconfig "$demo_kubeconfig" -n argocd get application kosmos-demo-root -o jsonpath='{.status.health.status}' 2>/dev/null || true)"
-  if [ "$sync_status" = "Synced" ] && [ "$health_status" = "Healthy" ]; then
-    printf 'Argo CD root application is Synced and Healthy on %s\n' "$demo_domain"
+  # Every Application, not just the root: the root only holds the app-of-apps
+  # children, so a generated application can still be Pending or Degraded.
+  apps="$(kubectl --kubeconfig "$demo_kubeconfig" -n argocd get applications \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.sync.status}{" "}{.status.health.status}{"\n"}{end}' 2>/dev/null || true)"
+  missing=""
+  while IFS= read -r app; do
+    [ -n "$app" ] || continue
+    if ! printf '%s\n' "$apps" | awk '{ print $1 }' | grep -qxF "$app"; then
+      missing="$missing $app"
+    fi
+  done <<<"$expected_apps"
+  if [ -n "$apps" ] && [ -z "$missing" ] && printf '%s\n' "$apps" |
+    awk 'NF == 0 { next } NF < 3 || $2 != "Synced" || $3 != "Healthy" { bad = 1 } END { exit bad }'; then
+    printf 'Argo CD applications are Synced and Healthy on %s: %s\n' "$demo_domain" \
+      "$(printf '%s\n' "$apps" | awk 'NF { printf "%s%s", sep, $1; sep = ", " }')"
     exit 0
   fi
   sleep 5
 done
 
-printf 'ERROR: root application did not report Synced/Healthy in time; inspect with:\n  kubectl --kubeconfig %s -n argocd get applications\n' "$demo_kubeconfig" >&2
+printf 'ERROR: Argo CD applications did not all report Synced/Healthy in time; inspect with:\n  kubectl --kubeconfig %s -n argocd get applications\n' "$demo_kubeconfig" >&2
 exit 1
