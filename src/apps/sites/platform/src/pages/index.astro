@@ -284,7 +284,7 @@ const section = 'py-10 sm:py-14';
               {frontmatter.compare.rows.map((row) => (
                 <tr class="border-b border-border last:border-0">
                   <th scope="row" class="px-5 py-3 font-normal text-foreground">{row.feature}</th>
-                  <td class="px-5 py-3 font-semibold text-primary">{row.talos-cloud}</td>
+                  <td class="px-5 py-3 font-semibold text-primary">{row['talos-cloud']}</td>
                   <td class="px-5 py-3 text-foreground-muted">{row.google}</td>
                   <td class="px-5 py-3 text-foreground-muted">{row.microsoft}</td>
                 </tr>
