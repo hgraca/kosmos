@@ -343,7 +343,7 @@ function authorizeUrl(provider, { redirectUri, state, nonce }) {
 // browser withholds the cookie and the callback cannot check the state.
 function stateCookie(provider, value, maxAge = 600) {
   const sameSite = provider && provider.responseMode === 'form_post' ? 'None' : 'Lax';
-  return `talos-cloud_signup_state=${value}; Path=/signup/oidc; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
+  return `talos_cloud_signup_state=${value}; Path=/signup/oidc; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
 }
 
 function cleanedName(value) {

@@ -187,13 +187,13 @@ test('the action is bound to the portal subject and each flow has its own state'
 
     const first = await start();
     expect(first.location.searchParams.get('kc_action')).toBeNull();
-    expect(first.cookie).toContain(`talos-cloud_login_state_${first.state}=CONFIGURE_TOTP.`);
+    expect(first.cookie).toContain(`talos_cloud_login_state_${first.state}=CONFIGURE_TOTP.`);
     expect(await requiredActions(request, account)).toContain('CONFIGURE_TOTP');
 
     // A second concurrent flow gets its own state and cookie.
     const second = await start();
     expect(second.state).not.toBe(first.state);
-    expect(second.cookie).toContain(`talos-cloud_login_state_${second.state}=CONFIGURE_TOTP.`);
+    expect(second.cookie).toContain(`talos_cloud_login_state_${second.state}=CONFIGURE_TOTP.`);
     expect(await requiredActions(request, account)).toContain('CONFIGURE_TOTP');
 
     // A state that belongs to no flow is refused before anything changes.

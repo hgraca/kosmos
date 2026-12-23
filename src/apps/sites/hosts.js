@@ -35,8 +35,8 @@ function platformRef(value) {
 // code the branch ships.
 function cookieName(ref) {
   const value = String(ref || '').trim();
-  if (!value || value === 'HEAD') return 'talos-cloud_cms';
-  return `talos-cloud_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
+  if (!value || value === 'HEAD') return 'talos_cloud_cms';
+  return `talos_cloud_cms_${value.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
 }
 
 // The DNS label an account answers on, and the lead of every bucket name it owns.

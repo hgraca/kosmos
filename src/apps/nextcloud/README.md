@@ -370,7 +370,7 @@ the call, since the provisioning API copies the skeleton over existing files),
 converges the member's mount idempotently (creating it, or updating drifted
 configuration and verifying it answers when it changed), and seeds any missing
 skeleton files into the bucket once per mount through `files:put`, recorded as a
-`talos-cloud_skeleton_seeded` mount option. Existing accounts are never
+`talos_cloud_skeleton_seeded` mount option. Existing accounts are never
 re-provisioned and the marker keeps the skeleton from being copied again once it
 has landed — a member's edits or deletions are left alone. Personal external
 mounts stay off:

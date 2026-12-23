@@ -150,7 +150,8 @@ keycloak_script() {
             '  || { echo "cannot authenticate to keycloak" >&2; exit 1; }'
         cat
     } | "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/keycloak -- \
-        env SEED_MASTER_USER="${KEYCLOAK_ADMIN_USERNAME}" \
+        env REALM="${REALM}" \
+        SEED_MASTER_USER="${KEYCLOAK_ADMIN_USERNAME}" \
         SEED_MASTER_PASS="${seed_master_pass:-${KEYCLOAK_ADMIN_PASSWORD}}" \
         "$@" bash -s
 }
@@ -538,7 +539,7 @@ if [ -n "$uid" ]; then
             echo taken
             exit 0
         fi
-        $K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+        $K update "users/$uid" -r "${REALM}" -s "attributes.talosCloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
     mode=resumed
     # Stay disabled while this retry may still set the password, so nobody can
@@ -558,10 +559,10 @@ if [ "$mode" = created ]; then
     fi
     $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=false -s emailVerified=true \
-        -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
+        -s "attributes.talosCloudSignup=[\"${SEED_PROOF}\"]" "${profile[@]}" >/dev/null || exit 1
     uid="$($K get users -r "${REALM}" -q username="$SEED_USER" --fields id --format csv --noquotes)" || exit 1
     if ! $K get "users/$uid" -r "${REALM}" --fields attributes 2>/dev/null | grep -qF "${SEED_PROOF}"; then
-        $K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
+        $K update "users/$uid" -r "${REALM}" -s "attributes.talosCloudSignup=[\"${SEED_PROOF}\"]" >/dev/null || exit 1
     fi
 fi
 $K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
@@ -596,7 +597,7 @@ if [ -n "${SEED_IDP_ALIAS:-}" ]; then
 fi
 # The ready marker makes a later retry skip provisioning instead of resetting
 # credentials or details the member has changed since.
-$K update "users/$uid" -r "${REALM}" -s "attributes.talos-cloudSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
+$K update "users/$uid" -r "${REALM}" -s "attributes.talosCloudSignup=[\"${SEED_PROOF}:ready\"]" >/dev/null || exit 1
 echo "$mode"
 EOS
         )" || result=""
@@ -1779,7 +1780,9 @@ acquire_deletion_lock() {
         <"${fifo}" >"${deletion_lock_out}" 2>"${deletion_lock_err}" &
     deletion_lock_pid=$!
     exec {deletion_lock_fd}<>"${fifo}"
-    printf "SELECT pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint);\n\\echo DEVLOCK_ACQUIRED\n" >&${deletion_lock_fd}
+    printf '%s\n' \
+        "SELECT pg_advisory_lock(hashtext('talos-cloud:deletion')::bigint);" \
+        '\echo DEVLOCK_ACQUIRED' >&${deletion_lock_fd}
     tries=0
     while ! grep -q '^DEVLOCK_ACQUIRED$' "${deletion_lock_out}" 2>/dev/null; do
         if ! kill -0 "${deletion_lock_pid}" 2>/dev/null || [ "${tries}" -ge 120 ]; then
@@ -1802,7 +1805,9 @@ acquire_deletion_lock() {
 release_deletion_lock() {
     if [ -n "${deletion_lock_pid:-}" ]; then
         if [ -n "${deletion_lock_fd:-}" ]; then
-            printf "SELECT pg_advisory_unlock(hashtext('talos-cloud:deletion')::bigint);\n\\q\n" >&${deletion_lock_fd} 2>/dev/null || true
+            printf '%s\n' \
+                "SELECT pg_advisory_unlock(hashtext('talos-cloud:deletion')::bigint);" \
+                '\q' >&${deletion_lock_fd} 2>/dev/null || true
             exec {deletion_lock_fd}>&- 2>/dev/null || true
         fi
         wait "${deletion_lock_pid}" 2>/dev/null || true
@@ -2182,7 +2187,7 @@ fi
 if [ -z "$uid" ]; then
     $K create users -r "${REALM}" -s username="$SEED_USER" -s email="$SEED_EMAIL" \
         -s enabled=true -s emailVerified=true \
-        -s firstName=Talos Cloud -s lastName=User >/dev/null || exit 1
+        -s firstName=Talos -s lastName=User >/dev/null || exit 1
     $K set-password -r "${REALM}" --username "$SEED_USER" --new-password "$SEED_PASS" >/dev/null || exit 1
     echo created
 else
@@ -2219,7 +2224,7 @@ done <<<"${declared_users}"
 # Forgejo matches an external login on (provider, external id); the external id is
 # the OIDC subject, which is the Keycloak user id. Creating the account with that
 # id means the first login links instead of asking to link an existing account.
-users_json="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- bash -c '
+users_json="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- env REALM="${REALM}" bash -c '
     export HOME=/tmp
     /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
@@ -3590,7 +3595,7 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
         fi
         id="$(jq -r '.mount_id' <<<"${selected}")" || return 1
         NEXTCLOUD_MOUNT_ID="${id}"
-        marker="$(jq -r '((.options.talos-cloud_skeleton_seeded // "") | tostring)' <<<"${selected}")"
+        marker="$(jq -r '((.options.talos_cloud_skeleton_seeded // "") | tostring)' <<<"${selected}")"
         if [ "${marker}" != "1" ]; then NEXTCLOUD_SKELETON_PENDING=yes; fi
         config_drift="$(jq -r --arg bucket "${bucket}" '
             [
@@ -3732,7 +3737,7 @@ else
                     echo "WARN: Nextcloud could not seed the skeleton for ${nc_user}; will retry next run" >&2
                     continue
                 fi
-                if ! nextcloud_occ files_external:option "${NEXTCLOUD_MOUNT_ID}" talos-cloud_skeleton_seeded 1 >/dev/null; then
+                if ! nextcloud_occ files_external:option "${NEXTCLOUD_MOUNT_ID}" talos_cloud_skeleton_seeded 1 >/dev/null; then
                     echo "WARN: Nextcloud could not mark the skeleton seeded for ${nc_user}; will retry next run" >&2
                     continue
                 fi

@@ -27,14 +27,14 @@ const { title = 'Content — Talos Cloud' } = Astro.props;
       browser never holds the client secret.
 
       The fetch cannot finish before the bundle parses, so Decap's own init is
-      held off (CMS_MANUAL_INIT) until `talos-cloudSession` settles; the script below
+      held off (CMS_MANUAL_INIT) until `talosCloudSession` settles; the script below
       the slot calls init.
     -->
     <script is:inline>
       window.CMS_MANUAL_INIT = true;
       // Resolves false when the shim has started a navigation: init would only
       // race the redirect with requests the session no longer covers.
-      window.talos-cloudSession = (async () => {
+      window.talosCloudSession = (async () => {
         const leave = (path) => {
           window.location.replace(path);
           return false;
@@ -81,7 +81,7 @@ const { title = 'Content — Talos Cloud' } = Astro.props;
       // A site registers its preview in the slot above, so it lands before this:
       // CMS_MANUAL_INIT holds Decap off until the session is seeded, and a shim
       // that started a redirect starts nothing at all.
-      Promise.resolve(window.talos-cloudSession).then((ready) => ready !== false && CMS.init());
+      Promise.resolve(window.talosCloudSession).then((ready) => ready !== false && CMS.init());
     </script>
   </body>
 </html>

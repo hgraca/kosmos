@@ -109,7 +109,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   // The scope is the fix, so assert it: a host-only cookie reports
   // "www.talos-cloud.local", and the apex would never see it.
   const jar = await page.context().cookies();
-  expect(jar.find((cookie) => cookie.name === 'talos-cloud_cms')?.domain).toBe('.talos-cloud.local');
+  expect(jar.find((cookie) => cookie.name === 'talos_cloud_cms')?.domain).toBe('.talos-cloud.local');
 
   // ── the other hostname already knows the session ──────────────────────────
   await page.goto('https://talos-cloud.local/');

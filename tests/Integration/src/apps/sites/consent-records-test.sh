@@ -137,7 +137,7 @@ grep -Fq 'request_proof=' "$SEED" ||
   fail "the seeder must derive a request-specific proof"
 grep -Fq 'SEED_PROOF="${request_proof}"' "$SEED" ||
   fail "the provisioning script must receive the request proof"
-grep -Fq 'attributes.talos-cloudSignup' "$SEED" ||
+grep -Fq 'attributes.talosCloudSignup' "$SEED" ||
   fail "the seeder must store the proof on the realm user"
 grep -Fq '${SEED_PROOF}:ready' "$SEED" ||
   fail "a ready attribute must let a retry skip provisioning"

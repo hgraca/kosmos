@@ -67,7 +67,7 @@ components until that classification is confirmed.
   with the shared `signup-key`, deleted by the seeder when read), request status
   and timestamps; server-side session record (login, email, OIDC subject and
   session id, group claims, owner slug, ID token, issue time);
-  cookies (`talos-cloud_cms`, `talos-cloud_cms_state`, `talos-cloud_login_state_*`,
+  cookies (`talos_cloud_cms`, `talos_cloud_cms_state`, `talos_cloud_login_state_*`,
   `talos-cloud-theme`).
 - **Lawful basis:** Art. 6(1)(b) contract (steps requested before entering the
   contract and performance of it).

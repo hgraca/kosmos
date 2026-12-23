@@ -35,12 +35,12 @@ test('a branch instance scopes its session to its own host', () => {
 });
 
 test('the shared instance keeps the shared session cookie', () => {
-  assert.equal(cookieName(), 'talos-cloud_cms');
-  assert.equal(cookieName('HEAD'), 'talos-cloud_cms');
+  assert.equal(cookieName(), 'talos_cloud_cms');
+  assert.equal(cookieName('HEAD'), 'talos_cloud_cms');
 });
 
 test('a branch instance keeps a session cookie of its own', () => {
-  assert.equal(cookieName('qa-feat-x'), 'talos-cloud_cms_qa_feat_x');
+  assert.equal(cookieName('qa-feat-x'), 'talos_cloud_cms_qa_feat_x');
   assert.notEqual(cookieName('qa-feat-x'), cookieName('HEAD'));
 });
 

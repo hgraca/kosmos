@@ -154,7 +154,7 @@ grep -Fq 'files:scan --path=' "$SEED" ||
   fail "the bucket must be scanned before deciding a skeleton file is missing"
 grep -Fq 'files:put' "$SEED" ||
   fail "a missing skeleton file must be written through Nextcloud's own file API"
-grep -Fq 'talos-cloud_skeleton_seeded' "$SEED" ||
+grep -Fq 'talos_cloud_skeleton_seeded' "$SEED" ||
   fail "the seeded state must be recorded on the mount so edits are left alone"
 
 echo "    - the drive's Garage backing is valid"
