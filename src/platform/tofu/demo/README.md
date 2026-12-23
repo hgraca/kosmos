@@ -38,14 +38,16 @@ KOSMOS_PUBLIC_DOMAIN=talos-cloud.eu
 HCLOUD_TOKEN=...
 KOSMOS_DEMO_DNS_TOKEN=...
 ARGOCD_REPO_TOKEN=...
-KOSMOS_DEMO_OPERATOR_CIDRS="<your-ip>/32"
+KOSMOS_DEMO_OPERATOR_CIDRS=<your-ip>/32
 KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
 KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
 ```
 
 Use absolute paths in `.env`: the Makefile includes it as makefile syntax, so
 `$HOME` would be read as a make variable. A leading `~/` set through the
-environment (or a `~`-free absolute path) is fine; `demo-up` expands it.
+environment (or a `~`-free absolute path) is fine; `demo-up` expands it. Leave
+values unquoted: make keeps the quotes in the exported value, so a quoted
+`KOSMOS_DEMO_OPERATOR_CIDRS` fails the script's CIDR check.
 
 ## Usage
 
