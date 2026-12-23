@@ -25,7 +25,7 @@ if ! grep -Fq -- '--upstream=http://garage-webui.${TALOS_CLOUD_NAMESPACE}.svc.cl
 fi
 
 echo "      - checking only talos-cloud-admins is admitted"
-if ! grep -Fq -- '--allowed-group=talos-cloud-admins' "$DEPLOYMENT"; then
+if ! grep -Fq -- '--allowed-group=${TALOS_CLOUD_ISSUER_REALM}-admins' "$DEPLOYMENT"; then
   fail "oauth2-proxy must restrict access to the talos-cloud-admins group"
 fi
 
@@ -63,7 +63,7 @@ fi
 if ! grep -Fq -- '--redirect-url=https://traefik.${PLATFORM_DOMAIN}/oauth2/callback' "$DASHBOARD"; then
   fail "the dashboard proxy must declare its single callback URL"
 fi
-if ! grep -Fq -- '--allowed-group=talos-cloud-admins' "$DASHBOARD"; then
+if ! grep -Fq -- '--allowed-group=${TALOS_CLOUD_ISSUER_REALM}-admins' "$DASHBOARD"; then
   fail "the dashboard must stay restricted to talos-cloud-admins"
 fi
 echo "      - checking the proxy is allowed to reach that API"

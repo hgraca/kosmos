@@ -74,7 +74,9 @@ case "$out" in
 esac
 
 echo "      - checking it refuses an instance that is another branch's"
-grep -Fq '${PLATFORM_DOMAIN}/branch' "$DOWN" || fail "the teardown must read who owns the namespace"
+grep -Fq -- '--arg key "${PLATFORM_DOMAIN}/branch"' "$DOWN" &&
+    grep -Fq '.metadata.annotations[$key]' "$DOWN" ||
+    fail "the teardown must read who owns the namespace through a jq argument"
 grep -Fq 'refusing to remove it' "$DOWN" ||
     fail "a namespace owned by another branch must not be deleted"
 grep -Fq -- '--ignore-not-found' "$DOWN" ||
@@ -90,5 +92,37 @@ grep -Fq '${PLATFORM_DOMAIN}/qa' "$LIST" || fail "the list must come from the na
 grep -Fq 'no branch instances are up' "$LIST" || fail "an empty cluster must say so"
 grep -Fq 'cannot read the cluster' "$LIST" ||
     fail "a failed listing must fail, never read as an empty cluster"
+
+echo "      - checking the owner read resolves the derived label key"
+stub_dir="$(mktemp -d)"
+trap 'rm -rf "$stub_dir"' EXIT
+mkdir -p "$stub_dir/bin"
+cat > "$stub_dir/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *"get namespace qa-feat-x"*) printf '%s' "${STUB_NAMESPACE_JSON}" ;;
+  *"delete namespace qa-feat-x"*) exit 1 ;;
+  *) echo "unexpected kubectl: $*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$stub_dir/bin/kubectl"
+run_qa_down() { # <namespace json>
+    PATH="$stub_dir/bin:$PATH" \
+        PLATFORM_NAME=talos-cloud PLATFORM_DOMAIN=talos-cloud.local \
+        TALOS_CLOUD_NAMESPACE=talos-cloud \
+        TALOS_CLOUD_ISSUER="https://auth.talos-cloud.local/realms/talos-cloud" \
+        STUB_NAMESPACE_JSON="$1" \
+        bash "$DOWN" feat/x 2>&1 || true
+}
+foreign="$(run_qa_down '{"metadata":{"labels":{"talos-cloud.local/qa":"other"},"annotations":{"talos-cloud.local/branch":"other"}}}')"
+case "$foreign" in
+    *"belongs to other"*) ;;
+    *) fail "a foreign namespace must be refused by its own label, got: $foreign" ;;
+esac
+own="$(run_qa_down '{"metadata":{"labels":{"talos-cloud.local/qa":"feat-x"},"annotations":{"talos-cloud.local/branch":"feat/x"}}}')"
+case "$own" in
+    *"could not delete qa-feat-x"*) ;;
+    *) fail "the branch's own namespace must pass the ownership read, got: $own" ;;
+esac
 
 echo "    branch instance lifecycle is valid"

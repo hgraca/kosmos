@@ -93,6 +93,14 @@ TALOS_CLOUD_ISSUER_PREFIX := $(patsubst %/realms/$(TALOS_CLOUD_ISSUER_REALM),%,$
 TALOS_CLOUD_ISSUER_HTTP_PATH := $(if $(TALOS_CLOUD_ISSUER_PREFIX),$(TALOS_CLOUD_ISSUER_PREFIX),/)
 
 TALOS_CLOUD_NAMESPACE ?= $(PLATFORM_NAME)
+# The declared realm logins follow the platform's name and domain.
+KEYCLOAK_REALM_ADMIN_USERNAME ?= $(PLATFORM_NAME)-admin@$(PLATFORM_DOMAIN)
+KEYCLOAK_USER_USERNAME ?= user1@$(PLATFORM_DOMAIN)
+KEYCLOAK_USER2_USERNAME ?= user2@$(PLATFORM_DOMAIN)
+# The declared realm logins follow the platform's name and domain.
+KEYCLOAK_REALM_ADMIN_USERNAME ?= $(PLATFORM_NAME)-admin@$(PLATFORM_DOMAIN)
+KEYCLOAK_USER_USERNAME ?= user1@$(PLATFORM_DOMAIN)
+KEYCLOAK_USER2_USERNAME ?= user2@$(PLATFORM_DOMAIN)
 # The forge's OIDC source name: registration and the
 # proxy login redirect both carry it.
 FORGEJO_IDENTITY_NAME ?= TalosCloud
@@ -274,6 +282,7 @@ test: unit integration e2e
 unit:
 	@printf "\n==> Running unit tests\n"
 	@for script in $$(git ls-files '*.sh'); do bash -n "$$script" || { printf "shell syntax error: %s\n" "$$script"; exit 1; }; done
+	@for script in $$(git ls-files '*.js' '*.mjs' '*.cjs'); do node --check "$$script" || { printf "JavaScript syntax error: %s\n" "$$script"; exit 1; }; done
 	@node --test src/apps/sites/test/*.test.js src/design-system/test/*.test.js tests/e2e/helpers/totp.test.js
 	@PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s src/apps/nextcloud/app/export -p 'test_*.py'
 
@@ -333,7 +342,7 @@ purge:
 
 # The demo server runs on the public domain, so its environment and issuer are
 # derived once here and handed to the scripts and the secret guard.
-DEMO_ENV_VARS := TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$(TALOS_CLOUD_PUBLIC_DOMAIN)" TALOS_CLOUD_ISSUER="https://auth.$(TALOS_CLOUD_PUBLIC_DOMAIN)/realms/talos-cloud"
+DEMO_ENV_VARS := TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$(TALOS_CLOUD_PUBLIC_DOMAIN)" TALOS_CLOUD_ISSUER="https://auth.$(TALOS_CLOUD_PUBLIC_DOMAIN)/realms/$(PLATFORM_NAME)"
 
 # Provisions the ephemeral Hetzner demo server with OpenTofu (k3s + Argo CD) and
 # waits for the GitOps root application; see src/platform/tofu/demo/README.md.
@@ -362,7 +371,7 @@ apply: .require-real-secrets
 ifneq ($(strip $(APP)),)
 	$(MAKE) .require-app-applies APP="$(APP)"
 endif
-	if [[ ! -f .certs/talos-cloud.local-cert.pem ]]; then $(MAKE) certificates; fi
+	if [[ ! -f .certs/$(PLATFORM_DOMAIN)-cert.pem ]]; then $(MAKE) certificates; fi
 	$(MAKE) set-certificates-secret
 ifeq ($(strip $(APP)),)
 	# postgresql, valkey, talk and whiteboard are named before the glob because
@@ -478,10 +487,10 @@ certificates:
 	# Installing the CA needs root on Linux. When the trust store already accepts
 	# it, this is a no-op — and that is the only reason an apply ever needed sudo.
 	if ! openssl verify "$$(mkcert -CAROOT)/rootCA.pem" >/dev/null 2>&1; then mkcert -install; fi
-	mkcert -cert-file ".certs/talos-cloud.local-cert.pem" -key-file ".certs/talos-cloud.local-key.pem" *.talos-cloud.local talos-cloud.local localhost2 127.0.0.2
+	mkcert -cert-file ".certs/$(PLATFORM_DOMAIN)-cert.pem" -key-file ".certs/$(PLATFORM_DOMAIN)-key.pem" "*.$(PLATFORM_DOMAIN)" "$(PLATFORM_DOMAIN)" localhost2 127.0.0.2
 
 set-certificates-secret:
-	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/talos-cloud.local-cert.pem" --key=".certs/talos-cloud.local-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
+	kubectl --kubeconfig ".kube/config" -n kube-system create secret tls traefik-dashboard-tls --cert=".certs/$(PLATFORM_DOMAIN)-cert.pem" --key=".certs/$(PLATFORM_DOMAIN)-key.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" create configmap mkcert-ca --from-file=rootCA.pem="$$(mkcert -CAROOT)/rootCA.pem" --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 	@printf "Added certificates as a secret\n"
 

@@ -9,7 +9,33 @@ demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 demo_require_demo_env() {
   export TALOS_CLOUD_ENV=demo
   export TALOS_CLOUD_PUBLIC_DOMAIN="$demo_domain"
-  export TALOS_CLOUD_ISSUER="https://auth.${demo_domain}/realms/talos-cloud"
+  export TALOS_CLOUD_ISSUER="https://auth.${demo_domain}/realms/${PLATFORM_NAME:-talos-cloud}"
+}
+
+# The repository Argo CD reconciles from, taken from this checkout's remote so a
+# renamed repository needs no second declaration.
+demo_repo_url() {
+  local url host path
+  url="$(git -C "$demo_repo_root" remote get-url origin 2>/dev/null || true)"
+  [ -n "$url" ] || return 1
+  case "$url" in
+    git@*:*)
+      host="${url#git@}"
+      host="${host%%:*}"
+      path="${url#*:}"
+      printf 'https://%s/%s' "$host" "$path"
+      ;;
+    ssh://*)
+      host="${url#ssh://}"
+      host="${host%%/*}"
+      host="${host#*@}"
+      path="${url#ssh://*/}"
+      printf 'https://%s/%s' "$host" "$path"
+      ;;
+    *)
+      printf '%s' "$url"
+      ;;
+  esac
 }
 
 # Refuse a token that is unset or still a template placeholder.

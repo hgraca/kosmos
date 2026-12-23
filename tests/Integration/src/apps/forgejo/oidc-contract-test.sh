@@ -58,7 +58,7 @@ if ! grep -Fq 'OPENID_CONNECT_SCOPES = openid email profile' "$template"; then
 fi
 
 echo "      - checking SSH is served with a stable external port"
-for setting in 'START_SSH_SERVER = true' 'SSH_LISTEN_PORT = 22' 'SSH_PORT = 2222' 'SSH_DOMAIN = git.talos-cloud.local'; do
+for setting in 'START_SSH_SERVER = true' 'SSH_LISTEN_PORT = 22' 'SSH_PORT = 2222' 'SSH_DOMAIN = git.__DOMAIN__'; do
   if ! grep -Fq "$setting" "$template"; then
     fail "app.ini must set: $setting"
   fi
@@ -116,7 +116,7 @@ if ! grep -Fq -- '--name "${IDENTITY_NAME}"' src/apps/forgejo/scripts/register-o
 fi
 
 echo "      - checking the group mapping that grants administration"
-if ! grep -Fq 'ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-talos-cloud-admins}"' src/apps/forgejo/scripts/register-oidc.sh; then
+if ! grep -Fq 'ADMIN_GROUP="${FORGEJO_ADMIN_GROUP:-${REALM}-admins}"' src/apps/forgejo/scripts/register-oidc.sh; then
   fail "the members of the platform organisation must reach the instance admin flag"
 fi
 if ! grep -Fq -- '--admin-group "${ADMIN_GROUP}"' src/apps/forgejo/scripts/register-oidc.sh; then

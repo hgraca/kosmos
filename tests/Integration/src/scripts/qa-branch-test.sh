@@ -138,7 +138,8 @@ grep -Fq '${PLATFORM_DOMAIN}/qa=${SLUG}' "$SCRIPT" ||
 grep -Fq 'ingress.yaml.tmpl' "$SCRIPT" || fail "the branch host needs a route to its own site"
 
 echo "      - checking an unowned namespace is never adopted, nor later deleted"
-grep -Fq '.metadata.labels["${PLATFORM_DOMAIN}/qa"]' "$SCRIPT" ||
+grep -Fq -- '--arg key "${PLATFORM_DOMAIN}/qa"' "$SCRIPT" &&
+    grep -Fq '.metadata.labels[$key]' "$SCRIPT" ||
     fail "an existing namespace must prove it is this instance's"
 grep -Fq 'shares its' "$SCRIPT" || fail "an unowned or foreign namespace must be refused"
 

@@ -28,7 +28,7 @@ for var in EURO_OFFICE_POSTGRESQL_DATABASE EURO_OFFICE_POSTGRESQL_USERNAME EURO_
 done
 
 echo "      - checking the operator is told where the office is"
-grep -Fq 'office.talos-cloud.local' src/scripts/show-credentials.sh ||
+grep -Fq 'office.%s' src/scripts/show-credentials.sh ||
   fail "make creds lists every surface; the office is one"
 
 # The script is exercised against a stub kubectl: what matters is what it writes

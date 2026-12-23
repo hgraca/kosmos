@@ -60,8 +60,8 @@ WORKTREES="${TALOS_CLOUD_QA_WORKTREES:-${ROOT}/.agents/worktrees}"
 existing="$("${KUBECTL[@]}" get namespace "$NAMESPACE" -o json --ignore-not-found)" ||
     fail "cannot read ${NAMESPACE}: is the cluster up?"
 if [ -n "$existing" ]; then
-    owner="$(printf '%s' "$existing" | jq -r '.metadata.labels["${PLATFORM_DOMAIN}/qa"] // ""')"
-    held="$(printf '%s' "$existing" | jq -r '.metadata.annotations["${PLATFORM_DOMAIN}/branch"] // ""')"
+    owner="$(printf '%s' "$existing" | jq -r --arg key "${PLATFORM_DOMAIN}/qa" '.metadata.labels[$key] // ""')"
+    held="$(printf '%s' "$existing" | jq -r --arg key "${PLATFORM_DOMAIN}/branch" '.metadata.annotations[$key] // ""')"
     if [ "$owner" != "$SLUG" ] || [ "$held" != "$BRANCH" ]; then
         fail "${NAMESPACE} belongs to ${held:-someone else}, not to ${BRANCH} — refusing to remove it"
     fi

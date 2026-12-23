@@ -159,9 +159,9 @@ for needle in whiteboard.talos-cloud.local signaling.talos-cloud.local '/usr/sha
 done
 
 echo "      - checking the operator is told where the new surfaces are"
-grep -Fq 'https://whiteboard.talos-cloud.local' src/scripts/show-credentials.sh ||
+grep -Fq 'https://whiteboard.%s' src/scripts/show-credentials.sh ||
   fail "make creds lists every surface; the Whiteboard server is one"
-grep -Fq 'wss://signaling.talos-cloud.local' src/scripts/show-credentials.sh ||
+grep -Fq 'wss://signaling.%s' src/scripts/show-credentials.sh ||
   fail "make creds lists every surface; the Talk signaling server is one"
 
 echo "    - Nextcloud extensions extra services are valid"

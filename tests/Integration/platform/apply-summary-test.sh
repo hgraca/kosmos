@@ -65,10 +65,10 @@ required_urls=(
   'https://git.talos-cloud.local'
   'https://traefik.talos-cloud.local/dashboard/'
 )
-
-for url in "${required_urls[@]}"; do
+# The script derives the host from PLATFORM_DOMAIN instead of restating it.
+for url in 'https://git.%s' 'https://traefik.%s/dashboard/'; do
   if ! grep -Fq "$url" "$CONSOLIDATED_SCRIPT"; then
-    fail "show-credentials.sh is missing required URL: $url"
+    fail "show-credentials.sh is missing required URL template: $url"
   fi
 done
 # The provider's address is the issuer's origin, so the script derives it rather

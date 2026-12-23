@@ -18,7 +18,7 @@ const { title, description } = Astro.props;
       try {
         var saved = JSON.parse(localStorage.getItem('talos-cloud-theme') || '{}');
         var root = document.documentElement;
-        if (saved.variant) root.dataset.talos-cloud = saved.variant;
+        if (saved.variant) root.dataset.talosCloud = saved.variant;
         if (saved.mode) {
           root.dataset.modeChoice = saved.mode;
           root.dataset.mode = saved.mode === 'auto' ? saved.resolved || 'light' : saved.mode;

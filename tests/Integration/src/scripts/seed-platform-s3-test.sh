@@ -75,7 +75,7 @@ fi
 
 
 echo "      - checking the endpoint surfaced to users is documented"
-if ! grep -Fq 'https://s3.talos-cloud.local' src/scripts/show-credentials.sh; then
+if ! grep -Fq 'https://s3.%s' src/scripts/show-credentials.sh; then
   fail "make creds must print the reachable S3 endpoint alongside each per-user key"
 fi
 

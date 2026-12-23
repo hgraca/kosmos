@@ -153,11 +153,11 @@ function paintPicker(choice) {
 
 export function applyTheme(choice, place) {
   const root = document.documentElement;
-  if (choice.variant) root.dataset.talos-cloud = choice.variant;
+  if (choice.variant) root.dataset.talosCloud = choice.variant;
   const resolved = resolveMode(choice.mode, place);
   root.dataset.modeChoice = choice.mode;
   root.dataset.mode = resolved;
-  shareChoice(root.dataset.talos-cloud || 'slate', resolved);
+  shareChoice(root.dataset.talosCloud || 'slate', resolved);
   if (choice.mode === 'auto') write(STORAGE_KEY, { ...choice, resolved });
   return resolved;
 }
@@ -170,7 +170,7 @@ export function initTheme() {
 
   let choice = readChoice();
   // Record the variant in force, so a later reload keeps it rather than the markup default.
-  if (!choice.variant) choice = { ...choice, variant: document.documentElement.dataset.talos-cloud };
+  if (!choice.variant) choice = { ...choice, variant: document.documentElement.dataset.talosCloud };
   applyTheme(choice, read(PLACE_KEY));
   paintPicker(choice);
 
