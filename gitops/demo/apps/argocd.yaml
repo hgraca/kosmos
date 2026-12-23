@@ -15,11 +15,49 @@ spec:
         configs:
           params:
             server.insecure: true
+          cm:
+            # KSOPS is a kustomize exec plugin; the base manifests live outside
+            # the overlay directory, so the load restrictor has to be lifted.
+            kustomize.buildOptions: --enable-alpha-plugins --enable-exec --load-restrictor LoadRestrictionsNone
         server:
           ingress:
             enabled: true
             ingressClassName: traefik
             hostname: argocd.talos-cloud.eu
+        repoServer:
+          env:
+            - name: SOPS_AGE_KEY_FILE
+              value: /sops-age/keys.txt
+          initContainers:
+            - name: install-ksops
+              image: viaductoss/ksops:v4.5.1
+              command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
+              securityContext:
+                # The image names its user `nonroot`; kubelet cannot verify a
+                # non-numeric user against runAsNonRoot, so pin the uid.
+                runAsNonRoot: true
+                runAsUser: 65532
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: custom-tools
+                  mountPath: /custom-tools
+          volumes:
+            - name: custom-tools
+              emptyDir: {}
+            - name: sops-age
+              secret:
+                secretName: sops-age
+          volumeMounts:
+            - name: custom-tools
+              mountPath: /usr/local/bin/kustomize
+              subPath: kustomize
+            - name: custom-tools
+              mountPath: /usr/local/bin/ksops
+              subPath: ksops
+            - name: sops-age
+              mountPath: /sops-age
+              readOnly: true
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

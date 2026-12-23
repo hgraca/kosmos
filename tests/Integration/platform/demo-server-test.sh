@@ -23,11 +23,12 @@ for f in \
   "$INFRA/cloud-init.yaml.tftpl" \
   "$ARGOCD/versions.tf" "$ARGOCD/variables.tf" "$ARGOCD/main.tf" "$ARGOCD/outputs.tf" \
   "$GITOPS/argocd.yaml" "$GITOPS/traefik.yaml" \
+  ".sops.yaml" \
   "src/platform/tofu/demo/README.md" "gitops/demo/README.md"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
-for s in src/scripts/demo-up.sh src/scripts/demo-down.sh; do
+for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh; do
   [ -x "$s" ] || fail "$s must be executable"
 done
 
@@ -139,6 +140,89 @@ argo_version="$(grep -E 'default[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]
 [ -n "$argo_version" ] || fail "argo_cd_chart_version must be pinned"
 grep -Fq "targetRevision: $argo_version" "$GITOPS/argocd.yaml" ||
   fail "the argo-cd chart version must match between OpenTofu and GitOps"
+
+echo "      - checking the SOPS secret plumbing and the PostgreSQL overlay"
+grep -Fq 'ApplicationSet' "$ARGOCD/main.tf" ||
+  fail "the argocd root must create the manifests ApplicationSet"
+grep -Fq 'gitops/demo/manifests/*/*' "$ARGOCD/main.tf" ||
+  fail "the ApplicationSet must discover gitops/demo/manifests/<namespace>/<app>"
+grep -Fq '{{index .path.segments 3}}-{{index .path.segments 4}}' "$ARGOCD/main.tf" ||
+  fail "the generated Application name must carry the namespace prefix"
+grep -Fq 'src/platform/k8s/namespace.yaml' "$ARGOCD/main.tf" ||
+  fail "the argocd root must apply the shared namespace baseline"
+grep -Fq 'depends_on = [kubectl_manifest.namespace]' "$ARGOCD/main.tf" ||
+  fail "the quota and LimitRange must wait for the Namespace"
+grep -Fq 'kubectl_manifest.namespace_policy' "$ARGOCD/main.tf" ||
+  fail "the root application and ApplicationSet must wait for the baseline"
+if grep -Fq 'CreateNamespace=true' "$ARGOCD/main.tf"; then
+  fail "the ApplicationSet must not create the namespace the baseline owns"
+fi
+grep -Eq 'revision[[:space:]]*=[[:space:]]*var\.revision' "$ARGOCD/main.tf" ||
+  fail "the ApplicationSet generator must follow the selected revision"
+grep -Eq 'targetRevision[[:space:]]*=[[:space:]]*var\.revision' "$ARGOCD/main.tf" ||
+  fail "the generated Applications must follow the selected revision"
+grep -Fq 'viaductoss/ksops' "$GITOPS/argocd.yaml" ||
+  fail "the repo-server must install KSOPS to decrypt the SOPS secrets"
+grep -Fq 'runAsUser: 65532' "$GITOPS/argocd.yaml" ||
+  fail "the KSOPS init container must pin a numeric uid for runAsNonRoot"
+grep -Fq -- '--enable-alpha-plugins --enable-exec' "$GITOPS/argocd.yaml" ||
+  fail "kustomize must be run with the plugin flags KSOPS needs"
+grep -Fq -- '--load-restrictor LoadRestrictionsNone' "$GITOPS/argocd.yaml" ||
+  fail "kustomize must read the base manifests outside the overlay directory"
+grep -Fq 'SOPS_AGE_KEY_FILE' "$GITOPS/argocd.yaml" ||
+  fail "the repo-server must read the age key from the sops-age secret"
+grep -Fq 'name: sops-age' "$GITOPS/argocd.yaml" ||
+  fail "the repo-server must mount the sops-age secret"
+if grep -Fq '"sops_age"' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
+  fail "the age key must stay out of OpenTofu state (it is written by demo-up)"
+fi
+grep -Fq 'create secret generic sops-age' src/scripts/demo-up.sh ||
+  fail "demo-up must write the sops-age secret itself"
+grep -Fq 'KOSMOS_DEMO_SOPS_AGE_KEY_FILE' .env.dist ||
+  fail ".env.dist must document KOSMOS_DEMO_SOPS_AGE_KEY_FILE"
+grep -Fq "  %s: '%s'" src/scripts/demo-sops.sh ||
+  fail "demo-sops.sh must quote the secret values as YAML strings"
+grep -Fq 'age:' .sops.yaml ||
+  fail ".sops.yaml must carry the age recipient"
+grep -Fq 'encrypted_regex' .sops.yaml ||
+  fail ".sops.yaml must encrypt only data and stringData"
+
+PG="gitops/demo/manifests/kosmos/postgresql"
+for f in "$PG/kustomization.yaml" "$PG/secret-generator.yaml" "$PG/data-path.yaml" \
+  "$PG/postgresql-credentials.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+if printf 'k=v\n' | src/scripts/demo-sops.sh "$PG" -bad >/dev/null 2>&1; then
+  fail "demo-sops.sh must refuse a secret name with a leading hyphen"
+fi
+if printf 'k=v\n' | src/scripts/demo-sops.sh "$PG" bad- >/dev/null 2>&1; then
+  fail "demo-sops.sh must refuse a secret name with a trailing hyphen"
+fi
+long_label="$(printf 'a%.0s' $(seq 1 64))"
+if printf 'k=v\n' | src/scripts/demo-sops.sh "$PG" "$long_label" >/dev/null 2>&1; then
+  fail "demo-sops.sh must refuse a secret name label longer than 63 characters"
+fi
+grep -Fq 'get applications' src/scripts/demo-up.sh ||
+  fail "demo-up must wait for every generated Application, not only the root"
+grep -Fq 'ls-tree' src/scripts/demo-up.sh ||
+  fail "demo-up must derive the expected Applications from the tracked revision"
+grep -Fq 'FETCH_HEAD' src/scripts/demo-up.sh ||
+  fail "demo-up must resolve the revision from the fetched remote commit"
+grep -Fq 'cannot resolve the tracked revision' src/scripts/demo-up.sh ||
+  fail "demo-up must refuse an unresolvable tracked revision"
+grep -Fq 'src/apps/postgresql/k8s/' "$PG/kustomization.yaml" ||
+  fail "the PostgreSQL overlay must build from the src/apps base"
+grep -Fq 'postgresql-credentials.sops.yaml' "$PG/secret-generator.yaml" ||
+  fail "the PostgreSQL overlay must generate its credential from the SOPS file"
+grep -Fq 'ENC[AES256_GCM' "$PG/postgresql-credentials.sops.yaml" ||
+  fail "the PostgreSQL credential must be SOPS-encrypted"
+if grep -Eq 'password: [A-Za-z0-9+/=]{8,}$' "$PG/postgresql-credentials.sops.yaml"; then
+  fail "the PostgreSQL credential holds a plaintext password"
+fi
+grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$PG/data-path.yaml" ||
+  fail "the PostgreSQL PV must point at the demo data path"
+grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must create the demo data directories"
 
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {

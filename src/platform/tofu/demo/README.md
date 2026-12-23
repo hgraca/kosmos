@@ -29,6 +29,14 @@ each is applied with `tofu -chdir=…`.
   the ACME DNS-01 challenge — scope it to the demo DNS zone rather than reusing
   `HCLOUD_TOKEN`.
 - A read-only GitHub token so Argo CD can read this repository.
+- An age key pair for the SOPS-encrypted app secrets
+  (`age-keygen -pq=false -o <file>`): the public key goes into `.sops.yaml` at
+  the repo root, the private key file into `KOSMOS_DEMO_SOPS_AGE_KEY_FILE`
+  (which `demo-up` writes into the `sops-age` Secret — never into git or the
+  OpenTofu state). The committed `*.sops.yaml` files are encrypted to the
+  recipient in `.sops.yaml`: use the same key file, or regenerate them with
+  `src/scripts/demo-sops.sh` after choosing your own key pair (the demo's data
+  is disposable). `sops` is needed on the operator host for that.
 - The `talos-cloud.eu` zone already exists in Hetzner Cloud DNS.
 
 Fill the demo block in `.env` (see `.env.dist`):
@@ -41,6 +49,7 @@ ARGOCD_REPO_TOKEN=...
 KOSMOS_DEMO_OPERATOR_CIDRS=<your-ip>/32
 KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
 KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
+KOSMOS_DEMO_SOPS_AGE_KEY_FILE=/home/<user>/.config/kosmos/demo-age.key
 ```
 
 Use absolute paths in `.env`: the Makefile includes it as makefile syntax, so
@@ -70,9 +79,13 @@ host through the Hetzner DNS-01 challenge. Argo CD is published at
 certificate path; the app layer follows.
 
 The Kosmos application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
-Nextcloud) is the next increment: each gets an Application under
-`gitops/demo/apps/` fed by a Kustomize overlay of `src/apps/<name>/k8s`, with
-secrets moved to SOPS + age and `seed.sh` run once as a Job.
+Nextcloud) lands as Kustomize overlays under `gitops/demo/manifests/`: the
+`demo-manifests` ApplicationSet that the `argocd` root creates
+(`src/platform/tofu/demo/argocd/main.tf`) turns each
+`manifests/<namespace>/<app-name>/` into an Application, following the same
+revision as the root. The overlay builds from `src/apps/<name>/k8s` and adds
+the demo's data paths and SOPS-encrypted secrets. PostgreSQL is the first; the
+rest follow the same shape.
 
 ## Notes
 
