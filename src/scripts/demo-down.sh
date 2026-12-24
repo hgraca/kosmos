@@ -37,9 +37,17 @@ if [ -n "$acme_key_file" ] && [ -r "$acme_key_file" ] &&
       "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json" \
       "${demo_acme_file}.tmp" 2>/dev/null; then
       if demo_acme_valid "${demo_acme_file}.tmp"; then
-        chmod 600 "${demo_acme_file}.tmp"
-        mv "${demo_acme_file}.tmp" "$demo_acme_file"
-        printf 'Saved %s\n' "$demo_acme_file"
+        # An empty capture is Traefik mid-rewrite or a fresh store; never let
+        # it replace a saved state that still holds certificates.
+        if [ ! -s "${demo_acme_file}.tmp" ] && [ -s "$demo_acme_file" ] &&
+          demo_acme_valid "$demo_acme_file"; then
+          rm -f "${demo_acme_file}.tmp"
+          printf 'WARN: the downloaded ACME state is empty; keeping the saved one\n' >&2
+        else
+          chmod 600 "${demo_acme_file}.tmp"
+          mv "${demo_acme_file}.tmp" "$demo_acme_file"
+          printf 'Saved %s\n' "$demo_acme_file"
+        fi
       else
         rm -f "${demo_acme_file}.tmp"
         printf 'WARN: the downloaded ACME state is not valid JSON; keeping the previous one\n' >&2
