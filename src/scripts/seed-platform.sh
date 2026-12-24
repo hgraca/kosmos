@@ -3063,7 +3063,10 @@ fi
 # and platform host.
 {
     printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: sites-users\n  namespace: %s\n' "${TALOS_CLOUD_NAMESPACE}"
-    printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'
+    # Local pins websecure + mkcert; elsewhere the certResolver issues.
+    if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
+        printf '  annotations:\n    traefik.ingress.kubernetes.io/router.entrypoints: websecure\n    traefik.ingress.kubernetes.io/router.tls: "true"\n'
+    fi
     printf 'spec:\n  ingressClassName: traefik\n  rules:\n'
     while IFS=$'\t' read -r user slug; do
         printf "    - host: %s.${TALOS_CLOUD_DOMAIN}\n      http:\n        paths:\n" "${slug}"
