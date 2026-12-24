@@ -109,7 +109,13 @@ COPY app/skeleton /usr/share/talos-cloud/skeleton
 COPY app/export/mail_config.php app/export/mail_export.py /usr/share/talos-cloud/export/
 
 # The platform's own CA, copied in by scripts/build-image.sh from the mkcert
-# root. `user_oidc` reaches the issuer over TLS through Traefik, and that
-# certificate is signed by this CA, not by a public one.
-COPY build/talos-cloud-rootCA.crt /usr/local/share/ca-certificates/talos-cloud-rootCA.crt
-RUN update-ca-certificates
+# root for a local build. `user_oidc` reaches the issuer over TLS through
+# Traefik; a deployment whose issuer is publicly signed ships no CA here, so
+# the image keeps trusting the system store alone.
+COPY build/ /tmp/platform-build/
+RUN if [ -s /tmp/platform-build/talos-cloud-rootCA.crt ]; then \
+      cp /tmp/platform-build/talos-cloud-rootCA.crt \
+        /usr/local/share/ca-certificates/talos-cloud-rootCA.crt && \
+      update-ca-certificates; \
+    fi; \
+    rm -rf /tmp/platform-build

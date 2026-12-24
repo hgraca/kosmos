@@ -29,7 +29,8 @@ for f in \
 done
 
 for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh \
-  src/scripts/demo-keycloak-realm.sh src/scripts/demo-forgejo-config.sh; do
+  src/scripts/demo-keycloak-realm.sh src/scripts/demo-forgejo-config.sh \
+  src/scripts/demo-images.sh; do
   [ -x "$s" ] || fail "$s must be executable"
 done
 
@@ -376,6 +377,39 @@ if grep -Eq '^[[:space:]]*root_domain[[:space:]]*=' "$GA/config-patch.yaml"; the
   fail "the demo garage.toml must stay path-style (no root_domain)"
 fi
 
+echo "      - checking the demo images path"
+grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||
+  fail "demo-images must import into the server's containerd over SSH"
+grep -Fq '${demo_kubeconfig}.known_hosts' src/scripts/demo-images.sh ||
+  fail "demo-images must pin the host key the kubeconfig fetch recorded"
+grep -Fq 'output -raw server_ipv4' src/scripts/demo-images.sh ||
+  fail "demo-images must read the server address from the infra state"
+grep -Fq 'build-image.sh --no-import' src/scripts/demo-images.sh ||
+  fail "demo-images must build through each app's build-image script"
+if grep -Fq 'k3d image import' src/scripts/demo-images.sh; then
+  fail "demo-images must not import into the local k3d cluster"
+fi
+for app in sites seeder nextcloud; do
+  grep -Fq -- '--no-import)' "src/apps/${app}/scripts/build-image.sh" ||
+    fail "${app}'s build-image.sh must accept --no-import"
+done
+grep -Fq 'talos-cloud-sites:local' src/apps/sites/k8s/sites.yaml ||
+  fail "the sites manifest must reference the image demo-images builds"
+grep -Fq 'talos-cloud-seeder:local' src/apps/seeder/k8s/cronjob.yaml ||
+  fail "the seeder CronJob must reference the image demo-images builds"
+grep -Fq 'repository: library/talos-cloud-nextcloud' src/apps/nextcloud/k8s/helmchart.yaml ||
+  fail "the Nextcloud chart must reference the image demo-images builds"
+grep -Fq 'if [ -s /tmp/platform-build/talos-cloud-rootCA.crt ]' src/apps/nextcloud/Dockerfile ||
+  fail "the Nextcloud image must install a CA only when the build supplied one"
+grep -Fq 'rm -f "${BUILD_DIR}/talos-cloud-rootCA.crt"' src/apps/nextcloud/scripts/build-image.sh ||
+  fail "the Nextcloud no-import build must drop a stale local CA"
+images_line="$(grep -n 'src/scripts/demo-images.sh' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
+argocd_line="$(grep -n 'tofu -chdir="\$demo_tofu_dir/argocd" apply' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
+[ "${images_line:-0}" -gt 0 ] || fail "demo-up must build and import the demo images"
+[ "${argocd_line:-0}" -gt 0 ] || fail "demo-up must still bootstrap Argo CD"
+[ "$images_line" -lt "$argocd_line" ] ||
+  fail "demo-up must import the images before Argo CD starts syncing"
+
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {
   local target="$1"
@@ -389,6 +423,11 @@ target_body() {
 
 grep -Fq 'demo-up demo-down' "$MAKEFILE" ||
   fail "PROJECT_TARGETS must list demo-up and demo-down"
+grep -Fq 'demo-images' "$MAKEFILE" ||
+  fail "PROJECT_TARGETS must list demo-images"
+images_body="$(target_body demo-images)"
+grep -Fq 'src/scripts/demo-images.sh' <<<"$images_body" ||
+  fail "demo-images must call src/scripts/demo-images.sh"
 up_body="$(target_body demo-up)"
 down_body="$(target_body demo-down)"
 grep -Fq 'src/scripts/demo-up.sh' <<<"$up_body" ||
