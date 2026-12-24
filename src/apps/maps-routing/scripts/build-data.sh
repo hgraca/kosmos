@@ -7,9 +7,8 @@
 set -euo pipefail
 
 OSRM_IMAGE="ghcr.io/project-osrm/osrm-backend:v26.11.0-debian@sha256:e1929ae2818226284d7ef007329098a30851c11528ab3712bc9c8d68da78278b"
-EXTRACT="netherlands-261215.osm.pbf"
+EXTRACT="netherlands-latest.osm.pbf"
 EXTRACT_URL="https://download.geofabrik.de/europe/netherlands/${EXTRACT}"
-EXTRACT_SHA256="505624585727d0926b563e253631fc393cae9d1e9c9d27439aa4184460ecda9e"
 
 fail() {
     echo "Maps routing build: $*" >&2
@@ -35,22 +34,34 @@ flock -w 1800 9 || fail "timed out waiting for another routing data build"
 if [ ! -f "${DATA_DIR}/${EXTRACT}" ]; then
     echo "Downloading ${EXTRACT} from Geofabrik"
     part="${DATA_DIR}/${EXTRACT}.part"
-    curl -fSL --retry 3 --retry-delay 2 -o "$part" "$EXTRACT_URL" ||
-        { rm -f "$part"; fail "could not download ${EXTRACT}"; }
+    for attempt in 1 2 3; do
+        curl -fSL --retry 3 --retry-delay 2 -o "$part" "$EXTRACT_URL" ||
+            { rm -f "$part"; fail "could not download ${EXTRACT}"; }
+        curl -fSL --retry 3 --retry-delay 2 -o "${part}.md5" "${EXTRACT_URL}.md5" ||
+            { rm -f "$part" "${part}.md5"; fail "could not download ${EXTRACT}.md5"; }
+        expected_md5="$(awk 'NR == 1 {print $1}' "${part}.md5")"
+        rm -f "${part}.md5"
+        actual_md5="$(md5sum "$part" | cut -d' ' -f1)"
+        if [[ "$expected_md5" =~ ^[0-9a-f]{32}$ ]] && [ "$actual_md5" = "$expected_md5" ]; then
+            break
+        fi
+        rm -f "$part"
+        [ "$attempt" -lt 3 ] ||
+            fail "${EXTRACT} did not match its md5 sidecar after ${attempt} attempts — retry the download"
+    done
     mv "$part" "${DATA_DIR}/${EXTRACT}"
 fi
-printf '%s  %s\n' "$EXTRACT_SHA256" "${DATA_DIR}/${EXTRACT}" | sha256sum -c - >/dev/null ||
-    fail "${EXTRACT} does not match its pinned sha256 — remove it and retry"
+extract_sha256="$(sha256sum "${DATA_DIR}/${EXTRACT}" | cut -d' ' -f1)"
 
 # Each extract version builds into its own directory; the pods read through the
 # `current` symlink, swapped atomically after the complete graph is readable.
-version="${EXTRACT_SHA256:0:12}"
+version="${extract_sha256:0:12}"
 graph_root="${DATA_DIR}/graphs/${version}"
 rebuilt=0
 for profile in car bicycle foot; do
     out_dir="${graph_root}/${profile}"
     if [ -f "${out_dir}/netherlands.osrm.mldgr" ] &&
-        [ "$(cat "${out_dir}/netherlands.osm.sha256" 2>/dev/null)" = "$EXTRACT_SHA256" ] &&
+        [ "$(cat "${out_dir}/netherlands.osm.sha256" 2>/dev/null)" = "$extract_sha256" ] &&
         [ -r "${out_dir}/netherlands.osrm.fileIndex" ]; then
         echo "Routing graph ${profile} already built"
         continue
@@ -68,7 +79,7 @@ for profile in car bicycle foot; do
             && chmod -R a+rX /data/graphs/${version}/${profile}.tmp" ||
         fail "could not build the ${profile} routing graph"
     rm -f "${build_dir}/netherlands.osm.pbf"
-    printf '%s\n' "$EXTRACT_SHA256" > "${build_dir}/netherlands.osm.sha256"
+    printf '%s\n' "$extract_sha256" > "${build_dir}/netherlands.osm.sha256"
     rm -rf "$out_dir"
     mv "$build_dir" "$out_dir"
     rebuilt=1
@@ -84,6 +95,11 @@ for dir in "${DATA_DIR}"/graphs/*; do
     [ -d "$dir" ] || continue
     [ "$(basename "$dir")" = "$version" ] && continue
     rm -rf "$dir"
+done
+for stale in "${DATA_DIR}"/*.osm.pbf; do
+    [ -f "$stale" ] || continue
+    [ "$(basename "$stale")" = "$EXTRACT" ] && continue
+    rm -f "$stale"
 done
 if [ "$rebuilt" -eq 1 ]; then
     : > "${DATA_DIR}/.rebuilt"

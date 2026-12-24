@@ -22,7 +22,7 @@ Raw manifests — the upstream project publishes an image and no chart:
 | ------------------------- | ----------------------------------------------------------- |
 | `k8s/workload.yaml`       | one Deployment and Service per profile (car, bicycle, foot) |
 | `k8s/storage.yaml`        | a hostPath PV under `storage/maps-routing` and its claim    |
-| `k8s/ingress.yaml`        | `routing.talos-cloud.local` with one route path per profile      |
+| `k8s/ingress.yaml`        | `routing.talos-cloud.local` with one route path per profile |
 | `k8s/network-policy.yaml` | deny-all, the ingress in; no egress                         |
 
 `ghcr.io/project-osrm/osrm-backend:v26.11.0-debian` is pinned by tag and digest.
@@ -32,9 +32,10 @@ once on the host.
 
 ## The data
 
-`scripts/build-data.sh` obtains the pinned Geofabrik extract
-(`netherlands-261215.osm.pbf`, checked against its SHA-256) and, per profile,
-runs `osrm-extract`, `osrm-partition` and `osrm-customize` in the pinned image.
+`scripts/build-data.sh` obtains the Geofabrik Netherlands extract
+(`netherlands-latest.osm.pbf`, checked against its rotating md5 sidecar and
+retried as a pair if the snapshot rotates mid-download) and, per profile, runs
+`osrm-extract`, `osrm-partition` and `osrm-customize` in the pinned image.
 Each extract version builds into
 `storage/maps-routing/graphs/<checksum>/<profile>/`, and the pods read through
 the `current` symlink, which is swapped atomically only once a complete,
@@ -45,19 +46,21 @@ the build before the manifests are applied (the apply loop's config hook), and
 `scripts/bootstrap.sh` waits for the three pods; a rebuilt graph leaves a
 marker the bootstrap uses to roll the deployments onto the new files.
 
-The source extract is a dated OpenStreetMap snapshot, not live data; update the
-filename, URL and checksum in `scripts/build-data.sh` to move to a newer one.
-The checksum-keyed build directory rebuilds the profiles and swaps the symlink;
-superseded versions are removed after the swap. Delete a profile directory to
-force a rebuild of the same snapshot.
+The source extract is a cached OpenStreetMap snapshot; Geofabrik rotates its
+dated files, so the URL uses `netherlands-latest.osm.pbf`. Delete the cached
+`storage/maps-routing/netherlands-latest.osm.pbf` to pick up a newer snapshot.
+The downloaded extract is hashed to key the build directory, which rebuilds the
+profiles and swaps the symlink; superseded graph versions and cached extracts
+are removed after the swap. Delete a profile directory to force a rebuild of the
+same extract.
 
 ## The three routes
 
 Each Maps setting carries the same base URL; OSRM answers under the profile
 segment the plugin adds:
 
-| Maps setting  | URL                                     |
-| ------------- | --------------------------------------- |
+| Maps setting  | URL                                          |
+| ------------- | -------------------------------------------- |
 | `osrmCarURL`  | `https://routing.talos-cloud.local/route/v1` |
 | `osrmBikeURL` | `https://routing.talos-cloud.local/route/v1` |
 | `osrmFootURL` | `https://routing.talos-cloud.local/route/v1` |
