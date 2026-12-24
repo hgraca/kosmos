@@ -29,7 +29,7 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     every sync, so a consumer added later reaches an existing data directory.
   - `manifests/talos-cloud/keycloak/` — identity at `auth.talos-cloud.eu`: issuer
     env and Ingress host patches, SOPS credentials, the realm ConfigMap
-    (rendered from `src/apps/keycloak/config/talos-cloud-realm.json` by
+    (rendered from `src/apps/keycloak/config/realm.json` by
     `src/scripts/demo-keycloak-realm.sh`), and the theme ConfigMap built from
     `src/apps/keycloak/theme` plus the generated `theme/tokens.css`. The
     portal's account-console redirect (`ingressroute-account.yaml`) is not part
