@@ -72,6 +72,15 @@ grep -Fq -- '- traefik' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must disable the bundled Traefik"
 grep -Fq 'get.k3s.io' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must install k3s"
+grep -Fq 'node-ip: 10.200.0.12' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must pin the node address policies name"
+grep -Fq 'demo-node-address.service' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must keep the stable node address across reboots"
+grep -Fq 'ip addr replace 10.200.0.12/32 dev demo0' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must assign the stable node address to its own interface"
+if grep -Fq 'ignore_changes = [user_data]' "$INFRA/main.tf"; then
+  fail "a cloud-init change must replace the ephemeral server"
+fi
 if grep -Fq 'set -o pipefail' "$INFRA/cloud-init.yaml.tftpl"; then
   fail "cloud-init runcmd runs under /bin/sh (dash): pipefail is rejected"
 fi
@@ -303,6 +312,8 @@ fi
 grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu' \
   src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must derive the demo logins under the demo domain"
+grep -Fq 'lusername="${username,,}"' src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm password precheck must compare the username case-insensitively"
 if TALOS_CLOUD_PUBLIC_DOMAIN=talos-cloud.eu KEYCLOAK_REALM_ADMIN_PASSWORD=short \
   src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
   fail "demo-keycloak-realm.sh must refuse a password the realm policy rejects"
@@ -418,6 +429,15 @@ grep -Fq '10.43.0.0/16' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must use the k3s service CIDR"
 grep -Fq 'value: traefik' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must point at the demo Traefik namespace"
+grep -Fq '/spec/egress/2/to' "$SI/kustomization.yaml" ||
+  fail "the Sites Keycloak egress must go through the demo Traefik"
+if grep -Fq '91.99.51.240' "$SI/kustomization.yaml"; then
+  fail "the Sites policy patches must not pin a per-run server address"
+fi
+grep -Fq '10.200.0.12/32' "$SI/kustomization.yaml" ||
+  fail "the Sites sync API egress must admit only the stable node address"
+grep -Fq 'NODE_EXTRA_CA_CERTS' src/apps/sites/sync.js ||
+  fail "the builder Job must mount the mkcert CA only where it exists"
 for s in sites-core-db sites-mail sites-usage sites-social; do
   grep -Fq "${s}.sops.yaml" "$SI/secret-generator.yaml" ||
     fail "the Sites overlay must generate the ${s} secret"
@@ -437,6 +457,10 @@ grep -Fq 'src/apps/seeder/k8s/rbac.yaml' "$SD/kustomization.yaml" ||
   fail "the seeder overlay must carry the base RBAC"
 grep -Fq 'SSL_CERT_FILE' "$SD/mkcert-ca.yaml" ||
   fail "the seeder must drop the mkcert CA environment in the demo"
+grep -Fq 'seeder-policy.yaml' "$SD/kustomization.yaml" ||
+  fail "the seeder overlay must fence the reconcile Job's egress"
+grep -Fq 'app.kubernetes.io/name: seeder' "$SD/seeder-policy.yaml" ||
+  fail "the seeder policy must select the seeder pods"
 grep -Fq 'ENC[AES256_GCM' "$SD/seeder-env.sops.yaml" ||
   fail "seeder-env must be SOPS-encrypted"
 grep -Fq 'if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]' src/scripts/seed-platform.sh ||
@@ -466,6 +490,9 @@ grep -Fq 'value: traefik' "$NCO/kustomization.yaml" ||
   fail "the Nextcloud policy patches must point at the demo Traefik namespace"
 grep -Fq '10.42.0.0/16' "$NCO/kustomization.yaml" ||
   fail "the Nextcloud policy patches must use the k3s pod CIDR"
+if grep -Fq '91.99.51.240' "$NCO/kustomization.yaml"; then
+  fail "the Nextcloud policy patches must not pin a per-run server address"
+fi
 grep -Fq 'Force=true' "$NCO/bootstrap-job.yaml" ||
   fail "the Nextcloud bootstrap Job must be recreated when its template changes"
 grep -Fq '/app/src/apps/nextcloud/scripts/bootstrap.sh' "$NCO/bootstrap-job.yaml" ||
@@ -474,6 +501,16 @@ grep -Fq '/app/src/apps/nextcloud/scripts/seed.sh' "$NCO/bootstrap-job.yaml" ||
   fail "the Nextcloud bootstrap Job must run the seed script"
 grep -Fq 'app.kubernetes.io/component: nextcloud-bootstrap' "$NCO/bootstrap-job.yaml" ||
   fail "the Nextcloud bootstrap Job must stay out of the app's NetworkPolicies"
+grep -Fq 'bootstrap-policy.yaml' "$NCO/kustomization.yaml" ||
+  fail "the Nextcloud overlay must fence the bootstrap Job's egress"
+grep -Fq 'app.kubernetes.io/component: nextcloud-bootstrap' "$NCO/bootstrap-policy.yaml" ||
+  fail "the bootstrap policy must select the bootstrap Job pod"
+grep -Fq 'policyTypes:' "$NCO/bootstrap-policy.yaml" ||
+  fail "the bootstrap policy must restrict egress"
+grep -Fq 'resourceNames:' "$NCO/bootstrap-rbac.yaml" ||
+  fail "the bootstrap Role must scope its secret and configmap access by name"
+grep -Fq 'nextcloud-credentials' "$NCO/bootstrap-rbac.yaml" ||
+  fail "the bootstrap Role must allow only the nextcloud-credentials secret"
 if grep -Eq '^ *app\.kubernetes\.io/name: nextcloud$' "$NCO/bootstrap-job.yaml"; then
   fail "the Nextcloud bootstrap Job must not carry the app name label"
 fi
@@ -493,15 +530,49 @@ for s in nextcloud-credentials nextcloud-db-credentials nextcloud-oidc-client; d
     fail "${s} must be SOPS-encrypted"
 done
 
+echo "      - checking the demo overlays carry no template placeholders"
+if grep -rnE '\$\{(TALOS_CLOUD|PLATFORM_|PUBLIC_|KEYCLOAK_REALM_ADMIN)[A-Z_]*' \
+  gitops/demo/manifests --include='*.yaml' --exclude='*.sops.yaml' |
+  grep -vqE ':[0-9]+:[[:space:]]*#'; then
+  fail "an overlay still carries an envsubst placeholder kustomize cannot render"
+fi
+for app in postgresql keycloak forgejo garage sites nextcloud; do
+  grep -Fq 'src/apps/' "gitops/demo/manifests/talos-cloud/${app}/kustomization.yaml" ||
+    fail "the ${app} overlay must build from the src/apps base"
+done
+for f in gitops/demo/manifests/talos-cloud/sites/kustomization.yaml \
+  gitops/demo/manifests/talos-cloud/seeder/seeder-policy.yaml \
+  gitops/demo/manifests/talos-cloud/nextcloud/bootstrap-policy.yaml; do
+  grep -Fq '10.200.0.12/32' "$f" ||
+    fail "$f must admit the stable node address cloud-init assigns"
+done
+
 echo "      - checking the demo images path"
 grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||
   fail "demo-images must import into the server's containerd over SSH"
+grep -Fq 'StrictHostKeyChecking=yes' src/scripts/demo-images.sh ||
+  fail "demo-images must verify the recorded server host key"
+grep -Fq 'DOCKER_DEFAULT_PLATFORM=linux/amd64' src/scripts/demo-images.sh ||
+  fail "demo-images must build for the server's amd64 architecture"
+grep -Fq 'rollout restart' src/scripts/demo-images.sh ||
+  fail "demo-images must roll the deployments after re-importing"
+grep -Fq 'does not match the image the demo manifests reference' src/scripts/demo-images.sh ||
+  fail "demo-images must refuse image tag overrides the manifests ignore"
+grep -Fq 'check out that revision first' src/scripts/demo-up.sh ||
+  fail "demo-up must refuse a checkout that differs from the tracked revision"
+grep -Fq 'status --porcelain' src/scripts/demo-up.sh ||
+  fail "demo-up must refuse a dirty checkout before building images"
 grep -Fq '${demo_kubeconfig}.known_hosts' src/scripts/demo-images.sh ||
   fail "demo-images must pin the host key the kubeconfig fetch recorded"
 grep -Fq 'output -raw server_ipv4' src/scripts/demo-images.sh ||
   fail "demo-images must read the server address from the infra state"
 grep -Fq 'build-image.sh --no-import' src/scripts/demo-images.sh ||
   fail "demo-images must build through each app's build-image script"
+for image in 'talos-cloud-sites:local' 'talos-cloud-seeder:local' \
+  'docker.io/library/talos-cloud-nextcloud:35-apache'; do
+  grep -Fq "$image" src/scripts/demo-images.sh ||
+    fail "demo-images must build and import ${image}"
+done
 if grep -Fq 'k3d image import' src/scripts/demo-images.sh; then
   fail "demo-images must not import into the local k3d cluster"
 fi
