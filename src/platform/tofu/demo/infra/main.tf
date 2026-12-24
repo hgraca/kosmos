@@ -92,10 +92,6 @@ resource "hcloud_server" "this" {
     k3s_channel = var.k3s_channel
     tls_san     = hcloud_primary_ip.this.ip_address
   })
-
-  lifecycle {
-    ignore_changes = [user_data]
-  }
 }
 
 data "hcloud_zone" "this" {

@@ -1,0 +1,49 @@
+# The portal's environment for the demo: its public domain, the demo issuer and
+# the declared admin. The mkcert CA is not in the demo (public TLS), so the
+# mount and the trust variable go.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: fix-permissions
+          volumeMounts:
+            - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              $patch: delete
+      containers:
+        - name: sites
+          env:
+            - name: FORGEJO_URL
+              value: https://git.talos-cloud.eu
+            - name: TALOS_CLOUD_ENV
+              value: demo
+            - name: PLATFORM_DOMAIN
+              value: talos-cloud.eu
+            - name: KC_ISSUER
+              value: https://auth.talos-cloud.eu/realms/talos-cloud
+            - name: PLATFORM_ADMIN_LOGIN
+              value: talos-cloud-admin@talos-cloud.eu
+            - name: ADMIN_GROUP
+              value: talos-cloud-admins
+            - name: PLATFORM_ORG
+              value: talos-cloud
+            - name: PLATFORM_HOSTS
+              value: talos-cloud.eu,www.talos-cloud.eu
+            - name: MAIL_FROM
+              value: "Talos Cloud <no-reply@talos-cloud.eu>"
+            - name: PUBLIC_CONTROLLER_CONTACT
+              value: hallo@talos-cloud.eu
+            - name: PUBLIC_PRIVACY_CONTACT
+              value: privacy@talos-cloud.eu
+            - name: NODE_EXTRA_CA_CERTS
+              $patch: delete
+          volumeMounts:
+            - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              $patch: delete
+      volumes:
+        - name: mkcert-ca
+          $patch: delete
