@@ -445,6 +445,8 @@ grep -Fq 'demo_require_token HCLOUD_TOKEN' src/scripts/demo-up.sh ||
   fail "demo-up must refuse a placeholder Hetzner token"
 grep -Fq 'demo_require_token TALOS_CLOUD_DEMO_DNS_TOKEN' src/scripts/demo-up.sh ||
   fail "demo-up must require a dedicated Traefik DNS token"
+grep -Fq 'seq 1 180' src/scripts/demo-up.sh ||
+  fail "demo-up must give a cold cluster longer than five minutes to sync"
 
 if ! make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
     TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
