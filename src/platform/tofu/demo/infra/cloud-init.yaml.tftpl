@@ -49,7 +49,11 @@ runcmd:
       /var/lib/talos-cloud/storage/databases/garage/data \
       /var/lib/talos-cloud/storage/nextcloud \
       /var/lib/talos-cloud/storage/sites \
-      /var/lib/talos-cloud/storage/sites-sessions
+      /var/lib/talos-cloud/storage/sites-sessions \
+      /var/lib/talos-cloud/storage/traefik
+    # The Traefik container runs as 65532; give it the directory and keep the
+    # saved ACME state it writes there.
+    chown 65532:65532 /var/lib/talos-cloud/storage/traefik
   - |
     set -eu
     systemctl enable --now demo-node-address.service
