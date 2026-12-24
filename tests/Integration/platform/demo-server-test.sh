@@ -384,6 +384,115 @@ if grep -Eq '^[[:space:]]*root_domain[[:space:]]*=' "$GA/config-patch.yaml"; the
   fail "the demo garage.toml must stay path-style (no root_domain)"
 fi
 
+echo "      - checking the Sites overlay"
+SI="gitops/demo/manifests/talos-cloud/sites"
+for f in "$SI/kustomization.yaml" "$SI/secret-generator.yaml" "$SI/sites-env.yaml" \
+  "$SI/sync-env.yaml" "$SI/sessions-env.yaml" \
+  "$SI/sites-core-db.sops.yaml" "$SI/sites-mail.sops.yaml" \
+  "$SI/sites-usage.sops.yaml" "$SI/sites-social.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'src/apps/sites/k8s/' "$SI/kustomization.yaml" ||
+  fail "the Sites overlay must build from the src/apps base"
+grep -Fq 'https://git.talos-cloud.eu' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must reach the demo forge"
+grep -Fq 'value: talos-cloud.eu' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must serve the demo domain"
+grep -Fq 'value: https://auth.talos-cloud.eu/realms/talos-cloud' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must trust the demo issuer"
+grep -Fq 'value: talos-cloud.eu,www.talos-cloud.eu' "$SI/sites-env.yaml" ||
+  fail "the Sites platform hosts must name the demo domain"
+grep -Fq 'talos-cloud-admin@talos-cloud.eu' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must know the demo realm admin login"
+grep -Fq 'value: talos-cloud-admins' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must use the renamed admin group"
+grep -Fq '$patch: delete' "$SI/sites-env.yaml" ||
+  fail "the Sites portal must drop the mkcert trust mount"
+grep -Fq '/var/lib/talos-cloud/storage/sites' "$SI/kustomization.yaml" ||
+  fail "the Sites data volume must live under the demo storage root"
+grep -Fq '/var/lib/talos-cloud/storage/sites-sessions' "$SI/kustomization.yaml" ||
+  fail "the Sites sessions volume must live under the demo storage root"
+grep -Fq '10.42.0.0/16' "$SI/kustomization.yaml" ||
+  fail "the Sites policy patches must use the k3s pod CIDR"
+grep -Fq '10.43.0.0/16' "$SI/kustomization.yaml" ||
+  fail "the Sites policy patches must use the k3s service CIDR"
+grep -Fq 'value: traefik' "$SI/kustomization.yaml" ||
+  fail "the Sites policy patches must point at the demo Traefik namespace"
+for s in sites-core-db sites-mail sites-usage sites-social; do
+  grep -Fq "${s}.sops.yaml" "$SI/secret-generator.yaml" ||
+    fail "the Sites overlay must generate the ${s} secret"
+  grep -Fq 'ENC[AES256_GCM' "$SI/${s}.sops.yaml" ||
+    fail "${s} must be SOPS-encrypted"
+done
+
+echo "      - checking the seeder overlay"
+SD="gitops/demo/manifests/talos-cloud/seeder"
+for f in "$SD/kustomization.yaml" "$SD/secret-generator.yaml" "$SD/mkcert-ca.yaml" \
+  "$SD/seeder-env.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'src/apps/seeder/k8s/cronjob.yaml' "$SD/kustomization.yaml" ||
+  fail "the seeder overlay must build from the src/apps base"
+grep -Fq 'src/apps/seeder/k8s/rbac.yaml' "$SD/kustomization.yaml" ||
+  fail "the seeder overlay must carry the base RBAC"
+grep -Fq 'SSL_CERT_FILE' "$SD/mkcert-ca.yaml" ||
+  fail "the seeder must drop the mkcert CA environment in the demo"
+grep -Fq 'ENC[AES256_GCM' "$SD/seeder-env.sops.yaml" ||
+  fail "seeder-env must be SOPS-encrypted"
+grep -Fq 'if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]' src/scripts/seed-platform.sh ||
+  fail "the seeded sites ingress must pin mkcert TLS only locally"
+
+echo "      - checking the Nextcloud overlay"
+NCO="gitops/demo/manifests/talos-cloud/nextcloud"
+for f in "$NCO/kustomization.yaml" "$NCO/secret-generator.yaml" \
+  "$NCO/helmchart-values.yaml" "$NCO/bootstrap-rbac.yaml" "$NCO/bootstrap-job.yaml" \
+  "$NCO/nextcloud-credentials.sops.yaml" "$NCO/nextcloud-db-credentials.sops.yaml" \
+  "$NCO/nextcloud-oidc-client.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'src/apps/nextcloud/k8s/helmchart.yaml' "$NCO/kustomization.yaml" ||
+  fail "the Nextcloud overlay must build from the src/apps base"
+if grep -Eq '^namespace:' "$NCO/kustomization.yaml"; then
+  fail "the Nextcloud kustomization must not rewrite the HelmChart namespace"
+fi
+grep -Fq 'cloud.talos-cloud.eu' "$NCO/helmchart-values.yaml" ||
+  fail "the Nextcloud chart values must carry the demo host"
+grep -Fq "overwrite.cli.url" "$NCO/helmchart-values.yaml" ||
+  fail "the Nextcloud chart values must keep the instance URL config"
+if grep -Eq 'REDIS_HOST|valkey' "$NCO/helmchart-values.yaml"; then
+  fail "the Nextcloud demo values must not reference the absent Valkey"
+fi
+grep -Fq 'value: traefik' "$NCO/kustomization.yaml" ||
+  fail "the Nextcloud policy patches must point at the demo Traefik namespace"
+grep -Fq '10.42.0.0/16' "$NCO/kustomization.yaml" ||
+  fail "the Nextcloud policy patches must use the k3s pod CIDR"
+grep -Fq 'Force=true' "$NCO/bootstrap-job.yaml" ||
+  fail "the Nextcloud bootstrap Job must be recreated when its template changes"
+grep -Fq '/app/src/apps/nextcloud/scripts/bootstrap.sh' "$NCO/bootstrap-job.yaml" ||
+  fail "the Nextcloud bootstrap Job must run the bootstrap script"
+grep -Fq '/app/src/apps/nextcloud/scripts/seed.sh' "$NCO/bootstrap-job.yaml" ||
+  fail "the Nextcloud bootstrap Job must run the seed script"
+grep -Fq 'app.kubernetes.io/component: nextcloud-bootstrap' "$NCO/bootstrap-job.yaml" ||
+  fail "the Nextcloud bootstrap Job must stay out of the app's NetworkPolicies"
+if grep -Eq '^ *app\.kubernetes\.io/name: nextcloud$' "$NCO/bootstrap-job.yaml"; then
+  fail "the Nextcloud bootstrap Job must not carry the app name label"
+fi
+grep -Fq 'src/apps/nextcloud/scripts/bootstrap.sh' src/apps/seeder/Dockerfile ||
+  fail "the seeder image must carry the Nextcloud bootstrap script"
+grep -Fq 'src/apps/nextcloud/scripts/seed.sh' src/apps/seeder/Dockerfile ||
+  fail "the seeder image must carry the Nextcloud seed script"
+grep -Fq 'if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi' \
+  src/apps/nextcloud/scripts/bootstrap.sh ||
+  fail "the Nextcloud bootstrap must reach the cluster in-cluster too"
+grep -Fq 'TALOS_CLOUD_ENV:-local}" = "demo"' src/apps/nextcloud/scripts/seed.sh ||
+  fail "the Nextcloud seed must skip the demo's absent servers"
+for s in nextcloud-credentials nextcloud-db-credentials nextcloud-oidc-client; do
+  grep -Fq "${s}.sops.yaml" "$NCO/secret-generator.yaml" ||
+    fail "the Nextcloud overlay must generate the ${s} secret"
+  grep -Fq 'ENC[AES256_GCM' "$NCO/${s}.sops.yaml" ||
+    fail "${s} must be SOPS-encrypted"
+done
+
 echo "      - checking the demo images path"
 grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||
   fail "demo-images must import into the server's containerd over SSH"
