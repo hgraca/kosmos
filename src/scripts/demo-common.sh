@@ -19,7 +19,7 @@ demo_acme_valid() { # <file>
   elif command -v jq >/dev/null 2>&1; then
     jq -e . "$1" >/dev/null 2>&1
   else
-    return 0
+    return 1
   fi
 }
 
