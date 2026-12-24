@@ -40,6 +40,11 @@ grep -Fxq 'bind-dynamic' <<<"$default_out" ||
 # Without no-resolv, a LAN or tailnet client gets an open forwarding resolver.
 grep -Fxq 'no-resolv' <<<"$default_out" ||
   fail "dnsmasq must not forward queries outside talos-cloud.local: $default_out"
+# Both drop-ins are read by other users; the caller's umask must not close them.
+grep -Fq 'chmod 0644 "${DNSMASQ_FILE}"' "$INSTALL" ||
+  fail "the dnsmasq config must be readable by the resolved user and the checker"
+grep -Fq 'chmod 0644 "${RESOLVED_FILE}"' "$INSTALL" ||
+  fail "the resolved drop-in must be readable by the systemd-resolve user"
 
 lan_out="$(K3D_LAN_HOST=192.168.68.131 K3D_API_HOST=127.0.0.2 bash "$INSTALL" --print)"
 grep -Fxq 'listen-address=127.0.0.2,192.168.68.131' <<<"$lan_out" ||
