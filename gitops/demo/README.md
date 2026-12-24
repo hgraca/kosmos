@@ -14,6 +14,10 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     repo-server.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
     resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
+    The websecure entrypoint carries no default resolver: the certificates are
+    requested once by the bootstrap routers below, and every other host matches
+    them in Traefik's certificate store. Its `/data` directory is the pinned
+    `traefik-data` claim (hostPath under the demo storage root).
 - `manifests/<namespace>/<app-name>/` — one Kustomize overlay per application.
   The overlay builds from the local manifests under `src/apps/<app>/k8s` and
   carries only what the demo changes: the data path under
@@ -77,27 +81,42 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     seeder image that runs `bootstrap.sh` and `seed.sh` in-cluster with its own
     ServiceAccount — the GitOps counterpart of the local bootstrap and seed
     steps, skipping the servers the demo does not run.
+  - `manifests/talos-cloud/traefik/` — the certificates every demo host shares
+    and the volume their ACME state lives on: a wildcard router asking Let's
+    Encrypt for `*.talos-cloud.eu` over DNS-01 and an apex router for
+    `talos-cloud.eu` over TLS-ALPN-01. One SAN certificate for both fails on
+    Hetzner DNS because the two identifiers answer the same `_acme-challenge`
+    TXT name and the values collide. Both sit behind a selector-less
+    placeholder Service, and the hostPath PV/PVC behind Traefik's `/data`
+    (`/var/lib/talos-cloud/storage/traefik`, owned by uid 65532 by cloud-init)
+    keeps ACME state across runs. Every host under the domain matches one of
+    the two certificates.
 
 ## How the pipeline fits together
 
 1. `make demo-up` runs OpenTofu: the `infra` root provisions the Hetzner server,
    firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
    disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`.
-2. `make demo-up` then runs `src/scripts/demo-images.sh`: it builds the Sites,
+2. When a saved ACME state sits beside the demo kubeconfig (written by a
+   previous `make demo-down`), `demo-up` copies it over SSH to
+   `/var/lib/talos-cloud/storage/traefik/acme.json` before Argo CD starts
+   Traefik, so the certificates are reused instead of re-issued.
+3. `make demo-up` then runs `src/scripts/demo-images.sh`: it builds the Sites,
    seeder and Nextcloud images locally and streams each one over SSH into the
    server's containerd (`k3s ctr images import`) — the box has no registry, and
    the pods' `:local` tags are pulled from the node.
-3. The `argocd` root applies the shared workload namespace baseline
+4. The `argocd` root applies the shared workload namespace baseline
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-demo-root` Application and the `demo-manifests` ApplicationSet;
    `demo-up` then writes the `sops-age` secret from the operator's age key file.
-4. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
-   `ApplicationSet` creates one Application per overlay directory. Traefik is
-   configured for a Let's Encrypt certificate per ingress host through DNS-01,
-   using the Hetzner token from the `traefik-hetzner-dns` secret.
-5. `make demo-down` destroys the `argocd` root and then the `infra` root, which
-   deletes the server and the DNS records.
+5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
+   `ApplicationSet` creates one Application per overlay directory. The
+   bootstrap routers request the wildcard for `*.talos-cloud.eu` through DNS-01
+   (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
+   `talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
+6. `make demo-down` copies the ACME state back over SSH, then destroys the
+   `argocd` root and the `infra` root, deleting the server and the DNS records.
 
 ## Secrets
 

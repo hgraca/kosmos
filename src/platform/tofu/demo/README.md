@@ -74,10 +74,11 @@ uses `https://auth.${TALOS_CLOUD_PUBLIC_DOMAIN}/realms/talos-cloud` as the issue
 
 After `make demo-up`, Argo CD reconciles itself and Traefik from
 `gitops/demo/apps/`. Traefik is the ingress controller (k3s's bundled one is
-disabled) and is configured to obtain Let's Encrypt certificates per ingress
-host through the Hetzner DNS-01 challenge. Argo CD is published at
-`argocd.<domain>` — the first Ingress, and the one that exercises the
-certificate path; the app layer follows.
+disabled) and bootstrap routers request a wildcard certificate for the domain
+through the Hetzner DNS-01 challenge and the apex through TLS-ALPN-01; every
+host under the domain matches one of them. The ACME state is saved from the server
+over SSH by `make demo-down` and restored by the next `make demo-up`, so
+repeated runs reuse the certificates instead of re-issuing them.
 
 The Talos Cloud application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
 Nextcloud) lands as Kustomize overlays under `gitops/demo/manifests/`: the
