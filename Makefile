@@ -4,7 +4,7 @@
 PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e ci-unit ci-integration down purge apply seed info creds \
 	host-dns host-dns-check sites-publish sites-rebuild qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
-	reset-credentials certificates set-certificates-secret set-secrets set-configs demo-up demo-down
+	reset-credentials certificates set-certificates-secret set-secrets set-configs demo-up demo-down demo-images
 
 .PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-talos-cloud-namespace \
@@ -354,6 +354,11 @@ demo-up:
 # Removes the demo server and its DNS records.
 demo-down:
 	$(DEMO_ENV_VARS) src/scripts/demo-down.sh
+
+# Builds the images the demo manifests reference and imports them into the
+# demo server (no registry); demo-up runs this before Argo CD syncs.
+demo-images:
+	$(DEMO_ENV_VARS) src/scripts/demo-images.sh
 
 # Watched before any hook runs: a credential still holding its .env.dist
 # placeholder is refused, whatever script would have written it. The "generate

@@ -45,6 +45,20 @@ if [ -z "$demo_commit" ]; then
     "$demo_revision" "$demo_repo_root" >&2
   exit 1
 fi
+# The images are built from this checkout while Argo CD runs the tracked
+# revision; a mismatch would boot binaries and manifests of different commits.
+checkout_commit="$(git -C "$demo_repo_root" rev-parse --verify --quiet HEAD || true)"
+if [ -n "$checkout_commit" ] && [ "$checkout_commit" != "$demo_commit" ]; then
+  printf 'ERROR: this checkout is at %s but the demo tracks %s (%s); check out that revision first (the images are built from the checkout)\n' \
+    "${checkout_commit:0:12}" "$demo_revision" "${demo_commit:0:12}" >&2
+  exit 1
+fi
+if [ -n "$(git -C "$demo_repo_root" status --porcelain)" ]; then
+  printf 'ERROR: the checkout has uncommitted or untracked changes; the images are built from it while Argo CD runs %s, so commit or clean them first:\n' \
+    "$demo_revision" >&2
+  git -C "$demo_repo_root" status --short >&2
+  exit 1
+fi
 expected_apps="$(git -C "$demo_repo_root" ls-tree -r --name-only "$demo_commit" \
   -- gitops/demo/manifests | awk -F/ 'NF >= 6 { print $4 "-" $5 }' | sort -u)"
 
@@ -72,6 +86,12 @@ TF_VAR_domain="$demo_domain" \
   TF_VAR_ssh_private_key_path="$ssh_private_key_file" \
   TF_VAR_kubeconfig_path="$demo_kubeconfig" \
   tofu -chdir="$demo_tofu_dir/infra" apply -input=false -auto-approve
+
+# The apps reference locally built images and the box has no registry, so they
+# are imported before Argo CD starts syncing — after a sync they would only
+# sit in ImagePullBackOff.
+printf '\n==> Building and importing the demo images\n'
+"$demo_repo_root/src/scripts/demo-images.sh"
 
 repo_url="$(demo_repo_url)" || {
   printf 'ERROR: cannot read the repository URL from git remote origin\n' >&2
