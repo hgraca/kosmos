@@ -34,12 +34,11 @@ patches:
       - op: replace
         path: /spec/type
         value: ClusterIP
-  # The base Ingress pins the router to websecure without a certResolver, so
-  # Traefik would serve its default certificate. Without those two annotations
-  # the websecure entrypoint's Hetzner DNS-01 resolver issues the certificate,
-  # as it does for the Argo CD and Keycloak hosts. The middleware list keeps
-  # the security headers (declared in security-headers.yaml) and drops the
-  # portal's login redirect.
+  # The base Ingress pins the router to websecure, so Traefik would bypass the
+  # browser security headers. Without those two annotations the host matches
+  # the wildcard certificate the acme-bootstrap router requested. The
+  # middleware list keeps the security headers (declared in
+  # security-headers.yaml) and drops the portal's login redirect.
   - target:
       kind: Ingress
       name: forgejo

@@ -38,8 +38,8 @@ patches:
       - op: replace
         path: /spec/hostPath/path
         value: /var/lib/talos-cloud/storage/databases/garage/data
-  # Without the pinning annotations the websecure entrypoint's Hetzner DNS-01
-  # resolver issues the certificate, as it does for the other hosts.
+  # Without the pinning annotations the host matches the wildcard certificate
+  # the acme-bootstrap router requested.
   - target:
       kind: Ingress
       name: garage-s3

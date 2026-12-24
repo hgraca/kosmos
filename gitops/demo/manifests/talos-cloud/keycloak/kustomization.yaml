@@ -28,9 +28,8 @@ patches:
         value: /opt/keycloak/themes/talos-cloud
   # The base Ingress pins the router to websecure with TLS on but names no
   # certResolver, so Traefik serves its default self-signed certificate.
-  # Without those two annotations the websecure entrypoint's Hetzner DNS-01
-  # resolver issues the certificate, exactly as it does for the Argo CD
-  # Ingress.
+  # Without those two annotations the host matches the wildcard certificate
+  # the acme-bootstrap router requested.
   - target:
       kind: Ingress
       name: keycloak

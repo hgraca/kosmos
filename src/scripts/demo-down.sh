@@ -33,16 +33,21 @@ if [ -n "$acme_key_file" ] && [ -r "$acme_key_file" ] &&
       -i "$acme_key_file" \
       "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json" \
       "${demo_acme_file}.tmp" 2>/dev/null; then
-      chmod 600 "${demo_acme_file}.tmp"
-      mv "${demo_acme_file}.tmp" "$demo_acme_file"
-      printf 'Saved %s\n' "$demo_acme_file"
+      if demo_acme_valid "${demo_acme_file}.tmp"; then
+        chmod 600 "${demo_acme_file}.tmp"
+        mv "${demo_acme_file}.tmp" "$demo_acme_file"
+        printf 'Saved %s\n' "$demo_acme_file"
+      else
+        rm -f "${demo_acme_file}.tmp"
+        printf 'WARN: the downloaded ACME state is not valid JSON; keeping the previous one\n' >&2
+      fi
     else
       rm -f "${demo_acme_file}.tmp"
       printf 'WARN: could not save the ACME state; the next run re-issues certificates\n' >&2
     fi
   fi
 else
-  printf 'WARN: SSH key, host key or infra state missing; the ACME state is not saved\n' >&2
+  printf 'WARN: SSH key, host key, infra state or scp missing; the ACME state is not saved\n' >&2
 fi
 
 infra_destroyed=0

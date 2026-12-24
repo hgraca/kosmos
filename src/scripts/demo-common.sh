@@ -9,6 +9,20 @@ demo_kubeconfig="${KUBECONFIG_PATH:-$demo_repo_root/.kube/demo.config}"
 demo_acme_file="${demo_kubeconfig%.config}.acme.json"
 demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 
+# True when the file is absent/empty (Traefik treats size 0 as no data) or
+# holds valid JSON — a copy taken mid-write is truncated and must not be used.
+demo_acme_valid() { # <file>
+  [ -f "$1" ] || return 1
+  [ -s "$1" ] || return 0
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" >/dev/null 2>&1
+  elif command -v jq >/dev/null 2>&1; then
+    jq -e . "$1" >/dev/null 2>&1
+  else
+    return 0
+  fi
+}
+
 demo_require_demo_env() {
   export TALOS_CLOUD_ENV=demo
   export TALOS_CLOUD_PUBLIC_DOMAIN="$demo_domain"
