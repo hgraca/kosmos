@@ -2,7 +2,7 @@
 # wildcard via DNS-01 and the apex via TLS-ALPN-01. One SAN certificate for
 # talos-cloud.eu and *.talos-cloud.eu fails on Hetzner DNS: both identifiers
 # answer the same _acme-challenge TXT name and the values collide. Every
-# other host on the domain matches these in Traefik's certificate store, so
+# other host the demo routes matches these in Traefik's certificate store, so
 # those routers carry no certResolver of their own.
 # The routes are placeholders behind unresolvable paths; the Service has no
 # selector and only exists so the routers are valid.

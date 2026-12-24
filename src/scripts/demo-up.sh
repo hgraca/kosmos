@@ -91,15 +91,20 @@ TF_VAR_domain="$demo_domain" \
 # previous teardown saved keeps its certificates instead of re-issuing them;
 # it must be in place before Argo CD starts the Traefik release.
 if [ -f "$demo_acme_file" ]; then
-  printf '\n==> Restoring the saved ACME state\n'
-  server_ip="$(tofu -chdir="$demo_tofu_dir/infra" output -raw server_ipv4)"
-  known_hosts="${demo_kubeconfig}.known_hosts"
-  scp -q -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
-    -i "$ssh_private_key_file" "$demo_acme_file" \
-    "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json"
-  ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
-    -i "$ssh_private_key_file" "root@${server_ip}" \
-    'chown 65532:65532 /var/lib/talos-cloud/storage/traefik/acme.json && chmod 600 /var/lib/talos-cloud/storage/traefik/acme.json'
+  if demo_acme_valid "$demo_acme_file"; then
+    printf '\n==> Restoring the saved ACME state\n'
+    server_ip="$(tofu -chdir="$demo_tofu_dir/infra" output -raw server_ipv4)"
+    known_hosts="${demo_kubeconfig}.known_hosts"
+    scp -q -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
+      -i "$ssh_private_key_file" "$demo_acme_file" \
+      "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json"
+    ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
+      -i "$ssh_private_key_file" "root@${server_ip}" \
+      'chown 65532:65532 /var/lib/talos-cloud/storage/traefik/acme.json && chmod 600 /var/lib/talos-cloud/storage/traefik/acme.json'
+  else
+    printf 'WARN: the saved ACME state at %s is not valid JSON; requesting fresh certificates\n' \
+      "$demo_acme_file" >&2
+  fi
 fi
 
 # The apps reference locally built images and the box has no registry, so they

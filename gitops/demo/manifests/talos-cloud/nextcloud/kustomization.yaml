@@ -29,8 +29,8 @@ patches:
       - op: replace
         path: /spec/hostPath/path
         value: /var/lib/talos-cloud/storage/nextcloud
-  # Without the pinning annotations the websecure entrypoint's Hetzner DNS-01
-  # resolver issues the certificate. The security-headers middleware it
+  # Without the pinning annotations the host matches the wildcard certificate
+  # the acme-bootstrap router requested. The security-headers middleware it
   # references is declared by the forgejo overlay in this same namespace.
   - target:
       kind: Ingress

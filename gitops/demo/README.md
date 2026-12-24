@@ -89,7 +89,7 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     TXT name and the values collide. Both sit behind a selector-less
     placeholder Service, and the hostPath PV/PVC behind Traefik's `/data`
     (`/var/lib/talos-cloud/storage/traefik`, owned by uid 65532 by cloud-init)
-    keeps ACME state across runs. Every host under the domain matches one of
+    keeps ACME state across runs. Every host the demo routes matches one of
     the two certificates.
 
 ## How the pipeline fits together

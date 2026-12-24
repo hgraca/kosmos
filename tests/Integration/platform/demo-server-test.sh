@@ -581,7 +581,7 @@ grep -Fq 'acme-bootstrap.yaml' "$TR/kustomization.yaml" ||
   fail "the traefik overlay must include the bootstrap router"
 grep -Fq 'storage.yaml' "$TR/kustomization.yaml" ||
   fail "the traefik overlay must include the data volume"
-grep -Fq 'name: traefik-data' "$TR/storage.yaml" ||
+grep -Eq '^  name: traefik-data$' "$TR/storage.yaml" ||
   fail "the traefik data claim must be named traefik-data"
 grep -Fq '/var/lib/talos-cloud/storage/traefik' "$TR/storage.yaml" ||
   fail "the traefik data volume must live under the demo storage root"
@@ -591,6 +591,8 @@ grep -Fq 'chown 65532:65532 /var/lib/talos-cloud/storage/traefik' "$INFRA/cloud-
 echo "      - checking the ACME state save and restore"
 grep -Fq 'acme.json' src/scripts/demo-up.sh ||
   fail "demo-up must restore the saved ACME state"
+grep -Fq 'demo_acme_valid' src/scripts/demo-common.sh src/scripts/demo-up.sh src/scripts/demo-down.sh ||
+  fail "the ACME state must be JSON-validated on save and restore"
 grep -Fq 'StrictHostKeyChecking=yes' src/scripts/demo-up.sh ||
   fail "demo-up must verify the server host key when restoring the ACME state"
 up_acme_line="$(grep -n 'Restoring the saved ACME state' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"

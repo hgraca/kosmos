@@ -76,7 +76,7 @@ After `make demo-up`, Argo CD reconciles itself and Traefik from
 `gitops/demo/apps/`. Traefik is the ingress controller (k3s's bundled one is
 disabled) and bootstrap routers request a wildcard certificate for the domain
 through the Hetzner DNS-01 challenge and the apex through TLS-ALPN-01; every
-host under the domain matches one of them. The ACME state is saved from the server
+host the demo routes matches one of them. The ACME state is saved from the server
 over SSH by `make demo-down` and restored by the next `make demo-up`, so
 repeated runs reuse the certificates instead of re-issuing them.
 
