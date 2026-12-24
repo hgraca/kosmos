@@ -300,6 +300,13 @@ fi
 if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
   fail "demo-keycloak-realm.sh must refuse a domain the overlay does not serve"
 fi
+grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu' \
+  src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm render must derive the demo logins under the demo domain"
+if TALOS_CLOUD_PUBLIC_DOMAIN=talos-cloud.eu KEYCLOAK_REALM_ADMIN_PASSWORD=short \
+  src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+  fail "demo-keycloak-realm.sh must refuse a password the realm policy rejects"
+fi
 grep -Fq 'allow-traefik.yaml' "$KC_OVERLAY/kustomization.yaml" ||
   fail "the Keycloak overlay must admit the demo Traefik namespace"
 grep -Fq 'kubernetes.io/metadata.name: traefik' "$KC_OVERLAY/allow-traefik.yaml" ||
