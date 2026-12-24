@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: euro-office-default-deny
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: euro-office
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: euro-office-allow-http-from-ingress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: euro-office
 spec:
@@ -47,7 +47,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: euro-office-allow-drive-from-nextcloud
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: euro-office
 spec:
@@ -73,7 +73,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: euro-office-allow-runtime-dependencies-egress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: euro-office
 spec:

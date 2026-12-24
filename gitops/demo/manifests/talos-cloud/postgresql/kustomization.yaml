@@ -1,5 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+# The base manifests are envsubst templates; the namespace transformer sets the
+# namespace their ${TALOS_CLOUD_NAMESPACE} placeholder and the overlay name.
+namespace: talos-cloud
 # The base is the local manifests under src/apps; the overlay carries only what
 # the demo changes - the data path on the server, the SOPS-encrypted
 # credentials, and the consumer databases created on the first start. Argo CD

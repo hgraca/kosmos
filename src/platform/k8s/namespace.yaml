@@ -9,9 +9,9 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: ${TALOS_CLOUD_NAMESPACE}
+  name: talos-cloud
   labels:
-    app.kubernetes.io/part-of: ${TALOS_CLOUD_NAMESPACE}
+    app.kubernetes.io/part-of: talos-cloud
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/audit: restricted
     pod-security.kubernetes.io/warn: restricted
@@ -23,8 +23,8 @@ metadata:
 apiVersion: v1
 kind: ResourceQuota
 metadata:
-  name: ${TALOS_CLOUD_NAMESPACE}-platform
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  name: talos-cloud-platform
+  namespace: talos-cloud
 spec:
   hard:
     requests.cpu: "5"
@@ -49,8 +49,8 @@ spec:
 apiVersion: v1
 kind: LimitRange
 metadata:
-  name: ${TALOS_CLOUD_NAMESPACE}-container-defaults
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  name: talos-cloud-container-defaults
+  namespace: talos-cloud
 spec:
   limits:
     - type: Container

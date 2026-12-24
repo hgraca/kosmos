@@ -20,13 +20,13 @@ runcmd:
   - |
     set -eu
     mkdir -p \
-      /var/lib/kosmos/storage/databases/postgresql \
-      /var/lib/kosmos/storage/databases/forgejo \
-      /var/lib/kosmos/storage/databases/garage/meta \
-      /var/lib/kosmos/storage/databases/garage/data \
-      /var/lib/kosmos/storage/nextcloud \
-      /var/lib/kosmos/storage/sites \
-      /var/lib/kosmos/storage/sites-sessions
+      /var/lib/talos-cloud/storage/databases/postgresql \
+      /var/lib/talos-cloud/storage/databases/forgejo \
+      /var/lib/talos-cloud/storage/databases/garage/meta \
+      /var/lib/talos-cloud/storage/databases/garage/data \
+      /var/lib/talos-cloud/storage/nextcloud \
+      /var/lib/talos-cloud/storage/sites \
+      /var/lib/talos-cloud/storage/sites-sessions
   - |
     set -eu
     curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh

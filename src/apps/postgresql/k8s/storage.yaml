@@ -2,7 +2,7 @@ apiVersion: v1
 kind: PersistentVolume
 metadata:
   name: postgresql-data-pv
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: postgresql
     type: local
@@ -19,7 +19,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: postgresql-data-pvc
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: postgresql
 spec:

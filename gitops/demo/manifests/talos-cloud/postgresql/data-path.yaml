@@ -4,4 +4,4 @@ metadata:
   name: postgresql-data-pv
 spec:
   hostPath:
-    path: /var/lib/kosmos/storage/databases/postgresql
+    path: /var/lib/talos-cloud/storage/databases/postgresql

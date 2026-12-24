@@ -219,7 +219,7 @@ fi
 if ! grep -Fq 'permanent: false' "$redirect_manifest"; then
   fail "the sign-in redirect must not be cached permanently"
 fi
-if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' "$redirect_manifest"; then
+if ! grep -Fq 'name: forgejo-login-redirect' "$redirect_manifest" || ! grep -Fq 'namespace: talos-cloud' "$redirect_manifest"; then
   fail "the middleware must be named forgejo-login-redirect in talos-cloud — that is the name the ingress references"
 fi
 if ! grep -Fq 'user/login' "$redirect_manifest" || ! grep -Fq 'user/oauth2/' "$redirect_manifest"; then

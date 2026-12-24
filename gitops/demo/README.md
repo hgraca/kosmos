@@ -2,14 +2,14 @@
 
 Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 (`src/platform/tofu/demo/argocd/`) installs Argo CD once and applies the
-`kosmos-demo-root` Application; everything below it lives here.
+`talos-cloud-demo-root` Application; everything below it lives here.
 
 ## Layout
 
 - `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
   - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
     and publishes itself at `argocd.talos-cloud.eu`. The host is static here,
-    so the Makefile refuses a demo `KOSMOS_PUBLIC_DOMAIN` other than
+    so the Makefile refuses a demo `TALOS_CLOUD_PUBLIC_DOMAIN` other than
     `talos-cloud.eu`. It also mounts KSOPS and the `sops-age` secret into the
     repo-server.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
@@ -17,24 +17,24 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 - `manifests/<namespace>/<app-name>/` — one Kustomize overlay per application.
   The overlay builds from the local manifests under `src/apps/<app>/k8s` and
   carries only what the demo changes: the data path under
-  `/var/lib/kosmos/storage`, the demo hostnames, and SOPS-encrypted secrets.
+  `/var/lib/talos-cloud/storage`, the demo hostnames, and SOPS-encrypted secrets.
   The `demo-manifests` ApplicationSet that turns every such directory into an
   Application is created by the `argocd` OpenTofu root — OpenTofu owns it so
   it can follow the same revision as the root application
-  (`KOSMOS_DEMO_REVISION`).
-  - `manifests/kosmos/postgresql/` — the shared database: hostPath data dir,
+  (`TALOS_CLOUD_DEMO_REVISION`).
+  - `manifests/talos-cloud/postgresql/` — the shared database: hostPath data dir,
     the SOPS credential, and the script that creates one role and database per
     consumer from the `postgresql-consumers` secret — run by the Postgres
     entrypoint on first initialisation and again by a `PostSync` Job after
     every sync, so a consumer added later reaches an existing data directory.
-  - `manifests/kosmos/keycloak/` — identity at `auth.talos-cloud.eu`: issuer
+  - `manifests/talos-cloud/keycloak/` — identity at `auth.talos-cloud.eu`: issuer
     env and Ingress host patches, SOPS credentials, the realm ConfigMap
-    (rendered from `src/apps/keycloak/config/kosmos-realm.json` by
+    (rendered from `src/apps/keycloak/config/talos-cloud-realm.json` by
     `src/scripts/demo-keycloak-realm.sh`), and the theme ConfigMap built from
     `src/apps/keycloak/theme` plus the generated `theme/tokens.css`. The
     portal's account-console redirect (`ingressroute-account.yaml`) is not part
     of the demo yet.
-  - `manifests/kosmos/forgejo/` — the forge at `git.talos-cloud.eu`: host and
+  - `manifests/talos-cloud/forgejo/` — the forge at `git.talos-cloud.eu`: host and
     annotation patches, the mkcert CA mount dropped (the demo uses public
     TLS), the data path, SOPS-encrypted `app.ini` (rendered by
     `src/scripts/demo-forgejo-config.sh`) and credentials, the theme ConfigMap
@@ -44,7 +44,7 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     (`forgejo admin auth add-oauth`, the GitOps counterpart of
     `register-oidc.sh`). The `login-redirect.yaml` Traefik middleware is left
     out for now, as it belongs with the portal's other middlewares.
-  - `manifests/kosmos/garage/` — S3 at `s3.talos-cloud.eu`: the garage.toml
+  - `manifests/talos-cloud/garage/` — S3 at `s3.talos-cloud.eu`: the garage.toml
     ConfigMap patched for the demo domain and path-style URLs only (no
     `root_domain`: the Ingress routes the one host and the wildcard
     certificate does not cover `bucket.s3.talos-cloud.eu`); its secrets stay
@@ -62,11 +62,11 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 
 1. `make demo-up` runs OpenTofu: the `infra` root provisions the Hetzner server,
    firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
-   disables the bundled Traefik and creates `/var/lib/kosmos/storage`; the
+   disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`; the
    `argocd` root applies the shared workload namespace baseline
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
-   `kosmos-demo-root` Application and the `demo-manifests` ApplicationSet;
+   `talos-cloud-demo-root` Application and the `demo-manifests` ApplicationSet;
    `demo-up` then writes the `sops-age` secret from the operator's age key file.
 2. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
    `ApplicationSet` creates one Application per overlay directory. Traefik is
@@ -82,7 +82,7 @@ App secrets are SOPS-encrypted Kubernetes Secrets committed as
 `.sops.yaml` at the repo root encrypts only `data`/`stringData`, so the
 manifest structure stays readable. Argo CD's repo-server runs KSOPS with the
 age private key from the `sops-age` Secret, which `make demo-up` writes from
-`KOSMOS_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
+`TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
 git and never in OpenTofu state.
 
 The committed secrets are encrypted to the demo instance's age recipient in
@@ -96,7 +96,7 @@ The provisioning `HCLOUD_TOKEN` is never given to the cluster.
 The Let's Encrypt account email is the literal `admin@talos-cloud.eu` in
 `apps/traefik.yaml`.
 
-## Adding the Kosmos apps
+## Adding the Talos Cloud apps
 
 Each app gets a directory `manifests/<namespace>/<app-name>/` with a
 `kustomization.yaml` that lists the files of `src/apps/<name>/k8s` as
@@ -108,7 +108,7 @@ which reads `KEY=VALUE` lines from stdin so the plaintext never appears in the
 argument list. The Keycloak realm is the one rendered artifact:
 `src/scripts/demo-keycloak-realm.sh <overlay>` runs the existing
 `render-realm.sh` with the demo values, rewrites the template's
-`kosmos.local` hosts to `KOSMOS_PUBLIC_DOMAIN`, and encrypts the ConfigMap;
+`talos-cloud.local` hosts to `TALOS_CLOUD_PUBLIC_DOMAIN`, and encrypts the ConfigMap;
 `src/scripts/demo-forgejo-config.sh` does the same for Forgejo's `app.ini`
 through `render-config.sh`.
 `theme/tokens.css` is generated by `node src/design-system/build.mjs` and

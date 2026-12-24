@@ -52,13 +52,13 @@ command -v sops >/dev/null 2>&1 || {
     exit 1
 }
 
-plain="$(mktemp "${TMPDIR:-/tmp}/kosmos-plain.XXXXXX.yaml")"
-tmp_out="$(mktemp "${TMPDIR:-/tmp}/kosmos-sops.XXXXXX.yaml")"
+plain="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-plain.XXXXXX.yaml")"
+tmp_out="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-sops.XXXXXX.yaml")"
 trap 'rm -f "$plain" "$tmp_out"' EXIT
 
 {
     printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n' "$name"
-    printf '  namespace: %s\ntype: Opaque\nstringData:\n' "${KOSMOS_NAMESPACE:-kosmos}"
+    printf '  namespace: %s\ntype: Opaque\nstringData:\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
     count=0
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in

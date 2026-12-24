@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: garage-config
-  namespace: kosmos
+  namespace: talos-cloud
 data:
   garage.toml: |
     replication_factor = 1

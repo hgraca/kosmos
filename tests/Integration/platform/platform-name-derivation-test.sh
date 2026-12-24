@@ -82,10 +82,10 @@ grep -Fq 'Domains=~example.local' <<<"$out" ||
   fail "systemd-resolved must delegate the derived domain"
 
 echo "      - checking the namespace and host manifests read the derived values"
-grep -Fq 'name: ${TALOS_CLOUD_NAMESPACE}' src/platform/k8s/namespace.yaml ||
-  fail "the namespace manifest must take its name from TALOS_CLOUD_NAMESPACE"
-grep -Fq '.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local' src/apps/traefik/k8s/security-middlewares.yaml ||
-  fail "service DNS names must take the namespace from TALOS_CLOUD_NAMESPACE"
+grep -Fq "name: ${declared}" src/platform/k8s/namespace.yaml ||
+  fail "the namespace manifest must carry the declared name"
+grep -Fq ".${declared}.svc.cluster.local" src/apps/traefik/k8s/security-middlewares.yaml ||
+  fail "service DNS names must carry the declared namespace"
 grep -Fq '${PLATFORM_DOMAIN}' src/apps/sites/k8s/sites.yaml ||
   fail "ingress and env hostnames must take the domain from PLATFORM_DOMAIN"
 
@@ -94,9 +94,16 @@ for mw in security-blocklist security-reputation security-crowdsec; do
   grep -Fq "kube-system-${mw}@kubernetescrd" src/apps/traefik/k8s/helmchart.yaml ||
     fail "the websecure chain must reference kube-system-${mw}@kubernetescrd, not the platform namespace"
 done
-if grep -Fq 'namespace: ${TALOS_CLOUD_NAMESPACE}' src/apps/traefik/k8s/security-middlewares.yaml; then
+if grep -Fq 'namespace: talos-cloud' src/apps/traefik/k8s/security-middlewares.yaml; then
   fail "the entrypoint middlewares must live in kube-system beside Traefik"
 fi
+# The base manifests are also consumed raw by the demo Kustomize overlays, so
+# their namespace stays a literal guarded against the declaration.
+bad_ns="$(grep -rnE '^[[:space:]]*namespace:' src/apps/*/k8s/*.yaml src/apps/*/k8s/*.yml \
+  src/platform/k8s/namespace.yaml 2>/dev/null | grep -v "/helmchart" \
+  | grep -vE "namespace: (${declared}|kube-system)$" || true)"
+[ -z "$bad_ns" ] ||
+  fail "a base manifest namespace does not match the declared name ${declared}: ${bad_ns}"
 
 echo "      - checking HelmChart literals match the declared name"
 # HelmChart CRs are applied as-is, so their hostnames cannot be envsubst

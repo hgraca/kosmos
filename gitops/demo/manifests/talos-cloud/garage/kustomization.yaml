@@ -1,5 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+# The base manifests are envsubst templates; the namespace transformer sets the
+# namespace their ${TALOS_CLOUD_NAMESPACE} placeholder and the overlay name.
+namespace: talos-cloud
 # The base is the local manifests under src/apps; the overlay carries what the
 # demo changes: the S3 host in the config and Ingress, the data paths, the
 # SOPS-encrypted credentials, the Traefik/seed NetworkPolicy rules and the
@@ -27,14 +30,14 @@ patches:
     patch: |-
       - op: replace
         path: /spec/hostPath/path
-        value: /var/lib/kosmos/storage/databases/garage/meta
+        value: /var/lib/talos-cloud/storage/databases/garage/meta
   - target:
       kind: PersistentVolume
       name: garage-data-pv
     patch: |-
       - op: replace
         path: /spec/hostPath/path
-        value: /var/lib/kosmos/storage/databases/garage/data
+        value: /var/lib/talos-cloud/storage/databases/garage/data
   # Without the pinning annotations the websecure entrypoint's Hetzner DNS-01
   # resolver issues the certificate, as it does for the other hosts.
   - target:

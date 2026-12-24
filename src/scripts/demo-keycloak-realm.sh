@@ -5,14 +5,13 @@
 # `render-realm.sh` fills the template's placeholders from the environment and
 # refuses template secrets; load-env.sh layers .env.dist and .env underneath
 # whatever the caller exported, so the operator's values are used without being
-# exported by hand. The template's client redirect URIs carry the local domain:
-# the rewrite touches only the clients' URL strings, so a username or email
-# that happens to contain kosmos.local keeps its value. The plaintext lives in
-# temporary files only: the ConfigMap is encrypted to the recipient in
-# .sops.yaml before it reaches the overlay.
+# exported by hand. The template's realm name and host placeholders come from
+# PLATFORM_NAME and PLATFORM_DOMAIN, which this script sets to the demo domain.
+# The plaintext lives in temporary files only: the ConfigMap is encrypted to the
+# recipient in .sops.yaml before it reaches the overlay.
 #
 # Usage: demo-keycloak-realm.sh <overlay-dir>
-# Needs `sops` and `jq` on PATH.
+# Needs `sops` on PATH.
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -27,14 +26,14 @@ dir="$1"
 }
 
 # Layer .env.dist and .env underneath whatever the caller exported before
-# deriving anything from it: a KOSMOS_PUBLIC_DOMAIN in .env must win over the
+# deriving anything from it: a TALOS_CLOUD_PUBLIC_DOMAIN in .env must win over the
 # default.
 # shellcheck source=src/scripts/load-env.sh
 . src/scripts/load-env.sh .
 
 # A bare DNS name, the same grammar the Makefile enforces: labels of
 # alphanumerics and inner hyphens, each at most 63 characters, 253 in total.
-domain="${KOSMOS_PUBLIC_DOMAIN:-talos-cloud.eu}"
+domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 invalid_domain() {
     echo "demo-keycloak-realm.sh: invalid public domain: $domain" >&2
     exit 1
@@ -56,38 +55,28 @@ done
 # fixed domain the Makefile enforces for the demo - so a realm rendered for
 # another domain would point at hosts the cluster does not serve.
 if [ "$domain" != "talos-cloud.eu" ]; then
-    echo "demo-keycloak-realm.sh: the demo overlay serves auth.talos-cloud.eu, so KOSMOS_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
+    echo "demo-keycloak-realm.sh: the demo overlay serves auth.talos-cloud.eu, so TALOS_CLOUD_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
     exit 1
 fi
 
-for tool in sops jq; do
+for tool in sops; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "demo-keycloak-realm.sh needs $tool on PATH" >&2
         exit 1
     }
 done
 
-rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.json")"
-rewritten="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm-domain.XXXXXX.json")"
-plain="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm.XXXXXX.yaml")"
-tmp_out="$(mktemp "${TMPDIR:-/tmp}/kosmos-realm-sops.XXXXXX.yaml")"
-trap 'rm -f "$rendered" "$rewritten" "$plain" "$tmp_out"' EXIT
+rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm.XXXXXX.json")"
+plain="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm.XXXXXX.yaml")"
+tmp_out="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm-sops.XXXXXX.yaml")"
+trap 'rm -f "$rendered" "$plain" "$tmp_out"' EXIT
 
-KOSMOS_ENV=demo src/apps/keycloak/scripts/render-realm.sh "$rendered"
-
-# The host lives in the clients' URL strings only; rewriting just those keeps
-# every username, email and role untouched.
-jq --arg d "$domain" '
-  .clients = [ .clients[] |
-    walk(if type == "string"
-         then (gsub("//kosmos\\.local"; "//" + $d) | gsub("\\.kosmos\\.local"; "." + $d))
-         else . end) ]
-' "$rendered" > "$rewritten"
+TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh "$rendered"
 
 {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: keycloak-realm\n'
-    printf '  namespace: %s\ndata:\n  kosmos-realm.json: |\n' "${KOSMOS_NAMESPACE:-kosmos}"
-    sed 's/^/    /' "$rewritten"
+    printf '  namespace: %s\ndata:\n  talos-cloud-realm.json: |\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+    sed 's/^/    /' "$rendered"
 } > "$plain"
 
 out="$dir/keycloak-realm.sops.yaml"

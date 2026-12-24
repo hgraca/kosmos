@@ -82,7 +82,7 @@
   }
 }
 
-:root[data-kosmos="contrast"] {
+:root[data-talos-cloud="contrast"] {
   color-scheme: light;
   --background: oklch(100% 0 0);
   --surface: oklch(96% 0 0);
@@ -112,7 +112,7 @@
   --chart-3: oklch(38% 0.13 320);
 }
 
-:root[data-kosmos="contrast"][data-mode="dark"] {
+:root[data-talos-cloud="contrast"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(12% 0 0);
   --surface: oklch(15% 0 0);
@@ -143,7 +143,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="contrast"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="contrast"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(12% 0 0);
   --surface: oklch(15% 0 0);
@@ -174,7 +174,7 @@
   }
 }
 
-:root[data-kosmos="dracula"] {
+:root[data-talos-cloud="dracula"] {
   color-scheme: light;
   --background: oklch(99% 0.004 300);
   --surface: oklch(96.5% 0.008 300);
@@ -204,7 +204,7 @@
   --chart-3: oklch(58% 0.1 212);
 }
 
-:root[data-kosmos="dracula"][data-mode="dark"] {
+:root[data-talos-cloud="dracula"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(28.822% 0.022 277.508);
   --surface: oklch(31.5% 0.022 277.508);
@@ -235,7 +235,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="dracula"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="dracula"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(28.822% 0.022 277.508);
   --surface: oklch(31.5% 0.022 277.508);
@@ -266,7 +266,7 @@
   }
 }
 
-:root[data-kosmos="night"] {
+:root[data-talos-cloud="night"] {
   color-scheme: light;
   --background: oklch(98.5% 0.006 265);
   --surface: oklch(95.5% 0.012 265);
@@ -296,7 +296,7 @@
   --chart-3: oklch(54% 0.13 277);
 }
 
-:root[data-kosmos="night"][data-mode="dark"] {
+:root[data-talos-cloud="night"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(20.768% 0.039 265.754);
   --surface: oklch(23.5% 0.038 265.754);
@@ -327,7 +327,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="night"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="night"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(20.768% 0.039 265.754);
   --surface: oklch(23.5% 0.038 265.754);
@@ -358,7 +358,7 @@
   }
 }
 
-:root[data-kosmos="nord"] {
+:root[data-talos-cloud="nord"] {
   color-scheme: light;
   --background: oklch(97.5% 0.008 240);
   --surface: oklch(94.5% 0.011 240);
@@ -388,7 +388,7 @@
   --chart-3: oklch(55% 0.08 300);
 }
 
-:root[data-kosmos="nord"][data-mode="dark"] {
+:root[data-talos-cloud="nord"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(26% 0.025 250);
   --surface: oklch(29.5% 0.027 250);
@@ -419,7 +419,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="nord"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="nord"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(26% 0.025 250);
   --surface: oklch(29.5% 0.027 250);
@@ -450,7 +450,7 @@
   }
 }
 
-:root[data-kosmos="safe"] {
+:root[data-talos-cloud="safe"] {
   color-scheme: light;
   --background: oklch(99% 0.002 250);
   --surface: oklch(96.5% 0.004 250);
@@ -480,7 +480,7 @@
   --chart-3: oklch(52% 0.12 350);
 }
 
-:root[data-kosmos="safe"][data-mode="dark"] {
+:root[data-talos-cloud="safe"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(22% 0.015 255);
   --surface: oklch(25.5% 0.016 255);
@@ -511,7 +511,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="safe"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="safe"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(22% 0.015 255);
   --surface: oklch(25.5% 0.016 255);
@@ -542,7 +542,7 @@
   }
 }
 
-:root[data-kosmos="slate"] {
+:root[data-talos-cloud="slate"] {
   color-scheme: light;
   --background: oklch(99% 0.002 250);
   --surface: oklch(97.2% 0.004 250);
@@ -572,7 +572,7 @@
   --chart-3: oklch(58% 0.1 300);
 }
 
-:root[data-kosmos="slate"][data-mode="dark"] {
+:root[data-talos-cloud="slate"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(24% 0.02 258);
   --surface: oklch(27% 0.021 258);
@@ -603,7 +603,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="slate"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="slate"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(24% 0.02 258);
   --surface: oklch(27% 0.021 258);
@@ -634,7 +634,7 @@
   }
 }
 
-:root[data-kosmos="zinc"] {
+:root[data-talos-cloud="zinc"] {
   color-scheme: light;
   --background: oklch(100% 0 0);
   --surface: oklch(97.5% 0 0);
@@ -664,7 +664,7 @@
   --chart-3: oklch(60% 0.1 200);
 }
 
-:root[data-kosmos="zinc"][data-mode="dark"] {
+:root[data-talos-cloud="zinc"][data-mode="dark"] {
   color-scheme: dark;
   --background: oklch(21% 0 0);
   --surface: oklch(25% 0 0);
@@ -695,7 +695,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-kosmos="zinc"]:not([data-mode="light"]) {
+  :root[data-talos-cloud="zinc"]:not([data-mode="light"]) {
   color-scheme: dark;
   --background: oklch(21% 0 0);
   --surface: oklch(25% 0 0);

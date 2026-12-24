@@ -2,14 +2,14 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: keycloak
-  namespace: kosmos
+  namespace: talos-cloud
 spec:
   template:
     spec:
       containers:
         - name: keycloak
           env:
-            # KOSMOS_ISSUER = https://auth.talos-cloud.eu/realms/kosmos: no
+            # TALOS_CLOUD_ISSUER = https://auth.talos-cloud.eu/realms/talos-cloud: no
             # path prefix, so the relative path stays /.
             - name: KC_HOSTNAME
               value: https://auth.talos-cloud.eu

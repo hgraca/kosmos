@@ -63,7 +63,7 @@ fi
 # Test 5: PV namespace: talos-cloud (project convention for all PVs)
 # ============================================================================
 echo "      - checking PVs have namespace: talos-cloud"
-if ! grep -Eq 'namespace:[[:space:]]*\$\{TALOS_CLOUD_NAMESPACE\}' "$STORAGE_MANIFEST"; then
+if ! grep -Eq 'namespace:[[:space:]]*talos-cloud' "$STORAGE_MANIFEST"; then
   fail "PersistentVolumes must have namespace: talos-cloud in metadata — project convention for all PVs"
 fi
 

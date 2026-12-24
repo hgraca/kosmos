@@ -4,11 +4,11 @@
 #
 # `render-config.sh` fills the committed template from the environment and
 # refuses template secrets; load-env.sh layers .env.dist and .env underneath
-# whatever the caller exported. The template names the local domain on its
-# host lines, so the render rewrites kosmos.local to KOSMOS_PUBLIC_DOMAIN - the
-# one domain the demo overlay serves. The plaintext lives in temporary files
-# only: the ConfigMap is encrypted to the recipient in .sops.yaml before it
-# reaches the overlay.
+# whatever the caller exported. The template's host lines take their domain
+# from PLATFORM_DOMAIN, which this script sets to TALOS_CLOUD_PUBLIC_DOMAIN -
+# the one domain the demo overlay serves. The plaintext lives in temporary
+# files only: the ConfigMap is encrypted to the recipient in .sops.yaml before
+# it reaches the overlay.
 #
 # Usage: demo-forgejo-config.sh <overlay-dir>
 # Needs `sops` on PATH; reads the same variables as render-config.sh.
@@ -28,9 +28,9 @@ dir="$1"
 # shellcheck source=src/scripts/load-env.sh
 . src/scripts/load-env.sh .
 
-domain="${KOSMOS_PUBLIC_DOMAIN:-talos-cloud.eu}"
+domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 if [ "$domain" != "talos-cloud.eu" ]; then
-    echo "demo-forgejo-config.sh: the demo overlay serves git.talos-cloud.eu, so KOSMOS_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
+    echo "demo-forgejo-config.sh: the demo overlay serves git.talos-cloud.eu, so TALOS_CLOUD_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
     exit 1
 fi
 
@@ -39,24 +39,17 @@ command -v sops >/dev/null 2>&1 || {
     exit 1
 }
 
-rendered="$(mktemp "${TMPDIR:-/tmp}/kosmos-forgejo-ini.XXXXXX")"
-rewritten="$(mktemp "${TMPDIR:-/tmp}/kosmos-forgejo-ini-domain.XXXXXX")"
-plain="$(mktemp "${TMPDIR:-/tmp}/kosmos-forgejo-config.XXXXXX.yaml")"
-tmp_out="$(mktemp "${TMPDIR:-/tmp}/kosmos-forgejo-config-sops.XXXXXX.yaml")"
-trap 'rm -f "$rendered" "$rewritten" "$plain" "$tmp_out"' EXIT
+rendered="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-forgejo-ini.XXXXXX")"
+plain="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-forgejo-config.XXXXXX.yaml")"
+tmp_out="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-forgejo-config-sops.XXXXXX.yaml")"
+trap 'rm -f "$rendered" "$plain" "$tmp_out"' EXIT
 
-KOSMOS_ENV=demo src/apps/forgejo/scripts/render-config.sh "$rendered"
-
-# Only the host-bearing settings are rewritten: DOMAIN, ROOT_URL, SSH_DOMAIN
-# and ALLOWED_ORIGINS. A secret or token that happens to contain the string
-# keeps its value.
-sed -E "/^(DOMAIN|ROOT_URL|SSH_DOMAIN|ALLOWED_ORIGINS)[[:space:]]*=/ s/kosmos\.local/${domain}/g" \
-    "$rendered" > "$rewritten"
+TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh "$rendered"
 
 {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: forgejo-config\n'
-    printf '  namespace: %s\ndata:\n  app.ini: |\n' "${KOSMOS_NAMESPACE:-kosmos}"
-    sed 's/^/    /' "$rewritten"
+    printf '  namespace: %s\ndata:\n  app.ini: |\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+    sed 's/^/    /' "$rendered"
 } > "$plain"
 
 out="$dir/forgejo-config.sops.yaml"
@@ -72,8 +65,8 @@ printf 'encrypted %s\n' "$out"
 hash_patch="$dir/config-hash.yaml"
 {
     printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: forgejo\n'
-    printf '  namespace: %s\nspec:\n  template:\n    metadata:\n' "${KOSMOS_NAMESPACE:-kosmos}"
-    printf '      annotations:\n        kosmos-config-hash: "%s"\n' \
-        "$(sha256sum "$rewritten" | cut -c1-16)"
+    printf '  namespace: %s\nspec:\n  template:\n    metadata:\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+    printf '      annotations:\n        talos-cloud-config-hash: "%s"\n' \
+        "$(sha256sum "$rendered" | cut -c1-16)"
 } > "$hash_patch"
 printf 'hashed %s\n' "$hash_patch"

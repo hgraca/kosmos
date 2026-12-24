@@ -250,7 +250,7 @@ if [ ! -f "$MIDDLEWARE" ]; then
   fail "Missing $MIDDLEWARE"
 fi
 echo "      - checking the per-host middleware exists where its routes live"
-if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*\$\{TALOS_CLOUD_NAMESPACE\}'; then
+if ! grep -A6 'name: security-headers' "$MIDDLEWARE" | grep -Eq 'namespace:[[:space:]]*talos-cloud'; then
   fail "security-headers must live in talos-cloud — Traefik resolves a middleware only in its route's namespace"
 fi
 for key in 'stsSeconds' 'contentTypeNosniff' 'referrerPolicy'; do

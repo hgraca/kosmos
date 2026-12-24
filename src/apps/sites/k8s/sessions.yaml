@@ -6,7 +6,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: sites-sessions
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:
@@ -128,7 +128,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: sites-sessions
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:
