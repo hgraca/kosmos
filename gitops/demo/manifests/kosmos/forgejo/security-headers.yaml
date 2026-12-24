@@ -1,0 +1,17 @@
+# The local cluster applies this Middleware from src/apps/traefik/k8s alongside
+# the portal's other Traefik middlewares, which the demo does not carry. The
+# forge host keeps the response headers it sets there: HSTS for a day (a longer
+# value is not reversible in a browser), nosniff, and a strict referrer policy.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/part-of: kosmos
+spec:
+  headers:
+    stsSeconds: 86400
+    contentTypeNosniff: true
+    referrerPolicy: "no-referrer"

@@ -9,6 +9,8 @@ resources:
   - ../../../../../src/apps/postgresql/k8s/storage.yaml
   - ../../../../../src/apps/postgresql/k8s/postgresql.yaml
   - ../../../../../src/apps/postgresql/k8s/network-policy.yaml
+  - allow-reconcile.yaml
+  - reconcile-job.yaml
 generators:
   - secret-generator.yaml
 patches:

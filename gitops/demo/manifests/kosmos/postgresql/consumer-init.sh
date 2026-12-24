@@ -34,15 +34,21 @@ for consumer in KEYCLOAK FORGEJO NEXTCLOUD KOSMOS_CORE; do
     # Doubling the quote is the whole escaping rule for a SQL string literal,
     # as in the local bootstrap step.
     password="$(printf '%s' "$password" | sed "s/'/''/g")"
+    # Converges, not just creates: an existing role takes the secret's current
+    # password and an existing database its owner, so a rotated credential in
+    # the overlay reaches the running database.
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<SQL
 DO \$\$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${user}') THEN
     CREATE ROLE ${user} LOGIN PASSWORD '${password}';
+  ELSE
+    ALTER ROLE ${user} WITH LOGIN PASSWORD '${password}';
   END IF;
 END
 \$\$;
 SELECT format('CREATE DATABASE %I OWNER %I', '${database}', '${user}')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${database}')\gexec
+ALTER DATABASE "${database}" OWNER TO ${user};
 SQL
 done

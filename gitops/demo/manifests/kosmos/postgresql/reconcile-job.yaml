@@ -1,0 +1,60 @@
+# The entrypoint init script only runs when the data directory is first
+# initialised. This PostSync hook runs the same script against the running
+# database after every sync, so a consumer added to postgresql-consumers later
+# gets its role and database on an existing volume too. It is idempotent: the
+# script creates only what is missing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgresql-consumers
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/component: consumers
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: consumers
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reconcile
+          image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/scripts/10-consumers.sh"]
+          envFrom:
+            - secretRef:
+                name: postgresql-consumers
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: PGHOST
+              value: postgresql
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgresql-credentials
+                  key: password
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: consumer-init
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: consumer-init
+          configMap:
+            name: postgresql-consumer-init

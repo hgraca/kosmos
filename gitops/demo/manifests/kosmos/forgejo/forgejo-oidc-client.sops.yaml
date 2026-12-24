@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: forgejo-oidc-client
+    namespace: kosmos
+type: Opaque
+stringData:
+    client-id: ENC[AES256_GCM,data:vgtANl5FHA==,iv:G4lVwSk1K41WV9IebgE1rzl/0TL7FEis/ocLijpm9q0=,tag:iHSnvt0uXNb8fYaG5skb3A==,type:str]
+    client-secret: ENC[AES256_GCM,data:siQCbR7dlHZD/2FaNECe4kjoXM6cvigAP99p/HURcgdke5Ws2+OZVkbFKbRveCMw,iv:+MpSpA6EwmhwST3XeQcAdE0/PHNnYTdWqCiLFRDAjQc=,tag:Yd4cVf3p7poMwte2JvZQ9A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBDNTJiTVBodFdNQWlhaXE3
+            Nzg3WW9xbHRIL3gvQXFhekVKTk5xNXIrN2tjCmdSYWZyY0RFL0Z0TkxKSHBqb3pm
+            a2hMaXVTcnNHaXpJZkt6TmludWpNaGcKLS0tIHhpWnBTbWN1Z0FEeGR1a1NyWDRv
+            VzZtOXpTblVubjFGVHJ1UHdicmtrTjgKlDwOzwbfjNbs4a1qWUwmEp5fDKm42SW6
+            58pHKiJIHawWO4hI4EbT92/S+kiqIwC+1vqDyUi1Smspn3KdA4JWuQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T07:20:15Z"
+    mac: ENC[AES256_GCM,data:XpcDsJ7i1pWCMR6BYXmncQrQiTNscKXZw4dFtnAMH9VJjOTuFUxkr/CYsKnir/L7/2GKPu5biLWkDFQ8ROOPFcT58wWyZdHYCb2cfyz/g2SvuzfHcf3nBFMft9j1XYW2BJ1FJS/zCmD54vAHyXOZVUJrEF1U5xdoOUE684EJIWI=,iv:EzIkCGe8l0Et7ecUXwyVoGs/LQnLTV3N5BZTXqFX4Ok=,tag:ESe0NAUa8UnzmB+swBlFug==,type:str]
+    version: 3.13.3
