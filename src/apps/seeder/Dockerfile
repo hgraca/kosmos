@@ -16,8 +16,15 @@ COPY src/scripts/seed-platform.sh /app/seed-platform.sh
 # too: one implementation of an expiring lock, not one per job.
 COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 COPY src/scripts/template-secrets.sh /app/template-secrets.sh
+COPY src/scripts/template-secrets.sh /app/src/scripts/template-secrets.sh
 COPY src/scripts/app-applies.sh /app/src/scripts/app-applies.sh
 COPY src/scripts/export-accounts.sh /app/src/scripts/export-accounts.sh
+# The in-cluster counterpart of the Nextcloud bootstrap and seed steps, which
+# read these scripts by repository-relative path from the working directory.
+COPY src/scripts/wait-for-workload.sh /app/src/scripts/wait-for-workload.sh
+COPY src/apps/keycloak/scripts/provision-client.sh /app/src/apps/keycloak/scripts/provision-client.sh
+COPY src/apps/nextcloud/scripts/bootstrap.sh /app/src/apps/nextcloud/scripts/bootstrap.sh
+COPY src/apps/nextcloud/scripts/seed.sh /app/src/apps/nextcloud/scripts/seed.sh
 # The shared rule reads ENVIRONMENTS/DISABLED from the module directory; without
 # the marker every environment would believe the dev mail server runs.
 COPY src/apps/smtp4dev /app/src/apps/smtp4dev

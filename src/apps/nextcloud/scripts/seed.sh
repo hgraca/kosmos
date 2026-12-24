@@ -10,7 +10,10 @@ set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
+# A workstation reaches the cluster through the checkout's kubeconfig; the
+# in-cluster Job that runs this reaches it through its ServiceAccount.
+KUBECTL=(kubectl)
+if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
 DISCOVERY="${ISSUER%/}/.well-known/openid-configuration"
 CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
@@ -60,6 +63,15 @@ app_enabled() {
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
 for app in user_oidc files_external calendar contacts mail user_migration "$THEME_APP" eurooffice external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news workflowengine groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
+    # The demo carries no server for these, so they stay off there.
+    if [ "${TALOS_CLOUD_ENV:-local}" = "demo" ]; then
+        case "$app" in
+        eurooffice | maps | drawio | whiteboard | spreed)
+            echo "    skipped ${app} (no server in the demo)"
+            continue
+            ;;
+        esac
+    fi
     if app_enabled "$app"; then
         echo "    current ${app}"
     else
@@ -215,24 +227,27 @@ occ config:app:set previewgenerator job_disabled --value=false --type=boolean >/
 occ config:app:set previewgenerator job_max_execution_time --value=300 --type=integer >/dev/null ||
     fail "could not cap the preview background job"
 
-# Maps routes through the self-hosted OSRM engines: the plugin appends the
-# profile and coordinates to the same base URL for all three. The public demo
-# and the (inert in 1.8.0) MapLibre style URL stay off.
-MAPS_ROUTING="https://routing.${PLATFORM_DOMAIN}/route/v1"
-for key in osrmCarURL osrmBikeURL osrmFootURL; do
-    occ config:app:set maps "$key" --value="$MAPS_ROUTING" >/dev/null ||
-        fail "could not point Maps at the self-hosted routing engine"
-done
-occ config:app:set maps osrmDEMO --value=0 >/dev/null ||
-    fail "could not disable the public OSRM demo server"
-occ config:app:set maps maplibreStreetStyleURL --value="" >/dev/null ||
-    fail "could not leave the unused MapLibre style setting empty"
+# Maps and Diagramming point at servers the demo does not carry.
+if [ "${TALOS_CLOUD_ENV:-local}" != "demo" ]; then
+    # Maps routes through the self-hosted OSRM engines: the plugin appends the
+    # profile and coordinates to the same base URL for all three. The public demo
+    # and the (inert in 1.8.0) MapLibre style URL stay off.
+    MAPS_ROUTING="https://routing.${PLATFORM_DOMAIN}/route/v1"
+    for key in osrmCarURL osrmBikeURL osrmFootURL; do
+        occ config:app:set maps "$key" --value="$MAPS_ROUTING" >/dev/null ||
+            fail "could not point Maps at the self-hosted routing engine"
+    done
+    occ config:app:set maps osrmDEMO --value=0 >/dev/null ||
+        fail "could not disable the public OSRM demo server"
+    occ config:app:set maps maplibreStreetStyleURL --value="" >/dev/null ||
+        fail "could not leave the unused MapLibre style setting empty"
 
-# Diagramming frames the self-hosted editor, offline: no remote operations.
-occ config:app:set drawio DrawioUrl --value="https://drawio.${PLATFORM_DOMAIN}" >/dev/null ||
-    fail "could not point Diagramming at the self-hosted editor"
-occ config:app:set drawio DrawioOffline --value=yes >/dev/null ||
-    fail "could not pin the diagrams.net editor offline"
+    # Diagramming frames the self-hosted editor, offline: no remote operations.
+    occ config:app:set drawio DrawioUrl --value="https://drawio.${PLATFORM_DOMAIN}" >/dev/null ||
+        fail "could not point Diagramming at the self-hosted editor"
+    occ config:app:set drawio DrawioOffline --value=yes >/dev/null ||
+        fail "could not pin the diagrams.net editor offline"
+fi
 
 echo "==> Selecting the PostgreSQL full text search platform"
 # The member drive is an external S3 mount and group folders are a separate
@@ -260,6 +275,8 @@ if [ -z "$(occ config:app:get libresign rootCert 2>/dev/null || true)" ]; then
         fail "could not generate the LibreSign root certificate"
 fi
 
+# Whiteboard, Talk and the office connector have no server in the demo.
+if [ "${TALOS_CLOUD_ENV:-local}" != "demo" ]; then
 echo "==> Pointing Whiteboard at its collaboration server"
 whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret whiteboard-credentials \
     --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
@@ -358,5 +375,6 @@ occ config:app:set eurooffice jwt_header --value=Authorization >/dev/null ||
 # document through StorageUrl and converts it, which is the whole chain.
 check_output="$(occ eurooffice:documentserver --check 2>&1)" ||
     fail "the office document server is not reachable from the drive: ${check_output}"
+fi
 
 echo "Nextcloud is wired to ${ISSUER}"

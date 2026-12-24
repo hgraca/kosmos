@@ -1,0 +1,66 @@
+# What the bootstrap Job may touch: it installs the drive through `occ` in the
+# Nextcloud pod, registers the OIDC client through the Keycloak pod, and rolls
+# the deployment when the chart's config changes.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nextcloud-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/component: nextcloud-bootstrap
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nextcloud-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/component: nextcloud-bootstrap
+rules:
+  # `kubectl rollout status` watches pods, deployments and their replicasets.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # Only the Secret the bootstrap reads; the rest are resolved by the kubelet
+  # from the pod's own secretKeyRef environment.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - nextcloud-credentials
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames:
+      - keycloak-realm
+      - nextcloud-config
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames:
+      - nextcloud
+    verbs: ["patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nextcloud-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/component: nextcloud-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nextcloud-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: nextcloud-bootstrap
+    namespace: talos-cloud

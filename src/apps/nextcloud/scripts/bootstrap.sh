@@ -9,7 +9,10 @@
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
+# A workstation reaches the cluster through the checkout's kubeconfig; the
+# in-cluster Job that runs this reaches it through its ServiceAccount.
+KUBECTL=(kubectl)
+if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 CLIENT_ID="${NEXTCLOUD_OIDC_CLIENT_ID:-nextcloud}"
 PROVISION="src/apps/keycloak/scripts/provision-client.sh"
 
@@ -42,7 +45,7 @@ done
 
 # shellcheck source=src/scripts/wait-for-workload.sh
 . src/scripts/wait-for-workload.sh
-wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment nextcloud || fail "nextcloud deployment did not appear"
+wait_for_workload "$TALOS_CLOUD_NAMESPACE" deployment nextcloud 600 || fail "nextcloud deployment did not appear"
 
 # The entrypoint syncs and installs before starting Apache; waiting for the web
 # server keeps the status query from racing the image's own first-boot install.

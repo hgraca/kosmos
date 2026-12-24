@@ -1,0 +1,95 @@
+# Installs the drive and converges its configuration - the GitOps counterpart
+# of src/apps/nextcloud/scripts/bootstrap.sh and seed.sh, which run in-cluster
+# on the seeder image because they drive everything through `kubectl exec`.
+# A plain resource, not a hook: Argo CD's health then waits for the install
+# and the seed before the Nextcloud application is reported healthy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/component: nextcloud-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        # Deliberately not app.kubernetes.io/name: nextcloud: the app's
+        # NetworkPolicies select that label.
+        app.kubernetes.io/component: nextcloud-bootstrap
+    spec:
+      serviceAccountName: nextcloud-bootstrap
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: talos-cloud-seeder:local
+          imagePullPolicy: Never
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              /app/src/apps/nextcloud/scripts/bootstrap.sh
+              /app/src/apps/nextcloud/scripts/seed.sh
+          env:
+            - name: HOME
+              value: /tmp
+            - name: TALOS_CLOUD_NAMESPACE
+              value: talos-cloud
+            - name: TALOS_CLOUD_ENV
+              value: demo
+            - name: PLATFORM_DOMAIN
+              value: talos-cloud.eu
+            - name: TALOS_CLOUD_ISSUER
+              value: https://auth.talos-cloud.eu/realms/talos-cloud
+            - name: NEXTCLOUD_OIDC_CLIENT_ID
+              value: nextcloud
+            - name: NEXTCLOUD_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-oidc-client
+                  key: client-secret
+            - name: NEXTCLOUD_POSTGRESQL_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-db-credentials
+                  key: database
+            - name: NEXTCLOUD_POSTGRESQL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-db-credentials
+                  key: username
+            - name: NEXTCLOUD_POSTGRESQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nextcloud-db-credentials
+                  key: password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
