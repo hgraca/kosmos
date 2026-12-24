@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgresql
+  namespace: kosmos
+spec:
+  template:
+    spec:
+      containers:
+        - name: postgresql
+          # The consumer credentials (KEYCLOAK_POSTGRESQL_*, ...) the init
+          # script reads; the local pipeline passes them from .env instead.
+          envFrom:
+            - secretRef:
+                name: postgresql-consumers
+          volumeMounts:
+            - name: consumer-init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: consumer-init
+          configMap:
+            name: postgresql-consumer-init

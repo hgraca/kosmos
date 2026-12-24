@@ -1,9 +1,10 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # The base is the local manifests under src/apps; the overlay carries only what
-# the demo changes - the data path on the server and the SOPS-encrypted
-# credentials. Argo CD builds with --load-restrictor LoadRestrictionsNone so
-# the base outside this directory can be read.
+# the demo changes - the data path on the server, the SOPS-encrypted
+# credentials, and the consumer databases created on the first start. Argo CD
+# builds with --load-restrictor LoadRestrictionsNone so the base outside this
+# directory can be read.
 resources:
   - ../../../../../src/apps/postgresql/k8s/storage.yaml
   - ../../../../../src/apps/postgresql/k8s/postgresql.yaml
@@ -12,3 +13,10 @@ generators:
   - secret-generator.yaml
 patches:
   - path: data-path.yaml
+  - path: consumer-init-patch.yaml
+configMapGenerator:
+  - name: postgresql-consumer-init
+    files:
+      - 10-consumers.sh=consumer-init.sh
+generatorOptions:
+  disableNameSuffixHash: true

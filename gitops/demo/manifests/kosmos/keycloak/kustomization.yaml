@@ -1,0 +1,48 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The base is the local manifests under src/apps; the overlay carries what the
+# demo changes: the issuer host, the SOPS-encrypted credentials and realm, and
+# the theme ConfigMap. ingressroute-account.yaml is left out: its Traefik
+# IngressRoute redirects the bare host to the portal, which the demo does not
+# run yet.
+# Argo CD builds with --load-restrictor LoadRestrictionsNone so the files
+# outside this directory can be read.
+resources:
+  - ../../../../../src/apps/keycloak/k8s/keycloak.yaml
+  - ../../../../../src/apps/keycloak/k8s/ingress.yaml
+  - ../../../../../src/apps/keycloak/k8s/network-policy.yaml
+  - allow-traefik.yaml
+patches:
+  - path: issuer-env.yaml
+  # The base Ingress pins the router to websecure with TLS on but names no
+  # certResolver, so Traefik serves its default self-signed certificate.
+  # Without those two annotations the websecure entrypoint's Hetzner DNS-01
+  # resolver issues the certificate, exactly as it does for the Argo CD
+  # Ingress.
+  - target:
+      kind: Ingress
+      name: keycloak
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: auth.talos-cloud.eu
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
+generators:
+  - secret-generator.yaml
+configMapGenerator:
+  - name: keycloak-theme
+    files:
+      # tokens.css is generated from src/design-system: node
+      # src/design-system/build.mjs --out theme/tokens.css
+      - tokens.css=theme/tokens.css
+      - theme.js=../../../../../src/apps/keycloak/theme/login/resources/js/kosmos-theme.js
+      - login.properties=../../../../../src/apps/keycloak/theme/login/theme.properties
+      - login-footer.ftl=../../../../../src/apps/keycloak/theme/login/footer.ftl
+      - login.css=../../../../../src/apps/keycloak/theme/login/resources/css/kosmos.css
+      - account.properties=../../../../../src/apps/keycloak/theme/account/theme.properties
+      - account.css=../../../../../src/apps/keycloak/theme/account/resources/css/kosmos.css
+generatorOptions:
+  disableNameSuffixHash: true

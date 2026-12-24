@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: postgresql-consumers
+    namespace: kosmos
+type: Opaque
+stringData:
+    KEYCLOAK_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:FrdcsvFEGYk=,iv:pG8+M8u4wfRXVg4AjiwqhuXlyMV7uuqmw85dm51bjCA=,tag:gNbDrgZ7qP2Clbn9XYS+zQ==,type:str]
+    KEYCLOAK_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:U0vd0EdJQ/DnOzC5sEFOS4nCmHKL2CgPL0V8U+bxqdY=,iv:Rq6Qt3D7XVz/74ayrsgour865aim27b1GsaYNOcw1qI=,tag:K2vPnhUV8hbpNaeFhCTU2w==,type:str]
+    KEYCLOAK_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:YpABFN4FZAo=,iv:iNF0ef299COXWCOPqhD2An2zeZMJ3lbQ9mW6Afu6pq4=,tag:fzrsNyMaDk2S4ojVJPtZxg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHSkRFUFlmTTcxaUROck5X
+            MzV6RHVhVUZXUUdKRVF6VjJIRkxlUTlqZ25VCnJ2Qm9rQ1pwN2hHei9sRkdQOXRG
+            cldlMk5MdXd1M1YyOTd4RmtibU0yUU0KLS0tIHEwSThPWDdtcE1aTWRYcUdTVm1m
+            Tm93bTVZYXJkUmVJYllzYWdnRXdXZDgKuq3b3T9DFqVJVDSD0Tp5Aab3flI7+ydA
+            XUO+lXlzXv+tyVviK59R/CB7FXfiiDD9NarvvKmPbAjVVYMnnU/HXA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T06:15:55Z"
+    mac: ENC[AES256_GCM,data:zpn9qaFwhFHBXXTCiuFuubU/Yhyl5+Y/XaPPt4rQ9FmwNEylfOThvKgGu6th1A0M0firYNn9NFcf2oA0VQA39HADrTcFkZsN5ngaDi/MdU/Zd1cByvzQejMOzuP2iPn3f8iXc5vJ24VbTRwaOBfD8rWYaE7AC8B35Pquy8D/hdI=,iv:taFK2Q63NMliIfTR79lJGPBJehWPTf7yRFhRHD9g3U0=,tag:scO+tqmhRjxioc4u5qy32A==,type:str]
+    version: 3.13.3

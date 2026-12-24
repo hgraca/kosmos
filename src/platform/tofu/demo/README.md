@@ -84,8 +84,8 @@ Nextcloud) lands as Kustomize overlays under `gitops/demo/manifests/`: the
 (`src/platform/tofu/demo/argocd/main.tf`) turns each
 `manifests/<namespace>/<app-name>/` into an Application, following the same
 revision as the root. The overlay builds from `src/apps/<name>/k8s` and adds
-the demo's data paths and SOPS-encrypted secrets. PostgreSQL is the first; the
-rest follow the same shape.
+the demo's data paths and SOPS-encrypted secrets. PostgreSQL and Keycloak are
+the first two; the rest follow the same shape.
 
 ## Notes
 
