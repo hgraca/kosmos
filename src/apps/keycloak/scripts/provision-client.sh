@@ -30,7 +30,8 @@ fail() {
 # The rendered realm is what was imported, so it is what the client is taken
 # from: one description, no second one to drift.
 rendered="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-realm -o json |
-    jq -c '.data["realm.json"]' | jq -r '.')" || fail "cannot read the keycloak-realm configmap"
+    jq -r '.data | to_entries[] | select(.key | endswith(".json")) | .value')" ||
+    fail "cannot read the keycloak-realm configmap"
 [ -n "$rendered" ] || fail "the keycloak-realm configmap holds no rendered realm"
 
 client_json="$(jq -c --arg id "$CLIENT_ID" '.clients[] | select(.clientId == $id)' <<<"$rendered")"
