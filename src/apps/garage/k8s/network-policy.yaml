@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-default-deny
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-allow-ingress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage
 spec:
@@ -49,7 +49,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-allow-s3-from-nextcloud
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage
 spec:
@@ -73,7 +73,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-allow-s3-from-seeder
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage
 spec:
@@ -96,7 +96,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-allow-egress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage
 spec:

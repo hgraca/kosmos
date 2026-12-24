@@ -5,7 +5,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: forgejo
-  namespace: kosmos
+  namespace: talos-cloud
 spec:
   template:
     spec:

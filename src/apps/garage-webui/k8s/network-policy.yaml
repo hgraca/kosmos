@@ -2,7 +2,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-webui-default-deny
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage-webui
 spec:
@@ -17,7 +17,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-webui-allow-ingress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage-webui
 spec:
@@ -43,7 +43,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: garage-webui-allow-egress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: garage-webui
 spec:

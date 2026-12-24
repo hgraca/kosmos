@@ -12,7 +12,7 @@ no delete protection, local OpenTofu state.
   records (`@` and `*` A records for `talos-cloud.eu`), and the kubeconfig fetch.
 - `argocd/` — cluster bootstrap: the `argo-cd` Helm release, the `traefik`
   namespace and its Hetzner-DNS-token secret, the repository read secret, and
-  the `kosmos-demo-root` app-of-apps Application.
+  the `talos-cloud-demo-root` app-of-apps Application.
 
 Both roots keep their state locally (`.terraform/`, `*.tfstate` are gitignored);
 each is applied with `tofu -chdir=…`.
@@ -25,13 +25,13 @@ each is applied with `tofu -chdir=…`.
 - A Hetzner Cloud API token that can manage servers **and** Cloud DNS zones
   (the Cloud DNS API, not the deprecated legacy DNS), held on the operator only
   as `HCLOUD_TOKEN`.
-- A separate DNS credential for `KOSMOS_DEMO_DNS_TOKEN`, which Traefik reads for
+- A separate DNS credential for `TALOS_CLOUD_DEMO_DNS_TOKEN`, which Traefik reads for
   the ACME DNS-01 challenge — scope it to the demo DNS zone rather than reusing
   `HCLOUD_TOKEN`.
 - A read-only GitHub token so Argo CD can read this repository.
 - An age key pair for the SOPS-encrypted app secrets
   (`age-keygen -pq=false -o <file>`): the public key goes into `.sops.yaml` at
-  the repo root, the private key file into `KOSMOS_DEMO_SOPS_AGE_KEY_FILE`
+  the repo root, the private key file into `TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE`
   (which `demo-up` writes into the `sops-age` Secret — never into git or the
   OpenTofu state). The committed `*.sops.yaml` files are encrypted to the
   recipient in `.sops.yaml`: use the same key file, or regenerate them with
@@ -42,21 +42,21 @@ each is applied with `tofu -chdir=…`.
 Fill the demo block in `.env` (see `.env.dist`):
 
 ```dotenv
-KOSMOS_PUBLIC_DOMAIN=talos-cloud.eu
+TALOS_CLOUD_PUBLIC_DOMAIN=talos-cloud.eu
 HCLOUD_TOKEN=...
-KOSMOS_DEMO_DNS_TOKEN=...
+TALOS_CLOUD_DEMO_DNS_TOKEN=...
 ARGOCD_REPO_TOKEN=...
-KOSMOS_DEMO_OPERATOR_CIDRS=<your-ip>/32
-KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
-KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
-KOSMOS_DEMO_SOPS_AGE_KEY_FILE=/home/<user>/.config/kosmos/demo-age.key
+TALOS_CLOUD_DEMO_OPERATOR_CIDRS=<your-ip>/32
+TALOS_CLOUD_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
+TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
+TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE=/home/<user>/.config/talos-cloud/demo-age.key
 ```
 
 Use absolute paths in `.env`: the Makefile includes it as makefile syntax, so
 `$HOME` would be read as a make variable. A leading `~/` set through the
 environment (or a `~`-free absolute path) is fine; `demo-up` expands it. Leave
 values unquoted: make keeps the quotes in the exported value, so a quoted
-`KOSMOS_DEMO_OPERATOR_CIDRS` fails the script's CIDR check.
+`TALOS_CLOUD_DEMO_OPERATOR_CIDRS` fails the script's CIDR check.
 
 ## Usage
 
@@ -65,9 +65,9 @@ make demo-up     # provision, bootstrap Argo CD, wait for the root app to sync
 make demo-down   # destroy the Argo CD bootstrap, then the server and DNS
 ```
 
-`KOSMOS_DEMO_REVISION` selects the branch or tag the root application tracks
-(default `main`). `make demo-up` seeds the environment as `KOSMOS_ENV=demo` and
-uses `https://auth.${KOSMOS_PUBLIC_DOMAIN}/realms/kosmos` as the issuer.
+`TALOS_CLOUD_DEMO_REVISION` selects the branch or tag the root application tracks
+(default `main`). `make demo-up` seeds the environment as `TALOS_CLOUD_ENV=demo` and
+uses `https://auth.${TALOS_CLOUD_PUBLIC_DOMAIN}/realms/talos-cloud` as the issuer.
 
 ## What runs today
 
@@ -78,7 +78,7 @@ host through the Hetzner DNS-01 challenge. Argo CD is published at
 `argocd.<domain>` — the first Ingress, and the one that exercises the
 certificate path; the app layer follows.
 
-The Kosmos application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
+The Talos Cloud application layer (Keycloak, PostgreSQL, Forgejo, Garage, Sites,
 Nextcloud) lands as Kustomize overlays under `gitops/demo/manifests/`: the
 `demo-manifests` ApplicationSet that the `argocd` root creates
 (`src/platform/tofu/demo/argocd/main.tf`) turns each
@@ -90,7 +90,7 @@ Forgejo and Garage are the first four; the rest follow the same shape.
 ## Notes
 
 - The firewall allows SSH (22) and the k3s API (6443) only from
-  `KOSMOS_DEMO_OPERATOR_CIDRS`; 80 and 443 are public.
+  `TALOS_CLOUD_DEMO_OPERATOR_CIDRS`; 80 and 443 are public.
 - `talos-cloud.eu` is the platform's own zone (no unrelated services): the
   stack owns its `@` and `*` A records. The apply and the pre-destroy plan both
   refuse when those sets hold any other address. The kubeconfig fetch pins the
@@ -100,4 +100,4 @@ Forgejo and Garage are the first four; the rest follow the same shape.
   revisited before any real tenant.
 - The demo domain is fixed at `talos-cloud.eu`: the GitOps layer publishes
   Argo CD on `argocd.talos-cloud.eu`, so the Makefile refuses another
-  `KOSMOS_PUBLIC_DOMAIN` for `KOSMOS_ENV=demo`.
+  `TALOS_CLOUD_PUBLIC_DOMAIN` for `TALOS_CLOUD_ENV=demo`.

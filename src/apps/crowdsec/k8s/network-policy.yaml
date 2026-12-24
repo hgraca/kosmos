@@ -6,7 +6,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-default-deny
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -21,7 +21,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-lapi-from-bouncer-and-agent
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -59,7 +59,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-agent-probes
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
@@ -85,7 +85,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: crowdsec-allow-egress
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: crowdsec
 spec:

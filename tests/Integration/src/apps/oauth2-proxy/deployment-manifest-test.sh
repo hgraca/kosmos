@@ -20,7 +20,7 @@ if [ ! -f "$DASHBOARD" ]; then
 fi
 
 echo "      - checking the proxy forwards to the console behind it"
-if ! grep -Fq -- '--upstream=http://garage-webui.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:3909/' "$DEPLOYMENT"; then
+if ! grep -Fq -- '--upstream=http://garage-webui.talos-cloud.svc.cluster.local:3909/' "$DEPLOYMENT"; then
   fail "oauth2-proxy must run in proxy mode with garage-webui as its upstream"
 fi
 

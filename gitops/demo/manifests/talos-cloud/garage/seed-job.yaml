@@ -14,7 +14,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: garage-seed
-  namespace: kosmos
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/component: garage-seed
   annotations:

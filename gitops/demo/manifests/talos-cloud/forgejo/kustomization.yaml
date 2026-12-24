@@ -1,5 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+# The base manifests are envsubst templates; the namespace transformer sets the
+# namespace their ${TALOS_CLOUD_NAMESPACE} placeholder and the overlay name.
+namespace: talos-cloud
 # The base is the local manifests under src/apps; the overlay carries what the
 # demo changes: the host, the data path, the SOPS-encrypted config and
 # credentials, the theme ConfigMap and the OIDC registration Job.
@@ -41,7 +44,7 @@ patches:
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
       - op: replace
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
-        value: kosmos-security-headers@kubernetescrd
+        value: talos-cloud-security-headers@kubernetescrd
   # The SSH ingress rule takes its CIDRs from the local environment; the demo
   # does not route SSH, so both resolve to the cluster's pod CIDR.
   - target:
@@ -60,7 +63,7 @@ configMapGenerator:
       # tokens.css is generated from src/design-system: node
       # src/design-system/build.mjs --out theme/tokens.css
       - header.tmpl=../../../../../src/apps/forgejo/theme/header.tmpl
-      - kosmos.css=../../../../../src/apps/forgejo/theme/kosmos.css
-      - kosmos-tokens.css=theme/tokens.css
+      - talos-cloud.css=../../../../../src/apps/forgejo/theme/talos-cloud.css
+      - talos-cloud-tokens.css=theme/tokens.css
 generatorOptions:
   disableNameSuffixHash: true

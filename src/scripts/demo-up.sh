@@ -9,11 +9,11 @@ set -euo pipefail
 demo_require_demo_env
 
 demo_require_token HCLOUD_TOKEN "${HCLOUD_TOKEN:-}" || exit 1
-demo_require_token KOSMOS_DEMO_DNS_TOKEN "${KOSMOS_DEMO_DNS_TOKEN:-}" || exit 1
+demo_require_token TALOS_CLOUD_DEMO_DNS_TOKEN "${TALOS_CLOUD_DEMO_DNS_TOKEN:-}" || exit 1
 demo_require_token ARGOCD_REPO_TOKEN "${ARGOCD_REPO_TOKEN:-}" || exit 1
-: "${KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE:?KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE is required (see .env.dist)}"
-: "${KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE:?KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE is required (see .env.dist)}"
-: "${KOSMOS_DEMO_SOPS_AGE_KEY_FILE:?KOSMOS_DEMO_SOPS_AGE_KEY_FILE is required (see .env.dist)}"
+: "${TALOS_CLOUD_DEMO_SSH_PUBLIC_KEY_FILE:?TALOS_CLOUD_DEMO_SSH_PUBLIC_KEY_FILE is required (see .env.dist)}"
+: "${TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE:?TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE is required (see .env.dist)}"
+: "${TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE:?TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE is required (see .env.dist)}"
 operator_cidrs_hcl="$(demo_operator_cidrs_hcl)" || exit 1
 
 for tool in tofu kubectl scp git; do
@@ -30,7 +30,7 @@ done
 # Fetch the selected revision first: Argo CD reads the remote, so a stale local
 # branch must not be what the expected list is computed from. The fetched
 # commit lives in FETCH_HEAD (fetching a branch does not move a local ref).
-demo_revision="${KOSMOS_DEMO_REVISION:-main}"
+demo_revision="${TALOS_CLOUD_DEMO_REVISION:-main}"
 demo_commit=""
 if git -C "$demo_repo_root" fetch --quiet origin "$demo_revision" 2>/dev/null; then
   demo_commit="$(git -C "$demo_repo_root" rev-parse --verify --quiet 'FETCH_HEAD^{commit}' || true)"
@@ -48,9 +48,9 @@ fi
 expected_apps="$(git -C "$demo_repo_root" ls-tree -r --name-only "$demo_commit" \
   -- gitops/demo/manifests | awk -F/ 'NF >= 6 { print $4 "-" $5 }' | sort -u)"
 
-ssh_public_key_file="$(demo_expand_path "$KOSMOS_DEMO_SSH_PUBLIC_KEY_FILE")"
-ssh_private_key_file="$(demo_expand_path "$KOSMOS_DEMO_SSH_PRIVATE_KEY_FILE")"
-sops_age_key_file="$(demo_expand_path "$KOSMOS_DEMO_SOPS_AGE_KEY_FILE")"
+ssh_public_key_file="$(demo_expand_path "$TALOS_CLOUD_DEMO_SSH_PUBLIC_KEY_FILE")"
+ssh_private_key_file="$(demo_expand_path "$TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE")"
+sops_age_key_file="$(demo_expand_path "$TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE")"
 [ -r "$ssh_public_key_file" ] || {
   printf 'ERROR: cannot read the SSH public key at %s\n' "$ssh_public_key_file" >&2
   exit 1
@@ -82,7 +82,7 @@ printf '\n==> Bootstrapping Argo CD (OpenTofu argocd)\n'
 mkdir -p "$(dirname "$demo_kubeconfig")"
 tofu -chdir="$demo_tofu_dir/argocd" init -input=false
 TF_VAR_kubeconfig_path="$demo_kubeconfig" \
-  TF_VAR_hetzner_dns_token="$KOSMOS_DEMO_DNS_TOKEN" \
+  TF_VAR_hetzner_dns_token="$TALOS_CLOUD_DEMO_DNS_TOKEN" \
   TF_VAR_repo_token="$ARGOCD_REPO_TOKEN" \
   TF_VAR_repo_url="$repo_url" \
   TF_VAR_revision="$demo_revision" \

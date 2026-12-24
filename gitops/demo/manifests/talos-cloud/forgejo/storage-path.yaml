@@ -4,4 +4,4 @@ metadata:
   name: forgejo-data-pv
 spec:
   hostPath:
-    path: /var/lib/kosmos/storage/databases/forgejo
+    path: /var/lib/talos-cloud/storage/databases/forgejo

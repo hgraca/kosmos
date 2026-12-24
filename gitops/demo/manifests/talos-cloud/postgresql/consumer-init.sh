@@ -8,7 +8,7 @@
 # never a silent skip.
 set -eu
 
-for consumer in KEYCLOAK FORGEJO NEXTCLOUD KOSMOS_CORE; do
+for consumer in KEYCLOAK FORGEJO NEXTCLOUD TALOS_CLOUD_CORE; do
     eval "user=\${${consumer}_POSTGRESQL_USERNAME:-}"
     eval "password=\${${consumer}_POSTGRESQL_PASSWORD:-}"
     eval "database=\${${consumer}_POSTGRESQL_DATABASE:-}"

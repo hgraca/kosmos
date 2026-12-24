@@ -37,7 +37,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ${TALOS_CLOUD_NAMESPACE}
+              kubernetes.io/metadata.name: talos-cloud
           podSelector:
             matchExpressions:
               - key: app.kubernetes.io/name

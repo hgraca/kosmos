@@ -95,7 +95,7 @@ spec:
       # Do not hold Traefik's config load on the initial stream fetch.
       streamStartupBlock: false
       crowdsecLapiScheme: http
-      crowdsecLapiHost: crowdsec-service.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:8080
+      crowdsecLapiHost: crowdsec-service.talos-cloud.svc.cluster.local:8080
       crowdsecLapiPath: /
       crowdsecLapiKeyFile: /etc/traefik/crowdsec/BOUNCER_KEY_traefik
       clientTrustedIPs:

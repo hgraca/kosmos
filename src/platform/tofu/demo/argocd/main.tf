@@ -59,7 +59,7 @@ resource "kubernetes_secret" "traefik_hetzner_dns" {
 
 resource "kubernetes_secret" "repo_talos_cloud" {
   metadata {
-    name      = "repo-kosmos"
+    name      = "repo-talos-cloud"
     namespace = local.argocd_namespace
     labels = {
       "argocd.argoproj.io/secret-type" = "repository"
@@ -166,7 +166,7 @@ resource "kubectl_manifest" "root_app" {
     kind       = "Application"
     # Non-cascading teardown: keep the controller alive.
     metadata = {
-      name      = "kosmos-demo-root"
+      name      = "talos-cloud-demo-root"
       namespace = local.argocd_namespace
     }
     spec = {

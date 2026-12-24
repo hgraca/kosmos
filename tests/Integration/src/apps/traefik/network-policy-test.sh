@@ -51,7 +51,7 @@ if ! grep -Eq '^[[:space:]]+- ports:' <<<"$content"; then
 fi
 
 echo "      - checking the API is reachable only by the proxies that front it"
-if ! grep -B12 'port: 8080' <<<"$content" | grep -Fq 'kubernetes.io/metadata.name: ${TALOS_CLOUD_NAMESPACE}'; then
+if ! grep -B12 'port: 8080' <<<"$content" | grep -Fq 'kubernetes.io/metadata.name: talos-cloud'; then
   fail "the 8080 rule must select the talos-cloud namespace — the right labels on the wrong namespace allow nothing"
 fi
 for proxy in 'oauth2-proxy' 'oauth2-proxy-traefik'; do

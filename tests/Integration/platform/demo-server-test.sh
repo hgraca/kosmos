@@ -179,8 +179,8 @@ if grep -Fq '"sops_age"' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
 fi
 grep -Fq 'create secret generic sops-age' src/scripts/demo-up.sh ||
   fail "demo-up must write the sops-age secret itself"
-grep -Fq 'KOSMOS_DEMO_SOPS_AGE_KEY_FILE' .env.dist ||
-  fail ".env.dist must document KOSMOS_DEMO_SOPS_AGE_KEY_FILE"
+grep -Fq 'TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE' .env.dist ||
+  fail ".env.dist must document TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE"
 grep -Fq "  %s: '%s'" src/scripts/demo-sops.sh ||
   fail "demo-sops.sh must quote the secret values as YAML strings"
 grep -Fq 'age:' .sops.yaml ||
@@ -188,7 +188,7 @@ grep -Fq 'age:' .sops.yaml ||
 grep -Fq 'encrypted_regex' .sops.yaml ||
   fail ".sops.yaml must encrypt only data and stringData"
 
-PG="gitops/demo/manifests/kosmos/postgresql"
+PG="gitops/demo/manifests/talos-cloud/postgresql"
 for f in "$PG/kustomization.yaml" "$PG/secret-generator.yaml" "$PG/data-path.yaml" \
   "$PG/postgresql-credentials.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
@@ -220,13 +220,13 @@ grep -Fq 'ENC[AES256_GCM' "$PG/postgresql-credentials.sops.yaml" ||
 if grep -Eq 'password: [A-Za-z0-9+/=]{8,}$' "$PG/postgresql-credentials.sops.yaml"; then
   fail "the PostgreSQL credential holds a plaintext password"
 fi
-grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$PG/data-path.yaml" ||
+grep -Fq '/var/lib/talos-cloud/storage/databases/postgresql' "$PG/data-path.yaml" ||
   fail "the PostgreSQL PV must point at the demo data path"
-grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$INFRA/cloud-init.yaml.tftpl" ||
+grep -Fq '/var/lib/talos-cloud/storage/databases/postgresql' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must create the demo data directories"
 
 echo "      - checking the Keycloak overlay and the consumer databases"
-KC_OVERLAY="gitops/demo/manifests/kosmos/keycloak"
+KC_OVERLAY="gitops/demo/manifests/talos-cloud/keycloak"
 for f in "$KC_OVERLAY/kustomization.yaml" "$KC_OVERLAY/secret-generator.yaml" \
   "$KC_OVERLAY/issuer-env.yaml" "$KC_OVERLAY/theme/tokens.css" \
   "$KC_OVERLAY/keycloak-db-credentials.sops.yaml" \
@@ -272,18 +272,29 @@ grep -Fq 'allow-reconcile.yaml' "$PG/kustomization.yaml" ||
   fail "the PostgreSQL overlay must admit the reconciliation Job"
 grep -Fq "s/'/''/g" "$PG/consumer-init.sh" ||
   fail "the consumer init must escape apostrophes in passwords"
-grep -Fq 'gsub("//kosmos' src/scripts/demo-keycloak-realm.sh ||
-  fail "the realm render must rewrite the local domain in client URLs only"
+grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh' \
+  src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm render must pass the demo domain to render-realm.sh"
+if grep -Fq 'gsub(' src/scripts/demo-keycloak-realm.sh; then
+  fail "the realm render must not rewrite the domain after rendering"
+fi
+grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
+  src/scripts/demo-forgejo-config.sh ||
+  fail "the forgejo render must pass the demo domain to render-config.sh"
+for app in postgresql keycloak forgejo garage; do
+  grep -Fq 'namespace: talos-cloud' "gitops/demo/manifests/talos-cloud/${app}/kustomization.yaml" ||
+    fail "the ${app} overlay must set the namespace for the templated base manifests"
+done
 grep -Fq 'load-env.sh' src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must load the operator environment itself"
 load_line="$(grep -n 'load-env.sh' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
-domain_line="$(grep -n 'domain="\${KOSMOS_PUBLIC_DOMAIN' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
+domain_line="$(grep -n 'domain="\${TALOS_CLOUD_PUBLIC_DOMAIN' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
 [ "${load_line:-0}" -lt "${domain_line:-0}" ] ||
   fail "the realm render must load .env before deriving the domain"
-if KOSMOS_PUBLIC_DOMAIN='demo..example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+if TALOS_CLOUD_PUBLIC_DOMAIN='demo..example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
   fail "demo-keycloak-realm.sh must refuse a malformed public domain"
 fi
-if KOSMOS_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
   fail "demo-keycloak-realm.sh must refuse a domain the overlay does not serve"
 fi
 grep -Fq 'allow-traefik.yaml' "$KC_OVERLAY/kustomization.yaml" ||
@@ -292,7 +303,7 @@ grep -Fq 'kubernetes.io/metadata.name: traefik' "$KC_OVERLAY/allow-traefik.yaml"
   fail "the Keycloak ingress policy must select the traefik namespace"
 
 echo "      - checking the Forgejo overlay"
-FJ="gitops/demo/manifests/kosmos/forgejo"
+FJ="gitops/demo/manifests/talos-cloud/forgejo"
 for f in "$FJ/kustomization.yaml" "$FJ/secret-generator.yaml" "$FJ/mkcert-ca.yaml" \
   "$FJ/storage-path.yaml" "$FJ/allow-traefik.yaml" "$FJ/register-oidc-job.yaml" \
   "$FJ/config-hash.yaml" "$FJ/security-headers.yaml" \
@@ -300,7 +311,7 @@ for f in "$FJ/kustomization.yaml" "$FJ/secret-generator.yaml" "$FJ/mkcert-ca.yam
   "$FJ/forgejo-db-credentials.sops.yaml" "$FJ/forgejo-oidc-client.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
 done
-grep -Fq 'kosmos-security-headers@kubernetescrd' "$FJ/kustomization.yaml" ||
+grep -Fq 'talos-cloud-security-headers@kubernetescrd' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Ingress must keep the security headers middleware"
 grep -Fq 'config-hash.yaml' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Deployment must carry the app.ini hash annotation"
@@ -318,18 +329,20 @@ grep -Fq 'auto-discover-url' "$FJ/register-oidc-job.yaml" ||
   fail "the registration Job must point at the issuer discovery"
 grep -Fq 'update-oauth' "$FJ/register-oidc-job.yaml" ||
   fail "the registration Job must converge an existing OAuth source"
-grep -Fq 'kosmos\.local' src/scripts/demo-forgejo-config.sh ||
-  fail "the Forgejo config render must rewrite the local domain"
-grep -Fq '/^(DOMAIN|ROOT_URL|SSH_DOMAIN|ALLOWED_ORIGINS)' src/scripts/demo-forgejo-config.sh ||
-  fail "the Forgejo config rewrite must touch only the host-bearing settings"
+grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
+  src/scripts/demo-forgejo-config.sh ||
+  fail "the Forgejo config render must pass the demo domain to render-config"
+if grep -Fq "s/talos-cloud" src/scripts/demo-forgejo-config.sh; then
+  fail "the Forgejo config render must not rewrite the domain after rendering"
+fi
 grep -Fq 'load-env.sh' src/scripts/demo-forgejo-config.sh ||
   fail "the Forgejo config render must load the operator environment"
-if KOSMOS_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-forgejo-config.sh "$FJ" >/dev/null 2>&1; then
+if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-forgejo-config.sh "$FJ" >/dev/null 2>&1; then
   fail "demo-forgejo-config.sh must refuse a domain the overlay does not serve"
 fi
 
 echo "      - checking the Garage overlay"
-GA="gitops/demo/manifests/kosmos/garage"
+GA="gitops/demo/manifests/talos-cloud/garage"
 for f in "$GA/kustomization.yaml" "$GA/secret-generator.yaml" "$GA/config-patch.yaml" \
   "$GA/allow-traefik.yaml" "$GA/bootstrap-service.yaml" "$GA/seed-job.yaml" \
   "$GA/garage-credentials.sops.yaml"; do

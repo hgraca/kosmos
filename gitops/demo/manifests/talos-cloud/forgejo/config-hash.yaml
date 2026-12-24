@@ -2,9 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: forgejo
-  namespace: kosmos
+  namespace: talos-cloud
 spec:
   template:
     metadata:
       annotations:
-        kosmos-config-hash: "5444181e9f6da4da"
+        talos-cloud-config-hash: "5444181e9f6da4da"

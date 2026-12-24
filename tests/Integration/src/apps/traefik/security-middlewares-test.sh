@@ -69,7 +69,7 @@ grep -Eq 'streamStartupBlock:[[:space:]]*false' <<<"$crowdsec" ||
   fail "streamStartupBlock must be false: the edge must start while the LAPI is down"
 grep -Fq 'crowdsecLapiScheme: http' <<<"$crowdsec" ||
   fail "the in-cluster LAPI speaks plain http"
-grep -Fq 'crowdsecLapiHost: crowdsec-service.${TALOS_CLOUD_NAMESPACE}.svc.cluster.local:8080' <<<"$crowdsec" ||
+grep -Fq 'crowdsecLapiHost: crowdsec-service.talos-cloud.svc.cluster.local:8080' <<<"$crowdsec" ||
   fail "the bouncer must reach the LAPI Service in talos-cloud on 8080"
 grep -Fq 'crowdsecLapiPath: /' <<<"$crowdsec" ||
   fail "the LAPI is served at the root path"

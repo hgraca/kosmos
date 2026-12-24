@@ -5,7 +5,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: seeder
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: seeder
 ---
@@ -13,7 +13,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: seeder
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: seeder
 rules:
@@ -64,7 +64,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: seeder
-  namespace: ${TALOS_CLOUD_NAMESPACE}
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/name: seeder
 roleRef:
@@ -74,7 +74,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: seeder
-    namespace: ${TALOS_CLOUD_NAMESPACE}
+    namespace: talos-cloud
 ---
 # A branch instance's hosts sign in on the same realm, so the seed has to know
 # which instances are up. Namespaces are cluster-scoped: one read-only grant,
@@ -103,4 +103,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: seeder
-    namespace: ${TALOS_CLOUD_NAMESPACE}
+    namespace: talos-cloud

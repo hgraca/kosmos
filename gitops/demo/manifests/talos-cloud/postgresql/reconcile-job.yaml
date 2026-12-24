@@ -7,7 +7,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: postgresql-consumers
-  namespace: kosmos
+  namespace: talos-cloud
   labels:
     app.kubernetes.io/component: consumers
   annotations:
