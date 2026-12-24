@@ -352,6 +352,8 @@ grep -Fq 'src/apps/forgejo/k8s/' "$FJ/kustomization.yaml" ||
   fail "the Forgejo overlay must build from the src/apps base"
 grep -Fq 'git.talos-cloud.eu' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Ingress must serve git.talos-cloud.eu"
+grep -Fq 'value: ClusterIP' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Service must not claim the node SSH port in the demo"
 grep -Fq '~1router.middlewares' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Ingress must drop the local middleware annotations"
 grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-config.sops.yaml" ||
@@ -566,12 +568,22 @@ for f in "$TR/kustomization.yaml" "$TR/acme-bootstrap.yaml" "$TR/storage.yaml"; 
 done
 grep -Fq 'kind: IngressRoute' "$TR/acme-bootstrap.yaml" ||
   fail "the wildcard bootstrap must be an IngressRoute"
+grep -Fq 'name: acme-wildcard' "$TR/acme-bootstrap.yaml" ||
+  fail "the bootstrap must declare the wildcard router"
+grep -Fq 'name: acme-apex' "$TR/acme-bootstrap.yaml" ||
+  fail "the bootstrap must declare the apex router"
 grep -Fq 'certResolver: hetzner' "$TR/acme-bootstrap.yaml" ||
-  fail "the bootstrap router must name the hetzner certResolver"
+  fail "the wildcard router must name the hetzner certResolver"
+grep -Fq 'certResolver: hetzner-tls' "$TR/acme-bootstrap.yaml" ||
+  fail "the apex router must use the TLS-ALPN resolver"
 grep -Fq 'main: talos-cloud.eu' "$TR/acme-bootstrap.yaml" ||
-  fail "the bootstrap certificate must name the apex as main"
-grep -Fq '"*.talos-cloud.eu"' "$TR/acme-bootstrap.yaml" ||
-  fail "the bootstrap certificate must carry the wildcard SAN"
+  fail "the apex certificate must name the apex as main"
+grep -Fq 'main: "*.talos-cloud.eu"' "$TR/acme-bootstrap.yaml" ||
+  fail "the wildcard certificate must name the wildcard as main"
+grep -Fq 'hetzner-tls' "$GITOPS/traefik.yaml" ||
+  fail "Traefik must declare the TLS-ALPN resolver for the apex"
+grep -Fq 'hetzner-tls.acme.tlschallenge=true' "$GITOPS/traefik.yaml" ||
+  fail "the apex resolver must use TLS-ALPN-01"
 grep -Fq 'acme-bootstrap.yaml' "$TR/kustomization.yaml" ||
   fail "the traefik overlay must include the bootstrap router"
 grep -Fq 'storage.yaml' "$TR/kustomization.yaml" ||
