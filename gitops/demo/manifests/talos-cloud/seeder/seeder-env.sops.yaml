@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: seeder-env
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    TALOS_CLOUD_ENV: ENC[AES256_GCM,data:q2qf/Q==,iv:/1DNQ5d2p0+70tJf5SdJ4PQsmtDwssyk+Q1/ZrHzh9I=,tag:xYL8rpfwPytNZxUhJiOhrA==,type:str]
+    FORGEJO_URL: ENC[AES256_GCM,data:Tn+aTz45oS0CmWyS3zPv5Cin97vbpH4CNgs=,iv:9a+8LZS1K4oHBLYK4bRpqk8F6NBoyVsOksuUDb65G9g=,tag:4dnQtU9BMdB2Wr3u2tA4dQ==,type:str]
+    TALOS_CLOUD_ISSUER: ENC[AES256_GCM,data:ko56BgyB7sRrYWun/TRxWthBegLvHzIazEzBaB1awnYmYrgDWtJoAyWYg9igLg==,iv:lBtcVnpFFsz0v6Y5AinWE/VF/Ght2QhOJi93RqHt6gY=,tag:ssvaO/Xo5j652++20cWRwA==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:n9rJ2x4go5Sn5qPjWVTHWA==,iv:lL7YDYjVcNbfS0ckaoxwgYLja3Kvj25xxfQcAdESJcY=,tag:Ghjvahqxkr60KLekpUYswA==,type:str]
+    KEYCLOAK_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:gfTw5X15PyQ=,iv:Gvv0mKZMbVxUz+/Jd3OgMCnhLFw3RIdlODIt2HLhlY4=,tag:Z9bkbH805hbQjyETeU8N0g==,type:str]
+    KEYCLOAK_ADMIN_USERNAME: ENC[AES256_GCM,data:m82sJ5w=,iv:4VTAz0acsgHULY6mhmZpWyTtFvMhY13ddXJXk6jczlc=,tag:xco8MdzXSUXuVqR+cdTf+w==,type:str]
+    KEYCLOAK_ADMIN_PASSWORD: ENC[AES256_GCM,data:TXHcbEODsE6Yqc2Juf5BIaDRhhiQiX41vbFJ8h8d4tA=,iv:vdZ4o5YcsF7LhPqHOCLTyUX/66LgDrWxYPuZTY5lXpU=,tag:4FoItAKdvNtAyJMOKthKdw==,type:str]
+    KEYCLOAK_REALM_ADMIN_USERNAME: ENC[AES256_GCM,data:wFwNd9lUlzlDVxZHMS40gH3dvfacMCx9hWAfq6yqXz0=,iv:YR+MPzSbuur6N+BIjCRWYNXzM9l/PEAQrxML8miYefc=,tag:28gVoRTP1fsjPPZgSKM6fA==,type:str]
+    OAUTH2_PROXY_CLIENT_SECRET: ENC[AES256_GCM,data:hOdtS6EHU563Qji4xomoJJYrWBXxm7mmuGWfo33HaNA=,iv:qSOLR6cmqAigoHp2lBgN3iydST1gRc9VekJLJ79kHyE=,tag:UjEjGEMdrCzFYeBWM1gctA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSArdGRyNFo1eFpUT1RoNlJF
+            YVlLZmNNeE5wZFhPUjZud1piUnlCb3NnbUF3CkZOUEJoSyszd1pUQllkMEIzcU5J
+            Kytkd3hHN0NlTUozM1lpckxtUE43SDQKLS0tIERLa1J6a2VtM2M2U0VGbmV6c2xs
+            cWM0UlI1LzUxSnpHRll1V0dLMHMwencKtr/WqhgqdcCrOzvTsqcHARNV3+UWnIPV
+            gygg9rab4WNKnJtXSnMvfbOI4rzXYUwt9dkQF+TeX6MXLwxwVB1j1Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T18:21:18Z"
+    mac: ENC[AES256_GCM,data:axxt2qFspVL5k0S5E27GWlGRsZrvKCZWgw+oN7rVpcoF9x/8NLnIIXMTyl+FvEFTpwgu5PPQcmdiEnbecm8WmbQ/PJq+k++A9Y8Z+x45g8ptDCeBC3bdJny2iT8SX1KgQMZPBqz/PGnSvU00MHsb/QTt5GYx3VoqyKiUSIl3VZ4=,iv:1+iVpCMLh4ekF8sCUvv45Dys1iUQ5uqQWuAh0y4nsMk=,tag:caT6qfUA6nrC96kRS+t6Rw==,type:str]
+    version: 3.13.3

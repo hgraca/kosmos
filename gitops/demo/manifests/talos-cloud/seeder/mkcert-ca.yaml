@@ -1,0 +1,25 @@
+# The demo's certificates are public, so the mkcert CA the base mounts is not
+# there; the system trust store applies and both variables go with the mount.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: seeder
+  namespace: talos-cloud
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: seeder
+              env:
+                - name: SSL_CERT_FILE
+                  $patch: delete
+                - name: GIT_SSL_CAINFO
+                  $patch: delete
+              volumeMounts:
+                - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+                  $patch: delete
+          volumes:
+            - name: mkcert-ca
+              $patch: delete
