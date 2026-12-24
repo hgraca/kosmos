@@ -2,6 +2,9 @@
 # Tears down the ephemeral demo: the Argo CD bootstrap first, then the server
 # and its DNS records.
 set -euo pipefail
+# The ACME state holds account and certificate private keys: new files are
+# owner-only from the moment they are created.
+umask 077
 
 # shellcheck source=src/scripts/demo-common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/demo-common.sh"
