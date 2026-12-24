@@ -820,9 +820,9 @@ if [ -z "${signup_cleanup_dir}" ] && [ -n "${deletion_dir}" ]; then
 fi
 # A service account is the client's own identity, not a declared person: creating
 # it as a user would leave a user nobody can sign in as.
-declared_users="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-realm \
-    -o jsonpath='{.data.realm\.json}' 2>/dev/null \
-    | jq -c '.users[] | select(.serviceAccountClientId == null)
+declared_users="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get configmap keycloak-realm -o json 2>/dev/null |
+    jq -c '.data | to_entries[] | select(.key | endswith(".json")) | .value | fromjson
+             | .users[] | select(.serviceAccountClientId == null)
              | {username, email, password: .credentials[0].value,
                           groups: [(.groups // [])[] | sub("^/"; "")]}' 2>/dev/null)"
 [ -n "${declared_users}" ] || fail "could not read the declared users from the keycloak-realm configmap"
@@ -1475,7 +1475,7 @@ feedback_delete_account() { # <login> <sub>
     fi
     local -a psql_cmd=(
         "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql --
-        psql -U postgres -d talos-cloud-core -X -q -v ON_ERROR_STOP=1
+        psql -U postgres -d "${core_db}" -X -q -v ON_ERROR_STOP=1
     )
     # The marker row is the shared point with the portal: report and comment
     # inserts carry a WHERE NOT EXISTS on it, so a write that starts after this

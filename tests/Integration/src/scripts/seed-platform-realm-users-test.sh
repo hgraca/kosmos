@@ -26,6 +26,13 @@ echo "      - checking the template is the one place a user is declared"
 if ! grep -Fq 'keycloak-realm' "$SEED"; then
   fail "the seed must read the rendered realm template from the keycloak-realm ConfigMap"
 fi
+if ! grep -Fq 'select(.key | endswith(".json"))' "$SEED" ||
+    ! grep -Fq 'select(.key | endswith(".json"))' src/apps/keycloak/scripts/provision-client.sh; then
+  fail "the realm readers must accept whichever .json key the ConfigMap carries"
+fi
+if ! grep -Fq 'psql -U postgres -d "${core_db}"' "$SEED"; then
+  fail "every core database query, feedback deletion included, must use the configured database"
+fi
 if ! grep -Fq 'get users -r "${REALM}"' "$SEED"; then
   fail "the seed must look the declared user up in the realm"
 fi

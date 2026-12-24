@@ -275,6 +275,8 @@ grep -Fq "s/'/''/g" "$PG/consumer-init.sh" ||
 grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh' \
   src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must pass the demo domain to render-realm.sh"
+grep -Fq '  realm.json: |' src/scripts/demo-keycloak-realm.sh ||
+  fail "the demo realm ConfigMap must use the realm.json key the seeder reads"
 if grep -Fq 'gsub(' src/scripts/demo-keycloak-realm.sh; then
   fail "the realm render must not rewrite the domain after rendering"
 fi

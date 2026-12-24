@@ -75,7 +75,7 @@ TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-
 
 {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: keycloak-realm\n'
-    printf '  namespace: %s\ndata:\n  talos-cloud-realm.json: |\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+    printf '  namespace: %s\ndata:\n  realm.json: |\n' "${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
     sed 's/^/    /' "$rendered"
 } > "$plain"
 
