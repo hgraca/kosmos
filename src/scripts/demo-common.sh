@@ -4,6 +4,9 @@
 demo_repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 demo_tofu_dir="$demo_repo_root/src/platform/tofu/demo"
 demo_kubeconfig="${KUBECONFIG_PATH:-$demo_repo_root/.kube/demo.config}"
+# Traefik's ACME state (certificates) kept on the operator machine between
+# demo runs, beside the demo kubeconfig.
+demo_acme_file="${demo_kubeconfig%.config}.acme.json"
 demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
 
 demo_require_demo_env() {
