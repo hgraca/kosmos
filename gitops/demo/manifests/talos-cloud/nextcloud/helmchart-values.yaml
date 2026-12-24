@@ -1,0 +1,172 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: nextcloud
+  namespace: kube-system
+spec:
+  valuesContent: |-
+          fullnameOverride: nextcloud
+          replicaCount: 1
+          image:
+            registry: docker.io
+            repository: library/talos-cloud-nextcloud
+            flavor: apache
+            tag: "35-apache"
+            pullPolicy: IfNotPresent
+          # The stateful workload recreates rather than overlapping: two instances
+          # against one data directory is how a drive loses files.
+          nextcloud:
+            strategy:
+              type: Recreate
+            host: cloud.talos-cloud.eu
+            trustedDomains:
+              - cloud.talos-cloud.eu
+              # The office server fetches every document from the Service, so the
+              # Host header it sends is the Service name. Without this the drive
+              # answers 400 and the editor reports a failed download.
+              - nextcloud
+            username: admin
+            existingSecret:
+              enabled: true
+              secretName: nextcloud-credentials
+            # SMTP through smtp4dev where one runs. The secret decides: under local it
+            # carries the dev inbox, elsewhere it carries an empty host, and the
+            # image's smtp.config.php then writes no transport at all.
+            mail:
+              enabled: true
+              fromAddress: talos-cloud
+              domain: talos-cloud.eu
+              smtp:
+                secure: ""
+                port: 1025
+                authtype: ""
+            # The demo runs no cache, so no Redis extraEnv is set: sessions stay
+            # on this single pod's files.
+            #
+            # The hook re-copies the apps out of the built image, because the
+            # entrypoint syncs them into the instance on install or upgrade alone — a
+            # rebuilt image would otherwise leave the previous copy on the volume, and
+            # an app added later would never arrive at all.
+            hooks:
+              before-starting: |
+                #!/bin/sh
+                set -eu
+                # The entrypoint syncs the image into the instance on install or
+                # upgrade only, so an app added to the image later would never arrive.
+                for app in user_oidc calendar contacts eurooffice mail user_migration external announcementcenter notes tasks deck forms polls collectives tables cospend appointments passwords music news groupfolders files_accesscontrol previewgenerator unroundedcorners maps drawio memories fulltextsearch files_fulltextsearch fulltextsearch_pgsql libresign whiteboard spreed; do
+                  mkdir -p "/var/www/html/apps/$app"
+                  rsync -a --delete "/usr/src/nextcloud/apps/$app/" "/var/www/html/apps/$app/"
+                done
+                mkdir -p /var/www/html/custom_apps/talos_cloud_theme
+                rsync -a --delete /usr/src/nextcloud/custom_apps/talos_cloud_theme/ /var/www/html/custom_apps/talos_cloud_theme/
+            extraEnv:
+              # LibreSign needs a UTF-8 locale for Java.
+              - name: LANG
+                value: C.UTF-8
+              - name: LC_ALL
+                value: C.UTF-8
+            extraVolumes:
+              - name: export-tmp
+                emptyDir:
+                  sizeLimit: 3Gi
+            extraVolumeMounts:
+              - name: export-tmp
+                mountPath: /tmp
+            extraInitContainers:
+              # The claim is a hostPath PV, so kubelet applies no fsGroup to it and the
+              # directories it creates for the subPath mounts belong to root. The
+              # instance writes as www-data (33).
+              - name: fix-permissions
+                image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+                imagePullPolicy: IfNotPresent
+                command: ["sh", "-c", "mkdir -p /www/root /www/html /www/data /www/config /www/custom_apps /www/tmp /www/themes && chown -R 33:33 /www && chmod 1777 /export-tmp"]
+                securityContext:
+                  runAsUser: 0
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop:
+                      - ALL
+                    add:
+                      - CHOWN
+                      - DAC_OVERRIDE
+                volumeMounts:
+                  - name: nextcloud-main
+                    mountPath: /www
+                  - name: export-tmp
+                    mountPath: /export-tmp
+            # Instance policy that names no environment: the language and the locale
+            # the platform speaks, and the fallback region a phone number without a
+            # prefix is parsed as. The rest is what a new account starts from, which
+            # the seeder sets.
+            configs:
+              talos-cloud.config.php: |-
+                <?php
+                $CONFIG = array (
+                  'trusted_domains' => array (0 => 'cloud.talos-cloud.eu', 1 => 'nextcloud'),
+                  'overwrite.cli.url' => 'https://cloud.talos-cloud.eu',
+                  'overwriteprotocol' => 'https',
+                  // Nextcloud ships `en` (US) and `en_GB`; there is no English-EU one.
+                  'default_language' => 'en_GB',
+                  'default_locale' => 'en_GB',
+                  // Only a number typed without a prefix is parsed as this region;
+                  // E.164 is what the platform asks for.
+                  'default_phone_region' => 'PT',
+                  // Read once, when a new account's files are initialised: a note that
+                  // names the platform instead of Nextcloud's own welcome files.
+                  'skeletondirectory' => '/usr/share/talos-cloud/skeleton',
+                  'filelocking.enabled' => true,
+                  // The cache and the lock keys would carry this prefix
+                  // where a cache runs.
+                  'memcache_customprefix' => 'nextcloud',
+                  'maintenance_window_start' => 3,
+                  // The issuer resolves to Traefik's cluster address, which the SSRF
+                  // guard refuses. `user_oidc.httpclient.allowlocal` is not in the
+                  // release the image carries (v8.13.0), so the global switch is the
+                  // only lever — and the pod's NetworkPolicy, not this flag, is what
+                  // bounds where an outbound request can go.
+                  'allow_local_remote_servers' => true,
+                );
+          internalDatabase:
+            enabled: false
+          externalDatabase:
+            enabled: true
+            type: postgresql
+            existingSecret:
+              enabled: true
+              secretName: nextcloud-db-credentials
+              usernameKey: username
+              passwordKey: password
+              hostKey: host
+              databaseKey: database
+          mariadb:
+            enabled: false
+          redis:
+            enabled: false
+          persistence:
+            enabled: true
+            existingClaim: nextcloud-data-pvc
+          # The app ships its own Ingress: this one has to carry the platform's
+          # security headers and the Traefik router annotations.
+          ingress:
+            enabled: false
+          cronjob:
+            enabled: true
+            type: sidecar
+            sidecar:
+              command:
+                - /cron.sh
+          # Sized to the namespace's quota, like every other app: the pod's limit is
+          # what `limits.cpu` counts against it, and a 2-CPU ceiling left the platform
+          # unable to admit its own cron jobs.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 2Gi
+          # First-boot init syncs the image and installs before Apache listens; the
+          # liveness probe would kill it after 30s, so probe startup separately first.
+          startupProbe:
+            enabled: true

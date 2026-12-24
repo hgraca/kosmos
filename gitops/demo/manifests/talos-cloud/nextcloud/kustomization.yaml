@@ -1,0 +1,88 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The drive on the upstream chart: its HelmChart overrides for the demo domain
+# (no Valkey cache, the demo host), the SOPS-encrypted credentials, the
+# hostPath data dir, the Traefik namespace and the in-cluster bootstrap Job.
+# No `namespace:` field here: the HelmChart custom resource must keep its
+# kube-system namespace, which a transformer would rewrite; every other
+# resource carries its namespace already.
+# Argo CD builds with --load-restrictor LoadRestrictionsNone so the files
+# outside this directory can be read.
+resources:
+  - ../../../../../src/apps/nextcloud/k8s/helmchart.yaml
+  - ../../../../../src/apps/nextcloud/k8s/ingress.yaml
+  - ../../../../../src/apps/nextcloud/k8s/network-policy.yaml
+  - ../../../../../src/apps/nextcloud/k8s/storage.yaml
+  - bootstrap-rbac.yaml
+  - bootstrap-policy.yaml
+  - bootstrap-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  # The chart values are one scalar: the demo copy replaces the whole block,
+  # carrying the demo host and the dropped Valkey environment.
+  - path: helmchart-values.yaml
+  - target:
+      kind: PersistentVolume
+      name: nextcloud-data-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        value: /var/lib/talos-cloud/storage/nextcloud
+  # Without the pinning annotations the websecure entrypoint's Hetzner DNS-01
+  # resolver issues the certificate. The security-headers middleware it
+  # references is declared by the forgejo overlay in this same namespace.
+  - target:
+      kind: Ingress
+      name: nextcloud
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: cloud.talos-cloud.eu
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
+  # In the demo Traefik runs in its own namespace.
+  - target:
+      kind: NetworkPolicy
+      name: nextcloud-allow-http-from-ingress
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/ingress/0/from/0/podSelector/matchLabels/app.kubernetes.io~1instance
+        value: traefik
+  # No Valkey and no office server run in the demo; the two peers go.
+  - target:
+      kind: NetworkPolicy
+      name: nextcloud-allow-runtime-dependencies-egress
+    patch: |-
+      - op: replace
+        path: /spec/egress/4/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/egress/4/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
+        value: traefik
+      - op: remove
+        path: /spec/egress/3
+      - op: remove
+        path: /spec/egress/1
+  # k3s defaults: pod CIDR 10.42.0.0/16, service CIDR 10.43.0.0/16. The node
+  # address is allocated per run, so its two exclusions are dropped; IMAP on
+  # 143/993 reaches nothing there and the private ranges stay excluded.
+  - target:
+      kind: NetworkPolicy
+      name: nextcloud-allow-imap-egress
+    patch: |-
+      - op: replace
+        path: /spec/egress/1/to/0/ipBlock/except/0
+        value: 10.42.0.0/16
+      - op: replace
+        path: /spec/egress/1/to/0/ipBlock/except/1
+        value: 10.43.0.0/16
+      - op: remove
+        path: /spec/egress/1/to/0/ipBlock/except/3
+      - op: remove
+        path: /spec/egress/1/to/0/ipBlock/except/2
