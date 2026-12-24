@@ -1,0 +1,44 @@
+# The base policies admit ingress and the OIDC egress path for the local
+# cluster, where Traefik runs in kube-system. In the demo Traefik runs in its
+# own namespace: this policy admits the HTTP path to the forge and the
+# outbound calls Forgejo makes to the issuer through the same ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: forgejo-allow-traefik
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: forgejo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 3000
+          protocol: TCP
+  egress:
+    # The OIDC discovery and token calls go to the public issuer URL, which
+    # lands on Traefik; kube-router matches egress on the post-DNAT port.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP

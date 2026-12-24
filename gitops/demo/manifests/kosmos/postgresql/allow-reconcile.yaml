@@ -1,0 +1,24 @@
+# The consumer reconciliation Job connects to Postgres as the superuser. The
+# base policy only admits the consumer workloads, whose pod labels it lists, so
+# the Job's pod label needs its own rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgresql-allow-consumers-job
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/component: consumers
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: consumers
+      ports:
+        - port: 5432
+          protocol: TCP

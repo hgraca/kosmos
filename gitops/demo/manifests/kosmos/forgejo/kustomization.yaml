@@ -1,0 +1,66 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The base is the local manifests under src/apps; the overlay carries what the
+# demo changes: the host, the data path, the SOPS-encrypted config and
+# credentials, the theme ConfigMap and the OIDC registration Job.
+# login-redirect.yaml (the Traefik Middleware redirecting /user/login to the
+# identity provider) is not part of the demo yet: it lives beside the portal's
+# other Traefik middlewares, which the demo does not carry.
+# Argo CD builds with --load-restrictor LoadRestrictionsNone so the files
+# outside this directory can be read.
+resources:
+  - ../../../../../src/apps/forgejo/k8s/forgejo.yaml
+  - ../../../../../src/apps/forgejo/k8s/ingress.yaml
+  - ../../../../../src/apps/forgejo/k8s/network-policy.yaml
+  - ../../../../../src/apps/forgejo/k8s/storage.yaml
+  - allow-traefik.yaml
+  - security-headers.yaml
+  - register-oidc-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - path: mkcert-ca.yaml
+  - path: storage-path.yaml
+  - path: config-hash.yaml
+  # The base Ingress pins the router to websecure without a certResolver, so
+  # Traefik would serve its default certificate. Without those two annotations
+  # the websecure entrypoint's Hetzner DNS-01 resolver issues the certificate,
+  # as it does for the Argo CD and Keycloak hosts. The middleware list keeps
+  # the security headers (declared in security-headers.yaml) and drops the
+  # portal's login redirect.
+  - target:
+      kind: Ingress
+      name: forgejo
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: git.talos-cloud.eu
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
+      - op: replace
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.middlewares
+        value: kosmos-security-headers@kubernetescrd
+  # The SSH ingress rule takes its CIDRs from the local environment; the demo
+  # does not route SSH, so both resolve to the cluster's pod CIDR.
+  - target:
+      kind: NetworkPolicy
+      name: forgejo-allow-http-from-ingress
+    patch: |-
+      - op: replace
+        path: /spec/ingress/1/from/0/ipBlock/cidr
+        value: 10.42.0.0/16
+      - op: replace
+        path: /spec/ingress/1/from/1/ipBlock/cidr
+        value: 10.42.0.0/16
+configMapGenerator:
+  - name: forgejo-theme
+    files:
+      # tokens.css is generated from src/design-system: node
+      # src/design-system/build.mjs --out theme/tokens.css
+      - header.tmpl=../../../../../src/apps/forgejo/theme/header.tmpl
+      - kosmos.css=../../../../../src/apps/forgejo/theme/kosmos.css
+      - kosmos-tokens.css=theme/tokens.css
+generatorOptions:
+  disableNameSuffixHash: true

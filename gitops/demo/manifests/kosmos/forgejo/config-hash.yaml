@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: kosmos
+spec:
+  template:
+    metadata:
+      annotations:
+        kosmos-config-hash: "5444181e9f6da4da"

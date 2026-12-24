@@ -29,7 +29,7 @@ for f in \
 done
 
 for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh \
-  src/scripts/demo-keycloak-realm.sh; do
+  src/scripts/demo-keycloak-realm.sh src/scripts/demo-forgejo-config.sh; do
   [ -x "$s" ] || fail "$s must be executable"
 done
 
@@ -258,6 +258,18 @@ grep -Fq 'postgresql-consumer-init' "$PG/kustomization.yaml" ||
   fail "the PostgreSQL overlay must carry the consumer init ConfigMap"
 grep -Fq 'is incomplete' "$PG/consumer-init.sh" ||
   fail "a consumer with only some variables set must be an error"
+grep -Fq 'ALTER ROLE' "$PG/consumer-init.sh" ||
+  fail "the consumer script must converge an existing role's password"
+grep -Fq 'ALTER DATABASE' "$PG/consumer-init.sh" ||
+  fail "the consumer script must converge an existing database's owner"
+grep -Fq 'reconcile-job.yaml' "$PG/kustomization.yaml" ||
+  fail "the PostgreSQL overlay must reconcile consumers on existing data"
+grep -Fq 'PostSync' "$PG/reconcile-job.yaml" ||
+  fail "the consumer reconciliation must run after the sync"
+grep -Fq 'PGHOST' "$PG/reconcile-job.yaml" ||
+  fail "the reconciliation Job must reach the postgresql service"
+grep -Fq 'allow-reconcile.yaml' "$PG/kustomization.yaml" ||
+  fail "the PostgreSQL overlay must admit the reconciliation Job"
 grep -Fq "s/'/''/g" "$PG/consumer-init.sh" ||
   fail "the consumer init must escape apostrophes in passwords"
 grep -Fq 'gsub("//kosmos' src/scripts/demo-keycloak-realm.sh ||
@@ -278,6 +290,43 @@ grep -Fq 'allow-traefik.yaml' "$KC_OVERLAY/kustomization.yaml" ||
   fail "the Keycloak overlay must admit the demo Traefik namespace"
 grep -Fq 'kubernetes.io/metadata.name: traefik' "$KC_OVERLAY/allow-traefik.yaml" ||
   fail "the Keycloak ingress policy must select the traefik namespace"
+
+echo "      - checking the Forgejo overlay"
+FJ="gitops/demo/manifests/kosmos/forgejo"
+for f in "$FJ/kustomization.yaml" "$FJ/secret-generator.yaml" "$FJ/mkcert-ca.yaml" \
+  "$FJ/storage-path.yaml" "$FJ/allow-traefik.yaml" "$FJ/register-oidc-job.yaml" \
+  "$FJ/config-hash.yaml" "$FJ/security-headers.yaml" \
+  "$FJ/theme/tokens.css" "$FJ/forgejo-config.sops.yaml" \
+  "$FJ/forgejo-db-credentials.sops.yaml" "$FJ/forgejo-oidc-client.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'kosmos-security-headers@kubernetescrd' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Ingress must keep the security headers middleware"
+grep -Fq 'config-hash.yaml' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Deployment must carry the app.ini hash annotation"
+grep -Fq 'src/apps/forgejo/k8s/' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo overlay must build from the src/apps base"
+grep -Fq 'git.talos-cloud.eu' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Ingress must serve git.talos-cloud.eu"
+grep -Fq '~1router.middlewares' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Ingress must drop the local middleware annotations"
+grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-config.sops.yaml" ||
+  fail "the Forgejo config must be SOPS-encrypted"
+grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-oidc-client.sops.yaml" ||
+  fail "the Forgejo OIDC client secret must be SOPS-encrypted"
+grep -Fq 'auto-discover-url' "$FJ/register-oidc-job.yaml" ||
+  fail "the registration Job must point at the issuer discovery"
+grep -Fq 'update-oauth' "$FJ/register-oidc-job.yaml" ||
+  fail "the registration Job must converge an existing OAuth source"
+grep -Fq 'kosmos\.local' src/scripts/demo-forgejo-config.sh ||
+  fail "the Forgejo config render must rewrite the local domain"
+grep -Fq '/^(DOMAIN|ROOT_URL|SSH_DOMAIN|ALLOWED_ORIGINS)' src/scripts/demo-forgejo-config.sh ||
+  fail "the Forgejo config rewrite must touch only the host-bearing settings"
+grep -Fq 'load-env.sh' src/scripts/demo-forgejo-config.sh ||
+  fail "the Forgejo config render must load the operator environment"
+if KOSMOS_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-forgejo-config.sh "$FJ" >/dev/null 2>&1; then
+  fail "demo-forgejo-config.sh must refuse a domain the overlay does not serve"
+fi
 
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {

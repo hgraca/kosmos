@@ -1,0 +1,22 @@
+# The local cluster trusts a mkcert CA for the local issuer. The demo's issuer
+# certificate is public (Let's Encrypt), so the system trust store applies and
+# the mkcert ConfigMap the base mounts does not exist here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: kosmos
+spec:
+  template:
+    spec:
+      containers:
+        - name: forgejo
+          env:
+            - name: SSL_CERT_FILE
+              $patch: delete
+          volumeMounts:
+            - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              $patch: delete
+      volumes:
+        - name: mkcert-ca
+          $patch: delete
