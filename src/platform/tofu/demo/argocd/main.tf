@@ -81,7 +81,9 @@ resource "kubernetes_secret" "repo_talos_cloud" {
 # Application can admit a pod into a bare namespace. The namespace is created
 # first: the quota and LimitRange inside it reject a concurrent apply.
 data "kubectl_file_documents" "namespace_baseline" {
-  content = file("${path.module}/../../../../../src/platform/k8s/namespace.yaml")
+  content = templatefile("${path.module}/../../../../../src/platform/k8s/namespace.yaml", {
+    TALOS_CLOUD_NAMESPACE = "talos-cloud"
+  })
 }
 
 locals {
