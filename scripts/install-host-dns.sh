@@ -80,6 +80,7 @@ fi
 
 echo "==> ${DNSMASQ_FILE}"
 printf '%s\n' "${DNSMASQ_CONF}" > "${DNSMASQ_FILE}"
+chmod 0644 "${DNSMASQ_FILE}"
 
 systemctl enable dnsmasq >/dev/null 2>&1 || true
 systemctl restart dnsmasq
@@ -87,6 +88,7 @@ systemctl restart dnsmasq
 echo "==> split DNS in systemd-resolved"
 mkdir -p /etc/systemd/resolved.conf.d
 printf '%s\n' "${RESOLVED_CONF}" > "${RESOLVED_FILE}"
+chmod 0644 "${RESOLVED_FILE}"
 
 systemctl restart systemd-resolved
 resolvectl flush-caches 2>/dev/null || true
