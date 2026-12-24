@@ -117,7 +117,7 @@ kubectl --kubeconfig "$demo_kubeconfig" -n argocd create secret generic sops-age
   kubectl --kubeconfig "$demo_kubeconfig" apply -f -
 
 printf '\n==> Waiting for the GitOps Applications to sync\n'
-for _ in $(seq 1 60); do
+for _ in $(seq 1 180); do
   # Every Application, not just the root: the root only holds the app-of-apps
   # children, so a generated application can still be Pending or Degraded.
   apps="$(kubectl --kubeconfig "$demo_kubeconfig" -n argocd get applications \
