@@ -297,6 +297,13 @@ for app in postgresql keycloak forgejo garage; do
   grep -Fq 'namespace: talos-cloud' "gitops/demo/manifests/talos-cloud/${app}/kustomization.yaml" ||
     fail "the ${app} overlay must set the namespace for the templated base manifests"
 done
+for sops_file in gitops/demo/manifests/*/*/*.sops.yaml; do
+  [ -f "$sops_file" ] || fail "no SOPS manifests found under gitops/demo/manifests"
+  ns="${sops_file#gitops/demo/manifests/}"
+  ns="${ns%%/*}"
+  value="$(awk '$1 == "namespace:" {print $2; exit}' "$sops_file")"
+  [ "$value" = "$ns" ] || fail "${sops_file} must carry the ${ns} namespace"
+done
 grep -Fq 'load-env.sh' src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must load the operator environment itself"
 load_line="$(grep -n 'load-env.sh' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
