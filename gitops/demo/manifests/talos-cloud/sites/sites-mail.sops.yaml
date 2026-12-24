@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-mail
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    host: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtNGNtMSttSU5nMHpDbFUw
+            bVphWERSVjF0Z20xbWJYUjZsQWNKRXJvdGdrCnM4ZzZUVkVlV0hMeUNad3M5eXlV
+            bldrRW5VcU9GQnpCaFNNMXBsaGFLUU0KLS0tIHd4RWVIUU45amJJSmQ2VW9qTGhH
+            VjVpb0hQcWxUeUk2Rlk1aHhZSWdMUUkKoO298CzAj36jRAxj8BesnN1E53QMTRG1
+            6zQRFE6vp7zwKOKjWkIpqMh/olxO2RRZvXTl5libBw0ZrfasM4JcuA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T18:21:17Z"
+    mac: ENC[AES256_GCM,data:I8T8awq+9arX+ZD7KUHjo/IUqwf5ucVZQ7E4h2Cl1uXdVnmcUvjtoTi5giQjmIyilbiqIoSPDfSgz8gUGpb4BDRgjWBdQME5/7eK/kMyh2TYz7PCLjVcy+tHqU9uvUyyElYeFciYXqvwASMkw+s0TahXjVOtHC98TalyoM1Xk3c=,iv:nU6xVIpGSr5wBu6r4rIR3swj0EdDF4htO0VQkZkpb08=,tag:BMqjIVf2NPtspEw/RDyPlQ==,type:str]
+    version: 3.13.3

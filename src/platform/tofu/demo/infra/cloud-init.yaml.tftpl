@@ -11,8 +11,31 @@ write_files:
       # Traefik is deployed by Argo CD from the upstream chart, not by k3s.
       disable:
         - traefik
+      node-ip: 10.200.0.12
       tls-san:
         - ${tls_san}
+        - 10.200.0.12
+  # The public address is allocated per run; this stable address on a dummy
+  # interface is the node's, so the API Service and the policies name one IP.
+  - path: /etc/systemd/system/demo-node-address.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Assign the stable Talos Cloud demo node address
+      Before=k3s.service
+      After=network-pre.target
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=-/sbin/modprobe dummy
+      ExecStart=/sbin/ip link add demo0 type dummy
+      ExecStart=/sbin/ip addr replace 10.200.0.12/32 dev demo0
+      ExecStart=/sbin/ip link set demo0 up
+
+      [Install]
+      WantedBy=multi-user.target
 
 runcmd:
   # cloud-init runs runcmd through /bin/sh (dash): stay POSIX, no pipefail.
@@ -27,6 +50,9 @@ runcmd:
       /var/lib/talos-cloud/storage/nextcloud \
       /var/lib/talos-cloud/storage/sites \
       /var/lib/talos-cloud/storage/sites-sessions
+  - |
+    set -eu
+    systemctl enable --now demo-node-address.service
   - |
     set -eu
     curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh

@@ -291,6 +291,10 @@ function api(method, pathname, body) {
   });
 }
 
+// Mounted only where the controller itself is given the mkcert trust; the
+// demo's platform certificate is public.
+const caMounted = Boolean(process.env.NODE_EXTRA_CA_CERTS);
+
 function jobFor(owner, head) {
   const key = ownerKey(owner);
   const labels = { 'app.kubernetes.io/name': 'sites-builder', [`${DEFAULT_DOMAIN}/owner`]: key };
@@ -346,18 +350,22 @@ function jobFor(owner, head) {
               volumeMounts: [
                 // Only this owner's directory: a build sees no other site.
                 { name: 'data', mountPath: `/data/${key}/repo`, subPath: `${key}/repo` },
-                {
-                  name: 'mkcert-ca',
-                  mountPath: '/etc/ssl/certs/mkcert-rootCA.pem',
-                  subPath: 'rootCA.pem',
-                  readOnly: true,
-                },
+                ...(caMounted
+                  ? [
+                      {
+                        name: 'mkcert-ca',
+                        mountPath: '/etc/ssl/certs/mkcert-rootCA.pem',
+                        subPath: 'rootCA.pem',
+                        readOnly: true,
+                      },
+                    ]
+                  : []),
               ],
             },
           ],
           volumes: [
-            { name: 'mkcert-ca', configMap: { name: 'mkcert-ca' } },
             { name: 'data', persistentVolumeClaim: { claimName: 'sites-data-pvc' } },
+            ...(caMounted ? [{ name: 'mkcert-ca', configMap: { name: 'mkcert-ca' } }] : []),
           ],
         },
       },

@@ -51,3 +51,10 @@ patches:
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
       - op: remove
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
+# The bucket quota policy the sites storage service reads and the seed applies.
+configMapGenerator:
+  - name: garage-bucket-quotas
+    files:
+      - bucket-quotas.json=../../../../../src/apps/garage/config/bucket-quotas.json
+generatorOptions:
+  disableNameSuffixHash: true

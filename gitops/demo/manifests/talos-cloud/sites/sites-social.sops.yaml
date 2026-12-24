@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-social
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    providers: ENC[AES256_GCM,data:fn9sEvp+7kLV2w7EJ3WxZrtokgAZq+DPbJM9351RaGfp4NRaEPydCTbQRu8317ap3CT1Ec3JDmTfixx6dliMNEB7tvK9q2qpFAY2aN00aPUdb8WWlyQi6Exo/w8BivqfqJih2n0i/tP9jBj8tXJlegvbTrJHLtL3jdNiPMUaUgSfcj7HunkFed6ZIJ5myntEJ0qKq3+jfaHrehpMF2RB6C6M9GbVcTSV3yOLLRZWyA==,iv:PLoTuqS2EpbJCo81MJJ1xCFU04lcyyicnr4rGmX1JCA=,tag:fAATG/pYnPv33mP91Z3lYw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAvd1JnV1FiQnpQOThPZXVk
+            dmRTb3JtV3JOeFdBTTNyTWg5NnpwWEhEWVc4CmFsRDNNYjhVaWJ4SkYyNHcxUG1P
+            ZmV6R2RrY05rcWIydFFob21temNtVHMKLS0tIEJzejFFamxncjlRSkRkeDRwdmZy
+            K3lzYWRtZlhsVkp6dThIeG1yZ1FZNTQKqwPyVwjbAabXXxFldKl5Ry4RVMcC5mki
+            c699XkIOpUUV8qpVmLEUH/fiiymoADVl1d+A+jACoPQBJ+/wdvYScg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T18:21:17Z"
+    mac: ENC[AES256_GCM,data:tPZLcI4LyjjzDgeTycCom36WNccdFdGyTzpo36O2ZFkbisgJ2hjf5zmJ706+GwqML0GTYwyszCfnD/z1kfnflzHu+GGTUyNsifr+tCKKOnfZiUo87LIU0bMEPPFFPQTA02VqvGdy+PtwhjE3EgpEEN/mFaI35ip4Y4071ipRJ/0=,iv:Yp/ClFK8GonVDw/yQNcHJl37TozE1WES1wMOaPwIHpU=,tag:jbNeS0/C7PlSP0pUy7Wyng==,type:str]
+    version: 3.13.3

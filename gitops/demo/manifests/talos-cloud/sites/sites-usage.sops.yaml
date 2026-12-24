@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-usage
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    hash-secret: ENC[AES256_GCM,data:rI5UaWIcjElMpWrHC7aa3P0TOtBMBABSVhrPWTUi4yPROAmHkyWTIfcomYI=,iv:8ArRjspFo7WJDRKK1lvMrqQ5J9imfFBmU5yYZrPAgqI=,tag:nCcYzpdWZ8KJx0DPXFY6XQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVSitaTHJNemhBbmRyN1N1
+            c1ErV2JiMVlDVVpIM2FnZVZwVjczVzRneXpBClluOHVXYUprVHdkUk5kZ05PZkUz
+            RDZXRmdCQXZWVjdZdHYxZTVBYnhZQUkKLS0tIGxReUR1akowSGFmd2luYndNeWx4
+            dExIZThBQ1Bnd1NUWXdRT0NhOHBuNVUK1AHagxToVVtg109ajwiYE70ggxAXgN/U
+            LGVAZJuCQ+UNt9ap/ol80y6sPU/dPtLAOos44VhjHr5TfCkVbStfTQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-24T18:21:17Z"
+    mac: ENC[AES256_GCM,data:5JXE3zIbKALYQozLW1i60ELMGYf6NriTsgTH6kEeIyCIzUDBUKMV8bg0shl/cL8Cz8Q7LuPjaaB4/YH3Yzh38HeYYTIq6gtA6P8Ycj7YM+jt9X+h9MVdy31vzp6jfB+q9a4GO5+kj4qtcaE9ziJNGaa0jbCfNhYVyVd8aHJN6N8=,iv:P45MvtIh+qNq8s+H6gbhGnHPdT4Z8wBJGw51bo1uX3I=,tag:f8uxn5SdnvMWfOkraIMf+Q==,type:str]
+    version: 3.13.3

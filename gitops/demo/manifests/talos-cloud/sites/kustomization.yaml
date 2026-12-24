@@ -1,0 +1,112 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The base manifests are envsubst templates locally; the demo overlay carries
+# the demo values, the hostPath data paths, the Traefik namespace and the
+# cluster's own CIDRs. The per-user Ingress is written by the seeder.
+# Argo CD builds with --load-restrictor LoadRestrictionsNone so the files
+# outside this directory can be read.
+resources:
+  - ../../../../../src/apps/sites/k8s/sites.yaml
+  - ../../../../../src/apps/sites/k8s/sessions.yaml
+  - ../../../../../src/apps/sites/k8s/storage-service.yaml
+  - ../../../../../src/apps/sites/k8s/sync.yaml
+  - ../../../../../src/apps/sites/k8s/storage.yaml
+  - ../../../../../src/apps/sites/k8s/network-policy.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - path: sites-env.yaml
+  - path: sync-env.yaml
+  - path: sessions-env.yaml
+  - target:
+      kind: PersistentVolume
+      name: sites-data-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        value: /var/lib/talos-cloud/storage/sites
+  - target:
+      kind: PersistentVolume
+      name: sites-sessions-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        value: /var/lib/talos-cloud/storage/sites-sessions
+  # In the demo Traefik runs in its own namespace.
+  - target:
+      kind: NetworkPolicy
+      name: sites-allow-http-from-ingress
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/ingress/1/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/ingress/1/from/0/podSelector/matchLabels/app.kubernetes.io~1instance
+        value: traefik
+  # The portal reaches the demo issuer through the public Traefik route, not
+  # the local stub IdP's pod; the Keycloak rule takes that path.
+  - target:
+      kind: NetworkPolicy
+      name: sites-allow-egress
+    patch: |-
+      - op: replace
+        path: /spec/egress/4/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/egress/2/to
+        value:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: traefik
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: traefik
+                app.kubernetes.io/instance: traefik
+      - op: replace
+        path: /spec/egress/2/ports
+        value:
+          - port: 443
+            protocol: TCP
+          - port: 8443
+            protocol: TCP
+  # k3s defaults: pod CIDR 10.42.0.0/16, service CIDR 10.43.0.0/16.
+  - target:
+      kind: NetworkPolicy
+      name: sites-builder
+    patch: |-
+      - op: replace
+        path: /spec/egress/0/to/0/ipBlock/except/0
+        value: 10.42.0.0/16
+      - op: replace
+        path: /spec/egress/0/to/0/ipBlock/except/1
+        value: 10.43.0.0/16
+  # k3s DNATs the API Service to the node, which cloud-init pins to a stable
+  # loopback address; only that address is admitted on 6443.
+  - target:
+      kind: NetworkPolicy
+      name: sites-sync
+    patch: |-
+      - op: replace
+        path: /spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/egress/1/to/0/ipBlock/cidr
+        value: 10.43.0.0/16
+      - op: replace
+        path: /spec/egress/2/to
+        value:
+          - ipBlock:
+              cidr: 10.200.0.12/32
+  - target:
+      kind: NetworkPolicy
+      name: sites-sessions
+    patch: |-
+      - op: replace
+        path: /spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: traefik
+      - op: replace
+        path: /spec/egress/0/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
+        value: traefik
