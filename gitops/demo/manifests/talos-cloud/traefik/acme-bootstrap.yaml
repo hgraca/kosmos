@@ -1,0 +1,63 @@
+# The two routers that ask Let's Encrypt for the demo's certificates: the
+# wildcard via DNS-01 and the apex via TLS-ALPN-01. One SAN certificate for
+# talos-cloud.eu and *.talos-cloud.eu fails on Hetzner DNS: both identifiers
+# answer the same _acme-challenge TXT name and the values collide. Every
+# other host on the domain matches these in Traefik's certificate store, so
+# those routers carry no certResolver of their own.
+# The routes are placeholders behind unresolvable paths; the Service has no
+# selector and only exists so the routers are valid.
+apiVersion: v1
+kind: Service
+metadata:
+  name: acme-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: acme-bootstrap
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+      protocol: TCP
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: acme-wildcard
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: acme-bootstrap
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`talos-cloud.eu`) && Path(`/__acme-wildcard`)
+      kind: Rule
+      services:
+        - name: acme-bootstrap
+          port: 80
+  tls:
+    certResolver: hetzner
+    domains:
+      - main: "*.talos-cloud.eu"
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: acme-apex
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: acme-bootstrap
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`talos-cloud.eu`) && Path(`/__acme-apex`)
+      kind: Rule
+      services:
+        - name: acme-bootstrap
+          port: 80
+  tls:
+    certResolver: hetzner-tls
+    domains:
+      - main: talos-cloud.eu

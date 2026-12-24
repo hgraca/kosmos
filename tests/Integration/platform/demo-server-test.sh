@@ -132,8 +132,13 @@ grep -Fq 'chart: traefik' "$GITOPS/traefik.yaml" ||
   fail "traefik.yaml must reconcile the Traefik Helm chart"
 grep -Fq 'provider: hetzner' "$GITOPS/traefik.yaml" ||
   fail "Traefik ACME must use the Hetzner DNS-01 provider"
-grep -Fq 'certResolver: hetzner' "$GITOPS/traefik.yaml" ||
-  fail "Traefik websecure must use the hetzner certResolver"
+grep -Fq 'certificatesResolvers:' "$GITOPS/traefik.yaml" ||
+  fail "Traefik must declare the hetzner ACME resolver"
+if grep -Fq 'certResolver:' "$GITOPS/traefik.yaml"; then
+  fail "the websecure entrypoint must not resolve a cert per router"
+fi
+grep -Fq 'existingClaim: traefik-data' "$GITOPS/traefik.yaml" ||
+  fail "Traefik data must use the pinned traefik-data claim"
 grep -Fq 'traefik-hetzner-dns' "$GITOPS/traefik.yaml" ||
   fail "Traefik must read its DNS token from the traefik-hetzner-dns secret"
 grep -Fq 'chmod 600 /data/acme.json' "$GITOPS/traefik.yaml" ||
@@ -553,6 +558,30 @@ for f in gitops/demo/manifests/talos-cloud/sites/kustomization.yaml \
   grep -Fq '10.200.0.12/32' "$f" ||
     fail "$f must admit the stable node address cloud-init assigns"
 done
+
+echo "      - checking the wildcard certificate and Traefik data volume"
+TR="gitops/demo/manifests/talos-cloud/traefik"
+for f in "$TR/kustomization.yaml" "$TR/acme-bootstrap.yaml" "$TR/storage.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'kind: IngressRoute' "$TR/acme-bootstrap.yaml" ||
+  fail "the wildcard bootstrap must be an IngressRoute"
+grep -Fq 'certResolver: hetzner' "$TR/acme-bootstrap.yaml" ||
+  fail "the bootstrap router must name the hetzner certResolver"
+grep -Fq 'main: talos-cloud.eu' "$TR/acme-bootstrap.yaml" ||
+  fail "the bootstrap certificate must name the apex as main"
+grep -Fq '"*.talos-cloud.eu"' "$TR/acme-bootstrap.yaml" ||
+  fail "the bootstrap certificate must carry the wildcard SAN"
+grep -Fq 'acme-bootstrap.yaml' "$TR/kustomization.yaml" ||
+  fail "the traefik overlay must include the bootstrap router"
+grep -Fq 'storage.yaml' "$TR/kustomization.yaml" ||
+  fail "the traefik overlay must include the data volume"
+grep -Fq 'name: traefik-data' "$TR/storage.yaml" ||
+  fail "the traefik data claim must be named traefik-data"
+grep -Fq '/var/lib/talos-cloud/storage/traefik' "$TR/storage.yaml" ||
+  fail "the traefik data volume must live under the demo storage root"
+grep -Fq 'chown 65532:65532 /var/lib/talos-cloud/storage/traefik' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must hand the traefik data dir to the Traefik user"
 
 echo "      - checking the demo images path"
 grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||

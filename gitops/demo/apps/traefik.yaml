@@ -35,7 +35,6 @@ spec:
             http:
               tls:
                 enabled: true
-                certResolver: hetzner
         certificatesResolvers:
           hetzner:
             acme:
@@ -46,6 +45,16 @@ spec:
                 resolvers:
                   - 1.1.1.1:53
                   - 8.8.8.8:53
+          # The apex is issued over TLS-ALPN-01: a combined apex+wildcard DNS-01
+          # challenge collides on Hetzner DNS's single _acme-challenge name.
+          hetzner-tls:
+            acme:
+              email: admin@talos-cloud.eu
+              storage: /data/acme.json
+        # The chart drops an empty tlsChallenge map from the resolver flags,
+        # so the challenge is passed as an explicit argument.
+        additionalArguments:
+          - "--certificatesresolvers.hetzner-tls.acme.tlschallenge=true"
         env:
           - name: HETZNER_API_TOKEN
             valueFrom:
@@ -54,6 +63,7 @@ spec:
                 key: HETZNER_API_TOKEN
         persistence:
           enabled: true
+          existingClaim: traefik-data
   destination:
     server: https://kubernetes.default.svc
     namespace: traefik
