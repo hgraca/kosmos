@@ -57,22 +57,46 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     not Ready until the layout exists) that assigns the node to `dc1` with
     1 GiB and applies the layout over the admin API — the GitOps counterpart
     of `seed.sh`.
+  - `manifests/talos-cloud/sites/` — the portal on every user, organisation and
+    platform host: the base Deployments with the demo environment (domain,
+    issuer, admin, contacts), the data paths under `/var/lib/talos-cloud/storage`,
+    the mkcert CA mounts dropped, the policies pointed at the demo Traefik
+    namespace and the k3s CIDRs, and the SOPS secrets `sites-core-db`,
+    `sites-mail`, `sites-usage` and `sites-social`. The per-user `sites-users`
+    Ingress and the sync, session and storage tokens are written by the seeder.
+  - `manifests/talos-cloud/seeder/` — the in-cluster reconcile loop: the base
+    CronJob with its SOPS-encrypted `seeder-env` and the mkcert CA mount
+    dropped, plus the base RBAC. Every minute it converges each declared
+    account into a forge account, a site, an ingress rule and a bucket.
+  - `manifests/talos-cloud/nextcloud/` — the drive at `cloud.talos-cloud.eu`:
+    the HelmChart's values block rewritten for the demo domain with the absent
+    Valkey environment dropped (a Kustomize patch cannot edit inside the
+    scalar, so the overlay carries the block), SOPS-encrypted credentials, the
+    data path, the Ingress host and annotations, the policies pointed at the
+    demo Traefik namespace and k3s CIDRs, and a plain bootstrap Job on the
+    seeder image that runs `bootstrap.sh` and `seed.sh` in-cluster with its own
+    ServiceAccount — the GitOps counterpart of the local bootstrap and seed
+    steps, skipping the servers the demo does not run.
 
 ## How the pipeline fits together
 
 1. `make demo-up` runs OpenTofu: the `infra` root provisions the Hetzner server,
    firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
-   disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`; the
-   `argocd` root applies the shared workload namespace baseline
+   disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`.
+2. `make demo-up` then runs `src/scripts/demo-images.sh`: it builds the Sites,
+   seeder and Nextcloud images locally and streams each one over SSH into the
+   server's containerd (`k3s ctr images import`) — the box has no registry, and
+   the pods' `:local` tags are pulled from the node.
+3. The `argocd` root applies the shared workload namespace baseline
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-demo-root` Application and the `demo-manifests` ApplicationSet;
    `demo-up` then writes the `sops-age` secret from the operator's age key file.
-2. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
+4. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
    `ApplicationSet` creates one Application per overlay directory. Traefik is
    configured for a Let's Encrypt certificate per ingress host through DNS-01,
    using the Hetzner token from the `traefik-hetzner-dns` secret.
-3. `make demo-down` destroys the `argocd` root and then the `infra` root, which
+5. `make demo-down` destroys the `argocd` root and then the `infra` root, which
    deletes the server and the DNS records.
 
 ## Secrets

@@ -61,7 +61,8 @@ values unquoted: make keeps the quotes in the exported value, so a quoted
 ## Usage
 
 ```bash
-make demo-up     # provision, bootstrap Argo CD, wait for the root app to sync
+make demo-up     # provision, import the built images, bootstrap Argo CD, wait to sync
+make demo-images # rebuild and re-import the local images only
 make demo-down   # destroy the Argo CD bootstrap, then the server and DNS
 ```
 
@@ -85,7 +86,9 @@ Nextcloud) lands as Kustomize overlays under `gitops/demo/manifests/`: the
 `manifests/<namespace>/<app-name>/` into an Application, following the same
 revision as the root. The overlay builds from `src/apps/<name>/k8s` and adds
 the demo's data paths and SOPS-encrypted secrets. PostgreSQL, Keycloak,
-Forgejo and Garage are the first four; the rest follow the same shape.
+Forgejo, Garage, Sites and Nextcloud all run, together with the seeder that
+reconciles accounts, sites and buckets; the Nextcloud bootstrap runs as a Job
+in its overlay.
 
 ## Notes
 
