@@ -76,13 +76,22 @@ if grep -Eq '^[[:space:]]*egress:' "$POLICY"; then
   fail "the engines need no egress; an allowance is an unused door"
 fi
 
-echo "      - checking the host data build is pinned and idempotent"
-grep -Fq 'EXTRACT="netherlands-261215.osm.pbf"' "$BUILD" ||
-  fail "the extract must be a pinned Geofabrik snapshot"
+echo "      - checking the host data build is content-addressed and idempotent"
+grep -Fq 'EXTRACT="netherlands-latest.osm.pbf"' "$BUILD" ||
+  fail "the extract must be the latest Geofabrik Netherlands snapshot"
 grep -Fq 'https://download.geofabrik.de/europe/netherlands/${EXTRACT}' "$BUILD" ||
-  fail "the extract must come from the platform's pinned Geofabrik snapshot"
-grep -Eq '^EXTRACT_SHA256="[0-9a-f]{64}"$' "$BUILD" ||
-  fail "the extract must be verified against a sha256 digest"
+  fail "the extract must come from the Geofabrik Netherlands directory"
+if grep -Fq 'EXTRACT_SHA256=' "$BUILD"; then
+  fail "the extract must not pin a rotating Geofabrik snapshot digest"
+fi
+grep -Fq 'sha256sum "${DATA_DIR}/${EXTRACT}"' "$BUILD" ||
+  fail "the extract must be hashed to version its routing graph"
+grep -Fq '${EXTRACT_URL}.md5' "$BUILD" ||
+  fail "the download must be checked against the Geofabrik md5 sidecar"
+grep -Fq 'for attempt in 1 2 3; do' "$BUILD" ||
+  fail "a rotating extract must be retried as a pair with its md5 sidecar"
+grep -Fq 'for stale in "${DATA_DIR}"/*.osm.pbf; do' "$BUILD" ||
+  fail "stale cached extracts must be pruned"
 grep -Fq 'for profile in car bicycle foot; do' "$BUILD" ||
   fail "the build must produce the car, bicycle and foot graphs"
 if ! grep -Fq 'osrm-extract' "$BUILD" || ! grep -Fq 'osrm-partition' "$BUILD" ||
@@ -95,6 +104,9 @@ grep -Fq 'netherlands.osrm.mldgr' "$BUILD" ||
   fail "a built profile must be recognised and skipped on re-apply"
 if ! grep -Fq 'netherlands.osm.sha256' "$BUILD" || ! grep -Fq 'netherlands.osrm.fileIndex' "$BUILD"; then
   fail "the skip must be keyed on the extract checksum and the readable graph"
+fi
+if ! grep -Fq 'version="${extract_sha256:0:12}"' "$BUILD"; then
+  fail "the graph version must come from the downloaded extract's checksum"
 fi
 grep -Fq 'flock' "$BUILD" ||
   fail "the host build must serialise concurrent applies"
