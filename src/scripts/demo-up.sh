@@ -16,7 +16,7 @@ demo_require_token ARGOCD_REPO_TOKEN "${ARGOCD_REPO_TOKEN:-}" || exit 1
 : "${TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE:?TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE is required (see .env.dist)}"
 operator_cidrs_hcl="$(demo_operator_cidrs_hcl)" || exit 1
 
-for tool in tofu kubectl scp git; do
+for tool in tofu kubectl ssh scp git; do
   command -v "$tool" >/dev/null 2>&1 || {
     printf 'ERROR: %s is not installed\n' "$tool" >&2
     exit 1
@@ -86,6 +86,21 @@ TF_VAR_domain="$demo_domain" \
   TF_VAR_ssh_private_key_path="$ssh_private_key_file" \
   TF_VAR_kubeconfig_path="$demo_kubeconfig" \
   tofu -chdir="$demo_tofu_dir/infra" apply -input=false -auto-approve
+
+# Traefik's ACME state lives on the server's hostPath. Restoring the copy a
+# previous teardown saved keeps its certificates instead of re-issuing them;
+# it must be in place before Argo CD starts the Traefik release.
+if [ -f "$demo_acme_file" ]; then
+  printf '\n==> Restoring the saved ACME state\n'
+  server_ip="$(tofu -chdir="$demo_tofu_dir/infra" output -raw server_ipv4)"
+  known_hosts="${demo_kubeconfig}.known_hosts"
+  scp -q -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
+    -i "$ssh_private_key_file" "$demo_acme_file" \
+    "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json"
+  ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
+    -i "$ssh_private_key_file" "root@${server_ip}" \
+    'chown 65532:65532 /var/lib/talos-cloud/storage/traefik/acme.json && chmod 600 /var/lib/talos-cloud/storage/traefik/acme.json'
+fi
 
 # The apps reference locally built images and the box has no registry, so they
 # are imported before Argo CD starts syncing — after a sync they would only

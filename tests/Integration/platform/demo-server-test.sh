@@ -583,6 +583,26 @@ grep -Fq '/var/lib/talos-cloud/storage/traefik' "$TR/storage.yaml" ||
 grep -Fq 'chown 65532:65532 /var/lib/talos-cloud/storage/traefik' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must hand the traefik data dir to the Traefik user"
 
+echo "      - checking the ACME state save and restore"
+grep -Fq 'acme.json' src/scripts/demo-up.sh ||
+  fail "demo-up must restore the saved ACME state"
+grep -Fq 'StrictHostKeyChecking=yes' src/scripts/demo-up.sh ||
+  fail "demo-up must verify the server host key when restoring the ACME state"
+up_acme_line="$(grep -n 'Restoring the saved ACME state' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
+up_argocd_line="$(grep -n 'tofu -chdir="\$demo_tofu_dir/argocd" apply' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
+[ "${up_acme_line:-0}" -gt 0 ] || fail "demo-up must restore the ACME state"
+[ "$up_acme_line" -lt "${up_argocd_line:-0}" ] ||
+  fail "demo-up must restore the ACME state before Argo CD starts Traefik"
+grep -Fq 'acme.json' src/scripts/demo-down.sh ||
+  fail "demo-down must save the ACME state before teardown"
+grep -Fq '/var/lib/talos-cloud/storage/traefik/acme.json' src/scripts/demo-down.sh ||
+  fail "demo-down must read the ACME state from the Traefik data dir"
+down_acme_line="$(grep -n 'Saving the ACME state' src/scripts/demo-down.sh | head -1 | cut -d: -f1)"
+down_destroy_line="$(grep -n 'argocd" destroy' src/scripts/demo-down.sh | head -1 | cut -d: -f1)"
+[ "${down_acme_line:-0}" -gt 0 ] || fail "demo-down must save the ACME state"
+[ "$down_acme_line" -lt "${down_destroy_line:-0}" ] ||
+  fail "demo-down must save the ACME state before destroying the stack"
+
 echo "      - checking the demo images path"
 grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||
   fail "demo-images must import into the server's containerd over SSH"

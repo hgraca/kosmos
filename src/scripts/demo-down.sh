@@ -15,6 +15,36 @@ command -v tofu >/dev/null 2>&1 || {
   exit 1
 }
 
+# Save Traefik's ACME state before the server goes; the next demo-up restores
+# it, so the certificates are reused instead of re-issued. A missing SSH key
+# or an unreachable server only warns: teardown must still remove the stack.
+acme_key_file="${TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE:-}"
+if [ -n "$acme_key_file" ]; then
+  acme_key_file="$(demo_expand_path "$acme_key_file")"
+fi
+if [ -n "$acme_key_file" ] && [ -r "$acme_key_file" ] &&
+  [ -f "$demo_tofu_dir/infra/terraform.tfstate" ] &&
+  [ -s "${demo_kubeconfig}.known_hosts" ] && command -v scp >/dev/null 2>&1; then
+  server_ip="$(tofu -chdir="$demo_tofu_dir/infra" output -raw server_ipv4 2>/dev/null || true)"
+  if [ -n "$server_ip" ]; then
+    printf '\n==> Saving the ACME state from the demo server\n'
+    if scp -q -o StrictHostKeyChecking=yes \
+      -o UserKnownHostsFile="${demo_kubeconfig}.known_hosts" \
+      -i "$acme_key_file" \
+      "root@${server_ip}:/var/lib/talos-cloud/storage/traefik/acme.json" \
+      "${demo_acme_file}.tmp" 2>/dev/null; then
+      chmod 600 "${demo_acme_file}.tmp"
+      mv "${demo_acme_file}.tmp" "$demo_acme_file"
+      printf 'Saved %s\n' "$demo_acme_file"
+    else
+      rm -f "${demo_acme_file}.tmp"
+      printf 'WARN: could not save the ACME state; the next run re-issues certificates\n' >&2
+    fi
+  fi
+else
+  printf 'WARN: SSH key, host key or infra state missing; the ACME state is not saved\n' >&2
+fi
+
 infra_destroyed=0
 
 # Remove the cluster-side bootstrap while the server still answers, then the
