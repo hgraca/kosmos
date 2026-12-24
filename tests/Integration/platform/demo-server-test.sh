@@ -328,6 +328,39 @@ if KOSMOS_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-forgejo-config.sh "$
   fail "demo-forgejo-config.sh must refuse a domain the overlay does not serve"
 fi
 
+echo "      - checking the Garage overlay"
+GA="gitops/demo/manifests/kosmos/garage"
+for f in "$GA/kustomization.yaml" "$GA/secret-generator.yaml" "$GA/config-patch.yaml" \
+  "$GA/allow-traefik.yaml" "$GA/bootstrap-service.yaml" "$GA/seed-job.yaml" \
+  "$GA/garage-credentials.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'src/apps/garage/k8s/' "$GA/kustomization.yaml" ||
+  fail "the Garage overlay must build from the src/apps base"
+grep -Fq 's3.talos-cloud.eu' "$GA/config-patch.yaml" ||
+  fail "the Garage config must carry the demo S3 domain"
+grep -Fq 's3.talos-cloud.eu' "$GA/kustomization.yaml" ||
+  fail "the Garage Ingress must serve s3.talos-cloud.eu"
+grep -Fq 'ENC[AES256_GCM' "$GA/garage-credentials.sops.yaml" ||
+  fail "the Garage credentials must be SOPS-encrypted"
+grep -Fq 'ApplyClusterLayout' "$GA/seed-job.yaml" ||
+  fail "the Garage seed Job must apply the cluster layout"
+grep -Fq 'Force=true' "$GA/seed-job.yaml" ||
+  fail "the Garage seed Job must be recreated when its immutable spec changes"
+if grep -Fq 'hook: PostSync' "$GA/seed-job.yaml"; then
+  fail "the Garage seed Job must not be a PostSync hook (unready until seeded)"
+fi
+grep -Fq 'publishNotReadyAddresses' "$GA/bootstrap-service.yaml" ||
+  fail "the Garage bootstrap Service must publish the unready pod for the seed"
+if grep -Fq 'publishNotReadyAddresses' "$GA/kustomization.yaml"; then
+  fail "the public garage Service must not publish unready pods"
+fi
+grep -Fq 'garage-bootstrap' "$GA/seed-job.yaml" ||
+  fail "the Garage seed Job must use the bootstrap Service"
+if grep -Eq '^[[:space:]]*root_domain[[:space:]]*=' "$GA/config-patch.yaml"; then
+  fail "the demo garage.toml must stay path-style (no root_domain)"
+fi
+
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {
   local target="$1"

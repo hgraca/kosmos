@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garage-config
+  namespace: kosmos
+data:
+  garage.toml: |
+    replication_factor = 1
+    db_engine = "sqlite"
+
+    metadata_dir = "/var/lib/garage/meta"
+    data_dir = "/var/lib/garage/data"
+
+    rpc_bind_addr = "0.0.0.0:3901"
+    rpc_secret = "__GARAGE_RPC_SECRET__"
+
+    [s3_api]
+    api_bind_addr = "0.0.0.0:3900"
+    s3_region = "garage"
+    # No root_domain in the demo: the Ingress routes the one host
+    # s3.talos-cloud.eu (the wildcard certificate covers *.talos-cloud.eu, not
+    # bucket.s3.talos-cloud.eu), so only path-style URLs are generated.
+    # What a pre-signed URL is built from; Traefik is the only way in.
+    public_endpoint = "https://s3.talos-cloud.eu"
+
+    [admin]
+    api_bind_addr = "0.0.0.0:3903"
+    admin_token = "__GARAGE_ADMIN_TOKEN__"
+    metrics_token = "__GARAGE_METRICS_TOKEN__"

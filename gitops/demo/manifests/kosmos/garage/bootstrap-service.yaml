@@ -1,0 +1,23 @@
+# The seed Job has to reach the admin API before the pod is Ready (readiness
+# returns 503 until the layout exists), and a headless Service only publishes
+# ready pods in DNS. Publishing unready addresses on the public `garage`
+# Service would also route Traefik-inbound S3 traffic to the unready pod, so
+# the seed gets its own headless Service with publishNotReadyAddresses.
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage-bootstrap
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage
+    app.kubernetes.io/component: garage-bootstrap
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: garage
+  ports:
+    - name: admin
+      port: 3903
+      targetPort: admin
+      protocol: TCP

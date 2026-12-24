@@ -1,0 +1,110 @@
+# Assigns the single garage node to zone dc1 with 1G capacity and applies the
+# layout - the GitOps counterpart of src/apps/garage/scripts/seed.sh, over the
+# admin API instead of `kubectl exec`. Idempotent: it exits when the layout
+# already carries the role and there are no staged changes.
+#
+# A plain resource, not a PostSync hook: Argo CD runs a PostSync hook only once
+# the synced resources are healthy, and this StatefulSet's readiness probe
+# returns 503 until the layout is applied - the hook would never start. As a
+# resource the Job runs alongside the StatefulSet and the sync waits for the
+# Job to finish, by which time Garage is ready. Force=true lets kubectl delete
+# and recreate the Job when its immutable pod template changes (a plain
+# replace fails on the API-generated selector).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: garage-seed
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/component: garage-seed
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        # Deliberately not app.kubernetes.io/name: garage: the Garage
+        # NetworkPolicies select that label, and this Job talks to the admin
+        # API, which its own rule admits.
+        app.kubernetes.io/component: garage-seed
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seed
+          image: python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-c"]
+          args:
+            - |
+              import json, os, sys, time, urllib.request
+
+              base = "http://garage-bootstrap:3903"
+              token = os.environ["GARAGE_ADMIN_TOKEN"]
+              zone, capacity = "dc1", 1073741824  # 1 GiB, as seed.sh assigns
+
+              def call(method, path, body=None):
+                  data = json.dumps(body).encode() if body is not None else None
+                  req = urllib.request.Request(
+                      base + path, data=data, method=method,
+                      headers={"Authorization": "Bearer " + token,
+                               "Content-Type": "application/json"})
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      return json.loads(resp.read() or b"{}")
+
+              status = None
+              for _ in range(60):
+                  try:
+                      status = call("GET", "/v2/GetClusterStatus")
+                      if status.get("nodes"):
+                          break
+                  except Exception:
+                      pass
+                  time.sleep(4)
+              else:
+                  sys.exit("garage admin API did not answer")
+
+              nodes = status["nodes"]
+              if len(nodes) != 1:
+                  sys.exit(f"expected one garage node, found {len(nodes)}")
+              node = nodes[0]["id"]
+
+              layout = call("GET", "/v2/GetClusterLayout")
+              roles = layout.get("roles") or []
+              if (len(roles) == 1 and roles[0].get("id") == node
+                      and roles[0].get("zone") == zone
+                      and roles[0].get("capacity") == capacity
+                      and not layout.get("stagedRoleChanges")):
+                  print("garage layout already applied")
+                  sys.exit(0)
+
+              call("POST", "/v2/UpdateClusterLayout", {
+                  "roles": [{"id": node, "zone": zone, "capacity": capacity, "tags": []}]})
+              version = int(layout.get("version", 0)) + 1
+              print("applying garage layout version", version)
+              call("POST", "/v2/ApplyClusterLayout", {"version": version})
+              print("garage layout applied")
+          env:
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: garage-credentials
+                  key: admin-token
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

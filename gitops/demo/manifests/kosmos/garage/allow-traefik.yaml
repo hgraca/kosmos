@@ -1,0 +1,49 @@
+# The base policy admits the S3 port from the local Traefik (in kube-system)
+# and the cluster's own consumers. In the demo Traefik runs in its own
+# namespace, and the layout seed Job reaches the admin API on 3903.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-allow-traefik
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 3900
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-allow-admin-seed
+  namespace: kosmos
+  labels:
+    app.kubernetes.io/name: garage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: garage-seed
+      ports:
+        - port: 3903
+          protocol: TCP

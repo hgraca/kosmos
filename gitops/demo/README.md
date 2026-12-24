@@ -44,6 +44,19 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     (`forgejo admin auth add-oauth`, the GitOps counterpart of
     `register-oidc.sh`). The `login-redirect.yaml` Traefik middleware is left
     out for now, as it belongs with the portal's other middlewares.
+  - `manifests/kosmos/garage/` — S3 at `s3.talos-cloud.eu`: the garage.toml
+    ConfigMap patched for the demo domain and path-style URLs only (no
+    `root_domain`: the Ingress routes the one host and the wildcard
+    certificate does not cover `bucket.s3.talos-cloud.eu`); its secrets stay
+    template placeholders filled by the initContainer from the SOPS-encrypted
+    `garage-credentials` secret; the two data paths, the Ingress patch, the
+    Traefik/seed NetworkPolicy rules, a `garage-bootstrap` headless Service
+    with `publishNotReadyAddresses` (the public `garage` Service must keep
+    routing only ready pods; the seed needs the admin API before the layout
+    exists), and a seed Job (a plain resource, not a hook: the StatefulSet is
+    not Ready until the layout exists) that assigns the node to `dc1` with
+    1 GiB and applies the layout over the admin API — the GitOps counterpart
+    of `seed.sh`.
 
 ## How the pipeline fits together
 
