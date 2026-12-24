@@ -28,7 +28,8 @@ for f in \
   [ -f "$f" ] || fail "missing $f"
 done
 
-for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh; do
+for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh \
+  src/scripts/demo-keycloak-realm.sh; do
   [ -x "$s" ] || fail "$s must be executable"
 done
 
@@ -223,6 +224,60 @@ grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$PG/data-path.yaml" ||
   fail "the PostgreSQL PV must point at the demo data path"
 grep -Fq '/var/lib/kosmos/storage/databases/postgresql' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must create the demo data directories"
+
+echo "      - checking the Keycloak overlay and the consumer databases"
+KC_OVERLAY="gitops/demo/manifests/kosmos/keycloak"
+for f in "$KC_OVERLAY/kustomization.yaml" "$KC_OVERLAY/secret-generator.yaml" \
+  "$KC_OVERLAY/issuer-env.yaml" "$KC_OVERLAY/theme/tokens.css" \
+  "$KC_OVERLAY/keycloak-db-credentials.sops.yaml" \
+  "$KC_OVERLAY/keycloak-bootstrap-credentials.sops.yaml" \
+  "$KC_OVERLAY/keycloak-realm.sops.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'src/apps/keycloak/k8s/' "$KC_OVERLAY/kustomization.yaml" ||
+  fail "the Keycloak overlay must build from the src/apps base"
+grep -Fq 'KC_HOSTNAME' "$KC_OVERLAY/issuer-env.yaml" ||
+  fail "the Keycloak overlay must set the issuer hostname"
+grep -Fq 'auth.talos-cloud.eu' "$KC_OVERLAY/issuer-env.yaml" ||
+  fail "the Keycloak issuer must be auth.talos-cloud.eu"
+grep -Fq '~1router.tls' "$KC_OVERLAY/kustomization.yaml" ||
+  fail "the Keycloak Ingress must drop the pinning annotations for ACME"
+grep -Fq 'disableNameSuffixHash: true' "$KC_OVERLAY/kustomization.yaml" ||
+  fail "the theme ConfigMap name must stay keycloak-theme"
+grep -Fq 'ENC[AES256_GCM' "$KC_OVERLAY/keycloak-realm.sops.yaml" ||
+  fail "the Keycloak realm must be SOPS-encrypted"
+grep -Fq 'name: keycloak-realm' "$KC_OVERLAY/keycloak-realm.sops.yaml" ||
+  fail "the realm ConfigMap must be named keycloak-realm"
+grep -Fq 'postgresql-consumers.sops.yaml' "$PG/secret-generator.yaml" ||
+  fail "the PostgreSQL overlay must generate the consumer credentials"
+grep -Fq 'ENC[AES256_GCM' "$PG/postgresql-consumers.sops.yaml" ||
+  fail "the consumer credentials must be SOPS-encrypted"
+grep -Fq 'docker-entrypoint-initdb.d' "$PG/consumer-init-patch.yaml" ||
+  fail "the consumer databases must be created by the entrypoint init"
+grep -Fq 'postgresql-consumer-init' "$PG/kustomization.yaml" ||
+  fail "the PostgreSQL overlay must carry the consumer init ConfigMap"
+grep -Fq 'is incomplete' "$PG/consumer-init.sh" ||
+  fail "a consumer with only some variables set must be an error"
+grep -Fq "s/'/''/g" "$PG/consumer-init.sh" ||
+  fail "the consumer init must escape apostrophes in passwords"
+grep -Fq 'gsub("//kosmos' src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm render must rewrite the local domain in client URLs only"
+grep -Fq 'load-env.sh' src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm render must load the operator environment itself"
+load_line="$(grep -n 'load-env.sh' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
+domain_line="$(grep -n 'domain="\${KOSMOS_PUBLIC_DOMAIN' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
+[ "${load_line:-0}" -lt "${domain_line:-0}" ] ||
+  fail "the realm render must load .env before deriving the domain"
+if KOSMOS_PUBLIC_DOMAIN='demo..example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+  fail "demo-keycloak-realm.sh must refuse a malformed public domain"
+fi
+if KOSMOS_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+  fail "demo-keycloak-realm.sh must refuse a domain the overlay does not serve"
+fi
+grep -Fq 'allow-traefik.yaml' "$KC_OVERLAY/kustomization.yaml" ||
+  fail "the Keycloak overlay must admit the demo Traefik namespace"
+grep -Fq 'kubernetes.io/metadata.name: traefik' "$KC_OVERLAY/allow-traefik.yaml" ||
+  fail "the Keycloak ingress policy must select the traefik namespace"
 
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {
