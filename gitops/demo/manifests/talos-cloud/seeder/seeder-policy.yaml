@@ -34,7 +34,6 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
-              app.kubernetes.io/instance: traefik
       ports:
         - port: 443
           protocol: TCP
