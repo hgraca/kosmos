@@ -801,6 +801,21 @@ grep -Fq 'plan -input=false' src/scripts/demo-down.sh ||
   fail "teardown must verify the DNS records before destroying them"
 grep -Fq 'refusing to delete records' src/scripts/demo-down.sh ||
   fail "teardown must refuse to delete DNS records it does not own"
+argocd_required="$(awk '
+  /^variable "/ { name=$2; gsub(/"/, "", name); block=name; has_default=0; next }
+  block != "" && /^}/ {
+    if (has_default == 0) print block
+    block=""
+    next
+  }
+  block != "" && /default[[:space:]]*=/ { has_default=1 }
+' "$ARGOCD/variables.tf")"
+[ -n "$argocd_required" ] ||
+  fail "cannot read the argocd root's required variables"
+for var in $argocd_required; do
+  grep -Fq "TF_VAR_$var" src/scripts/demo-down.sh ||
+    fail "demo-down must set TF_VAR_$var for the argocd destroy"
+done
 
 echo "      - checking the environment template and ignore rules"
 grep -Fq 'HCLOUD_TOKEN=CHANGE_ME_HCLOUD_TOKEN' .env.dist ||
