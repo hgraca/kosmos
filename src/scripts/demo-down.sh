@@ -67,8 +67,13 @@ infra_destroyed=0
 # cloud infrastructure. A failed argocd destroy must not stop the infra destroy.
 if [ -f "$demo_tofu_dir/argocd/terraform.tfstate" ]; then
   printf '\n==> Removing the Argo CD bootstrap (OpenTofu argocd)\n'
-  if TF_VAR_kubeconfig_path="$demo_kubeconfig" \
+  # The root has no default for repo_url: the destroy refuses without it.
+  repo_url="$(demo_repo_url || true)"
+  if [ -z "$repo_url" ]; then
+    printf 'WARN: cannot read the repository URL from git remote origin; skipping the argocd destroy\n' >&2
+  elif TF_VAR_kubeconfig_path="$demo_kubeconfig" \
     TF_VAR_hetzner_dns_token="${TALOS_CLOUD_DEMO_DNS_TOKEN:-}" \
+    TF_VAR_repo_url="$repo_url" \
     TF_VAR_repo_token="${ARGOCD_REPO_TOKEN:-}" \
     TF_VAR_revision="${TALOS_CLOUD_DEMO_REVISION:-main}" \
     tofu -chdir="$demo_tofu_dir/argocd" destroy -input=false -auto-approve; then
