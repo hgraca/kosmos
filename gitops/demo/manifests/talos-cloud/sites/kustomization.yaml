@@ -54,6 +54,11 @@ patches:
       - op: replace
         path: /spec/egress/4/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
+      - op: add
+        path: /spec/egress/4/to/0/podSelector
+        value:
+          matchLabels:
+            app.kubernetes.io/name: traefik
       - op: replace
         path: /spec/egress/2/to
         value:

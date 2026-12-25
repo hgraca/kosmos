@@ -454,6 +454,8 @@ if grep -Fq 'app.kubernetes.io/instance' "$SI/kustomization.yaml"; then
 fi
 grep -Fq '/spec/egress/2/to' "$SI/kustomization.yaml" ||
   fail "the Sites Keycloak egress must go through the demo Traefik"
+grep -Fq '/spec/egress/4/to/0/podSelector' "$SI/kustomization.yaml" ||
+  fail "the Sites forge egress must select the Traefik pod, not the namespace"
 if grep -Fq '91.99.51.240' "$SI/kustomization.yaml"; then
   fail "the Sites policy patches must not pin a per-run server address"
 fi
