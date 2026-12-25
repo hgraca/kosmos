@@ -63,6 +63,17 @@ patches:
         value: traefik
       - op: remove
         path: /spec/egress/4/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
+      # public hostnames hit the k3s serviceLB pod first;
+      # it forwards them to the Traefik pod
+      - op: add
+        path: /spec/egress/4/to/-
+        value:
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
       - op: remove
         path: /spec/egress/3
       - op: remove

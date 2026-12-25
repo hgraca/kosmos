@@ -354,6 +354,8 @@ grep -Fq 'git.talos-cloud.eu' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Ingress must serve git.talos-cloud.eu"
 grep -Fq 'value: ClusterIP' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Service must not claim the node SSH port in the demo"
+[ "$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$FJ/allow-traefik.yaml" || true)" -eq 1 ] ||
+  fail "the Forgejo issuer egress must admit the svclb Traefik pod"
 grep -Fq '~1router.middlewares' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Ingress must drop the local middleware annotations"
 grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-config.sops.yaml" ||
@@ -456,6 +458,11 @@ grep -Fq '/spec/egress/2/to' "$SI/kustomization.yaml" ||
   fail "the Sites Keycloak egress must go through the demo Traefik"
 grep -Fq '/spec/egress/4/to/0/podSelector' "$SI/kustomization.yaml" ||
   fail "the Sites forge egress must select the Traefik pod, not the namespace"
+grep -Fq '/spec/egress/0/to/0/podSelector' "$SI/kustomization.yaml" ||
+  fail "the Sites sync egress must select the Traefik pod, not the namespace"
+svclb_peers="$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$SI/kustomization.yaml" || true)"
+[ "$svclb_peers" -eq 4 ] ||
+  fail "the Sites Traefik egress peers must each admit the svclb Traefik pod"
 if grep -Fq '91.99.51.240' "$SI/kustomization.yaml"; then
   fail "the Sites policy patches must not pin a per-run server address"
 fi
@@ -491,6 +498,8 @@ grep -Fq 'app.kubernetes.io/name: traefik' "$SD/seeder-policy.yaml" ||
 if grep -Fq 'app.kubernetes.io/instance' "$SD/seeder-policy.yaml"; then
   fail "the seeder policy must not select Traefik by its stale instance label"
 fi
+[ "$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$SD/seeder-policy.yaml" || true)" -eq 1 ] ||
+  fail "the seeder policy must admit the svclb Traefik pod for public hostnames"
 grep -Fq 'ENC[AES256_GCM' "$SD/seeder-env.sops.yaml" ||
   fail "seeder-env must be SOPS-encrypted"
 grep -Fq 'if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]' src/scripts/seed-platform.sh ||
@@ -518,6 +527,8 @@ if grep -Eq 'REDIS_HOST|valkey' "$NCO/helmchart-values.yaml"; then
 fi
 grep -Fq 'value: traefik' "$NCO/kustomization.yaml" ||
   fail "the Nextcloud policy patches must point at the demo Traefik namespace"
+[ "$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$NCO/kustomization.yaml" || true)" -eq 1 ] ||
+  fail "the Nextcloud issuer egress must admit the svclb Traefik pod"
 if grep -B1 -F 'podSelector/matchLabels/app.kubernetes.io~1instance' \
   "$NCO/kustomization.yaml" | grep -Fq 'op: replace'; then
   fail "the Nextcloud policy patches must not replace the Traefik instance label"

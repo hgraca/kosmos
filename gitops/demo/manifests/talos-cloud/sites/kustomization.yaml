@@ -59,6 +59,17 @@ patches:
         value:
           matchLabels:
             app.kubernetes.io/name: traefik
+      # public hostnames hit the k3s serviceLB pod first;
+      # it forwards them to the Traefik pod
+      - op: add
+        path: /spec/egress/4/to/-
+        value:
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
       - op: replace
         path: /spec/egress/2/to
         value:
@@ -68,6 +79,12 @@ patches:
             podSelector:
               matchLabels:
                 app.kubernetes.io/name: traefik
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                svccontroller.k3s.cattle.io/svcname: traefik
       - op: replace
         path: /spec/egress/2/ports
         value:
@@ -95,6 +112,20 @@ patches:
       - op: replace
         path: /spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
+      - op: add
+        path: /spec/egress/0/to/0/podSelector
+        value:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+      - op: add
+        path: /spec/egress/0/to/-
+        value:
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
       - op: replace
         path: /spec/egress/1/to/0/ipBlock/cidr
         value: 10.43.0.0/16
@@ -112,3 +143,12 @@ patches:
         value: traefik
       - op: remove
         path: /spec/egress/0/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
+      - op: add
+        path: /spec/egress/0/to/-
+        value:
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik

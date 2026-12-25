@@ -159,6 +159,13 @@ committed so the kustomization needs no build step. The `make apply`
 `envsubst` pipeline still serves the local cluster; the demo overlay is the
 only consumer of the GitOps path.
 
+In-cluster calls to the public `*.talos-cloud.eu` hostnames resolve to the
+node's address, where k3s's serviceLB pod (`kube-system`, labelled
+`svccontroller.k3s.cattle.io/svcname: traefik`) takes the packet first and
+forwards it to Traefik. An egress policy that admits the demo Traefik route
+must admit that serviceLB pod on 443 alongside the Traefik pod, or the call
+is rejected with no clue beyond a connection failure.
+
 The Keycloak realm is imported once, when the realm does not exist yet
 (`--import-realm`): a fresh cluster imports the rendered template with the
 demo values, while an existing realm keeps what it has. The local pipeline's
