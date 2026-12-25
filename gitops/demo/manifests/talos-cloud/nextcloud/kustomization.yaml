@@ -69,7 +69,9 @@ patches:
         path: /spec/egress/1
   # k3s defaults: pod CIDR 10.42.0.0/16, service CIDR 10.43.0.0/16. The node
   # address is allocated per run, so its two exclusions are dropped; IMAP on
-  # 143/993 reaches nothing there and the private ranges stay excluded.
+  # 143/993 reaches nothing there and the private ranges stay excluded. No
+  # smtp4dev runs in the demo, so its local-inbox rule goes (removed last:
+  # it sits before the IMAP rule and would shift its index).
   - target:
       kind: NetworkPolicy
       name: nextcloud-allow-imap-egress
@@ -84,3 +86,5 @@ patches:
         path: /spec/egress/1/to/0/ipBlock/except/3
       - op: remove
         path: /spec/egress/1/to/0/ipBlock/except/2
+      - op: remove
+        path: /spec/egress/0

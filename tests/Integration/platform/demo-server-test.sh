@@ -530,6 +530,10 @@ grep -Fq '10.42.0.0/16' "$NCO/kustomization.yaml" ||
 if grep -Fq '91.99.51.240' "$NCO/kustomization.yaml"; then
   fail "the Nextcloud policy patches must not pin a per-run server address"
 fi
+if ! grep -B1 -F 'path: /spec/egress/0' "$NCO/kustomization.yaml" |
+  grep -Fq 'op: remove'; then
+  fail "the Nextcloud IMAP policy must drop the local smtp4dev egress rule"
+fi
 grep -Fq 'Force=true' "$NCO/bootstrap-job.yaml" ||
   fail "the Nextcloud bootstrap Job must be recreated when its template changes"
 grep -Fq '/app/src/apps/nextcloud/scripts/bootstrap.sh' "$NCO/bootstrap-job.yaml" ||
