@@ -34,6 +34,14 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
+        # public hostnames hit the k3s serviceLB pod first;
+        # it forwards them to the Traefik pod
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
       ports:
         - port: 443
           protocol: TCP
