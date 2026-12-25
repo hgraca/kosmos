@@ -443,6 +443,15 @@ grep -Fq '10.43.0.0/16' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must use the k3s service CIDR"
 grep -Fq 'value: traefik' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must point at the demo Traefik namespace"
+grep -Fq 'app.kubernetes.io/name: traefik' "$SI/kustomization.yaml" ||
+  fail "the Sites policy patches must select Traefik by its name label"
+if grep -B1 -F 'podSelector/matchLabels/app.kubernetes.io~1instance' \
+  "$SI/kustomization.yaml" | grep -Fq 'op: replace'; then
+  fail "the Sites policy patches must not replace the Traefik instance label"
+fi
+if grep -Fq 'app.kubernetes.io/instance' "$SI/kustomization.yaml"; then
+  fail "the Sites egress peer must not carry the stale Traefik instance label"
+fi
 grep -Fq '/spec/egress/2/to' "$SI/kustomization.yaml" ||
   fail "the Sites Keycloak egress must go through the demo Traefik"
 if grep -Fq '91.99.51.240' "$SI/kustomization.yaml"; then
@@ -475,6 +484,11 @@ grep -Fq 'seeder-policy.yaml' "$SD/kustomization.yaml" ||
   fail "the seeder overlay must fence the reconcile Job's egress"
 grep -Fq 'app.kubernetes.io/name: seeder' "$SD/seeder-policy.yaml" ||
   fail "the seeder policy must select the seeder pods"
+grep -Fq 'app.kubernetes.io/name: traefik' "$SD/seeder-policy.yaml" ||
+  fail "the seeder policy must admit the demo Traefik pods"
+if grep -Fq 'app.kubernetes.io/instance' "$SD/seeder-policy.yaml"; then
+  fail "the seeder policy must not select Traefik by its stale instance label"
+fi
 grep -Fq 'ENC[AES256_GCM' "$SD/seeder-env.sops.yaml" ||
   fail "seeder-env must be SOPS-encrypted"
 grep -Fq 'if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]' src/scripts/seed-platform.sh ||
@@ -502,6 +516,13 @@ if grep -Eq 'REDIS_HOST|valkey' "$NCO/helmchart-values.yaml"; then
 fi
 grep -Fq 'value: traefik' "$NCO/kustomization.yaml" ||
   fail "the Nextcloud policy patches must point at the demo Traefik namespace"
+if grep -B1 -F 'podSelector/matchLabels/app.kubernetes.io~1instance' \
+  "$NCO/kustomization.yaml" | grep -Fq 'op: replace'; then
+  fail "the Nextcloud policy patches must not replace the Traefik instance label"
+fi
+if grep -Fq 'app.kubernetes.io/instance' "$NCO/kustomization.yaml"; then
+  fail "the Nextcloud egress peer must not carry the stale Traefik instance label"
+fi
 grep -Fq '10.42.0.0/16' "$NCO/kustomization.yaml" ||
   fail "the Nextcloud policy patches must use the k3s pod CIDR"
 if grep -Fq '91.99.51.240' "$NCO/kustomization.yaml"; then

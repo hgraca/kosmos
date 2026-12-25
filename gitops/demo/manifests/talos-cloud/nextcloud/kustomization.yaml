@@ -51,9 +51,8 @@ patches:
       - op: replace
         path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
-      - op: replace
+      - op: remove
         path: /spec/ingress/0/from/0/podSelector/matchLabels/app.kubernetes.io~1instance
-        value: traefik
   # No Valkey and no office server run in the demo; the two peers go.
   - target:
       kind: NetworkPolicy
@@ -62,9 +61,8 @@ patches:
       - op: replace
         path: /spec/egress/4/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
-      - op: replace
+      - op: remove
         path: /spec/egress/4/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
-        value: traefik
       - op: remove
         path: /spec/egress/3
       - op: remove

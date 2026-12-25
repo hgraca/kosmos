@@ -43,9 +43,8 @@ patches:
       - op: replace
         path: /spec/ingress/1/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
-      - op: replace
+      - op: remove
         path: /spec/ingress/1/from/0/podSelector/matchLabels/app.kubernetes.io~1instance
-        value: traefik
   # The portal reaches the demo issuer through the public Traefik route, not
   # the local stub IdP's pod; the Keycloak rule takes that path.
   - target:
@@ -64,7 +63,6 @@ patches:
             podSelector:
               matchLabels:
                 app.kubernetes.io/name: traefik
-                app.kubernetes.io/instance: traefik
       - op: replace
         path: /spec/egress/2/ports
         value:
@@ -107,6 +105,5 @@ patches:
       - op: replace
         path: /spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
         value: traefik
-      - op: replace
+      - op: remove
         path: /spec/egress/0/to/0/podSelector/matchLabels/app.kubernetes.io~1instance
-        value: traefik
