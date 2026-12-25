@@ -13,7 +13,7 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
   `security-headers`, in `talos-cloud` for the same reason, attached per host.
 - `k8s/security-middlewares.yaml` — the three edge IP filters: `security-blocklist`
   (`denyip`), `security-reputation` (`threatdb`) and `security-crowdsec` (the CrowdSec
-  bouncer), all in `talos-cloud` and attached at the `websecure` entrypoint in `helmchart.yaml`.
+  bouncer), all in `kube-system` and attached at the `websecure` entrypoint in `helmchart.yaml`.
 - The chart also enables JSON access logs (headers dropped except `User-Agent` and
   `Accept`) and exports them over OpenTelemetry to the portal's internal
   `sites-usage-ingest` Service (`:8092/v1/logs`), while `dualOutput: true` keeps the
@@ -53,11 +53,11 @@ pod in the cluster**, because no NetworkPolicy selected this pod.
 
 `k8s/network-policy.yaml` now fences it:
 
-| Port       | Open to                                                                    | Why                                                                                                     |
-| ---------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 8000, 8443 | everyone                                                                   | the public entrypoints; their source is a client address or the node's, so a selector cannot express it |
+| Port       | Open to                                                                         | Why                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 8000, 8443 | everyone                                                                        | the public entrypoints; their source is a client address or the node's, so a selector cannot express it |
 | 8080       | `talos-cloud` namespace, pods labelled `oauth2-proxy` or `oauth2-proxy-traefik` | the two proxies are the only things that front the API                                                  |
-| 8080       | `TALOS_CLOUD_NODE_CIDR` and `TALOS_CLOUD_EDGE_CIDR`                                  | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
+| 8080       | `TALOS_CLOUD_NODE_CIDR` and `TALOS_CLOUD_EDGE_CIDR`                             | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
 
 The ranges are Make variables (`TALOS_CLOUD_CLUSTER_CIDR`, `TALOS_CLOUD_SERVICE_CIDR`, `TALOS_CLOUD_NODE_CIDR`,
 `TALOS_CLOUD_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a

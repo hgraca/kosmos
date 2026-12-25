@@ -173,9 +173,9 @@ if ! grep -A4 '^[[:space:]]*volumes:' <<<"$file_content" | grep -Fq 'mountPath: 
   fail "the key must mount at the path the bouncer middleware reads"
 fi
 echo "      - checking cross-namespace middleware references are allowed"
-# The trailing Middlewares live in talos-cloud; this controller is in kube-system.
+# The entrypoint Middlewares live in kube-system; routes live in other namespaces.
 if ! grep -A4 'kubernetesCRD:' <<<"$file_content" | grep -Eq 'allowCrossNamespace:[[:space:]]*true'; then
-  fail "providers.kubernetesCRD.allowCrossNamespace must be true — the entrypoint references talos-cloud middlewares"
+  fail "providers.kubernetesCRD.allowCrossNamespace must be true — routes reference middlewares across namespaces"
 fi
 echo "      - checking the load balancer hands Traefik the client address"
 if ! grep -A5 '^[[:space:]]*service:' <<<"$file_content" | grep -Eq 'externalTrafficPolicy:[[:space:]]*Local'; then
