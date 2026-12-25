@@ -24,8 +24,8 @@ wait_for_status "https://talos-cloud.local/healthz" 200 60 ||
 
 echo "      - checking the entrypoint middlewares exist in the cluster"
 for mw in security-blocklist security-reputation security-crowdsec; do
-  "${KUBECTL[@]}" -n talos-cloud get middleware "$mw" >/dev/null 2>&1 ||
-    fail "the $mw middleware is not present in talos-cloud"
+  "${KUBECTL[@]}" -n kube-system get middleware "$mw" >/dev/null 2>&1 ||
+    fail "the $mw middleware is not present in kube-system"
 done
 
 echo "      - checking the running Traefik carries the chain at websecure"
