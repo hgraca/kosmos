@@ -37,7 +37,7 @@ echo "      - checking the reputation filter downloads public lists safely"
 reputation="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-reputation/ {print}' "$MIDDLEWARES")"
 [ -n "$reputation" ] || fail "security-reputation middleware is missing"
 grep -Fq 'namespace: kube-system' <<<"$reputation" ||
-  fail "security-reputation must live in talos-cloud, like the other edge middlewares"
+  fail "security-reputation must live in kube-system, like the other edge middlewares"
 grep -Fq 'threatdb:' <<<"$reputation" ||
   fail "security-reputation must use the threatdb plugin"
 grep -Fq 'url: https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset' <<<"$reputation" ||
@@ -60,7 +60,7 @@ echo "      - checking the CrowdSec bouncer rides the stream from the LAPI"
 crowdsec="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*security-crowdsec/ {print}' "$MIDDLEWARES")"
 [ -n "$crowdsec" ] || fail "security-crowdsec middleware is missing"
 grep -Fq 'namespace: kube-system' <<<"$crowdsec" ||
-  fail "security-crowdsec must live in talos-cloud, like the other edge middlewares"
+  fail "security-crowdsec must live in kube-system, like the other edge middlewares"
 grep -Fq 'crowdsecMode: stream' <<<"$crowdsec" ||
   fail "stream mode keeps the request path off the LAPI"
 grep -Eq 'updateMaxFailure:[[:space:]]*-1' <<<"$crowdsec" ||
