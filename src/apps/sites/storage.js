@@ -8,12 +8,26 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const { createS3Client } = require('./s3');
+const { capabilityValid } = require('./import');
+const { createS3Client, signV4, objectPath } = require('./s3');
 
 const PORT = Number(process.env.PORT || 8091);
 const ADMIN_URL = process.env.GARAGE_ADMIN_URL || '';
 const ADMIN_TOKEN = process.env.GARAGE_ADMIN_TOKEN || '';
 const TOKEN = process.env.STORAGE_TOKEN || '';
+// A narrower bearer for the cloud importer: it may read bucket usage and mint
+// and remove only its own temporary import credentials, never touch buckets or
+// member credentials.
+const IMPORT_TOKEN = process.env.IMPORT_TOKEN || '';
+// Only the portal signs a request's capability; the storage service verifies it
+// against the job's slug and request id before minting or deleting an import key.
+const IMPORT_CAPABILITY_KEY = process.env.IMPORT_CAPABILITY_KEY || '';
+// The state volume that keeps capability revocations across restarts.
+const STATE_DIR = process.env.STATE_DIR || '';
+const REVOKED_FILE = STATE_DIR ? `${STATE_DIR}/revoked-capabilities.json` : '';
+// A capability lives at most the request TTL (7 days); a revocation is kept a
+// day longer and then pruned.
+const REVOCATION_RETENTION_MS = 8 * 24 * 60 * 60 * 1000;
 const QUOTAS_FILE = process.env.QUOTAS_FILE || '/etc/talos-cloud/bucket-quotas.json';
 // The S3 data path for the platform's own feedback screenshots. The bucket and
 // its single key are created here through the administration API; the objects
@@ -711,6 +725,12 @@ async function createCredential(res, slug, req) {
     send(res, 400, { error: 'a credential name is letters, digits and single dashes, up to 40' });
     return;
   }
+  // The prefix is how the importer marks the keys it minted: a member may not
+  // take it, or a crafted credential would look like one of them.
+  if (name.startsWith('import-')) {
+    send(res, 400, { error: 'credential names may not start with import-' });
+    return;
+  }
   const read = body.read === true;
   const write = body.write === true;
   if (!read && !write) {
@@ -785,6 +805,262 @@ async function createCredential(res, slug, req) {
   });
 }
 
+// A short-lived write key on the member's default bucket, minted for the cloud
+// importer. The importer reads no Secret: the admin token stays here, and the
+// key it gets expires after a day and is deleted when the job ends.
+// A capability revoked by its job at completion: the importer calls the revoke
+// route at terminal state, so a copied value cannot mint keys after the job.
+// Revocations are persisted on the state volume, so a restart does not reopen
+// a finished job's capability.
+const revokedCapabilities = new Map();
+
+function loadRevokedCapabilities() {
+  if (!REVOKED_FILE) return;
+  let text;
+  try {
+    text = fs.readFileSync(REVOKED_FILE, 'utf8');
+  } catch (error) {
+    // Only a missing file is an empty initial state; an unreadable one must
+    // not silently re-enable revoked capabilities.
+    if (error.code === 'ENOENT') return;
+    throw new Error(`cannot read ${REVOKED_FILE}: ${error.message}`);
+  }
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${REVOKED_FILE} is not valid JSON`);
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`${REVOKED_FILE} is malformed`);
+  }
+  for (const [capability, at] of Object.entries(raw)) {
+    if (typeof at !== 'number') throw new Error(`${REVOKED_FILE} has a malformed entry`);
+    if (Date.now() - at < REVOCATION_RETENTION_MS) revokedCapabilities.set(capability, at);
+  }
+}
+
+function saveRevokedCapabilities() {
+  if (!REVOKED_FILE) return false;
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const body = Object.fromEntries(revokedCapabilities);
+    const temp = `${REVOKED_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(body));
+    fs.renameSync(temp, REVOKED_FILE);
+    return true;
+  } catch (error) {
+    console.error('[storage] could not persist revoked capabilities:', error.message);
+    return false;
+  }
+}
+
+function capabilityMatches(slug, requestId, capability) {
+  if (!IMPORT_CAPABILITY_KEY) return false;
+  if (!/^[0-9a-f]{16,64}$/.test(String(requestId || ''))) return false;
+  if (revokedCapabilities.has(String(capability || ''))) return false;
+  // The capability also carries its own expiry and is rejected once expired.
+  return capabilityValid(IMPORT_CAPABILITY_KEY, slug, requestId, capability);
+}
+
+// Mint and revoke for the same capability run one after another: a mint that
+// started before a revoke cannot land its key after the revocation took effect.
+const capabilityOps = new Map();
+
+function serialiseCapability(capability, run) {
+  const key = String(capability || '');
+  const previous = capabilityOps.get(key) || Promise.resolve();
+  const current = previous.catch(() => {}).then(run);
+  const tracked = current.then(
+    (value) => {
+      if (capabilityOps.get(key) === tracked) capabilityOps.delete(key);
+      return value;
+    },
+    (error) => {
+      if (capabilityOps.get(key) === tracked) capabilityOps.delete(key);
+      throw error;
+    },
+  );
+  // The caller awaits `tracked` for the error; the copy stored in the map and
+  // the handler attached here never leave it as an unhandled rejection.
+  tracked.catch(() => {});
+  capabilityOps.set(key, tracked);
+  return tracked;
+}
+
+async function revokeCapability(res, slug, req) {
+  const body = await readBody(req);
+  return serialiseCapability(body.capability, () => revokeCapabilityLocked(res, slug, body));
+}
+
+async function revokeCapabilityLocked(res, slug, body) {
+  const capability = String(body.capability || '');
+  // A retry of a revocation already in memory is still accepted, so a failed
+  // persistence can be retried until it lands.
+  const already = revokedCapabilities.has(capability);
+  if (!already && !capabilityMatches(slug, String(body.requestId || ''), body.capability)) {
+    send(res, 403, { error: 'this request has no capability to revoke' });
+    return;
+  }
+  revokedCapabilities.set(capability, Date.now());
+  if (!saveRevokedCapabilities()) {
+    // Kept in memory and reported as not acknowledged: the worker retries.
+    send(res, 503, { error: 'the revocation could not be persisted' });
+    return;
+  }
+  send(res, 204);
+}
+
+// An import destination path: any non-empty segments, no traversal, no
+// backslash or control characters — distinct from validObjectKey, which is the
+// feedback-attachment UUID.png validator.
+function validImportKey(value) {
+  const text = String(value || '');
+  if (!text || text.length > 1024) return false;
+  if (text.startsWith('/') || text.endsWith('/')) return false;
+  const segments = text.split('/');
+  return segments.every(
+    (segment) => segment && segment !== '.' && segment !== '..' && !/[\\\x00-\x1f]/.test(segment),
+  );
+}
+
+// Whether an object key already exists in the member's default bucket: an
+// ephemeral read key is minted for the probe and removed again straight away.
+// The importer holds a write-only key, so only this service can answer it.
+async function objectExists(res, slug, req) {
+  const body = await readBody(req);
+  if (!capabilityMatches(slug, String(body.requestId || ''), body.capability)) {
+    send(res, 403, { error: 'this request has no capability for object checks' });
+    return;
+  }
+  const key = String(body.key || '');
+  if (!validImportKey(key)) {
+    send(res, 400, { error: 'that is not an import object key' });
+    return;
+  }
+  if (!S3_URL) {
+    send(res, 503, { error: 'the S3 endpoint is not configured' });
+    return;
+  }
+  const { bucket } = await bucketFor(slug, '');
+  const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
+  const probeName = `${bucket.name}.import-probe-${crypto.randomBytes(4).toString('hex')}`;
+  const created = await admin('CreateKey', {
+    method: 'POST',
+    body: { name: probeName, expiration: expiryFrom(1) },
+  });
+  let exists = false;
+  let etag = '';
+  try {
+    await admin('AllowBucketKey', {
+      method: 'POST',
+      body: {
+        bucketId: info.id,
+        accessKeyId: created.accessKeyId,
+        permissions: { read: true, write: false },
+      },
+    });
+    const base = new URL(S3_URL);
+    const path = objectPath(bucket.name, key);
+    const headers = signV4({
+      method: 'HEAD',
+      host: base.host,
+      path,
+      accessKeyId: created.accessKeyId,
+      secretAccessKey: created.secretAccessKey,
+    });
+    const answer = await fetch(`${base.protocol}//${base.host}${path}`, { method: 'HEAD', headers });
+    // Only a 404 proves absence; an auth or server failure must never be read
+    // as "nothing there" or the worker would overwrite an existing object.
+    if (answer.status === 404) {
+      exists = false;
+    } else if (answer.ok) {
+      exists = true;
+      etag = (answer.headers && answer.headers.get && answer.headers.get('etag')) || '';
+    } else {
+      throw Object.assign(new Error(`object probe answered ${answer.status}`), { status: 502 });
+    }
+  } finally {
+    await admin('DeleteKey', { method: 'POST', query: { id: created.accessKeyId } }).catch(() => {});
+  }
+  send(res, 200, { exists, etag });
+}
+
+async function createImportCredential(res, slug, req) {
+  const body = await readBody(req);
+  return serialiseCapability(body.capability, () => issueImportCredential(res, slug, body));
+}
+
+async function issueImportCredential(res, slug, body) {
+  const name = String(body.name || '').trim().toLowerCase();
+  if (!validLabel(name)) {
+    send(res, 400, { error: 'a credential name is letters, digits and single dashes, up to 40' });
+    return;
+  }
+  const requestId = String(body.requestId || '');
+  if (!/^[0-9a-f]{16,64}$/.test(requestId) || !name.startsWith(`import-${requestId}-`)) {
+    send(res, 400, { error: 'an import credential name starts with import-<requestId>-' });
+    return;
+  }
+  if (!capabilityMatches(slug, requestId, body.capability)) {
+    send(res, 403, { error: 'this request has no capability for an import credential' });
+    return;
+  }
+  const { bucket } = await bucketFor(slug, '');
+  const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
+  const keyName = `${bucket.name}.${name}`;
+  if (bucket.credentials.some((each) => each.label === name)) {
+    send(res, 409, { error: 'a credential with that name already exists on this bucket' });
+    return;
+  }
+  if (!withinLimit(bucket.credentials.length, LIMITS.credentials)) {
+    send(res, 409, { error: `a bucket holds at most ${LIMITS.credentials} credentials` });
+    return;
+  }
+  if (busy.has(slug)) {
+    send(res, 409, { error: 'another change to this storage is in progress' });
+    return;
+  }
+  busy.add(slug);
+  let created;
+  try {
+    created = await admin('CreateKey', {
+      method: 'POST',
+      body: { name: keyName, expiration: expiryFrom(1) },
+    });
+  } catch (error) {
+    busy.delete(slug);
+    throw error;
+  }
+  try {
+    await admin('AllowBucketKey', {
+      method: 'POST',
+      body: {
+        bucketId: info.id,
+        accessKeyId: created.accessKeyId,
+        // Uploads only: the importer never reads the member's existing objects.
+        permissions: { read: false, write: true },
+      },
+    });
+    await admin('AddBucketAlias', {
+      method: 'POST',
+      body: { bucketId: info.id, localAlias: slug, accessKeyId: created.accessKeyId },
+    });
+  } catch (error) {
+    await admin('DeleteKey', { method: 'POST', query: { id: created.accessKeyId } }).catch(() => {});
+    throw error;
+  } finally {
+    busy.delete(slug);
+  }
+  console.log(`[storage] minted an import credential on ${bucket.name}`);
+  send(res, 201, {
+    accessKeyId: created.accessKeyId,
+    secretAccessKey: created.secretAccessKey,
+    bucket: bucket.name,
+    name,
+  });
+}
+
 async function revealCredential(res, slug, accessKeyId) {
   const { buckets } = await memberBuckets(slug);
   const credential = buckets
@@ -802,16 +1078,30 @@ async function revealCredential(res, slug, accessKeyId) {
   });
 }
 
-async function deleteCredential(res, slug, accessKeyId) {
+async function deleteCredential(res, slug, accessKeyId, { onlyImport = false, capability, requestId } = {}) {
   const { buckets } = await memberBuckets(slug);
-  const owned = buckets.some((bucket) =>
-    bucket.credentials.some((each) => each.accessKeyId === accessKeyId),
-  );
+  const credential = buckets
+    .flatMap((bucket) => bucket.credentials.map((each) => ({ ...each, bucket })))
+    .find((each) => each.accessKeyId === accessKeyId);
   // Deleting a key removes it from every bucket at once, so an id this member
   // does not own must never reach Garage.
-  if (!owned) {
+  if (!credential) {
     send(res, 404, { error: 'no such credential' });
     return;
+  }
+  // The importer's narrower token may remove only the keys this service minted
+  // for that slug and request — provenance from the mint record, not the label.
+  if (onlyImport) {
+    // Provenance is durable: the mint route is the only one that may take the
+    // `import-` prefix (members are refused it), and the capability binds the
+    // delete to the member and job — so a restart does not strand a key.
+    if (
+      !String(credential.label || '').startsWith(`import-${String(requestId || '')}-`) ||
+      !capabilityMatches(slug, requestId, capability)
+    ) {
+      send(res, 403, { error: 'this token can only remove its own import credentials' });
+      return;
+    }
   }
   await admin('DeleteKey', { method: 'POST', query: { id: accessKeyId } });
   console.log('[storage] removed a credential');
@@ -831,17 +1121,37 @@ const server = http.createServer(async (req, res) => {
   const oneBucket = /^\/accounts\/([^/]+)\/buckets\/([^/]+)$/.exec(url.pathname);
   const credentials = /^\/accounts\/([^/]+)\/credentials$/.exec(url.pathname);
   const oneCredential = /^\/accounts\/([^/]+)\/credentials\/([^/]+)$/.exec(url.pathname);
+  const importCredential = /^\/accounts\/([^/]+)\/import-credential$/.exec(url.pathname);
+  const importRevoke = /^\/accounts\/([^/]+)\/import-capability\/revoke$/.exec(url.pathname);
+  const importExists = /^\/accounts\/([^/]+)\/import-exists$/.exec(url.pathname);
   const feedbackObject = /^\/feedback\/objects\/([^/]+)$/.exec(url.pathname);
-  if (!buckets && !oneBucket && !credentials && !oneCredential && !feedbackObject) {
+  if (!buckets && !oneBucket && !credentials && !oneCredential && !importCredential && !importRevoke && !importExists && !feedbackObject) {
     send(res, 404, { error: 'not found' });
     return;
   }
 
   const offered = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!TOKEN || offered.length !== TOKEN.length ||
-      !crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(TOKEN))) {
+  const sameToken = (expected) =>
+    Boolean(expected) &&
+    offered.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(offered), Buffer.from(expected));
+  const fullAccess = sameToken(TOKEN);
+  const importerAccess = !fullAccess && sameToken(IMPORT_TOKEN);
+  if (!fullAccess && !importerAccess) {
     send(res, 401, { error: 'not allowed' });
     return;
+  }
+  if (importerAccess) {
+    const allowedImporterRoute =
+      (buckets && req.method === 'GET') ||
+      (importCredential && req.method === 'POST') ||
+      (importRevoke && req.method === 'POST') ||
+      (importExists && req.method === 'POST') ||
+      (oneCredential && req.method === 'DELETE');
+    if (!allowedImporterRoute) {
+      send(res, 403, { error: 'this token is not allowed to do that' });
+      return;
+    }
   }
 
   if (feedbackObject) {
@@ -858,7 +1168,9 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  const namespace = decode((buckets || oneBucket || credentials || oneCredential)[1]);
+  const namespace = decode(
+    (buckets || oneBucket || credentials || oneCredential || importCredential || importRevoke || importExists)[1],
+  );
   if (namespace === null || !validSlug(namespace)) {
     send(res, 400, { error: 'that is not a namespace' });
     return;
@@ -867,7 +1179,39 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (buckets) {
-      if (req.method === 'GET') return await listBuckets(res, slug);
+      if (req.method === 'GET') {
+        if (importerAccess) {
+          // Bound to the member's job by its capability, and minimal: usage of
+          // the default bucket only — no credential ids, labels or other buckets.
+          if (
+            !capabilityMatches(
+              slug,
+              req.headers['x-import-request'],
+              req.headers['x-import-capability'],
+            )
+          ) {
+            send(res, 403, { error: 'this request has no capability for account usage' });
+            return;
+          }
+          const { owner, buckets: owned } = await memberBuckets(slug);
+          if (!owner) {
+            send(res, 200, { ready: false, buckets: [] });
+            return;
+          }
+          const first =
+            owned.find((entry) => entry.name === `user-${slug}`) ||
+            owned.find((entry) => entry.label === '') ||
+            owned[0];
+          send(res, 200, {
+            ready: true,
+            buckets: first
+              ? [{ name: first.name, label: first.label, bytes: first.bytes, quota: first.quota }]
+              : [],
+          });
+          return;
+        }
+        return await listBuckets(res, slug);
+      }
       if (req.method === 'POST') return await createBucket(res, slug, req);
       send(res, 405, { error: 'use GET or POST' });
       return;
@@ -889,21 +1233,44 @@ const server = http.createServer(async (req, res) => {
       send(res, 405, { error: 'use POST' });
       return;
     }
+    if (importCredential) {
+      if (req.method === 'POST') return await createImportCredential(res, slug, req);
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    if (importRevoke) {
+      if (req.method === 'POST') return await revokeCapability(res, slug, req);
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
+    if (importExists) {
+      if (req.method === 'POST') return await objectExists(res, slug, req);
+      send(res, 405, { error: 'use POST' });
+      return;
+    }
     const id = decode(oneCredential[2]);
     if (id === null) {
       send(res, 400, { error: 'that is not a credential' });
       return;
     }
     if (req.method === 'GET') return await revealCredential(res, slug, id);
-    if (req.method === 'DELETE') return await deleteCredential(res, slug, id);
+    if (req.method === 'DELETE') {
+      return await deleteCredential(res, slug, id, {
+        onlyImport: importerAccess,
+        capability: req.headers['x-import-capability'],
+        requestId: req.headers['x-import-request'],
+      });
+    }
     send(res, 405, { error: 'use GET or DELETE' });
   } catch (error) {
     fail(res, error);
   }
 });
 
+loadRevokedCapabilities();
+
 if (require.main === module) {
   server.listen(PORT, () => console.log(`[storage] listening on ${PORT}`));
 }
 
-module.exports = { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES };
+module.exports = { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, validImportKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES };

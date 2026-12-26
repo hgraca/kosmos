@@ -73,6 +73,32 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: nextcloud-allow-dav-from-sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: nextcloud
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  policyTypes:
+    - Ingress
+  ingress:
+    # The cloud importer writes imported events and contacts through CalDAV and
+    # CardDAV; the Service addresses 8080 and kube-router may match the pod's 80.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer
+      ports:
+        - port: 80
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: nextcloud-allow-runtime-dependencies-egress
   namespace: talos-cloud
   labels:

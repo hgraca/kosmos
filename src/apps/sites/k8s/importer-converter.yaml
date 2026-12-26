@@ -1,0 +1,126 @@
+# The conversion worker: LibreOffice headless over member-supplied documents,
+# in a pod of its own with no Kubernetes credentials and no egress at all — a
+# crafted document that compromises the converter can reach nothing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-importer-converter
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer-converter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sites-importer-converter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sites-importer-converter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Only the conversion scratch directory is mounted here, never the rest
+      # of the import subtree (requests, capabilities, reports, maps).
+      initContainers:
+        - name: prepare-convert-dir
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "mkdir -p /data/import/convert && chown -R 1000:1000 /data/import/convert"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE]
+          volumeMounts:
+            - name: data
+              mountPath: /data/import
+      containers:
+        - name: converter
+          image: talos-cloud-importer:local
+          imagePullPolicy: Never
+          command: ["node", "import-converter.js"]
+          ports:
+            - name: convert
+              containerPort: 8090
+              protocol: TCP
+          env:
+            - name: CONVERTER_PORT
+              value: "8090"
+            - name: HOME
+              value: /tmp
+            - name: CONVERT_SHARED_DIR
+              value: /data/import/convert
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: convert
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: convert
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: convert
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data/import/convert
+              subPath: import/convert
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sites-data-pvc
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites-importer-converter
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer-converter
+spec:
+  selector:
+    app.kubernetes.io/name: sites-importer-converter
+  ports:
+    - name: convert
+      port: 8090
+      targetPort: convert
+      protocol: TCP

@@ -1,0 +1,47 @@
+# What the importer does to the cluster, and nothing else: mint and revoke a
+# Nextcloud app password by exec'ing into the Nextcloud pod. It reads no Secret
+# at all — the member's drive key comes from the storage service with its own
+# short-lived route, so the admin token never leaves that service.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # `kubectl exec deployment/nextcloud` resolves this Deployment first.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["nextcloud"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sites-importer
+subjects:
+  - kind: ServiceAccount
+    name: sites-importer
+    namespace: talos-cloud

@@ -72,6 +72,29 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: garage-allow-s3-from-sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: garage
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: garage
+  policyTypes:
+    - Ingress
+  ingress:
+    # The cloud importer writes imported files into the member's bucket; S3 only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer
+      ports:
+        - port: 3900
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: garage-allow-s3-from-seeder
   namespace: talos-cloud
   labels:
