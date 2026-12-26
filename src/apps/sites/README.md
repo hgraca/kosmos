@@ -5,10 +5,10 @@ One static site per Forgejo user or organisation, served at
 
 Two Astro projects feed it, and neither is shared with the other:
 
-| Project     | Repository                     | Serves                             |
-| ----------- | ------------------------------ | ---------------------------------- |
-| `template/` | `<user>/site`, `<org>/website` | `<slug>.talos-cloud.local`              |
-| `platform/` | `talos-cloud/website`               | `talos-cloud.local`, `www.talos-cloud.local` |
+| Project     | Repository                     | Serves                                       |
+| ----------- | ------------------------------ | -------------------------------------------- |
+| `template/` | `<user>/site`, `<org>/website` | `<slug>.talos-cloud.local`                   |
+| `platform/` | `talos-cloud/website`          | `talos-cloud.local`, `www.talos-cloud.local` |
 
 There is no separate website application: the platform's own site is a site like
 the rest, held in its own repository.
@@ -47,19 +47,22 @@ became random.
 when it reports back; the server does the code exchange with the secret, so the
 browser never holds one. The routes serve the platform's hosts only (`frontDoor`):
 
-| Route                 | Does                                                                                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                                               |
-| `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie                  |
+| Route                 | Does                                                                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /login/start`    | `503` when no provider client is configured; an action flow arms the signed-in subject's required action, then sets a per-flow state cookie and sends the popup to the provider                                                                                    |
+| `GET /login/callback` | checks the flow's state cookie, requires the subject to match, verifies the credential is configured and the action cleared, exchanges the code, writes the shared session, then posts the result to the opener and spends that state cookie                       |
 | `GET /login/session`  | `{signedIn, user, email, slug, dev, export, admin}` for the header (its site tile uses `slug`, its dev-only tiles use `dev`: true only in `local`, its Backoffice tile uses `admin`: true only for `talos-cloud-admins`), `/account`, `/storage` and `/backoffice` |
-| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                                                |
+| `POST /logout`        | ends the provider and portal sessions in place; a GET is `405`                                                                                                                                                                                                     |
 
 The session is **identity only**: what it may edit is decided per host, by
 `mayEdit`, when the CMS signs in, and the session records that host as its
 `owner`. `/admin/auth/session` and every `/admin/api/*` path refuse a session
 whose `owner` is another site, so a portal sign-in (owner `null`) opens no CMS.
 The record expires with the realm's 30-minute idle timeout, and a write that the
-domain-wide cookie authorises must name this site's origin.
+domain-wide cookie authorises must come from this site's own page: a real
+`Origin`, or `null` with `Sec-Fetch-Site: same-origin`. A browser that sends
+`Origin: null` without Fetch Metadata is refused; `referrer-policy: same-origin`
+on the portal hosts would avoid that at the cost of a same-origin referrer.
 
 ## The storage service
 
@@ -263,9 +266,9 @@ testing**: a form asking only for an email address. The copy and its messages
 live in the platform site's content file, so the CMS edits them like every other
 word on the page (`public/admin/config.yml` exposes the `tester` block).
 
-| Route                              | Does                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /tester-signups/availability` | `{available: true}` where the sign-up can run; `404` on a preview, where the page hides the section                                                                                                                                                                                                          |
+| Route                              | Does                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /tester-signups/availability` | `{available: true}` where the sign-up can run; `404` on a preview, where the page hides the section                                                                                                                                                                                                                    |
 | `POST /tester-signups`             | validates and normalises the address, stores it in `tester_signups` (`email` primary key, `created_at` timestamptz default now()) in the **`talos-cloud-core`** database, sends the Talos Cloud-styled confirmation mail, and answers `303` to `/?tester=joined#tester` (or `?tester=invalid` / `?tester=unavailable`) |
 
 The sign-up is off on a preview instance (`PLATFORM_REF !== HEAD`), like account
@@ -348,8 +351,8 @@ after the purge marks the subject (the seeder writes the marker before it delete
 | `GET /feedback/reports`                               | lists reports newest first, 30 per page, filtered by `type` (`suggestion`, `bug`, or empty for all) and paged by `page`; `400` with a sentence on a bad filter or page, `401` without a session, `405` on another method, `502` on a database failure and `503` when the database is not configured                                                                                                                                                                                                                                                            |
 | `POST /feedback/reports`                              | takes a multipart form — `type`, `title` (≤120), `description` (≤4000), `severity` for a bug, up to three `screenshot` files (≤5 MB each, PNG/JPEG/WebP by their bytes) — stores the screenshots in the `feedback-attachments` Garage bucket through `sites-storage`, writes the rows and mails the platform admin (`[SUGGESTION]` / `[BUG]` subject prefix); answers `201` with the report, `400` naming the field, `401`, `403` off-origin, `405`, `413` on an oversized body, `429` when throttled, `502`/`503` on a store failure or missing configuration |
 | `GET /feedback/reports/:id`                           | one report with its thread and attachment names, plus `mine` and `admin` for the page; `401`, `404` when unknown, `405` on another method                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `POST /feedback/reports/:id/comments`                 | adds a comment (`body` ≤2000) to the thread; only the report's author or a talos-cloud-admin may post (`403` otherwise); an admin reply mails the author, an author comment mails the admin; answers `201` with the comment, `400` on an invalid body, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                            |
-| `POST /feedback/reports/:id/status`                   | talos-cloud-admins only (`403` otherwise); sets `status` to `new`, `approved`, `rejected` or `done` and mails the author when it changed; answers `200` with the report, `400`, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                                                                                                   |
+| `POST /feedback/reports/:id/comments`                 | adds a comment (`body` ≤2000) to the thread; only the report's author or a talos-cloud-admin may post (`403` otherwise); an admin reply mails the author, an author comment mails the admin; answers `201` with the comment, `400` on an invalid body, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                       |
+| `POST /feedback/reports/:id/status`                   | talos-cloud-admins only (`403` otherwise); sets `status` to `new`, `approved`, `rejected` or `done` and mails the author when it changed; answers `200` with the report, `400`, `401`, `403`, `404`, `405`, `429`                                                                                                                                                                                                                                                                                                                                              |
 | `GET /feedback/reports/:id/attachments/:attachmentId` | streams one screenshot to a signed-in member from the storage service; `401`, `404` when unknown, `405`, `503` without the attachment store                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Both mails are Talos Cloud-styled, carry the report (title, author, type, status, severity,
@@ -425,12 +428,12 @@ The page composes the design system (`Select`, `BarChart`) and draws the daily b
 
 ## The account page
 
-| Route                    | What it does                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `GET /account`           | the account's own details: both addresses and the second factor                         |
+| Route                    | What it does                                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| `GET /account`           | the account's own details: both addresses and the second factor                              |
 | `POST /account/email`    | sets the recovery address, through the session service; never the address Talos Cloud issued |
-| `GET /account/deletion`  | the pending account removal's due time, if there is one                                 |
-| `POST /account/deletion` | confirms `delete my account` and records the removal request due 24 hours later         |
+| `GET /account/deletion`  | the pending account removal's due time, if there is one                                      |
+| `POST /account/deletion` | confirms `delete my account` and records the removal request due 24 hours later              |
 
 **Download your data.** The bottom of the account page queues an export for the
 signed-in member: `POST /account/export` writes a request onto the shared volume

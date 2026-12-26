@@ -77,7 +77,7 @@ function partsOf(raw) {
   return decoded;
 }
 
-function post({ form, origin = 'https://talos-cloud.local', ip }) {
+function post({ form, origin = 'https://talos-cloud.local', ip, headers = {} }) {
   const body = new URLSearchParams(form).toString();
   return new Promise((resolve, reject) => {
     const request = http.request(
@@ -92,6 +92,7 @@ function post({ form, origin = 'https://talos-cloud.local', ip }) {
           'content-type': 'application/x-www-form-urlencoded',
           'content-length': Buffer.byteLength(body),
           'x-forwarded-for': ip,
+          ...headers,
         },
       },
       (response) => {
@@ -227,6 +228,34 @@ test('a foreign origin is refused before anything is sent', async () => {
   });
   assert.equal(answer.status, 403);
   assert.equal(smtp.received.rcpt.length, 0);
+});
+
+test('a native form post from our own page is accepted', async () => {
+  // Referrer-Policy: no-referrer makes a browser send Origin: null on a form
+  // submission; Sec-Fetch-Site: same-origin still proves where it came from.
+  const answer = await post({
+    ip: '203.0.113.11',
+    origin: 'null',
+    headers: { 'sec-fetch-site': 'same-origin' },
+    form: { name: 'Ada', email: 'ada@example.com', message: 'hi' },
+  });
+  assert.equal(answer.status, 303);
+});
+
+test('a null origin from another site is refused', async () => {
+  for (const headers of [
+    { 'sec-fetch-site': 'cross-site' },
+    { 'sec-fetch-site': 'same-site' },
+    {},
+  ]) {
+    const answer = await post({
+      ip: '203.0.113.12',
+      origin: 'null',
+      headers,
+      form: { name: 'Ada', email: 'ada@example.com', message: 'hi' },
+    });
+    assert.equal(answer.status, 403, JSON.stringify(headers));
+  }
 });
 
 test('the sixth message in a minute from one client is throttled', async () => {
