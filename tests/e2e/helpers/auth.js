@@ -64,18 +64,56 @@ function credentials(kind) {
  * @returns {Promise<import('@playwright/test').Page>}
  */
 async function openSignIn(page) {
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  // The popup starts blank and navigates to the provider, so wait for the form
-  // rather than for its first load: the login form is server-rendered, and
-  // waiting for every asset makes a slow load look like a failed sign-in.
-  await popup.waitForURL(/auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000,
-  });
-  return popup;
+  // The suite signs a browser in many times a minute from one address, which
+  // can trip the portal's sign-in start limit; its 429 answers /login/start
+  // with a retry-after. Two attempts bound the wait under the test timeout.
+  const deadline = Date.now() + 90_000;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const context = page.context();
+    let onResponse = () => {};
+    const limited = new Promise((resolve) => {
+      onResponse = (response) => {
+        if (!/\/login\/start/.test(response.url()) || response.status() !== 429) return;
+        const retryAfter = Number(response.headers()['retry-after']);
+        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 + 1_000 : 61_000;
+        resolve({ outcome: 'limited', waitMs });
+      };
+      context.on('response', onResponse);
+    });
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('button', { name: 'Sign In' }).click(),
+    ]);
+    // The popup starts blank and navigates to the provider, so wait for the form
+    // rather than for its first load: the login form is server-rendered, and
+    // waiting for every asset makes a slow load look like a failed sign-in.
+    const remaining = Math.max(5_000, Math.min(60_000, deadline - Date.now()));
+    const reached = popup
+      .waitForURL(
+        /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/,
+        { waitUntil: 'domcontentloaded', timeout: remaining },
+      )
+      .then(() => ({ outcome: 'ok' }), () => ({ outcome: 'timeout' }));
+    const committed = popup
+      .waitForLoadState('domcontentloaded', { timeout: 15_000 })
+      .then(() => {
+        // A 429 commits /login/start as the page; a real start redirects to the
+        // provider without committing it. 61s covers the limiter's 60s window.
+        if (/\/login\/start/.test(popup.url())) return { outcome: 'limited', waitMs: 61_000 };
+        return new Promise(() => {});
+      })
+      .catch(() => new Promise(() => {}));
+    const result = await Promise.race([reached, limited, committed]);
+    context.off('response', onResponse);
+    if (result.outcome === 'ok') return popup;
+    await popup.close().catch(() => {});
+    if (result.outcome === 'timeout') {
+      throw new Error('the sign-in popup did not reach the identity provider');
+    }
+    if (attempt === 1 || Date.now() + result.waitMs + 10_000 > deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, result.waitMs));
+  }
+  throw new Error('the sign-in popup never reached the identity provider');
 }
 
 /**

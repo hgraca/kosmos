@@ -10,9 +10,9 @@ const {
   federatedIdentities,
   scheduleRemoval,
 } = require('../helpers/keycloak-admin');
+const { openSignIn } = require('../helpers/auth');
 
 const STUB_LOGIN = /auth\.talos-cloud\.local\/realms\/social-stub\/protocol\/openid-connect\/auth/;
-const PROVIDER_LOGIN = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
 // After the provider button the popup lands on the stub IdP. When the browser
 // still holds the provider session from sign-up, the IdP skips its form and the
@@ -94,11 +94,7 @@ test('a visitor signs up with a provider and signs back in with it', async ({
 
     // ── the provider now signs that person in ─────────────────────────────────
     await page.goto('https://talos-cloud.local/');
-    const [popup] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    const popup = await openSignIn(page);
     await expect(popup.locator('#social-google')).toBeVisible();
     await popup.locator('#social-google').click();
     await finishProviderSignIn(popup, { email: externalEmail, password: externalPassword });
@@ -134,10 +130,8 @@ test('an existing account links when the provider verifies its recovery address'
   await ensureSocialStubUser(request, { email: recovery, name: 'Talos Cloud User', password });
 
   await page.goto('https://talos-cloud.local/');
-  const signIn = page.getByRole('button', { name: 'Sign In' });
-  await expect(signIn).toBeVisible({ timeout: 20_000 });
-  const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
-  await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+  const popup = await openSignIn(page);
   await popup.locator('#social-google').click();
   await finishProviderSignIn(popup, { email: recovery, password });
   await expect(page.getByRole('button', { name: 'Account and apps' })).toBeVisible({
@@ -165,10 +159,8 @@ test('an existing account does not link when the provider leaves its email unver
   });
 
   await page.goto('https://talos-cloud.local/');
-  const signIn = page.getByRole('button', { name: 'Sign In' });
-  await expect(signIn).toBeVisible({ timeout: 20_000 });
-  const [popup] = await Promise.all([page.waitForEvent('popup'), signIn.click()]);
-  await popup.waitForURL(PROVIDER_LOGIN, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
+  const popup = await openSignIn(page);
   await popup.locator('#social-google').click();
   await finishProviderSignIn(popup, { email: recovery, password });
 

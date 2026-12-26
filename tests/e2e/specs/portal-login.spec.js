@@ -4,7 +4,7 @@
 // instead of navigating the page away. The same button ends the provider session,
 // which is what makes signing out reach the applications behind it.
 const { test, expect } = require('@playwright/test');
-const { credentials, signInAtPortal, signOutAtPortal } = require('../helpers/auth');
+const { credentials, openSignIn, signInAtPortal, signOutAtPortal } = require('../helpers/auth');
 
 const PROVIDER = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
@@ -26,11 +26,7 @@ test('the portal signs a member in through a popup, and out again', async ({ pag
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
 
   // ── signing in opens the provider in a popup, not in the page ─────────────
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  const popup = await openSignIn(page);
   expect(page.url()).toBe('https://talos-cloud.local/');
 
   await popup.fill('#username', member.username);
@@ -94,11 +90,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await page.goto('https://www.talos-cloud.local/');
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
 
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  const popup = await openSignIn(page);
   await popup.fill('#username', member.username);
   await popup.fill('#password', member.password);
   await popup.click('#kc-login');
@@ -137,11 +129,7 @@ test('one sign-in serves both portal hostnames', async ({ page }) => {
   await page.goto('https://talos-cloud.local/');
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible({ timeout: 20_000 });
 
-  const [again] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  await again.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  const again = await openSignIn(page);
   await again.fill('#username', member.username);
   await again.fill('#password', member.password);
   await again.click('#kc-login');
