@@ -6,26 +6,14 @@
 // rather than an empty one.
 const { test, expect } = require('@playwright/test');
 const { credentials, slugFor } = require('../helpers/auth');
-const { unlockFile } = require('../helpers/nextcloud');
+const { unlockFile, signInToCloud } = require('../helpers/nextcloud');
 const { listBucket, s3Credentials, putObject, deleteObject } = require('../helpers/s3');
-
-const PROVIDER = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
 test('the drive signs a member in through the platform identity', async ({ page, context }) => {
   const member = credentials('user');
 
   // ── signed out: the front door is the provider, not a form ─────────────────
-  await page.goto('https://cloud.talos-cloud.local/');
-  await page.waitForLoadState('domcontentloaded');
-  await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
-
-  await page.fill('#username', member.username);
-  await page.fill('#password', member.password);
-  await page.click('#kc-login');
-
-  // ── the drive itself, on the platform's hostname ───────────────────────────
-  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
-  await expect(page.locator('body')).toContainText(/Files|All files/i, { timeout: 30_000 });
+  await signInToCloud(page, member, { expectProvider: true });
 
   // ── drawn from the tokens: the surface is the token sheet's, not theirs ────
   await expect(page.locator('.panel').first()).toBeVisible({ timeout: 30_000 });
@@ -199,13 +187,7 @@ test('the drive signs a member in through the platform identity', async ({ page,
 test('the dashboard opens on Upcoming events and Mail side by side', async ({ page, context }) => {
   const member = credentials('user');
 
-  await page.goto('https://cloud.talos-cloud.local/');
-  await page.waitForLoadState('domcontentloaded');
-  await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
-  await page.fill('#username', member.username);
-  await page.fill('#password', member.password);
-  await page.click('#kc-login');
-  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+  await signInToCloud(page, member, { expectProvider: true });
 
   await expect(page.locator('.panel')).toHaveCount(2, { timeout: 30_000 });
   const panels = await page.locator('.panel').evaluateAll((elements) =>
@@ -233,13 +215,7 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
   test.skip((process.env.TALOS_CLOUD_ENV || 'local') !== 'local', 'mail is wired in local only');
   const member = credentials('user');
 
-  await page.goto('https://cloud.talos-cloud.local/');
-  await page.waitForLoadState('domcontentloaded');
-  await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
-  await page.fill('#username', member.username);
-  await page.fill('#password', member.password);
-  await page.click('#kc-login');
-  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+  await signInToCloud(page, member, { expectProvider: true });
 
   const mailPanel = page.locator('.panel', { hasText: 'Important mail' });
   await expect(mailPanel).toBeVisible({ timeout: 30_000 });
@@ -262,7 +238,7 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
   const talosCloud = accounts.find(
     (account) => account.emailAddress === member.username && account.provisioningId !== null,
   );
-  expect(talos-cloud, 'the member must have the Talos Cloud mail account').toBeTruthy();
+  expect(talosCloud, 'the member must have the Talos Cloud mail account').toBeTruthy();
 
   // ── the account's server settings and delete action are unavailable ───────
   const caption = page.locator('.app-navigation-caption', { hasText: member.username });
@@ -292,7 +268,7 @@ test('the Mail app and its dashboard widget read the dev inbox', async ({ page, 
     (account) =>
       account.emailAddress === member.username &&
       account.provisioningId !== null &&
-      account.accountId !== talos-cloud.accountId,
+      account.accountId !== talosCloud.accountId,
   );
   expect(restored, 'the Talos Cloud mail account must be recreated on the next request').toBeTruthy();
   await context.clearCookies();
@@ -350,13 +326,7 @@ test('a document opens in the platform office', async ({ page, context }) => {
     expect((await health.text()).trim(), 'healthcheck answers true when the editors are up').toBe('true');
 
     // ── signed in, a new document is created and opened ─────────────────────
-    await page.goto('https://cloud.talos-cloud.local/');
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
-    await page.fill('#username', member.username);
-    await page.fill('#password', member.password);
-    await page.click('#kc-login');
-    await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+    await signInToCloud(page, member, { expectProvider: true });
 
     // The connector's own create-and-open route, which is what the file list's
     // "New document" entry calls: it writes an empty document into the drive and
@@ -423,13 +393,7 @@ test("the drive stores a member's files in their own Garage bucket", async ({ pa
   let requestToken = null;
 
   try {
-    await page.goto('https://cloud.talos-cloud.local/');
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
-    await page.fill('#username', member.username);
-    await page.fill('#password', member.password);
-    await page.click('#kc-login');
-    await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+    await signInToCloud(page, member, { expectProvider: true });
     await page.goto('https://cloud.talos-cloud.local/apps/files/');
     await expect(page.locator('[data-cy-files-list]')).toBeVisible({ timeout: 30_000 });
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
