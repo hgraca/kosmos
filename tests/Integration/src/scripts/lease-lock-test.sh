@@ -122,6 +122,18 @@ fi
 if ! grep -Fq 'value: ("released:" + $me)' "$LOCK"; then
   fail "a release must leave a tombstone a late renewal cannot match"
 fi
+# A renewal stopped mid-flight can land and bump the version after the loop is
+# gone: the release rereads the lease and retries rather than fail silently.
+# The same read exists in mark_fence, so count the release's second one.
+reread_pattern='lease_lock_state 2>/dev/null)" || state=""'
+rereads="$(grep -c -F -- "${reread_pattern}" "$LOCK" || true)"
+[ "${rereads:-0}" -eq 2 ] ||
+  fail "a release must reread the lease when its version conflicts"
+# An unreadable lease may merely be gone: the release may skip only on a
+# confirmed absence, never on a failed read alone.
+if ! grep -Fq 'if lease_lock_absent; then' "$LOCK"; then
+  fail "a release must confirm the lease is absent before skipping it"
+fi
 if ! grep -Fq 'lease_lock_cleanup()' "$LOCK"; then
   fail "the caller must be able to stop the renewal and release in one call"
 fi

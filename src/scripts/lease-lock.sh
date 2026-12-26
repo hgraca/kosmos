@@ -28,7 +28,7 @@ LEASE_NAME="${LEASE_NAME:-}"
 LEASE_LABEL="${LEASE_LABEL:-run}"
 LEASE_SECONDS="${LEASE_SECONDS:-900}"
 LEASE_WAIT_SECONDS="${LEASE_WAIT_SECONDS:-600}"
-LEASE_HOLDER="${HOSTNAME:-host}-$$-$(date +%s)"
+LEASE_HOLDER="${HOSTNAME:-host}-$$-$(date +%s)-${RANDOM}"
 LEASE_RENEW_SECONDS=60
 # An annotation on the lease is the durable record of a fence a run could not
 # clear: the lock expires, and the next run must refuse until it is gone.
@@ -79,6 +79,15 @@ lease_lock_holder() {
 lease_lock_state() {
     "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
         -o jsonpath='{.spec.holderIdentity}{"|"}{.metadata.resourceVersion}' 2>/dev/null
+}
+
+# True only when the API confirmed the lease does not exist: a failed read is
+# not an absent lease.
+lease_lock_absent() {
+    local name
+    name="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get lease "${LEASE_NAME}" \
+        --ignore-not-found -o name 2>/dev/null)" || return 1
+    [ -z "${name}" ]
 }
 
 # "<renewTime>|<leaseDurationSeconds>|<resourceVersion>" in one read: the expiry
@@ -229,33 +238,51 @@ lease_lock_renew_loop() {
 # A release leaves a tombstone holder: an in-flight renewal tests the version it
 # wrote, so it fails instead of bringing the released lease back to life.
 lease_lock_release() {
-    local payload
+    local payload state version
     [ -n "${LEASE_HOLDER}" ] || return 0
     # The renewal runs in a subshell, so the version it last wrote is read back
     # from the file it leaves: the parent's copy is the acquisition's.
     if [ -n "${LEASE_RENEWED_RV_FILE}" ] && [ -s "${LEASE_RENEWED_RV_FILE}" ]; then
         LEASE_RENEWED_RV="$(cat "${LEASE_RENEWED_RV_FILE}")"
     fi
-    if [ -n "${LEASE_RENEWED_RV}" ]; then
-        # The version too: a delayed release must not free a lease a later run
-        # with the same holder string (same host, pid and second) now owns.
-        payload="$(jq -nc --arg me "${LEASE_HOLDER}" --arg rv "${LEASE_RENEWED_RV}" '[
+    # A renewal stopped mid-flight may have landed and bumped the version after
+    # that file was read: reread the lease and retry on a conflict, and stop
+    # once the holder is no longer this run.
+    for _ in 1 2 3; do
+        state="$(lease_lock_state 2>/dev/null)" || state=""
+        if [ -n "$state" ]; then
+            if [ "${state%%|*}" != "${LEASE_HOLDER}" ]; then
+                return 0
+            fi
+            version="${state##*|}"
+        else
+            version="${LEASE_RENEWED_RV}"
+        fi
+        if [ -z "${version}" ]; then
+            # The read did not say who holds it and no version is known: only a
+            # confirmed absence lets the release report success.
+            if lease_lock_absent; then
+                return 0
+            fi
+            sleep 1
+            continue
+        fi
+        payload="$(jq -nc --arg me "${LEASE_HOLDER}" --arg rv "${version}" '[
             {op: "test", path: "/metadata/resourceVersion", value: $rv},
             {op: "test", path: "/spec/holderIdentity", value: $me},
             {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
             {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
         ]')"
-        "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
-            --type=json -p "${payload}" >/dev/null 2>&1 || true
-        return 0
-    fi
-    payload="$(jq -nc --arg me "${LEASE_HOLDER}" '[
-        {op: "test", path: "/spec/holderIdentity", value: $me},
-        {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
-        {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
-    ]')"
-    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
-        --type=json -p "${payload}" >/dev/null 2>&1 || true
+        if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
+            --type=json -p "${payload}" >/dev/null 2>&1; then
+            LEASE_RENEWED_RV="${version}"
+            return 0
+        fi
+        sleep 1
+    done
+    printf 'WARN: could not release the lease %s; it stays held until it expires\n' \
+        "${LEASE_NAME}" >&2
+    return 1
 }
 
 # Writes what a run could not clear onto the lease, so the next run refuses
@@ -338,7 +365,10 @@ lease_lock_cleanup() { # [hold [<what>]]
     if [ "${LEASE_LOST}" = yes ]; then
         return 0
     fi
-    lease_lock_release
+    if ! lease_lock_release; then
+        printf 'WARN: the lease %s was not released; the next run waits for it to expire\n' \
+            "${LEASE_NAME}" >&2
+    fi
 }
 
 # 0: this run holds the lease. 1: it waited out the holder.
@@ -348,12 +378,12 @@ lease_lock_acquire() {
     while :; do
         if lease_lock_take; then
             if ! fence="$(lease_lock_pending_fence)"; then
-                lease_lock_release
+                lease_lock_release || true
                 printf 'FATAL: could not read the lease for a fence a previous run may have left\n' >&2
                 exit 1
             fi
             if [ -n "${fence}" ]; then
-                lease_lock_release
+                lease_lock_release || true
                 printf 'FATAL: a previous run left a fence up (%s); clear it, then remove the %s annotation from lease %s\n' \
                     "${fence}" "${LEASE_FENCE_ANNOTATION}" "${LEASE_NAME}" >&2
                 exit 1
