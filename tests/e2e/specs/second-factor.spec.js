@@ -45,7 +45,7 @@ for (const persona of personas) {
     request,
   }) => {
     // Two sign-ins plus a possible wait for a fresh code window.
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
 
     const account = credentials(persona.kind);
     const flows = [];
@@ -69,12 +69,13 @@ for (const persona of personas) {
         if (req.url().includes('/login/start')) starts += 1;
       };
       context.on('request', countStart);
-      const [cancelling] = await Promise.all([
-        page.waitForEvent('popup'),
-        page.locator('[data-second-factor]').dblclick(),
-      ]);
+      let opens = 0;
+      const cancelling = await openSignIn(page, () => {
+        opens += 1;
+        return page.locator('[data-second-factor]').dblclick();
+      });
       await expect(cancelling.locator('#kc-totp-settings-form')).toBeVisible({ timeout: 30_000 });
-      expect(starts).toBe(1);
+      expect(starts).toBe(opens);
       context.off('request', countStart);
       await cancelling.close();
       await page.bringToFront();
@@ -87,10 +88,7 @@ for (const persona of personas) {
         .toBe(false);
 
       // ── the account page opens the provider's own enrolment page ───────────
-      const [enrolment] = await Promise.all([
-        page.waitForEvent('popup'),
-        page.locator('[data-second-factor]').click(),
-      ]);
+      const enrolment = await openSignIn(page, () => page.locator('[data-second-factor]').click());
       await expect(enrolment.locator('#kc-totp-settings-form')).toBeVisible({ timeout: 30_000 });
 
       // The default mode shows the QR code; manual mode reveals the key.
@@ -152,6 +150,16 @@ test('the action is bound to the portal subject and each flow has its own state'
     const portalCookies = (await page.context().cookies('https://talos-cloud.local'))
       .map((cookie) => `${cookie.name}=${cookie.value}`)
       .join('; ');
+    // /login/start shares the 20/min sign-in start limiter; wait a 429 out once.
+    const getStart = async (url, options) => {
+      let response = await request.get(url, options);
+      if (response.status() === 429) {
+        const retryAfter = Number(response.headers()['retry-after'] || 60);
+        await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000 + 1_000));
+        response = await request.get(url, options);
+      }
+      return response;
+    };
     const start = async (query = '') => {
       const prepared = await request.post('https://talos-cloud.local/account/second-factor/start', {
         headers: { cookie: portalCookies, origin: 'https://talos-cloud.local' },
@@ -160,7 +168,7 @@ test('the action is bound to the portal subject and each flow has its own state'
       expect(prepared.status()).toBe(200);
       const flow = (await prepared.json()).flow;
       flows.push(flow);
-      const response = await request.get(
+      const response = await getStart(
         `https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(flow)}${query}`,
         { headers: { cookie: portalCookies }, maxRedirects: 0 },
       );
@@ -175,7 +183,7 @@ test('the action is bound to the portal subject and each flow has its own state'
     };
 
     // An action flow needs a portal session to bind to.
-    const anonymous = await request.get('https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP', {
+    const anonymous = await getStart('https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP', {
       maxRedirects: 0,
     });
     expect(anonymous.status()).toBe(400);
@@ -221,7 +229,7 @@ test('the action is bound to the portal subject and each flow has its own state'
     await expect
       .poll(async () => (await requiredActions(request, account)).includes('CONFIGURE_TOTP'))
       .toBe(false);
-    const replay = await request.get(
+    const replay = await getStart(
       `https://talos-cloud.local/login/start?kc_action=CONFIGURE_TOTP&flow=${encodeURIComponent(first.flow)}`,
       { headers: { cookie: portalCookies }, maxRedirects: 0 },
     );

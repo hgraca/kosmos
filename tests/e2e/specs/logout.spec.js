@@ -66,3 +66,23 @@ test('signing out of the CMS ends the other sessions too', async ({ page }) => {
   await page.goto('https://git.talos-cloud.local/');
   await expect(page.getByRole('link', { name: /sign in/i })).toHaveCount(0);
 });
+
+test('the CMS sign-in waits out a rate-limited start', async ({ page }) => {
+  const member = credentials('user');
+  const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
+  let starts = 0;
+  await page.route('**/admin/auth/start**', async (route) => {
+    starts += 1;
+    if (starts === 1) {
+      await route.fulfill({
+        status: 429,
+        headers: { 'retry-after': '1', 'content-type': 'application/json' },
+        body: JSON.stringify({ error: 'too many sign-in attempts' }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+  await loginToCms(page, member, `${slug}.talos-cloud.local`);
+  expect(starts).toBeGreaterThanOrEqual(2);
+});

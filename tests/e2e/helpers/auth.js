@@ -63,19 +63,54 @@ function credentials(kind) {
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<import('@playwright/test').Page>}
  */
-async function openSignIn(page) {
-  const [popup] = await Promise.all([
-    page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Sign In' }).click(),
-  ]);
-  // The popup starts blank and navigates to the provider, so wait for the form
-  // rather than for its first load: the login form is server-rendered, and
-  // waiting for every asset makes a slow load look like a failed sign-in.
-  await popup.waitForURL(/auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60_000,
-  });
-  return popup;
+async function openSignIn(page, open = null) {
+  // The suite signs a browser in many times a minute from one address, which
+  // can trip the portal's sign-in start limit; its 429 answers /login/start
+  // with a retry-after. Two attempts bound the wait under the test timeout.
+  const deadline = Date.now() + 90_000;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const context = page.context();
+    let onResponse = () => {};
+    const limited = new Promise((resolve) => {
+      onResponse = (response) => {
+        if (!/\/login\/start/.test(response.url()) || response.status() !== 429) return;
+        const retryAfter = Number(response.headers()['retry-after']);
+        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 + 1_000 : 61_000;
+        resolve({ outcome: 'limited', waitMs });
+      };
+      context.on('response', onResponse);
+    });
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      open ? open() : page.getByRole('button', { name: 'Sign In' }).click(),
+    ]);
+    // The popup starts blank and navigates to the provider, so wait for the form
+    // rather than for its first load: the login form is server-rendered, and
+    // waiting for every asset makes a slow load look like a failed sign-in.
+    const remaining = Math.max(5_000, Math.min(60_000, deadline - Date.now()));
+    const reached = popup
+      .waitForURL(
+        /auth\.talos-cloud\.local\/realms\/talos-cloud\//,
+        { waitUntil: 'domcontentloaded', timeout: remaining },
+      )
+      .then(() => ({ outcome: 'ok' }), () => ({ outcome: 'timeout' }));
+    // A 429 commits /login/start as the page; a real start redirects to the
+    // provider without committing it. 61s covers the limiter's 60s window.
+    const committed = popup
+      .waitForURL(/\/login\/start/, { waitUntil: 'commit', timeout: 15_000 })
+      .then(() => ({ outcome: 'limited', waitMs: 61_000 }))
+      .catch(() => new Promise(() => {}));
+    const result = await Promise.race([reached, limited, committed]);
+    context.off('response', onResponse);
+    if (result.outcome === 'ok') return popup;
+    await popup.close().catch(() => {});
+    if (result.outcome === 'timeout') {
+      throw new Error('the sign-in popup did not reach the identity provider');
+    }
+    if (attempt === 1 || Date.now() + result.waitMs + 10_000 > deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, result.waitMs));
+  }
+  throw new Error('the sign-in popup never reached the identity provider');
 }
 
 /**
@@ -186,13 +221,41 @@ async function expectSignedIn(page) {
  * @param {string} siteHost  e.g. "user1.talos-cloud.local"
  */
 async function loginToCms(page, user, siteHost) {
-  await page.goto(`https://${siteHost}/admin/`);
-  await page.waitForLoadState('networkidle').catch(() => {});
-
-  if (/\/protocol\/openid-connect\/auth/.test(page.url())) {
+  // The /admin/ page is a 200 shim whose script replaces the page with
+  // /admin/auth/start; that start shares the sign-in limit and answers 429.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let waitMs = null;
+    const onResponse = (response) => {
+      if (!/\/admin\/auth\/start/.test(response.url()) || response.status() !== 429) return;
+      const retryAfter = Number(response.headers()['retry-after']);
+      waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 + 1_000 : 61_000;
+    };
+    page.on('response', onResponse);
+    await page.goto(`https://${siteHost}/admin/`);
+    const reached = await Promise.race([
+      page
+        .waitForURL(/\/protocol\/openid-connect\/auth/, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+        .then(() => 'provider', () => 'timeout'),
+      page
+        .waitForURL(/\/admin\/auth\/start/, { waitUntil: 'commit', timeout: 15_000 })
+        .then(() => 'limited', () => 'timeout'),
+      expect(page.getByText(/pages/i).first())
+        .toBeVisible({ timeout: 15_000 })
+        .then(() => 'signed-in', () => 'timeout'),
+    ]);
+    page.off('response', onResponse);
+    if (reached === 'signed-in') break;
+    if (reached === 'limited') {
+      if (attempt === 1) throw new Error('the CMS sign-in is rate limited');
+      await new Promise((resolve) => setTimeout(resolve, waitMs ?? 61_000));
+      continue;
+    }
+    if (reached !== 'provider') throw new Error('the CMS sign-in did not reach the provider');
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
     await page.fill('#username', user.username);
     await page.fill('#password', user.password);
     await page.click('#kc-login');
+    break;
   }
 
   // The collection list means the repository was opened.

@@ -22,8 +22,8 @@ const personas = [
 for (const persona of personas) {
   test(`${persona.who} recovers a lost password by email`, async ({ page, request }) => {
     test.skip(!isLocal, 'password reset is wired in local only');
-    // The mail arrives asynchronously; the default 60s cannot hold the wait.
-    test.setTimeout(120_000);
+    // The mail is async; two sign-ins can each wait out the start limiter.
+    test.setTimeout(240_000);
 
     const account = credentials(persona.kind);
     const recovered = `recovered-${Date.now().toString(36)}`;
