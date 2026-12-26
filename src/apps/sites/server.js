@@ -1235,7 +1235,11 @@ async function readUpstream(upstream, limit) {
 // own page. A form POST from a tenant host is same-site, so SameSite does not
 // stop it and only the Origin tells the two apart.
 function trustedWriteOrigin(req, host) {
-  return req.headers.origin === `https://${host}`;
+  if (req.headers.origin === `https://${host}`) return true;
+  // Our pages answer with Referrer-Policy: no-referrer, which makes a browser
+  // post a native form with `Origin: null`; the fetch metadata still proves
+  // the request came from our own page.
+  return req.headers.origin === 'null' && req.headers['sec-fetch-site'] === 'same-origin';
 }
 
 // A sensitive action is never reported as done when its audit entry could not

@@ -19,9 +19,10 @@ test('a visitor joins the tester list and receives the Talos Cloud confirmation'
 
   const section = page.locator('#tester');
   await expect(section).toBeVisible();
-  await expect(page.getByRole('heading', { name: /sign up as a tester to use talos-cloud for free while testing/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /sign up as a tester to use talos cloud for free while testing/i })).toBeVisible();
 
   await page.fill('#tester-email', email);
+  await page.check('#tester-consent');
   await page.getByRole('button', { name: 'Sign up as a tester' }).click();
 
   await expect(page).toHaveURL(/\/\?tester=joined#tester$/);

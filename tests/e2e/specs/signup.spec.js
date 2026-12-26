@@ -12,8 +12,8 @@
 // `talos-cloud/website`, so a new page reaches the cluster only through that step.
 const { test, expect } = require('@playwright/test');
 const { scheduleRemoval } = require('../helpers/keycloak-admin');
+const { openSignIn } = require('../helpers/auth');
 
-const PROVIDER = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
 
 test('a visitor creates an account and gets a site of their own', async ({ page, request }) => {
   // The suite's 60s default cannot hold a wait for the seeder plus a first build.
@@ -88,11 +88,7 @@ test('a visitor creates an account and gets a site of their own', async ({ page,
 
     // ── the account signs in at the front door, with its address ──────────────
     await page.goto('https://talos-cloud.local/');
-    const [popup] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.getByRole('button', { name: 'Sign In' }).click(),
-    ]);
-    await popup.waitForURL(PROVIDER, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    const popup = await openSignIn(page);
     await popup.fill('#username', email);
     await popup.fill('#password', password);
     await popup.click('#kc-login');

@@ -122,6 +122,11 @@ fi
 if ! grep -Fq 'value: ("released:" + $me)' "$LOCK"; then
   fail "a release must leave a tombstone a late renewal cannot match"
 fi
+# A renewal stopped mid-flight can land and bump the version after the loop is
+# gone: the release rereads the lease and retries rather than fail silently.
+if ! grep -Fq 'lease_lock_state 2>/dev/null)" || state=""' "$LOCK"; then
+  fail "a release must reread the lease when its version conflicts"
+fi
 if ! grep -Fq 'lease_lock_cleanup()' "$LOCK"; then
   fail "the caller must be able to stop the renewal and release in one call"
 fi

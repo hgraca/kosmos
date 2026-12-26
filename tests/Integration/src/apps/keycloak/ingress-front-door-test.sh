@@ -53,16 +53,25 @@ fi
 echo "      - checking the account console is closed to everyone"
 for realm in talos-cloud master; do
   # A status alone would pass on the provider's own 404, so the body is what
-  # proves which service answered: this wording is the portal's 404 page.
-  answer="$(curl -sS --max-time 10 -w '\n%{http_code}' "${IDENTITY}/realms/${realm}/account/" 2>/dev/null || true)"
-  status="${answer##*$'\n'}"
-  body="${answer%$'\n'*}"
+  # proves which service answered: this wording is the portal's 404 page. A
+  # rolling deployment can answer Traefik's own 404 for a moment, so give it
+  # a short wait before failing.
+  matched=0
+  for _ in $(seq 1 30); do
+    answer="$(curl -sS --max-time 10 -w '\n%{http_code}' "${IDENTITY}/realms/${realm}/account/" 2>/dev/null || true)"
+    status="${answer##*$'\n'}"
+    body="${answer%$'\n'*}"
+    if [ "$status" = "404" ]; then
+      case "$body" in
+        *"This page is not part of Talos Cloud."*) matched=1; break ;;
+      esac
+    fi
+    sleep 1
+  done
   [ "$status" = "404" ] ||
     fail "the ${realm} realm's account console must answer 404, observed ${status:-no answer} (${REMINDER})"
-  case "$body" in
-    *"This page is not part of Talos Cloud."*) ;;
-    *) fail "the ${realm} realm's account console is not answered by the portal (${REMINDER})" ;;
-  esac
+  [ "$matched" -eq 1 ] ||
+    fail "the ${realm} realm's account console is not answered by the portal (${REMINDER})"
 done
 
 echo "      - checking the portal's 404 can load every asset it is built from"
