@@ -35,7 +35,13 @@ garage_exec() {
 
 # Discover node ID (outputs: full 64-char hex node ID)
 # Runs: garage node id
-node_id_full="$(garage_exec node id 2>/dev/null)"
+# The pod is Running before the daemon answers RPC, so retry until it does.
+node_id_full=""
+for _ in $(seq 1 30); do
+  node_id_full="$(garage_exec node id 2>/dev/null || true)"
+  [ -n "$node_id_full" ] && break
+  sleep 2
+done
 # garage layout show/assign use only the first 16 characters of the node ID
 node_id="${node_id_full:0:16}"
 
@@ -46,7 +52,16 @@ fi
 echo "Garage node ID: $node_id"
 
 # Check current layout state
-layout_output="$(garage_exec layout show 2>&1)"
+layout_output=""
+layout_ok=0
+for _ in $(seq 1 30); do
+  if layout_output="$(garage_exec layout show 2>&1)"; then
+    layout_ok=1
+    break
+  fi
+  sleep 2
+done
+[ "$layout_ok" -eq 1 ] || fail "Could not read the Garage layout"
 
 # Determine current layout version (0 if no layout applied yet)
 current_version="$(echo "$layout_output" | grep -oP 'Current cluster layout version: \K[0-9]+' || echo "0")"
