@@ -91,8 +91,8 @@ if grep -Fq 'stored_scope' "$SEED"; then
 fi
 
 echo "      - checking a reissued token reaches the running pod"
-if ! grep -Fq 'storage_hash="$(printf '\''%s'\'' "${storage_bearer}${storage_admin}"' "$SEED"; then
-  fail "The rollout annotation must cover the administration token too, or a rotation leaves 401s behind"
+if ! grep -Fq 'storage_hash="$(printf '\''%s'\'' "${storage_bearer}${storage_import_bearer}${storage_admin}"' "$SEED"; then
+  fail "The rollout annotation must cover both bearers and the administration token"
 fi
 
 echo "      - checking the portal and the sidecar share one bearer token"
@@ -101,6 +101,9 @@ if ! grep -Fq 'storage_secret="sites-storage"' "$SEED"; then
 fi
 if ! grep -Fq -- '--from-literal=token="${storage_bearer}"' "$SEED"; then
   fail "Seed must write the bearer token the portal and the sidecar both read"
+fi
+if ! grep -Fq -- '--from-literal=import-token="${storage_import_bearer}"' "$SEED"; then
+  fail "Seed must write the narrower bearer the importer reads"
 fi
 
 echo "      - checking the sidecar never holds the master token"
