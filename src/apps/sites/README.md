@@ -426,6 +426,161 @@ today - 30`); the rollups stay.
 The page composes the design system (`Select`, `BarChart`) and draws the daily bars through
 `@design-system/js/bar-chart.mjs`.
 
+## Cloud import
+
+The account page carries **Bring your data from Google or Microsoft**: a member connects
+a Google or Microsoft account with read-only consent and the platform copies what they
+own — files, mail, calendar and contacts — into their Talos Cloud account. Nothing in the
+connected account is changed or deleted.
+
+| Route                                     | Does                                                                                                                                                                                                                        |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /account/import`                     | the current import status, progress and report, plus the providers this instance offers (`{status, provider, phase, progress, report, providers}`); `401` without a session, `404` when the import is off                   |
+| `GET /account/import/<provider>/start`    | stores the consent state in a signed, expiring cookie and redirects to the provider's authorize endpoint, read-only scopes only                                                                                             |
+| `GET /account/import/<provider>/callback` | checks the state against the session subject, exchanges the code with the provider client secret, writes one sealed request onto `/data/import/requests/<slug>.<requestId>.json` and redirects to `/account?import=started` |
+
+The provider clients are the **same registrations** the social sign-up uses
+(`SOCIAL_GOOGLE_CLIENT_ID` / `SOCIAL_GOOGLE_CLIENT_SECRET`, `SOCIAL_MICROSOFT_CLIENT_ID` /
+`SOCIAL_MICROSOFT_CLIENT_SECRET`), rendered into the `sites-import` secret along with the
+key that seals the token, the capability key that binds a request's storage key to that
+member and job, and the IMAP destination: `IMPORT_IMAP_HOST` defaulting to `smtp4dev`
+where it runs (empty elsewhere), `IMPORT_IMAP_PORT` defaulting to `1143`,
+`IMPORT_IMAP_SECURE`/`IMPORT_IMAP_USER`/`IMPORT_IMAP_PASSWORD` for a real server, and
+`IMPORT_IMAP_SHARED` — true only where the dev inbox runs. A real deployment must
+authenticate each member's own mailbox: a shared login (`IMPORT_IMAP_USER`, or
+`IMPORT_IMAP_SHARED` on a real host) is refused outside the dev inbox, while a real
+server without it uses the member's own address as the mailbox login. A real server defaults to TLS (implicit, `IMPORT_IMAP_PORT` 993);
+plaintext is accepted only when both the `smtp4dev` hostname and the dev-inbox flag are
+set. A provider appears on the page only while its client id and secret are set. The
+import is off on a branch preview (`PLATFORM_REF`) or without its sealing or capability
+keys, like the export.
+
+**The importer service** (`import-worker.js`, Deployment `sites-importer`, same image
+family, port 8093, its own image with LibreOffice headless) drains `/data/import/requests`
+and runs one job at a time. It mounts only the shared volume's `import/` subtree
+(`subPath: import`) — never the other queues or tenant repositories on `/data`. Office
+conversion runs in a separate unprivileged Deployment (`sites-importer-converter`,
+`import-converter.js`) over the shared import scratch: it holds no ServiceAccount token
+and its NetworkPolicy allows no egress at all, so an exploit in the converter processing
+a member-supplied document finds neither credentials nor a way out. The importer pod does
+not automount a ServiceAccount token either; a projected token is mounted into its
+container alone:
+
+- **Files** — the source tree is mirrored under `Google Drive/` or `OneDrive/` in the
+  member's drive (the `user-<slug>` Garage bucket). The importer holds no Secret: it asks
+  the storage service — with a bearer narrower than the portal's, allowed only to read
+  usage, mint its own temporary key and delete one it minted — for a short-lived
+  **write-only** key on that bucket (`POST /accounts/<slug>/import-credential`) and
+  deletes it when the job ends. The mint, delete and the minimal usage read (the default
+  bucket's bytes and quota only) carry the request's capability, an HMAC only the portal
+  and the storage service hold, binding them to that member's slug, that job and an
+  expiry; a temporary key is named `import-<requestId>-<random>`, so only that job's
+  capability can delete it, and the capability is revoked by the job at completion (the
+  storage service persists revocations on its state volume — whose ownership is fixed by
+  an init container — so a restart does not reopen it, and reports a failed persist so the
+  worker retries) and erased with the sealed token; a job whose temporary-key cleanup or
+  revocation is pending keeps the capability value for the retry. Member-created credential names may not start with `import-`. The importer's
+  NetworkPolicy names every destination it may reach (DNS, storage, Nextcloud, Garage,
+  the dev inbox, a real IMAP server on 143/993, the provider APIs on public 443 and the
+  API server) instead of leaving egress open. Two files with the same
+  sibling name (which Drive allows, and which a Google Doc's `.odt` export can also
+  collide with) get a stable, deterministic source-id suffix instead of one overwriting
+  the other, and duplicate sibling folder names carry the same suffix (assigned in
+  source-id order) so their files never merge; destinations are planned before the
+  unchanged check, and conversions that map two files onto one name get distinct
+  destinations without deleting a path another item is landing on. Before an
+  unconditional PUT to a path the map does not own, the worker asks the storage service
+  whether the object already exists (a capability-bound probe that mints and deletes an
+  ephemeral read key, since the import key is write-only; only a 404 counts as absent and
+  any other failure skips the file) and writes a suffixed name instead — existing member
+  data is never overwritten. The probe also returns the object's ETag: a changed source
+  replaces only the exact object this map recorded, so a member's edit is never
+  overwritten. The probe and the PUT are separate calls — Garage ignores S3 conditional
+  writes — so a member creating the path in that instant is the one race left; a
+  conditional-create write would need object-store support. Editable office
+  formats — Google documents/sheets/slides and
+  OOXML/legacy Office files — are converted to OpenDocument (`.odt`/`.ods`/`.odp`) with
+  headless LibreOffice; a file that cannot be converted is **skipped and listed** in the
+  report, never stored under a wrong name. Open formats (PDF, images, text, …) are copied
+  byte-for-byte. One file is buffered in memory to convert and upload it, so a file larger
+  than `IMPORT_MAX_FILE_BYTES` (100 MiB) is skipped and listed in the report — the cap is
+  enforced while the download streams (a native Google export whose size is unknown up
+  front included) and again on the converted output before it is read. A renamed or moved
+  file also deletes its old object after the new one lands; the landed path is recorded
+  either way, and a failed old-object delete is tracked separately so the next run retries
+  the delete without uploading the file again.
+- **Mail** — Gmail labels and Outlook folders are mirrored as IMAP folders under `Google/`
+  and `Outlook/` through the protocol (`CREATE` folder + `APPEND` raw RFC 822 message) to
+  the endpoint and credentials in `sites-import` — `smtp4dev:1143` locally (no TLS, any
+  login), a real IMAP server elsewhere with `IMPORT_IMAP_HOST`/`IMPORT_IMAP_PORT`/
+  `IMPORT_IMAP_SECURE` and user/password. On a real server the member's own Talos Cloud
+  address is the mailbox login unless `IMPORT_IMAP_USER` is set, so each member's mail
+  lands in their own mailbox; locally smtp4dev is one shared, in-memory mailbox with a
+  500-message cap — accepted dev limits, not the importer's design. Spam and Trash (and
+  the junk/deleted folders) are skipped; a Gmail message with several labels appears in
+  each label's folder (the map keys mail by folder and message id); messages are copied
+  verbatim, a cursor-paged `APPEND` at a time (each page and each message capped by bytes
+  — an oversized or failed message is reported and skipped, never buffered — and
+  Google's size is checked from metadata before its raw form is fetched), the access
+  token refreshed before every page, with the source date carried into IMAP `APPEND`.
+- **Calendar and contacts** — merged into the member's default Nextcloud calendar and
+  address book. The importer sweeps any leftover `talos-import-*` app password for the
+  member (one import per member at a time), mints one named for the attempt
+  (`talos-import-<requestId>-<attempt>`) — sweeping only token names shaped like an
+  attempt (`talos-import-<24 hex>-<8 hex>`), never a member's own token — through
+  `occ user:auth-tokens:add`
+  (its ServiceAccount resolves only the Nextcloud Deployment and may exec into it — the
+  only cluster privileges it holds; the `kubectl` call is asynchronous and bounded so the
+  worker heartbeats while it waits), writes ICS events
+  and vCard contacts through CalDAV and CardDAV named by each record's UID plus a digest
+  of it (so a lossy name sanitization cannot merge two records, and a reordered listing
+  never overwrites another one), and revokes that job name when the job
+  ends — never a credential the member created. Every long phase heartbeats the status
+  and its claim lock (a timer covers long provider or conversion calls too), checks
+  cancellation before every event and contact write too, so a running job keeps its lease; the lock file's owner is authoritative, so a takeover fences the
+  old worker at every update and immediately before each external write (upload, mail
+  append, DAV write, old-object delete) and from releasing the lock or cleaning up. The egress `smtp4dev` rule admits SMTP
+  1025 as well, and the storage, Nextcloud and Garage policies admit the importer as an
+  ingress source. A worker that lost its lease skips the sweep and the revoke, so a
+  stale attempt never touches a replacement's credential. A missing default calendar or
+  address book, or a failed revoke, is listed in the report.
+- **Quota** — before starting, the measurable part (the file sizes) is compared with the
+  member's remaining bucket quota and the import is **refused** if it does not fit; a
+  running cap stops the copy when the unmeasurable parts (mail) reach the quota and the
+  report says where it stopped. A file that replaces an object in place counts only its
+  signed size change — a shrinking replacement offsets other files — while a renamed or
+  moved file earns no credit and its old object is deleted after the new one lands. The
+  10 GiB bucket quota is unchanged.
+- **Re-runs and idempotency** — a per-account map (`/data/import/maps/<slug>.json`) records
+  the remote id of every imported file and every appended mail message, saved after each
+  success so an interrupted run resumes without repeating work, and never pruned (the
+  mail markers are what keep a later re-import from duplicating mail); a later import
+  skips unchanged files and messages and re-runs the rest, without counting already
+  imported files against the quota check (a changed file counts only its size change, so
+  replacing an object does not need its old size free again). Recurring events keep their
+  recurrence rule (RRULE). The sealed provider token stays on the request while the job
+  runs (AES-256-GCM) so a crashed worker's stale job can still be resumed, and is erased
+  when the job reaches a terminal state — the terminal status is recorded first and the
+  next sweep erases a token left behind by a crash.
+- **Account removal** — before any destructive cleanup the seeder's removal pass marks the
+  member's slug cancelled and drains any worker (a queued request is never claimed,
+  re-checked under the claim lock, and a running worker stops at its next step; the wait
+  counts a held claim lock as active, and fails the pass keeping the status and marker if
+  the worker has not stopped). Only then does it erase account data and, after that, the
+  member's import requests, statuses, reports and map. The report is written before the
+  terminal status, so nothing is written once removal sees the worker stopped. The portal
+  refuses an import start (and re-checks after the code exchange) while a removal request
+  is pending, and a deleted account's tombstone also refuses one while a session outlives
+  the erasure. A temporary storage key that could not be deleted is recorded in the report
+  and retried by the next job.
+- **Progress, report and mail** — status/progress/report files under `/data/import/`; the
+  page polls `GET /account/import`, shows the report, and the worker sends a
+  "Your import has finished" mail through the platform SMTP transport.
+
+Not imported: Google Photos (the Photos Library API can no longer enumerate a member's
+existing library), shared-with-me items, shared drives, shared calendars and delegated
+mailboxes.
+
 ## The account page
 
 | Route                    | What it does                                                                                 |
