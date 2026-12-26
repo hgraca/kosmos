@@ -187,6 +187,28 @@ spec:
             # The export request is written here for the seeder to drain.
             - name: EXPORT_DIR
               value: /data/export
+            # Cloud import requests are written here for the importer service to
+            # drain; the key seals the provider token until the worker opens it.
+            - name: IMPORT_DIR
+              value: /data/import
+            - name: IMPORT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: key
+                  optional: true
+            - name: IMPORT_CLIENTS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: clients
+                  optional: true
+            - name: IMPORT_CAPABILITY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: capability-key
+                  optional: true
             # Account removal requests are written here for the seeder to carry
             # out once the 24-hour grace period has passed.
             - name: DELETION_DIR

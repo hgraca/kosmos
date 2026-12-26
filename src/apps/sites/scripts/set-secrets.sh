@@ -9,7 +9,7 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 BASE="${TALOS_CLOUD_PROJECT_ROOT:-${COMMON:+$(dirname "$COMMON")}}"
-mkdir -p "${BASE:-$ROOT}/storage/sites-sessions"
+mkdir -p "${BASE:-$ROOT}/storage/sites-sessions" "${BASE:-$ROOT}/storage/sites-storage-state"
 
 # Tester sign-ups keep their address in the platform's own database. The
 # consumer credentials are required wherever the portal runs.
@@ -160,6 +160,98 @@ usage_secret="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-usa
     --from-literal=hash-secret="$usage_secret" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 echo "Added the usage hash secret"
+
+# The cloud-import service: the key sealing a provider token on the volume, the
+# provider clients (the same read-only registrations social sign-up uses), and
+# the IMAP destination — the development inbox where it runs, empty elsewhere.
+import_key="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import \
+    -o jsonpath='{.data.key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+[ -n "$import_key" ] || import_key="$(openssl rand -base64 32 | tr -d '\n')"
+import_capability_key="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import \
+    -o jsonpath='{.data.capability-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+[ -n "$import_capability_key" ] || import_capability_key="$(openssl rand -base64 32 | tr -d '\n')"
+import_clients="$(node -e '
+    const { clientsFromEnv } = require("./src/apps/sites/import");
+    process.stdout.write(JSON.stringify(clientsFromEnv(process.env)));
+')"
+[ -n "${import_clients}" ] || import_clients="{}"
+imap_host="${IMPORT_IMAP_HOST:-}"
+imap_shared="false"
+if [ -z "${imap_host}" ] && smtp4dev_available; then imap_host="smtp4dev"; fi
+# A shared/one-inbox login is the dev inbox alone: another server gets the
+# per-member guard even when smtp4dev happens to be deployed beside it.
+if [ "${imap_host}" = "smtp4dev" ] && smtp4dev_available; then imap_shared="true"; fi
+imap_port="${IMPORT_IMAP_PORT:-1143}"
+imap_secure="${IMPORT_IMAP_SECURE:-}"
+if [ -z "${imap_secure}" ]; then
+    # A real server defaults to TLS (implicit, port 993); only the dev inbox
+    # may run plaintext.
+    if [ "${imap_host}" = "smtp4dev" ] && smtp4dev_available; then
+        imap_secure="false"
+    else
+        imap_secure="true"
+    fi
+fi
+if [ "${imap_secure}" != "true" ] && [ "${imap_host}" != "smtp4dev" ]; then
+    echo "ERROR: IMPORT_IMAP_SECURE=false is only allowed for the smtp4dev inbox" >&2
+    exit 1
+fi
+imap_user="${IMPORT_IMAP_USER:-}"
+imap_password="${IMPORT_IMAP_PASSWORD:-}"
+# Read every previous value decoded, and compare the same representation the
+# new values are built from: an unchanged secret must not restart a job.
+previous_import="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import \
+    -o jsonpath='{.data.clients}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+previous_import_capability="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import \
+    -o jsonpath='{.data.capability-key}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+join_import_values() {
+    local out="" first=1 value
+    for value in "$@"; do
+        if [ "$first" -eq 1 ]; then out="$value"; first=0; else out="${out}"$'\n'"$value"; fi
+    done
+    printf '%s' "$out"
+}
+previous_import_imap="$(join_import_values \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-host}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-port}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-secure}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-user}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-password}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
+    "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-import -o jsonpath='{.data.imap-shared}' 2>/dev/null | base64 -d 2>/dev/null || true)")"
+now_import_imap="$(join_import_values "${imap_host}" "${imap_port}" "${imap_secure}" "${imap_user}" "${imap_password}" "${imap_shared}")"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-import \
+    --from-literal=key="${import_key}" \
+    --from-literal=capability-key="${import_capability_key}" \
+    --from-literal=clients="${import_clients}" \
+    --from-literal=imap-host="${imap_host}" \
+    --from-literal=imap-port="${imap_port}" \
+    --from-literal=imap-secure="${imap_secure}" \
+    --from-literal=imap-user="${imap_user}" \
+    --from-literal=imap-password="${imap_password}" \
+    --from-literal=imap-shared="${imap_shared}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+if [ "${previous_import}" != "${import_clients}" ] &&
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites >/dev/null
+fi
+# The importer is only restarted when the secret changed: an unconditional
+# restart would kill an in-flight import on every apply.
+if [ "${previous_import}" != "${import_clients}" ] || [ "${previous_import_imap}" != "${now_import_imap}" ]; then
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-importer >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites-importer >/dev/null
+    fi
+fi
+if [ "${previous_import_capability}" != "${import_capability_key}" ]; then
+    # Both the portal (which signs the capability) and the storage service
+    # (which verifies it) read the key at boot; a changed key must roll both,
+    # or the portal signs with the old value while storage checks the new one.
+    for capability_workload in sites sites-storage; do
+        if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "${capability_workload}" >/dev/null 2>&1; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart "deployment/${capability_workload}" >/dev/null
+        fi
+    done
+fi
+echo "Added the cloud-import secret"
 
 # Sign-up exists only where it is allowed: development, unless a deployment says
 # otherwise. Without the key the portal answers 404.

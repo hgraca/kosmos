@@ -320,6 +320,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: sites
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer
       ports:
         - port: 8091
           protocol: TCP
@@ -353,4 +356,152 @@ spec:
         - port: 53
           protocol: UDP
         - port: 53
+          protocol: TCP
+---
+# The importer reaches only what its job needs: DNS, the storage service, the
+# Nextcloud pod, Garage, the IMAP destination, the two provider APIs over public
+# 443 and the Kubernetes API to exec into Nextcloud for the app password. It
+# handles provider tokens and holds pods/exec, so unrestricted egress would let a
+# flaw ship those tokens anywhere; every destination is named here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-importer
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites
+      ports:
+        - port: 8093
+          protocol: TCP
+  egress:
+    # 0 - DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # 1 - the conversion pod: office conversion over the shared import scratch.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer-converter
+      ports:
+        - port: 8090
+          protocol: TCP
+    # 2 - the storage service: usage read and temporary import credentials.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-storage
+      ports:
+        - port: 8091
+          protocol: TCP
+    # 2 - Nextcloud: the default calendar and address book over CalDAV/CardDAV.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 8080
+          protocol: TCP
+    # 3 - Garage: writing imported files into the member's bucket.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - port: 3900
+          protocol: TCP
+    # 4 - the mail destination: IMAP to the dev inbox where it runs, plus its
+    # SMTP port for the "import finished" notification.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: smtp4dev
+      ports:
+        - port: 1143
+          protocol: TCP
+        - port: 1025
+          protocol: TCP
+    # 5 - the provider APIs on public 443 and a real IMAP server on 143/993;
+    # the cluster's own ranges are excluded.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - ${TALOS_CLOUD_CLUSTER_CIDR}
+              - ${TALOS_CLOUD_SERVICE_CIDR}
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 143
+          protocol: TCP
+        - port: 993
+          protocol: TCP
+    # 6 - the API server is a Service in the cluster's own range on 443; the
+    # cluster rewrites that to a node on 6443, so the nodes are named by address.
+    - to:
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_SERVICE_CIDR}
+      ports:
+        - port: 443
+          protocol: TCP
+    # 7 - the nodes the API redirects to: the node network and k3d's node range.
+    - to:
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
+      ports:
+        - port: 6443
+          protocol: TCP
+---
+# The converter processes member-supplied documents and holds no credentials:
+# inbound from the importer alone, and no egress at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sites-importer-converter
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer-converter
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-importer-converter
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer
+      ports:
+        - port: 8090
           protocol: TCP

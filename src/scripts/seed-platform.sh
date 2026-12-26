@@ -1462,6 +1462,106 @@ sites_delete_data() { # <owner>
     done
 }
 
+# True when any of the given request ids still has a worker marking it running.
+# True when any of the given request ids still has a worker holding it: a
+# running status, or a claim lock younger than the worker's stall window (a
+# claimant holds the lock across its cancellation check and whole job).
+import_status_active() { # <import_dir> <requestId>...
+    local import_dir="$1"
+    shift
+    local request_id lock
+    for request_id in "$@"; do
+        # The worker heartbeats its claim lock for the whole job, so a fresh
+        # lock is the proof a worker is alive; a running status whose lock is
+        # gone or stale is an abandoned claim (the worker crashed) and must not
+        # block removal for ever.
+        lock="${import_dir}/status/${request_id}.lock"
+        if [ -f "${lock}" ] && [ -n "$(find "${lock}" -mmin -30 2>/dev/null)" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The member's import requests live under /data/import/requests/<slug>.<id>.json.
+import_request_ids() { # <import_dir> <slug>
+    local import_dir="$1" slug="$2" request_file name
+    for request_file in "${import_dir}"/requests/"${slug}".*.json; do
+        [ -e "${request_file}" ] || continue
+        name="${request_file##*/}"
+        name="${name#"${slug}".}"
+        printf '%s\n' "${name%.json}"
+    done
+}
+
+# Cancels and drains a member's import before any data is erased: the marker
+# stops a queued request from ever being claimed and a running worker from
+# writing further; the wait keeps the status and marker (and fails the pass) if
+# the worker has not stopped, so the next pass retries.
+import_cancel_drain() { # <slug>
+    local slug="$1" data_root import_dir request_id attempt
+    local -a request_ids=()
+    [[ "${slug}" =~ ^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$ ]] || return 1
+    data_root="$(dirname "${deletion_dir}")"
+    case "${data_root}" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    import_dir="${data_root}/import"
+    mkdir -p "${import_dir}/cancelled"
+    printf '{"slug":"%s"}' "${slug}" > "${import_dir}/cancelled/${slug}.json"
+    [ -d "${import_dir}/requests" ] || return 0
+    while IFS= read -r request_id; do
+        [ -n "${request_id}" ] && request_ids+=("${request_id}")
+    done < <(import_request_ids "${import_dir}" "${slug}")
+    if [ "${#request_ids[@]}" -gt 0 ]; then
+        for attempt in $(seq 1 60); do
+            import_status_active "${import_dir}" "${request_ids[@]}" || break
+            sleep 2
+        done
+        if import_status_active "${import_dir}" "${request_ids[@]}"; then
+            echo "WARN: an import worker is still running for ${slug}; will retry" >&2
+            return 1
+        fi
+    fi
+}
+
+# Removes the member's import artifacts once the drain confirmed the worker
+# stopped: request (which carries the sealed token), status, lock, report, map.
+import_delete_data() { # <slug>
+    local slug="$1" data_root import_dir request_id
+    local -a request_ids=()
+    [[ "${slug}" =~ ^[a-z0-9][a-z0-9._-]{0,61}[a-z0-9]$ ]] || return 1
+    data_root="$(dirname "${deletion_dir}")"
+    case "${data_root}" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    import_dir="${data_root}/import"
+    [ -d "${import_dir}" ] || return 0
+    if [ -d "${import_dir}/requests" ]; then
+        while IFS= read -r request_id; do
+            [ -n "${request_id}" ] && request_ids+=("${request_id}")
+        done < <(import_request_ids "${import_dir}" "${slug}")
+    fi
+    if [ "${#request_ids[@]}" -gt 0 ] && import_status_active "${import_dir}" "${request_ids[@]}"; then
+        echo "WARN: an import worker is still running for ${slug}; will retry" >&2
+        return 1
+    fi
+    rm -f -- "${import_dir}"/requests/"${slug}".*.json "${import_dir}/maps/${slug}.json"
+    for request_id in "${request_ids[@]}"; do
+        rm -f -- "${import_dir}/status/${request_id}.json" \
+            "${import_dir}/status/${request_id}.lock" \
+            "${import_dir}/reports/${request_id}.json"
+    done
+    rm -f -- "${import_dir}/cancelled/${slug}.json"
+    if compgen -G "${import_dir}/requests/${slug}.*.json" >/dev/null ||
+        [ -e "${import_dir}/maps/${slug}.json" ]; then
+        echo "WARN: import artifacts for ${slug} still exist after removal" >&2
+        return 1
+    fi
+}
+
 # The member's own feedback disappears with the account: the screenshots first
 # (a retry can still find their keys while the rows stand), then the reports
 # and the comments they wrote on anyone else's. Only the Keycloak subject (the
@@ -1908,6 +2008,10 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         if [ "${deletion_ok}" = yes ]; then
             keycloak_disable_user "${deletion_login}" || deletion_ok=no
         fi
+        # Cancel and drain any import before erasing the places it writes to.
+        if [ "${deletion_ok}" = yes ]; then
+            import_cancel_drain "${deletion_slug}" || deletion_ok=no
+        fi
         if [ "${deletion_ok}" = yes ]; then
             nextcloud_delete_user "${deletion_login}" || deletion_ok=no
         fi
@@ -1925,6 +2029,9 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
         fi
         if [ "${deletion_ok}" = yes ]; then
             sites_delete_data "${deletion_owner}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
+            import_delete_data "${deletion_slug}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
             feedback_delete_account "${deletion_login}" "${deletion_sub}" || deletion_ok=no
@@ -3366,8 +3473,11 @@ storage_secret="sites-storage"
 storage_bearer="$(secret_value "${storage_secret}" token)"
 previous_bearer="${storage_bearer}"
 storage_bearer="${storage_bearer:-$(openssl rand -hex 32)}"
+storage_import_bearer="$(secret_value "${storage_secret}" import-token)"
+storage_import_bearer="${storage_import_bearer:-$(openssl rand -hex 32)}"
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${storage_secret}" \
     --from-literal=token="${storage_bearer}" \
+    --from-literal=import-token="${storage_import_bearer}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 if [ -z "${previous_bearer}" ]; then
     echo "    secret  ${storage_secret}"
@@ -3381,8 +3491,8 @@ fi
 # Read back rather than reused: after a reissue the Secret holds the new token,
 # and hashing the old one would roll the pods again on the very next run.
 storage_admin="$(secret_value "${storage_token_secret}" token)"
-storage_hash="$(printf '%s' "${storage_bearer}${storage_admin}" | sha256sum | cut -c1-16)"
-for workload in sites sites-storage; do
+storage_hash="$(printf '%s' "${storage_bearer}${storage_import_bearer}${storage_admin}" | sha256sum | cut -c1-16)"
+for workload in sites sites-storage sites-importer; do
     if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
         "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment "${workload}" --type merge -p \
             "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-storage-hash\":\"${storage_hash}\"}}}}}" >/dev/null

@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-import
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    key: ENC[AES256_GCM,data:8eakqV+faBI6t7jw7ii8ZqiQzQP50tBbfDWF7bfIaofFsP55Of2uteJw7YU=,iv:uUPgEaiDP/F+i3VMUiodr8+D4jQ1wj1El4D5VVq1gMU=,tag:W2FB0GvcVh+E3UNSOWNSvQ==,type:str]
+    capability-key: ENC[AES256_GCM,data:FMjgxTfUyveAPkQ2+keGnwd1x5ALF1vIwsWEznzTQATFl+BeNfRQvLPT8Jw=,iv:0d36QZXfCGq9TRlHe3z+oLtmoxWSurNJFGfmuf62JSc=,tag:LB4MeUAp9jAdIP5a7OuSbQ==,type:str]
+    clients: ENC[AES256_GCM,data:7ws=,iv:BT5xKpyhkPFtx28Jv60O2i7CiqLoU5i1vJcfBXolFF4=,tag:9AGrp81vRB7aHUHnIQapRA==,type:str]
+    imap-host: ""
+    imap-port: ENC[AES256_GCM,data:/Ig0kA==,iv:fRdAf+WSLCKnfSTkNAGgB45XlYlBpVmZujXvgYArDII=,tag:/hMGXGQ8ynkQe4iGKwmVMQ==,type:str]
+    imap-secure: ENC[AES256_GCM,data:flQ9oG0=,iv:XzWCDUAt40Qz0vX+xCwYUauu6GFP4y5XFfp443xih04=,tag:jx39fFrfMsRHF3RbXfPHOA==,type:str]
+    imap-user: ""
+    imap-password: ""
+    imap-shared: ENC[AES256_GCM,data:50sM8sY=,iv:rV6TAXij/lf9Pimzuk43k84mrnKFrqP7NQH3zCEklBA=,tag:pgVkcsEm45dGsRLeyZK8bQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBFczBNWlNWQ0FUcG1xaWhW
+            WXBZY2dXdVVRZXNWTXRpYmltaTkyMDZleVdnCjhmMmdmWTZBVERoVDBiZ05IZmhV
+            aWxyQXZiUHVhQWFHY3RQMDV1c2ZETm8KLS0tIFI1ajBMc1JxRlMrUG5kaFkySWFL
+            cFhRaGZSYlNXVy9XVUlCcE1HY05LWGsKfC+NoFO9ToMOb1i+XQ+IsxjZTxx5eytc
+            pCBLsHfsGhj0zmD5+1hOGwUuamvzzQSBq1NxEawvZcgxvA18Ro3ZlQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-26T18:51:36Z"
+    mac: ENC[AES256_GCM,data:QQSZwDtVWXTs0EnOdvT0Rq8ZP6Hwxr8FDhBxpDC1sW7wuWspHFG8OeB5Flmn5MjhkswQJCy5xCL/BokYtaVU+vvfHPr5GfyJEAK3nQE9t8uLVIhmg0zNIZE7mAvgXJ4/nWX8BHfzoLoihXPSwhJc+WgNb5ui3WbMAfIzsXs/758=,iv:QS+cWq2OGE5PyMto5yZ75aBD8UyOJXKkWEUsnSPrFao=,tag:zLk2ZdBLMbEso1S8pM7Eyg==,type:str]
+    version: 3.13.3

@@ -9,6 +9,9 @@ resources:
   - ../../../../../src/apps/sites/k8s/sites.yaml
   - ../../../../../src/apps/sites/k8s/sessions.yaml
   - ../../../../../src/apps/sites/k8s/storage-service.yaml
+  - ../../../../../src/apps/sites/k8s/importer.yaml
+  - ../../../../../src/apps/sites/k8s/importer-converter.yaml
+  - ../../../../../src/apps/sites/k8s/importer-rbac.yaml
   - ../../../../../src/apps/sites/k8s/sync.yaml
   - ../../../../../src/apps/sites/k8s/storage.yaml
   - ../../../../../src/apps/sites/k8s/network-policy.yaml
@@ -32,6 +35,13 @@ patches:
       - op: replace
         path: /spec/hostPath/path
         value: /var/lib/talos-cloud/storage/sites-sessions
+  - target:
+      kind: PersistentVolume
+      name: sites-storage-state-pv
+    patch: |-
+      - op: replace
+        path: /spec/hostPath/path
+        value: /var/lib/talos-cloud/storage/sites-storage-state
   # In the demo Traefik runs in its own namespace.
   - target:
       kind: NetworkPolicy
@@ -105,6 +115,27 @@ patches:
         value: 10.43.0.0/16
   # k3s DNATs the API Service to the node, which cloud-init pins to a stable
   # loopback address; only that address is admitted on 6443.
+  # The importer reaches the same API server and provider APIs as the builder:
+  # k3s CIDRs for the provider exclusion and the API Service, and the pinned
+  # node address for the redirected 6443.
+  - target:
+      kind: NetworkPolicy
+      name: sites-importer
+    patch: |-
+      - op: replace
+        path: /spec/egress/6/to/0/ipBlock/except/0
+        value: 10.42.0.0/16
+      - op: replace
+        path: /spec/egress/6/to/0/ipBlock/except/1
+        value: 10.43.0.0/16
+      - op: replace
+        path: /spec/egress/7/to/0/ipBlock/cidr
+        value: 10.43.0.0/16
+      - op: replace
+        path: /spec/egress/8/to
+        value:
+          - ipBlock:
+              cidr: 10.200.0.12/32
   - target:
       kind: NetworkPolicy
       name: sites-sync

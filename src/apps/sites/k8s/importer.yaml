@@ -1,0 +1,252 @@
+# The cloud importer: drains import requests from the shared volume, copies
+# files into the member's drive, converts office formats, writes mail over IMAP
+# and merges calendar and contacts into Nextcloud's default collections.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sites-importer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sites-importer
+    spec:
+      serviceAccountName: sites-importer
+      # No container gets the ServiceAccount token by default: the converter
+      # sidecar, which runs LibreOffice over member-supplied documents, must
+      # hold no cluster credential; the importer mounts the projected token.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # The worker mounts only its own import subtree of the shared volume, so
+      # a flaw in it cannot read the other queues or tenant repositories. The
+      # init container creates the subtree once on the shared volume.
+      initContainers:
+        - name: prepare-import-dir
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "mkdir -p /data/import && chown 1000:1000 /data/import"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: importer
+          image: talos-cloud-importer:local
+          imagePullPolicy: Never
+          command: ["node", "import-worker.js"]
+          ports:
+            - name: http
+              containerPort: 8093
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8093"
+            - name: HOME
+              value: /tmp
+            - name: IMPORT_DIR
+              value: /data/import
+            # Conversion runs in its own unprivileged pod over the shared
+            # import subtree: no public egress and no Kubernetes token there.
+            - name: IMPORT_CONVERTER_URL
+              value: http://sites-importer-converter:8090/convert
+            - name: CONVERT_SHARED_DIR
+              value: /data/import/convert
+            # One file is buffered to convert and upload it; a larger file is
+            # skipped and reported instead of exhausting the pod's memory.
+            - name: IMPORT_MAX_FILE_BYTES
+              value: "104857600"
+            - name: TALOS_CLOUD_NAMESPACE
+              value: ${TALOS_CLOUD_NAMESPACE}
+            # The key seals a provider token on the volume until the worker
+            # opens it; the clients are the read-only provider registrations.
+            - name: IMPORT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: key
+                  optional: true
+            - name: IMPORT_CLIENTS
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: clients
+                  optional: true
+            # The member's drive is their Garage bucket, and the storage service
+            # reports its usage and quota.
+            - name: GARAGE_S3_URL
+              value: http://garage:3900
+            - name: STORAGE_URL
+              value: http://sites-storage:8091
+            # The narrower importer bearer, never the portal's full token: it
+            # may read usage and mint/remove only its own temporary keys.
+            - name: STORAGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: sites-storage
+                  key: import-token
+                  optional: true
+            # Calendar and contacts land in Nextcloud's default collections.
+            - name: NEXTCLOUD_URL
+              value: http://nextcloud:8080
+            # Mail is written over IMAP: the development inbox where it runs
+            # (no TLS, any login), a real server elsewhere — the endpoint and
+            # its credentials/TLS settings are the only difference.
+            - name: IMPORT_IMAP_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-host
+                  optional: true
+            - name: IMPORT_IMAP_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-port
+                  optional: true
+            - name: IMPORT_IMAP_SECURE
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-secure
+                  optional: true
+            - name: IMPORT_IMAP_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-user
+                  optional: true
+            - name: IMPORT_IMAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-password
+                  optional: true
+            # True only where the dev inbox runs; a real deployment must
+            # authenticate each member's mailbox instead of sharing one login.
+            - name: IMPORT_IMAP_SHARED
+              valueFrom:
+                secretKeyRef:
+                  name: sites-import
+                  key: imap-shared
+                  optional: true
+            # The "your import finished" mail goes through the platform transport.
+            - name: MAIL_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: host
+                  optional: true
+            - name: MAIL_PORT
+              value: "1025"
+            - name: MAIL_FROM
+              value: "Talos Cloud <no-reply@${PLATFORM_DOMAIN}>"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data/import
+              subPath: import
+            - name: tmp
+              mountPath: /tmp
+            # The projected ServiceAccount token, mounted only into this
+            # container so kubectl exec works here and nowhere else in the pod.
+            - name: sa-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sites-data-pvc
+        # LibreOffice writes its profile to HOME and the conversion workspace
+        # lives here; the size cap keeps a large import from filling the node.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        # Only the importer container mounts this; the converter container has
+        # no token to mount.
+        - name: sa-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-importer
+spec:
+  selector:
+    app.kubernetes.io/name: sites-importer
+  ports:
+    - name: http
+      port: 8093
+      targetPort: http
+      protocol: TCP

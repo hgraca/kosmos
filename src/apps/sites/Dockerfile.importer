@@ -1,0 +1,24 @@
+# The cloud importer image: the same importer service, with LibreOffice headless
+# for office-format conversion and kubectl to mint the Nextcloud app password.
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl \
+      libreoffice-calc libreoffice-writer libreoffice-impress \
+ && curl -fsSLo /usr/local/bin/kubectl \
+      https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl \
+ && chmod +x /usr/local/bin/kubectl \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY import.js import-formats.js import-google.js import-microsoft.js import-convert.js \
+     import-converter.js import-imap.js import-nextcloud.js import-worker.js s3.js mail.js hosts.js ./
+
+# LibreOffice writes its profile to HOME; the pod mounts a writable /tmp.
+ENV NODE_ENV=production
+ENV HOME=/tmp
+EXPOSE 8093
+CMD ["node", "import-worker.js"]

@@ -61,3 +61,35 @@ spec:
   resources:
     requests:
       storage: 16Mi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: sites-storage-state-pv
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-storage
+    type: local
+spec:
+  capacity:
+    storage: 16Mi
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: manual
+  hostPath:
+    path: ${TALOS_CLOUD_PROJECT_ROOT}/storage/sites-storage-state
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sites-storage-state-pvc
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: sites-storage
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: manual
+  resources:
+    requests:
+      storage: 16Mi

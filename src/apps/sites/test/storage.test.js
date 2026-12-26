@@ -11,7 +11,7 @@ process.env.GARAGE_ADMIN_URL ??= 'http://garage:3903';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES } = require('../storage');
+const { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, validImportKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES } = require('../storage');
 
 test('a created bucket is led by the member slug', () => {
   assert.equal(bucketName('ann', 'photos'), 'user-ann--photos');
@@ -160,4 +160,14 @@ test('the feedback object keys are UUID images and nothing else', () => {
   ]) {
     assert.equal(validObjectKey(bad), false, String(bad));
   }
+});
+
+test('import destinations accept arbitrary path segments and reject traversal', () => {
+  assert.equal(validImportKey('Google Drive/Docs/Plan.odt'), true);
+  assert.equal(validImportKey('OneDrive/photo (1).jpg'), true);
+  assert.equal(validImportKey('Google Drive/../escape.txt'), false);
+  assert.equal(validImportKey('/absolute'), false);
+  assert.equal(validImportKey('a//b'), false);
+  assert.equal(validImportKey('a\\b'), false);
+  assert.equal(validImportKey(''), false);
 });
