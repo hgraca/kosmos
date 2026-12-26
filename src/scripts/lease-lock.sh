@@ -229,33 +229,41 @@ lease_lock_renew_loop() {
 # A release leaves a tombstone holder: an in-flight renewal tests the version it
 # wrote, so it fails instead of bringing the released lease back to life.
 lease_lock_release() {
-    local payload
+    local payload state version attempt
     [ -n "${LEASE_HOLDER}" ] || return 0
     # The renewal runs in a subshell, so the version it last wrote is read back
     # from the file it leaves: the parent's copy is the acquisition's.
     if [ -n "${LEASE_RENEWED_RV_FILE}" ] && [ -s "${LEASE_RENEWED_RV_FILE}" ]; then
         LEASE_RENEWED_RV="$(cat "${LEASE_RENEWED_RV_FILE}")"
     fi
-    if [ -n "${LEASE_RENEWED_RV}" ]; then
-        # The version too: a delayed release must not free a lease a later run
-        # with the same holder string (same host, pid and second) now owns.
-        payload="$(jq -nc --arg me "${LEASE_HOLDER}" --arg rv "${LEASE_RENEWED_RV}" '[
+    # A renewal stopped mid-flight may have landed and bumped the version after
+    # that file was read: reread the lease and retry on a conflict, and stop
+    # once the holder is no longer this run.
+    for attempt in 1 2 3; do
+        state="$(lease_lock_state 2>/dev/null)" || state=""
+        if [ -n "$state" ]; then
+            if [ "${state%%|*}" != "${LEASE_HOLDER}" ]; then
+                return 0
+            fi
+            version="${state##*|}"
+        else
+            version="${LEASE_RENEWED_RV}"
+        fi
+        [ -n "${version}" ] || return 0
+        payload="$(jq -nc --arg me "${LEASE_HOLDER}" --arg rv "${version}" '[
             {op: "test", path: "/metadata/resourceVersion", value: $rv},
             {op: "test", path: "/spec/holderIdentity", value: $me},
             {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
             {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
         ]')"
-        "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
-            --type=json -p "${payload}" >/dev/null 2>&1 || true
-        return 0
-    fi
-    payload="$(jq -nc --arg me "${LEASE_HOLDER}" '[
-        {op: "test", path: "/spec/holderIdentity", value: $me},
-        {op: "add", path: "/spec/holderIdentity", value: ("released:" + $me)},
-        {op: "add", path: "/spec/renewTime", value: "1970-01-01T00:00:00.000000Z"}
-    ]')"
-    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
-        --type=json -p "${payload}" >/dev/null 2>&1 || true
+        if "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" patch lease "${LEASE_NAME}" \
+            --type=json -p "${payload}" >/dev/null 2>&1; then
+            LEASE_RENEWED_RV="${version}"
+            return 0
+        fi
+        sleep 1
+    done
+    return 0
 }
 
 # Writes what a run could not clear onto the lease, so the next run refuses
