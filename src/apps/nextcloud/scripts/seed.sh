@@ -55,10 +55,27 @@ occ() {
         runuser -u www-data -- php /var/www/html/occ "$@"
 }
 
+# A list command read on a fresh boot can answer empty while the app settles;
+# retry until it prints valid JSON.
+occ_json() {
+    local attempt out
+    for attempt in $(seq 1 30); do
+        out="$(occ "$@" 2>/dev/null || true)"
+        if jq -e . >/dev/null 2>&1 <<<"$out"; then
+            printf '%s' "$out"
+            return 0
+        fi
+        sleep 2
+    done
+    fail "could not read the Nextcloud state: occ $*"
+}
+
 # Returns 0 when the app is enabled, so a re-apply does not print an error for
 # the state it wants anyway.
 app_enabled() {
-    occ app:list --output=json 2>/dev/null | jq -e --arg a "$1" '.enabled | has($a)' >/dev/null 2>&1
+    local apps
+    apps="$(occ_json app:list --output=json)" || return 1
+    jq -e --arg a "$1" '.enabled | has($a)' >/dev/null 2>&1 <<<"$apps"
 }
 
 echo "==> Enabling the OIDC backend, the groupware, the extensions and the theme"
@@ -163,8 +180,7 @@ if smtp4dev_available; then
         --master-user=''
         --no-ldap-aliases
     )
-    provisionings="$(occ mail:provisioning:list --json 2>/dev/null)" ||
-        fail "could not read the mail provisioning configuration"
+    provisionings="$(occ_json mail:provisioning:list --json)"
     wildcard_count="$(jq '[.[] | select(.provisioningDomain == "*")] | length' <<<"$provisionings")" ||
         fail "could not inspect the mail provisioning configuration"
     if [ "$wildcard_count" -gt 1 ]; then
@@ -301,7 +317,7 @@ talk_signaling_secret="$(printf '%s' "$talk_signaling_raw" | base64 -d)"
 talk_turn_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret talk-credentials \
     -o jsonpath='{.data.turn-secret}')" || fail "could not read the Talk TURN secret"
 talk_turn_secret="$(printf '%s' "$talk_turn_raw" | base64 -d)"
-signaling_list="$(occ talk:signaling:list --output=json 2>/dev/null || true)"
+signaling_list="$(occ_json talk:signaling:list --output=json)"
 if ! jq -e --arg server "$TALK_SIGNALING_URL" --arg secret "$talk_signaling_secret" \
     '.secret == $secret and ((.servers // []) | map(.server)) == [$server]' \
     <<<"$signaling_list" >/dev/null 2>&1; then
@@ -315,7 +331,7 @@ if ! jq -e --arg server "$TALK_SIGNALING_URL" --arg secret "$talk_signaling_secr
     occ talk:signaling:add "$TALK_SIGNALING_URL" "$talk_signaling_secret" >/dev/null ||
         fail "could not point Talk at the signaling server"
 fi
-turn_list="$(occ talk:turn:list --output=json 2>/dev/null || true)"
+turn_list="$(occ_json talk:turn:list --output=json)"
 if ! jq -e --arg server "$TALK_TURN_SERVER" --arg secret "$talk_turn_secret" \
     'length == 1 and .[0].schemes == "turn" and .[0].server == $server and .[0].protocols == "udp" and .[0].secret == $secret' \
     <<<"$turn_list" >/dev/null 2>&1; then
@@ -329,7 +345,7 @@ if ! jq -e --arg server "$TALK_TURN_SERVER" --arg secret "$talk_turn_secret" \
     occ talk:turn:add turn "$TALK_TURN_SERVER" udp --secret="$talk_turn_secret" >/dev/null ||
         fail "could not point Talk at the TURN server"
 fi
-stun_list="$(occ talk:stun:list --output=json 2>/dev/null || true)"
+stun_list="$(occ_json talk:stun:list --output=json)"
 if ! jq -e --arg server "$TALK_TURN_SERVER" '. == [$server]' <<<"$stun_list" >/dev/null 2>&1; then
     # The upstream default is a public host; the platform serves its own.
     while IFS= read -r server; do
@@ -372,8 +388,17 @@ occ config:app:set eurooffice jwt_header --value=Authorization >/dev/null ||
     fail "could not set the header the JWT travels in"
 
 # A configured address is not a working editor. The check fetches an empty
-# document through StorageUrl and converts it, which is the whole chain.
-check_output="$(occ eurooffice:documentserver --check 2>&1)" ||
+# document through StorageUrl and converts it, which is the whole chain. On a
+# fresh boot the drive may not answer the office server yet; give it a minute.
+check_ok=0
+for _ in $(seq 1 30); do
+    if check_output="$(occ eurooffice:documentserver --check 2>&1)"; then
+        check_ok=1
+        break
+    fi
+    sleep 2
+done
+[ "$check_ok" -eq 1 ] ||
     fail "the office document server is not reachable from the drive: ${check_output}"
 fi
 
