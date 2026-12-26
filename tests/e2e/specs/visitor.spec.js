@@ -11,13 +11,13 @@ const BASIC = 'Basic ' + Buffer.from('admin:admin').toString('base64');
 test('a visitor reads the public surfaces and is challenged everywhere else', async ({ page }) => {
   // ── public reading ──────────────────────────────────────────────────────────
   await page.goto('https://talos-cloud.local/');
-  await expect(page.locator('body')).toContainText(/talos-cloud/i);
+  await expect(page.locator('body')).toContainText(/talos cloud/i);
 
   await page.goto('https://www.talos-cloud.local/');
-  await expect(page.locator('body')).toContainText(/talos-cloud/i);
+  await expect(page.locator('body')).toContainText(/talos cloud/i);
 
   await page.goto('https://user1.talos-cloud.local/');
-  await expect(page.locator('body')).toContainText(/talos-cloud/i);
+  await expect(page.locator('body')).toContainText(/talos cloud/i);
   // A person's site is the template, never the platform's landing page.
   await expect(page.locator('#suite')).toHaveCount(0);
 
@@ -80,7 +80,7 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   // is not even a form to challenge a visitor with.
   const closed = await page.goto('https://auth.talos-cloud.local/realms/talos-cloud/account/');
   expect(closed.status()).toBe(404);
-  await expect(page.locator('body')).toContainText(/not found|not part of talos-cloud/i);
+  await expect(page.locator('body')).toContainText(/not found|not part of talos cloud/i);
 
   // Object storage refuses anonymous access in its own protocol.
   const anonymous = await page.request.get(`https://${S3_HOST}/`, { failOnStatusCode: false });
