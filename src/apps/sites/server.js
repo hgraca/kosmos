@@ -107,6 +107,15 @@ const {
   status: exportStatus,
   claimArchive: claimExport,
 } = require('./export');
+const {
+  validSlug: validImportSlug,
+  availableProviders: importProviders,
+  authorizeUrl: importAuthorizeUrl,
+  exchangeCode: importExchangeCode,
+  queue: queueImport,
+  status: importStatus,
+  loadClients: loadImportClients,
+} = require('./import');
 
 const PORT = Number(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || '/data';
@@ -260,12 +269,24 @@ const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
 // Export requests share the volume with the seeder, which builds the archive.
 const EXPORT_DIR = process.env.EXPORT_DIR || '';
 const EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === 'HEAD';
+// Cloud import requests share the volume with the importer service; this key
+// seals the provider token until the worker opens it.
+const IMPORT_DIR = process.env.IMPORT_DIR || '';
+const IMPORT_KEY = process.env.IMPORT_KEY || '';
+// The portal signs each request's storage capability; the storage service
+// verifies it and the importer only carries the value.
+const IMPORT_CAPABILITY_KEY = process.env.IMPORT_CAPABILITY_KEY || '';
+const IMPORT_ON =
+  Boolean(IMPORT_DIR) && Boolean(IMPORT_KEY) && Boolean(IMPORT_CAPABILITY_KEY) && PLATFORM_REF === 'HEAD';
+const IMPORT_CLIENTS = loadImportClients(process.env.IMPORT_CLIENTS || '');
+const IMPORT_STATE_COOKIE = 'talos_cloud_import_state';
 // Account removal requests live on the same volume the seeder mounts.
 const DELETION_DIR = process.env.DELETION_DIR || '';
 const {
   confirmationAccepted,
   requestDeletion,
   deletionStatus,
+  deletionTombstoned,
   deletionProtected,
   deletionTokenOwners,
   deletionDeclaredAccounts,
@@ -938,7 +959,7 @@ function isAdmin(session) {
 
 // Dev-only apps exist per instance: the session
 // answer says whether this one has them.
-function sessionAnswer(session, env, exportOn = false) {
+function sessionAnswer(session, env, exportOn = false, importOn = false) {
   if (!session) return { signedIn: false };
   const slug = slugFor(session.login);
   return {
@@ -948,6 +969,7 @@ function sessionAnswer(session, env, exportOn = false) {
     slug: SITE_HOST_OK(slug) ? slug : '',
     dev: env === 'local',
     export: Boolean(exportOn),
+    import: Boolean(importOn),
     admin: isAdmin(session),
   };
 }
@@ -1274,6 +1296,12 @@ function loginStateName(state) {
 function spendLoginState(state) {
   const name = loginStateName(state);
   return name ? `${name}=; Path=/login; HttpOnly; Secure; SameSite=Lax; Max-Age=0` : '';
+}
+
+// The import consent state: the same signed-expiring shape as the sign-up
+// state, scoped to the account page.
+function importStateCookie(value, maxAge = 600) {
+  return `${IMPORT_STATE_COOKIE}=${value}; Path=/account; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
 function cookieHeader(req) {
@@ -2720,7 +2748,7 @@ const server = http.createServer(async (req, res) => {
     // `sessionFor` already answers null for one past its token's life, so the
     // rule lives in one place and this route only asks whether there is one.
     const { session } = sessionFor(req);
-    const answer = sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON);
+    const answer = sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON, IMPORT_ON);
     if (session) {
       const acceptance = readAcceptance(ACCEPTANCE_DIR, session.login);
       answer.terms = {
@@ -3833,6 +3861,162 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     sendJSON(res, 200, { ok: true });
+    return;
+  }
+
+  // ── bringing a member's data over from Google or Microsoft ─────────────────
+  // The portal runs the read-only OAuth consent and queues one sealed request;
+  // the importer service copies files, mail, calendar and contacts.
+  if (frontDoor && url.pathname === '/account/import' && req.method === 'GET') {
+    if (!IMPORT_ON) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validImportSlug(slug) || !validExportLogin(session.login)) {
+      sendJSON(res, 400, { error: 'this account has no import name' });
+      return;
+    }
+    let answer;
+    try {
+      answer = importStatus(IMPORT_DIR, slug, Date.now(), session.sub || '');
+    } catch (error) {
+      console.error('[import] the import status could not be read:', error.message);
+      sendJSON(res, 503, { error: 'the import status could not be read' });
+      return;
+    }
+    sendJSON(res, 200, { ...answer, providers: importProviders(IMPORT_CLIENTS) });
+    return;
+  }
+
+  const importRoute = /^\/account\/import\/([a-z0-9-]{1,32})\/(start|callback)$/.exec(url.pathname);
+  if (frontDoor && importRoute) {
+    if (!IMPORT_ON) {
+      sendJSON(res, 404, { error: 'unknown' });
+      return;
+    }
+    const alias = importRoute[1];
+    const client = Object.hasOwn(IMPORT_CLIENTS, alias) ? IMPORT_CLIENTS[alias] : null;
+    if (!client) {
+      redirect(res, '/account?import=provider', 303);
+      return;
+    }
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    const slug = slugFor(session.login);
+    if (!validImportSlug(slug) || !validExportLogin(session.login)) {
+      redirect(res, '/account?import=name', 303);
+      return;
+    }
+    if (removalPending(session)) {
+      redirect(res, '/account?import=removed', 303);
+      return;
+    }
+    // A session outlives the erasure pass: a deleted tombstone must never
+    // start a new import either.
+    if (DELETION_DIR && deletionTombstoned(DELETION_DIR, slug)) {
+      redirect(res, '/account?import=removed', 303);
+      return;
+    }
+    const callbackUri = `${origin}/account/import/${alias}/callback`;
+    if (importRoute[2] === 'start' && req.method === 'GET') {
+      if (throttled(res, START_LIMIT, req, 'too many import requests from here')) return;
+      const state = crypto.randomBytes(16).toString('base64url');
+      const sealedState = sealValue(
+        IMPORT_KEY,
+        { provider: alias, state, subject: session.sub || '' },
+        600,
+      );
+      const target = importAuthorizeUrl(alias, {
+        redirectUri: callbackUri,
+        state,
+        clientId: client.clientId,
+      });
+      res.writeHead(303, {
+        location: target,
+        'set-cookie': importStateCookie(sealedState, 600),
+      });
+      res.end();
+      return;
+    }
+    if (importRoute[2] === 'callback' && req.method === 'GET') {
+      const state = url.searchParams.get('state') || '';
+      const code = url.searchParams.get('code') || '';
+      const rawState = cookieHeader(req).get(IMPORT_STATE_COOKIE);
+      const openedState = rawState ? openValue(IMPORT_KEY, rawState) : null;
+      const spentState = importStateCookie('', 0);
+      if (
+        !code ||
+        !openedState ||
+        openedState.provider !== alias ||
+        !sameSecret(state, openedState.state) ||
+        openedState.subject !== (session.sub || '')
+      ) {
+        redirect(res, '/account?import=state', 303, spentState);
+        return;
+      }
+      const exchanged = await importExchangeCode(alias, {
+        clientId: client.clientId,
+        clientSecret: client.clientSecret,
+        code,
+        redirectUri: callbackUri,
+      });
+      if (exchanged.error) {
+        redirect(res, '/account?import=provider', 303, spentState);
+        return;
+      }
+      // Removal may have started during the exchange: check again so a late
+      // callback cannot enqueue a request after the cleanup pass ran.
+      if (removalPending(session)) {
+        redirect(res, '/account?import=removed', 303, spentState);
+        return;
+      }
+      if (
+        !audited(
+          res,
+          {
+            actor: session.login,
+            subject: session.sub || session.login,
+            action: 'import.request',
+            outcome: 'requested',
+            provider: alias,
+          },
+          'the import could not be recorded; nothing was queued',
+        )
+      ) {
+        return;
+      }
+      let queued;
+      try {
+        queued = queueImport(IMPORT_DIR, IMPORT_KEY, {
+          slug,
+          login: session.login,
+          subject: session.sub || '',
+          provider: alias,
+          tokens: exchanged,
+          capabilityKey: IMPORT_CAPABILITY_KEY,
+        });
+      } catch (error) {
+        console.error('[import] the request could not be queued:', error.message);
+        redirect(res, '/account?import=failed', 303, spentState);
+        return;
+      }
+      if (queued.error) {
+        redirect(res, `/account?import=${encodeURIComponent(queued.error)}`, 303, spentState);
+        return;
+      }
+      redirect(res, '/account?import=started', 303, spentState);
+      return;
+    }
+    sendJSON(res, 405, { error: 'method not allowed' });
     return;
   }
 

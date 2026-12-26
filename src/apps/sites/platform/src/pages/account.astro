@@ -148,6 +148,25 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         </div>
       </Card>
 
+      <Card as="section" data-import-card hidden class="mt-8 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Bring your data from Google or Microsoft</h2>
+        <p class="mt-1 max-w-prose text-sm text-foreground-muted">
+          Connect your account and your files, mail, calendar and contacts are copied into Talos Cloud.
+          Only read access is requested and nothing in the account you connect is changed or deleted.
+          Office documents are converted to open formats. Files are mirrored under
+          <Code>Google Drive/</Code> or <Code>OneDrive/</Code>, mail under <Code>Google/</Code> or
+          <Code>Outlook/</Code>, and calendar events and contacts go into your default calendar and
+          address book.
+        </p>
+        <div class="mt-4 flex flex-wrap items-center gap-2" data-import-providers>
+          <Button href="/account/import/google/start" variant="small" data-import-start="google" hidden>Connect Google</Button>
+          <Button href="/account/import/microsoft/start" variant="small" data-import-start="microsoft" hidden>Connect Microsoft</Button>
+        </div>
+        <p class="mt-3 text-sm text-foreground-muted" data-import-progress hidden></p>
+        <Notice class="mt-3" tone="info" data-import-note hidden></Notice>
+        <ul class="mt-3 list-disc pl-5 text-sm text-foreground-muted" data-import-report hidden></ul>
+      </Card>
+
       <Card as="section" data-terms-card hidden class="mt-8 p-5">
         <h2 class="text-lg font-semibold tracking-[-0.01em]">Updated terms</h2>
         <p class="mt-1 max-w-prose text-sm text-foreground-muted">
@@ -237,6 +256,163 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
     };
     const showExportSection = (visible: boolean) => {
       if (exportSection) exportSection.hidden = !visible;
+    };
+
+    type ImportCounts = {
+      files?: { total?: number; copied?: number; skipped?: number; converted?: number; failed?: number };
+      mail?: { folders?: number; messages?: number };
+      calendar?: { events?: number };
+      contacts?: { count?: number };
+      conversionFailures?: { path: string; reason: string }[];
+      skipped?: { path: string; reason: string }[];
+    };
+    type ImportState = {
+      status?: string;
+      provider?: string;
+      phase?: string;
+      error?: string;
+      providers?: { alias: string; label: string }[];
+      progress?: ImportCounts;
+      report?: ImportCounts;
+    };
+    const importCard = q('[data-import-card]') as HTMLElement | null;
+    const importNote = q('[data-import-note]') as HTMLElement | null;
+    const importProgress = q('[data-import-progress]') as HTMLElement | null;
+    const importReport = q('[data-import-report]') as HTMLElement | null;
+    const importStarts = page
+      ? (Array.from(page.querySelectorAll('[data-import-start]')) as HTMLElement[])
+      : [];
+    let importPoll: number | null = null;
+    let importSignedIn = false;
+    let importGeneration = 0;
+    const importOutcome = new URLSearchParams(window.location.search).get('import') || '';
+    const importOutcomeMessages: Record<string, string> = {
+      started: 'Your import has started. You can leave this page; an email comes when it finishes.',
+      provider: 'The provider did not complete the connection. Try again.',
+      state: 'The sign-in did not match this account. Try again.',
+      name: 'This account cannot start an import. Contact the platform team.',
+      failed: 'The import could not be queued. Try again.',
+      removed: 'This account is being removed, so no import can start.',
+    };
+    const importOutcomeText = importOutcomeMessages[importOutcome] || '';
+
+    const sayImport = (message: string | null) => {
+      if (!importNote) return;
+      importNote.textContent = message || '';
+      importNote.hidden = !message;
+    };
+    const showImportSection = (visible: boolean) => {
+      if (importCard) importCard.hidden = !visible;
+      if (!visible) {
+        stopImportPoll();
+        importSignedIn = false;
+      }
+    };
+    const stopImportPoll = () => {
+      if (importPoll === null) return;
+      window.clearInterval(importPoll);
+      importPoll = null;
+    };
+    const startImportPoll = () => {
+      if (importPoll === null) importPoll = window.setInterval(() => void refreshImport(), 3000);
+    };
+    const clearImport = () => {
+      stopImportPoll();
+      sayImport(null);
+      if (importProgress) importProgress.hidden = true;
+      if (importReport) {
+        importReport.textContent = '';
+        importReport.hidden = true;
+      }
+    };
+    const showProviders = (providers: { alias: string; label: string }[] | undefined) => {
+      const offered = new Set((providers || []).map((entry) => entry.alias));
+      for (const button of importStarts) {
+        button.hidden = !offered.has(button.dataset.importStart || '');
+      }
+    };
+    const renderDetails = (list: HTMLElement | null, counts: ImportCounts | undefined) => {
+      if (!list) return;
+      list.textContent = '';
+      if (!counts) {
+        list.hidden = true;
+        return;
+      }
+      const lines: string[] = [];
+      const files = counts.files || {};
+      lines.push(
+        `Files copied: ${files.copied || 0} (${files.converted || 0} converted, ${files.skipped || 0} unchanged, ${files.failed || 0} failed)`,
+      );
+      if (counts.mail && counts.mail.messages) lines.push(`Mail messages: ${counts.mail.messages}`);
+      if (counts.calendar && counts.calendar.events) lines.push(`Calendar events: ${counts.calendar.events}`);
+      if (counts.contacts && counts.contacts.count) lines.push(`Contacts: ${counts.contacts.count}`);
+      for (const failure of counts.conversionFailures || []) {
+        lines.push(`Not converted: ${failure.path} (${failure.reason})`);
+      }
+      for (const skip of counts.skipped || []) {
+        lines.push(`Skipped: ${skip.path} (${skip.reason})`);
+      }
+      for (const line of lines) {
+        const item = document.createElement('li');
+        item.textContent = line;
+        list.append(item);
+      }
+      list.hidden = lines.length === 0;
+    };
+    const applyImport = (state: ImportState) => {
+      showProviders(state.providers);
+      if (state.status === 'queued' || state.status === 'running') {
+        const phase = state.phase ? ` (${state.phase})` : '';
+        const files = (state.progress && state.progress.files) || {};
+        if (importProgress) {
+          importProgress.textContent = `Importing${phase}: ${files.copied || 0} of ${files.total || 0} files.`;
+          importProgress.hidden = false;
+        }
+        sayImport('Your import is running. You can leave this page; an email comes when it finishes.');
+        renderDetails(importReport, state.progress);
+        startImportPoll();
+        return;
+      }
+      stopImportPoll();
+      if (importProgress) importProgress.hidden = true;
+      if (state.status === 'completed') {
+        sayImport('Your import has finished.');
+        renderDetails(importReport, state.report || state.progress);
+        return;
+      }
+      if (state.status === 'failed') {
+        sayImport(state.error || 'Your import failed. Try again.');
+        renderDetails(importReport, state.report || state.progress);
+        return;
+      }
+      if (state.providers && state.providers.length === 0) {
+        sayImport('No import provider is configured on this instance.');
+      } else {
+        sayImport(importOutcomeText || null);
+      }
+      renderDetails(importReport, undefined);
+    };
+    const refreshImport = async () => {
+      if (!importSignedIn) return;
+      const generation = importGeneration;
+      try {
+        const response = await fetch('/account/import', { headers: { accept: 'application/json' } });
+        if (generation !== importGeneration) return;
+        if (response.status === 401) {
+          stopImportPoll();
+          return;
+        }
+        if (!response.ok) {
+          startImportPoll();
+          return;
+        }
+        const state = (await response.json()) as ImportState;
+        if (generation !== importGeneration) return;
+        applyImport(state);
+      } catch {
+        if (generation !== importGeneration) return;
+        startImportPoll();
+      }
     };
 
     let exportPoll: number | null = null;
@@ -355,11 +531,18 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
         if (removalNote) removalNote.hidden = true;
         if (removalButton) removalButton.disabled = false;
         sayRemoval('');
+        // Another member may use this tab next: the previous report and note
+        // must not outlive the session that fetched them.
+        importGeneration += 1;
+        clearImport();
       }
       currentLogin = login;
       if (!login) {
+        importGeneration += 1;
+        clearImport();
         clearExport();
         showExportSection(false);
+        showImportSection(false);
         showTerms(false);
         offer('Sign in to see your account.');
         return;
@@ -367,6 +550,13 @@ import { ConfirmDialog } from '@design-system/components/molecules/ConfirmDialog
       const exportOn = session !== null && session.export === true;
       showExportSection(exportOn);
       if (!exportOn) clearExport();
+      const importOn = session !== null && session.import === true;
+      showImportSection(importOn);
+      importSignedIn = Boolean(importOn);
+      importGeneration += 1;
+      if (importOn && importOutcomeText) sayImport(importOutcomeText);
+      if (importOn) void refreshImport();
+      else clearImport();
       fill(login, (session && session.email) || '');
       offer(null);
       showTerms(Boolean(session && session.terms && session.terms.accepted === false));

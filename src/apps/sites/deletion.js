@@ -248,6 +248,15 @@ function scanRecordsFor(dir, slugHash) {
   return { error: null, records };
 }
 
+// True when the seeder has already erased this account: a still-valid portal
+// session must not start new work for a deleted tombstone.
+function deletionTombstoned(dir, slug) {
+  if (!validSlug(slug)) return false;
+  const { error, records } = scanRecordsFor(dir, deletionKey(slug));
+  if (error) return false;
+  return records.some((record) => record.status === 'deleted');
+}
+
 function deletionStatus(dir, slug) {
   if (!validSlug(slug)) return null;
   const { error, records } = scanRecordsFor(dir, deletionKey(slug));
@@ -302,6 +311,7 @@ module.exports = {
   deletionKey,
   requestDeletion,
   deletionStatus,
+  deletionTombstoned,
   deletionProtected,
   deletionTokenOwners,
   deletionDeclaredAccounts,
