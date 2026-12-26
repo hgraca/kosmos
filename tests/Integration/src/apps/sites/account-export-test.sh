@@ -86,7 +86,7 @@ if ! grep -Fq "url.pathname === '/account/export/download' && req.method === 'GE
 fi
 grep -Fq 'EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === '\''HEAD'\''' "$SERVER" ||
   fail "the export must be gated off on preview instances"
-grep -Fq 'sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON)' "$SERVER" ||
+grep -Fq 'sessionAnswer(session, process.env.TALOS_CLOUD_ENV, EXPORT_ON, IMPORT_ON)' "$SERVER" ||
   fail "the session answer must carry the export gate"
 grep -Fq 'exportDownloadToken' "$SERVER" ||
   fail "the destructive download must require a signed download token"

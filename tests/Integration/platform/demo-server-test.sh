@@ -416,7 +416,8 @@ SI="gitops/demo/manifests/talos-cloud/sites"
 for f in "$SI/kustomization.yaml" "$SI/secret-generator.yaml" "$SI/sites-env.yaml" \
   "$SI/sync-env.yaml" "$SI/sessions-env.yaml" \
   "$SI/sites-core-db.sops.yaml" "$SI/sites-mail.sops.yaml" \
-  "$SI/sites-usage.sops.yaml" "$SI/sites-social.sops.yaml"; do
+  "$SI/sites-usage.sops.yaml" "$SI/sites-social.sops.yaml" \
+  "$SI/sites-import.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
 done
 grep -Fq 'src/apps/sites/k8s/' "$SI/kustomization.yaml" ||
@@ -445,6 +446,10 @@ grep -Fq '10.43.0.0/16' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must use the k3s service CIDR"
 grep -Fq 'value: traefik' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must point at the demo Traefik namespace"
+grep -Fq 'src/apps/sites/k8s/importer.yaml' "$SI/kustomization.yaml" ||
+  fail "the Sites overlay must deploy the importer"
+grep -Fq 'src/apps/sites/k8s/importer-rbac.yaml' "$SI/kustomization.yaml" ||
+  fail "the Sites overlay must deploy the importer RBAC"
 grep -Fq 'app.kubernetes.io/name: traefik' "$SI/kustomization.yaml" ||
   fail "the Sites policy patches must select Traefik by its name label"
 if grep -B1 -F 'podSelector/matchLabels/app.kubernetes.io~1instance' \
@@ -470,7 +475,7 @@ grep -Fq '10.200.0.12/32' "$SI/kustomization.yaml" ||
   fail "the Sites sync API egress must admit only the stable node address"
 grep -Fq 'NODE_EXTRA_CA_CERTS' src/apps/sites/sync.js ||
   fail "the builder Job must mount the mkcert CA only where it exists"
-for s in sites-core-db sites-mail sites-usage sites-social; do
+for s in sites-core-db sites-mail sites-usage sites-social sites-import; do
   grep -Fq "${s}.sops.yaml" "$SI/secret-generator.yaml" ||
     fail "the Sites overlay must generate the ${s} secret"
   grep -Fq 'ENC[AES256_GCM' "$SI/${s}.sops.yaml" ||

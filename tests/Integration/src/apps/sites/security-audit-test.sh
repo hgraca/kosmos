@@ -51,8 +51,8 @@ grep -Fq "action: 'rectification.password'" "$SERVER" ||
   fail "password changes must be audited"
 grep -Fq 'function audited(res, entry' "$SERVER" ||
   fail "sensitive actions must go through a fail-closed audit helper"
-# Four routes from the audit story plus the name rectification added here.
-[ "$(grep -c '!audited(' "$SERVER")" -eq 5 ] ||
+# Four routes from the audit story, the name rectification and the cloud import.
+[ "$(grep -c '!audited(' "$SERVER")" -eq 6 ] ||
   fail "every sensitive action must check the audit write result"
 [ "$(grep -c 'auditRecord(AUDIT_DIR' "$SERVER")" -eq 1 ] ||
   fail "audit writes must only happen inside the audited helper"
