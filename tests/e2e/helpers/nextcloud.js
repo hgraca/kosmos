@@ -7,10 +7,26 @@
 
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { expect } = require('@playwright/test');
 
 // The suite runs from tests/e2e; the cluster credentials live at the repo root.
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 const DAV = 'https://cloud.talos-cloud.local/remote.php/dav/files';
+const PROVIDER = /auth\.talos-cloud\.local\/realms\/talos-cloud\/protocol\/openid-connect\/auth/;
+
+/** Signs the page in to the drive through the platform identity. */
+async function signInToCloud(page, user, { expectProvider = false } = {}) {
+  await page.goto('https://cloud.talos-cloud.local/');
+  await page.waitForLoadState('domcontentloaded');
+  if (expectProvider) await expect(page).toHaveURL(PROVIDER, { timeout: 30_000 });
+  if (PROVIDER.test(page.url())) {
+    await page.fill('#username', user.username);
+    await page.fill('#password', user.password);
+    await page.click('#kc-login');
+  }
+  await page.waitForURL(/^https:\/\/cloud\.talos-cloud\.local\//, { timeout: 60_000 });
+  await expect(page.locator('body')).toContainText(/Files|All files/i, { timeout: 30_000 });
+}
 
 function kubectl(args, options = {}) {
   return execFileSync('kubectl', ['--kubeconfig', KUBECONFIG, '-n', 'talos-cloud', ...args], {
@@ -65,4 +81,4 @@ async function unlockFile(page, login, name, requestToken) {
   ]);
 }
 
-module.exports = { unlockFile, fileIdOf };
+module.exports = { unlockFile, fileIdOf, signInToCloud };

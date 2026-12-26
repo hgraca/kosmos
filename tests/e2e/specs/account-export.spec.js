@@ -11,6 +11,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const { credentials, signInAtPortal, slugFor } = require('../helpers/auth');
+const { signInToCloud } = require('../helpers/nextcloud');
 const { deleteObject, putObject, s3Credentials } = require('../helpers/s3');
 const { runSeedPass } = require('../helpers/seeder');
 const { messagesTo, sendMail } = require('../helpers/smtp4dev');
@@ -86,6 +87,9 @@ test('a member downloads their data archive from the account page', async ({ pag
     }
 
     await signInAtPortal(page, member);
+    // A fresh member's first Nextcloud login initialises their drive skeleton,
+    // including the calendar the export below asserts on.
+    await signInToCloud(page, member);
     await page.goto('https://talos-cloud.local/account');
     const panel = page.locator('[data-account-panel]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
