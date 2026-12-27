@@ -14,12 +14,12 @@ cluster driven by one `Makefile`.
 `make seed` creates the realm, its users and everything attached to them, so
 these accounts work on a fresh cluster with no manual setup.
 
-| Signs in as                 | Password in `local` | Group            | Can                                                                                                                                                                        |
-| --------------------------- | ------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `talos-cloud-admin@talos-cloud.local` | the same address    | `talos-cloud-admins`  | the platform administrator: Garage console, Traefik dashboard, Forgejo instance admin, own site at `talos-cloud-admin.talos-cloud.local`, own S3 bucket, owner of `talos-cloud-admin-org` |
-| `user1@talos-cloud.local`        | the same address    | `talos-cloud-users`   | own site at `user1.talos-cloud.local` with its CMS, own `user1/site` repository and `user1-org`, own S3 bucket — no admin surfaces                                              |
-| `user2@talos-cloud.local`        | the same address    | `talos-cloud-users`   | same as `user1`, at `user2.talos-cloud.local` and `user2-org`                                                                                                                   |
-| `admin`                     | `admin`             | — (master realm) | Keycloak's own console at `auth.talos-cloud.local/admin/`; **not** a user of any application                                                                                    |
+| Signs in as                           | Password in `local` | Group                | Can                                                                                                                                                                                       |
+| ------------------------------------- | ------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `talos-cloud-admin@talos-cloud.local` | the same address    | `talos-cloud-admins` | the platform administrator: Garage console, Traefik dashboard, Forgejo instance admin, own site at `talos-cloud-admin.talos-cloud.local`, own S3 bucket, owner of `talos-cloud-admin-org` |
+| `user1@talos-cloud.local`             | the same address    | `talos-cloud-users`  | own site at `user1.talos-cloud.local` with its CMS, own `user1/site` repository and `user1-org`, own S3 bucket — no admin surfaces                                                        |
+| `user2@talos-cloud.local`             | the same address    | `talos-cloud-users`  | same as `user1`, at `user2.talos-cloud.local` and `user2-org`                                                                                                                             |
+| `admin`                               | `admin`             | — (master realm)     | Keycloak's own console at `auth.talos-cloud.local/admin/`; **not** a user of any application                                                                                              |
 
 Each account holds two addresses. The one Talos Cloud issued is the realm **username**
 and the login; the realm's `email` is the person's own, where a password reset is
@@ -34,9 +34,10 @@ written from `TRAEFIK_DASHBOARD_USER` / `TRAEFIK_DASHBOARD_PASSWORD` by
 `src/apps/traefik/scripts/set-secrets.sh`, not printed there.
 
 **These passwords exist because `TALOS_CLOUD_ENV=local` is the default: in development
-every password is its own username.** Any other environment takes real secrets
-from `.env` and the seeder stops applying that rule. Two details worth knowing
-before the first login:
+every password is its own username.** The ephemeral demo (`TALOS_CLOUD_ENV=demo`)
+follows the same rule; any other environment takes real secrets from `.env` and
+the seeder stops applying that rule. Two details worth knowing before the first
+login:
 
 - `admin` signs in at `/admin/` (the console); `talos-cloud-admin` signs in at the
   account console or any application.
@@ -62,54 +63,54 @@ owns `<user>-org`.
 
 Four personas, from the outside in:
 
-| Persona            | Identity                          | Signs in at                        |
-| ------------------ | --------------------------------- | ---------------------------------- |
-| **Visitor**        | anonymous                         | nothing                            |
-| **Member**         | `user1`, `user2` — `talos-cloud-users` | any app, through Keycloak          |
-| **Platform admin** | `talos-cloud-admin` — `talos-cloud-admins`  | any app, plus the admin panels     |
-| **Realm admin**    | `admin` — master realm only       | the Keycloak console, nothing else |
+| Persona            | Identity                                   | Signs in at                        |
+| ------------------ | ------------------------------------------ | ---------------------------------- |
+| **Visitor**        | anonymous                                  | nothing                            |
+| **Member**         | `user1`, `user2` — `talos-cloud-users`     | any app, through Keycloak          |
+| **Platform admin** | `talos-cloud-admin` — `talos-cloud-admins` | any app, plus the admin panels     |
+| **Realm admin**    | `admin` — master realm only                | the Keycloak console, nothing else |
 
-| Surface                                          | Visitor           | Member                        | Platform admin                 | Realm admin          |
-| ------------------------------------------------ | ----------------- | ----------------------------- | ------------------------------ | -------------------- |
+| Surface                                                    | Visitor           | Member                        | Platform admin                 | Realm admin          |
+| ---------------------------------------------------------- | ----------------- | ----------------------------- | ------------------------------ | -------------------- |
 | `talos-cloud.local`, `www.talos-cloud.local` — public site | read              | read                          | read                           | read                 |
-| `<slug>.talos-cloud.local` — a user's site            | read              | read                          | read                           | read                 |
-| `<slug>.talos-cloud.local/admin/` — that site's CMS   | ✗                 | own site                      | own site                       | ✗                    |
-| `git.talos-cloud.local` — forge                       | public repos only | own repos, own `<user>-org`   | everything, incl. `/-/admin`   | ✗                    |
-| `auth.talos-cloud.local` — own account                | ✗                 | own profile, sessions, groups | same                           | ✗                    |
-| `auth.talos-cloud.local/admin/` — Keycloak console    | ✗                 | ✗                             | ✗                              | full                 |
-| `garage.talos-cloud.local` — storage console          | ✗                 | 403                           | all buckets                    | ✗                    |
-| `s3.talos-cloud.local` — object storage               | ✗                 | own bucket, read/write        | own bucket                     | ✗                    |
-| `traefik.talos-cloud.local` — dashboard               | ✗                 | 403                           | routing, services, middlewares | ✗                    |
-| `traefik-fallback.talos-cloud.local` — break-glass    | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
-| `cloud.talos-cloud.local` — drive, calendar, contacts | ✗                 | own files, through Keycloak   | own files                      | ✗                    |
-| `office.talos-cloud.local` — the editors              | ✗                 | a document the drive hands it | same                           | ✗                    |
-| `drawio.talos-cloud.local` — the diagram editor       | ✗                 | a diagram the drive frames it | same                           | ✗                    |
-| `routing.talos-cloud.local` — maps routing            | ✗                 | directions over OSM data      | same                           | ✗                    |
-| `whiteboard.talos-cloud.local` — whiteboard server    | ✗                 | own boards, JWT-authorised    | own boards                     | ✗                    |
-| `signaling.talos-cloud.local` — Talk HPB/TURN         | ✗                 | tickets from Talk, TURN:3478  | same                           | ✗                    |
-| `smtp4dev.talos-cloud.local` — dev mail               | read              | read                          | read                           | read                 |
+| `<slug>.talos-cloud.local` — a user's site                 | read              | read                          | read                           | read                 |
+| `<slug>.talos-cloud.local/admin/` — that site's CMS        | ✗                 | own site                      | own site                       | ✗                    |
+| `git.talos-cloud.local` — forge                            | public repos only | own repos, own `<user>-org`   | everything, incl. `/-/admin`   | ✗                    |
+| `auth.talos-cloud.local` — own account                     | ✗                 | own profile, sessions, groups | same                           | ✗                    |
+| `auth.talos-cloud.local/admin/` — Keycloak console         | ✗                 | ✗                             | ✗                              | full                 |
+| `garage.talos-cloud.local` — storage console               | ✗                 | 403                           | all buckets                    | ✗                    |
+| `s3.talos-cloud.local` — object storage                    | ✗                 | own bucket, read/write        | own bucket                     | ✗                    |
+| `traefik.talos-cloud.local` — dashboard                    | ✗                 | 403                           | routing, services, middlewares | ✗                    |
+| `traefik-fallback.talos-cloud.local` — break-glass         | ✗                 | ✗                             | basic auth (`admin`)           | basic auth (`admin`) |
+| `cloud.talos-cloud.local` — drive, calendar, contacts      | ✗                 | own files, through Keycloak   | own files                      | ✗                    |
+| `office.talos-cloud.local` — the editors                   | ✗                 | a document the drive hands it | same                           | ✗                    |
+| `drawio.talos-cloud.local` — the diagram editor            | ✗                 | a diagram the drive frames it | same                           | ✗                    |
+| `routing.talos-cloud.local` — maps routing                 | ✗                 | directions over OSM data      | same                           | ✗                    |
+| `whiteboard.talos-cloud.local` — whiteboard server         | ✗                 | own boards, JWT-authorised    | own boards                     | ✗                    |
+| `signaling.talos-cloud.local` — Talk HPB/TURN              | ✗                 | tickets from Talk, TURN:3478  | same                           | ✗                    |
+| `smtp4dev.talos-cloud.local` — dev mail                    | read              | read                          | read                           | read                 |
 
 ## Applications
 
-| App            | What                                                                               | Reached at                                                                 |
-| -------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| App            | What                                                                               | Reached at                                                                           |
+| -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `traefik`      | ingress, TLS, dashboards                                                           | `traefik.talos-cloud.local` (SSO), `traefik-fallback.talos-cloud.local` (basic auth) |
-| `keycloak`     | identity and SSO, realm `talos-cloud`                                                   | `auth.talos-cloud.local`                                                        |
-| `forgejo`      | git hosting, OIDC client                                                           | `git.talos-cloud.local`, SSH on `2222`                                          |
-| `sites`        | every site: the platform's, one per user, one per organisation — Astro + Decap CMS | `talos-cloud.local`, `www.`, `<slug>.`, `<org>.`                                |
-| `garage`       | S3 object storage; one bucket and key per user                                     | `s3.talos-cloud.local` (region `garage`)                                        |
-| `garage-webui` | storage console, `talos-cloud-admins` only                                              | `garage.talos-cloud.local`                                                      |
-| `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                   |
-| `postgresql`   | database for Keycloak, Forgejo, Nextcloud and the office suite                     | internal                                                                   |
-| `nextcloud`    | drive, calendar and contacts, SSO only                                             | `cloud.talos-cloud.local`                                                       |
-| `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.talos-cloud.local`                                                      |
-| `drawio`       | self-hosted diagrams.net editor behind Nextcloud Diagramming                       | `drawio.talos-cloud.local`                                                      |
-| `maps-routing` | self-hosted OSRM routing for Nextcloud Maps, car/bicycle/foot over the Netherlands | `routing.talos-cloud.local`                                                     |
-| `whiteboard`   | collaboration server behind the Nextcloud Whiteboard app, JWT-authorised           | `whiteboard.talos-cloud.local`                                                  |
-| `talk`         | Nextcloud Talk high-performance backend, TURN and STUN                             | `signaling.talos-cloud.local` (`wss://`, TURN/STUN on `:3478`)                  |
-| `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                   |
-| `smtp4dev`     | catch-all SMTP/IMAP and web UI for development, never shipped                      | `smtp4dev.talos-cloud.local`                                                    |
-| `coredns`      | in-cluster resolution of `*.talos-cloud.local`                                          | internal                                                                   |
+| `keycloak`     | identity and SSO, realm `talos-cloud`                                              | `auth.talos-cloud.local`                                                             |
+| `forgejo`      | git hosting, OIDC client                                                           | `git.talos-cloud.local`, SSH on `2222`                                               |
+| `sites`        | every site: the platform's, one per user, one per organisation — Astro + Decap CMS | `talos-cloud.local`, `www.`, `<slug>.`, `<org>.`                                     |
+| `garage`       | S3 object storage; one bucket and key per user                                     | `s3.talos-cloud.local` (region `garage`)                                             |
+| `garage-webui` | storage console, `talos-cloud-admins` only                                         | `garage.talos-cloud.local`                                                           |
+| `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                             |
+| `postgresql`   | database for Keycloak, Forgejo, Nextcloud and the office suite                     | internal                                                                             |
+| `nextcloud`    | drive, calendar and contacts, SSO only                                             | `cloud.talos-cloud.local`                                                            |
+| `euro-office`  | the editors behind Nextcloud Office, JWT-authorised                                | `office.talos-cloud.local`                                                           |
+| `drawio`       | self-hosted diagrams.net editor behind Nextcloud Diagramming                       | `drawio.talos-cloud.local`                                                           |
+| `maps-routing` | self-hosted OSRM routing for Nextcloud Maps, car/bicycle/foot over the Netherlands | `routing.talos-cloud.local`                                                          |
+| `whiteboard`   | collaboration server behind the Nextcloud Whiteboard app, JWT-authorised           | `whiteboard.talos-cloud.local`                                                       |
+| `talk`         | Nextcloud Talk high-performance backend, TURN and STUN                             | `signaling.talos-cloud.local` (`wss://`, TURN/STUN on `:3478`)                       |
+| `valkey`       | cache, transactional locking and the drive's PHP sessions                          | internal                                                                             |
+| `smtp4dev`     | catch-all SMTP/IMAP and web UI for development, never shipped                      | `smtp4dev.talos-cloud.local`                                                         |
+| `coredns`      | in-cluster resolution of `*.talos-cloud.local`                                     | internal                                                                             |
 
 `openbao` is parked in the tree with a `DISABLED` marker: it is not applied and
 holds no data. `valkey` was parked until Nextcloud needed it; it is applied now,

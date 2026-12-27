@@ -35,8 +35,8 @@ else
 fi
 
 # A development password is the account's own username, so a policy here would
-# reject every declared account at import.
-if [ "$TALOS_CLOUD_ENV" = "local" ]; then
+# reject every declared account at import. The demo follows the same rule.
+if [ "$TALOS_CLOUD_ENV" = "local" ] || [ "$TALOS_CLOUD_ENV" = "demo" ]; then
     REALM_PASSWORD_POLICY=""
 else
     REALM_PASSWORD_POLICY="length(12) and notUsername and notEmail"

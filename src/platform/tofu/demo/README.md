@@ -35,8 +35,9 @@ each is applied with `tofu -chdir=…`.
   (which `demo-up` writes into the `sops-age` Secret — never into git or the
   OpenTofu state). The committed `*.sops.yaml` files are encrypted to the
   recipient in `.sops.yaml`: use the same key file, or regenerate them with
-  `src/scripts/demo-sops.sh` after choosing your own key pair (the demo's data
-  is disposable). `sops` is needed on the operator host for that.
+  `src/scripts/demo-sops.sh` after choosing your own key pair — keeping the
+  fixed `admin` values of the seeded user logins (`gitops/demo/README.md`).
+  `sops` is needed on the operator host for that.
 - The `talos-cloud.eu` zone already exists in Hetzner Cloud DNS.
 
 Fill the demo block in `.env` (see `.env.dist`):

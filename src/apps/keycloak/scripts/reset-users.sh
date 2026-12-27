@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resets every declared realm user's password to the rendered template value:
-# the username under TALOS_CLOUD_ENV=local, the `.env` password elsewhere. The seeder
+# the username under TALOS_CLOUD_ENV=local or demo, the `.env` password elsewhere. The seeder
 # leaves an existing user's password alone, so this is how the fixture
 # credentials are restored after a member changed one.
 #
