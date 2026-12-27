@@ -240,6 +240,8 @@ grep -Fq '`Your ${noun} has a new reply - Talos Cloud`' "$MAIL" ||
   fail "the author reply subject must carry no admin prefix"
 grep -Fq '`Your ${noun} is now ${feedback.status} - Talos Cloud`' "$MAIL" ||
   fail "the author status subject must carry no admin prefix"
+grep -Fq 'Talos — The European Cloud' "$MAIL" ||
+  fail "the mail footer must carry the tagline"
 grep -Fq 'function escapeHtml' "$MAIL" || fail "the mail must escape member text"
 grep -Fq 'function headerValue' src/apps/sites/mail.js ||
   fail "header values must be reduced to one line"

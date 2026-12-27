@@ -50,7 +50,7 @@ function textBody({ intro, feedback, comment, commentLabel, link, attachments = 
   }
   lines.push('', feedback.title, '', feedback.description);
   if (comment) lines.push('', `${commentLabel} ${comment.author}:`, '', comment.body);
-  lines.push('', `Open the thread: ${link}`, '', 'Talos Cloud — The European Cloud SaaS');
+  lines.push('', `Open the thread: ${link}`, '', 'Talos — The European Cloud');
   return lines.join('\n');
 }
 
@@ -83,7 +83,7 @@ function htmlBody({ eyebrow, heading, intro, feedback, comment, commentLabel, li
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SLATE.raised};border:1px solid ${SLATE.border};border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:20px 32px;background:${SLATE.surface};border-bottom:1px solid ${SLATE.border};">
-              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos Cloud</span>
+              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos</span>
               <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">feedback</span>
             </td>
           </tr>
@@ -100,7 +100,7 @@ function htmlBody({ eyebrow, heading, intro, feedback, comment, commentLabel, li
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS. Built in Europe on free software.</td>
+            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos — The European Cloud. Built in Europe on free software.</td>
           </tr>
         </table>
       </td>

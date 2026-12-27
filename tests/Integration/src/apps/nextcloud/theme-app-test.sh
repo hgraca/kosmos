@@ -14,8 +14,9 @@ INFO="$APP/appinfo/info.xml"
 BOOT="$APP/lib/AppInfo/Application.php"
 CSS="$APP/css/talos-cloud.css"
 JS="src/design-system/js/talos-cloud-theme-cookie.js"
+SEED="src/apps/nextcloud/scripts/seed.sh"
 
-for file in "$INFO" "$BOOT" "$CSS" "$JS"; do
+for file in "$INFO" "$BOOT" "$CSS" "$JS" "$SEED"; do
   [ -f "$file" ] || fail "missing $file"
 done
 grep -Fq 'src/design-system/js/talos-cloud-theme-cookie.js' src/apps/nextcloud/scripts/build-image.sh ||
@@ -123,6 +124,12 @@ grep -Fq "COPY app/skeleton /usr/share/talos-cloud/skeleton" src/apps/nextcloud/
 grep -Fq "skeletondirectory' => '/usr/share/talos-cloud/skeleton'" src/apps/nextcloud/k8s/helmchart.yaml ||
   fail "the instance must be pointed at it"
 [ -s "src/apps/nextcloud/app/skeleton/Welcome.md" ] || fail "the skeleton carries a note"
+
+echo "      - checking the seed dresses the instance as Talos"
+grep -Fq 'occ theming:config name "Talos"' "$SEED" ||
+  fail "the seed must name the instance Talos"
+grep -Fq 'occ theming:config slogan "The European Cloud"' "$SEED" ||
+  fail "the seed must set the tagline as the instance slogan"
 
 echo "      - checking the generated assets are not committed"
 for generated in "$APP/css/talos-cloud-tokens.css" "$APP/css/talos-cloud-rgb.css" "$APP/js/talos-cloud-theme.js"; do

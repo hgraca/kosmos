@@ -344,7 +344,7 @@ test('a document opens in the platform office', async ({ page, context }) => {
     // the editor has loaded.
     createdDocument = documentName;
     requestToken = await page.evaluate(() => document.head.dataset.requesttoken);
-    await expect(page).toHaveTitle(`${documentName} - Talos Cloud`, { timeout: 30_000 });
+    await expect(page).toHaveTitle(`${documentName} - Talos`, { timeout: 30_000 });
 
     // ── the editor itself is the office host's, and it bootstrapped ─────────
     const editor = page.locator('iframe[src*="office.talos-cloud.local"]');

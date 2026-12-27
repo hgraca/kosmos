@@ -139,9 +139,9 @@ occ config:app:set user_oidc allow_multiple_user_backends --type=string --value=
     fail "could not make the provider the only door"
 
 echo "==> Dressing the instance"
-occ theming:config name "Talos Cloud" >/dev/null || fail "could not set the instance name"
+occ theming:config name "Talos" >/dev/null || fail "could not set the instance name"
 occ theming:config url "https://${PLATFORM_DOMAIN}" >/dev/null || fail "could not set the instance URL"
-occ theming:config slogan "The European Cloud SaaS" >/dev/null || fail "could not set the slogan"
+occ theming:config slogan "The European Cloud" >/dev/null || fail "could not set the slogan"
 # The palette is the token sheet's job; the theming app would only compete with
 # it, so the user-facing picker that writes those colours is switched off.
 occ theming:config disable-user-theming yes >/dev/null || fail "could not pin the theme"

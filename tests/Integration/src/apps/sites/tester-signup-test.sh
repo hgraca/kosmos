@@ -78,6 +78,8 @@ grep -Fq 'DELETE FROM tester_signups WHERE email = $1' "$TESTER" ||
 echo "      - checking the confirmation mail is Talos Cloud-styled and says what comes next"
 grep -Fq 'We will notify you when the testing phase starts.' "$TESTER" ||
     fail "the mail must say we will notify them when the testing phase starts"
+grep -Fq 'Talos — The European Cloud' "$TESTER" ||
+    fail "the mail footer must carry the tagline"
 grep -Fq 'multipart/alternative' "$MAIL" ||
     fail "the mail must carry text and HTML alternatives"
 grep -Fq "'#f4f6f8'" "$TESTER" &&

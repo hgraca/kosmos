@@ -1,9 +1,9 @@
 ---
-title: Talos Cloud — The European Cloud SaaS
+title: Talos — The European Cloud
 description: An EU-sovereign, open-source cloud. One account for identity, websites, git hosting, files, mail and office — hosted in Europe and yours to audit.
 badge: Built in Europe
 status: In development
-headline: Talos Cloud — The European Cloud SaaS
+headline: Talos — The European Cloud
 intro: One account for everything you need to work. Email, a website, git
   hosting and a complete office suite, hosted in Europe and built entirely on
   open source.
@@ -215,6 +215,6 @@ faq:
       answer: Talos Cloud is in development. The site you are reading will say so until
         it is not, and we would rather under-promise than publish a date we then
         move.
-footerTagline: Talos Cloud — The European Cloud SaaS
+footerTagline: Talos — The European Cloud
 footerNote: Built in Europe on free software.
 ---

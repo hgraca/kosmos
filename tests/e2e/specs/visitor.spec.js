@@ -26,6 +26,7 @@ test('a visitor reads the public surfaces and is challenged everywhere else', as
   for (const host of ['https://talos-cloud.local/', 'https://www.talos-cloud.local/']) {
     await page.goto(host);
     await expect(page.locator('h1')).not.toBeEmpty();
+    await expect(page.locator('a[data-logo]')).toHaveText('Talos');
     await expect(page.getByRole('navigation', { name: /primary/i })).toBeVisible();
     for (const section of ['#suite', '#audience', '#migration', '#compare', '#commitments', '#faq']) {
       await expect(page.locator(section)).toBeVisible();

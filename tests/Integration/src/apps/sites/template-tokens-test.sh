@@ -64,6 +64,8 @@ if grep -Fq '<style>' "$PAGE"; then
 fi
 grep -Fq 'data-talos-cloud' "$PAGE" ||
   fail "the page must set data-talos-cloud so the tokens resolve"
+grep -Fq '<title>Talos</title>' "$PAGE" || fail "the template title must read Talos"
+grep -Fq '<h1>Talos</h1>' "$PAGE" || fail "the template wordmark must read Talos"
 grep -Fq 'talos-cloud-theme' "$PAGE" ||
   fail "the page must read the shared talos-cloud-theme cookie, so a site matches the platform"
 
