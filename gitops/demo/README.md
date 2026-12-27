@@ -133,8 +133,18 @@ git and never in OpenTofu state.
 The committed secrets are encrypted to the demo instance's age recipient in
 `.sops.yaml`. An operator holding that private key file can use them as they
 are; anyone starting from their own key pair regenerates them with
-`src/scripts/demo-sops.sh` after putting their public key into `.sops.yaml`
-— the box is ephemeral, so fresh random values are fine.
+`src/scripts/demo-sops.sh` after putting their public key into `.sops.yaml`.
+The service credentials (the databases, Garage, the sites tokens) may then
+take fresh random values. An OIDC client secret lives in two places — its
+`<app>-oidc-client` Secret and the realm ConfigMap — so set it in `.env` and
+re-run `src/scripts/demo-keycloak-realm.sh gitops/demo/manifests/talos-cloud/keycloak`
+(and update `seeder-env` for `OAUTH2_PROXY_CLIENT_SECRET`). The seeded user
+logins must not take fresh values: the demo gives every declared account
+its username as password — the realm users, the Keycloak console `admin`
+(`keycloak-bootstrap-credentials.password` and `seeder-env.KEYCLOAK_ADMIN_PASSWORD`
+must both be `admin`) and the Nextcloud `admin` (`nextcloud-credentials`).
+The box is ephemeral and its data synthetic, so a guessable platform-admin
+password is accepted for the demo.
 
 The provisioning `HCLOUD_TOKEN` is never given to the cluster.
 
@@ -170,7 +180,10 @@ is rejected with no clue beyond a connection failure.
 
 The Keycloak realm is imported once, when the realm does not exist yet
 (`--import-realm`): a fresh cluster imports the rendered template with the
-demo values, while an existing realm keeps what it has. The local pipeline's
-post-import `bootstrap.sh` steps (user-profile `unmanagedAttributePolicy` and
-disabling the direct-grant OTP step) are not ported yet — they belong with the
-portal's `sites-sessions` client.
+demo values, while an existing realm keeps what it has — its policies and
+passwords included. A realm change reaches a running demo only when the box is
+re-provisioned (`make demo-down` then `make demo-up`), or by resetting the
+realm's attributes and declared users' passwords through the Keycloak admin
+API. The local pipeline's post-import `bootstrap.sh` steps (user-profile
+`unmanagedAttributePolicy` and disabling the direct-grant OTP step) are not
+ported yet — they belong with the portal's `sites-sessions` client.

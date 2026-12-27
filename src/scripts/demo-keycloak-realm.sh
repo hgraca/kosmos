@@ -62,24 +62,6 @@ if [ "$domain" != "talos-cloud.eu" ]; then
     exit 1
 fi
 
-# The realm's password policy rejects a weak credential at import and leaves
-# Keycloak unable to start; refuse the render before the ciphertext is built.
-require_policy_password() { # <variable> <username> <email>
-    local variable="$1" username="$2" email="$3"
-    local value="${!variable:-}"
-    local lvalue="${value,,}" lusername="${username,,}" lemail="${email,,}"
-    if [ "${#value}" -lt 12 ] || [ "$lvalue" = "$lusername" ] || [ "$lvalue" = "$lemail" ]; then
-        echo "demo-keycloak-realm.sh: $variable does not satisfy the realm password policy (12+ characters, not the username or the email)" >&2
-        return 1
-    fi
-}
-require_policy_password KEYCLOAK_REALM_ADMIN_PASSWORD \
-    "$KEYCLOAK_REALM_ADMIN_USERNAME" "$KEYCLOAK_REALM_ADMIN_EMAIL" || exit 1
-require_policy_password KEYCLOAK_USER_PASSWORD \
-    "$KEYCLOAK_USER_USERNAME" "$KEYCLOAK_USER_EMAIL" || exit 1
-require_policy_password KEYCLOAK_USER2_PASSWORD \
-    "$KEYCLOAK_USER2_USERNAME" "$KEYCLOAK_USER2_EMAIL" || exit 1
-
 for tool in sops; do
     command -v "$tool" >/dev/null 2>&1 || {
         echo "demo-keycloak-realm.sh needs $tool on PATH" >&2

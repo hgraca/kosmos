@@ -217,11 +217,13 @@ render_for() { # <env> <out>
 }
 
 local_realm="$(mktemp)"
+demo_realm="$(mktemp)"
 staging_realm="$(mktemp)"
 prod_realm="$(mktemp)"
-trap 'rm -f "$REALM" "$local_realm" "$staging_realm" "$prod_realm"' EXIT
+trap 'rm -f "$REALM" "$local_realm" "$demo_realm" "$staging_realm" "$prod_realm"' EXIT
 
 render_for local "$local_realm" || fail "the realm does not render for local"
+render_for demo "$demo_realm" || fail "the realm does not render for demo"
 render_for staging "$staging_realm" || fail "the realm does not render for staging"
 render_for prod "$prod_realm" || fail "the realm does not render for prod"
 
@@ -241,6 +243,34 @@ if [ "$(jq -r 'has("passwordPolicy")' "$local_realm")" != "false" ]; then
 fi
 if [ "$(jq -r '.users[0].credentials[0].value' "$local_realm")" != "talos-cloud-admin" ]; then
   fail "the local realm must keep the password-is-the-username rule"
+fi
+
+# The demo is ephemeral and public: its declared passwords are the usernames,
+# so no policy may apply there either.
+if [ "$(jq -r 'has("passwordPolicy")' "$demo_realm")" != "false" ]; then
+  fail "the demo realm must carry no policy; its passwords are the usernames"
+fi
+if [ "$(jq -r '.users[1].credentials[0].value' "$demo_realm")" != "user1" ]; then
+  fail "the demo realm must seed the member password as its username"
+fi
+# A demo operator leaves the .env realm passwords at their template values:
+# they are not injected, so the render must not refuse them.
+if ! env \
+  TALOS_CLOUD_ENV=demo \
+  KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=CHANGE_ME_ADMIN \
+  KEYCLOAK_ADMIN_EMAIL=admin@talos-cloud.local \
+  KEYCLOAK_REALM_ADMIN_USERNAME=talos-cloud-admin \
+  KEYCLOAK_REALM_ADMIN_PASSWORD=CHANGE_ME_REALM_ADMIN \
+  KEYCLOAK_REALM_ADMIN_EMAIL=talos-cloud-admin@talos-cloud.local \
+  KEYCLOAK_USER_USERNAME=user1 KEYCLOAK_USER_PASSWORD=CHANGE_ME_USER \
+  KEYCLOAK_USER_EMAIL=user1@talos-cloud.local \
+  KEYCLOAK_USER2_USERNAME=user2 KEYCLOAK_USER2_PASSWORD=CHANGE_ME_USER2 \
+  KEYCLOAK_USER2_EMAIL=user2@talos-cloud.local \
+  FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
+  OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
+  NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+  "$RENDER" "$demo_realm" >/dev/null 2>&1; then
+  fail "the demo render must not gate the .env passwords it does not inject"
 fi
 
 # The realm declares one administrator; `admin` is the master realm's and is not a

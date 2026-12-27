@@ -20,11 +20,33 @@ if [ -z "$OUT" ]; then
     exit 1
 fi
 
-for var in KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_EMAIL \
-    KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_REALM_ADMIN_EMAIL KEYCLOAK_REALM_ADMIN_PASSWORD \
-    KEYCLOAK_USER_USERNAME KEYCLOAK_USER_PASSWORD KEYCLOAK_USER_EMAIL \
-    KEYCLOAK_USER2_USERNAME KEYCLOAK_USER2_PASSWORD KEYCLOAK_USER2_EMAIL \
-    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET; do
+required=(
+    KEYCLOAK_ADMIN_USERNAME KEYCLOAK_ADMIN_EMAIL
+    KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_REALM_ADMIN_EMAIL
+    KEYCLOAK_USER_USERNAME KEYCLOAK_USER_EMAIL
+    KEYCLOAK_USER2_USERNAME KEYCLOAK_USER2_EMAIL
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET
+)
+gated=(
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET
+)
+# Local and the demo seed every password as the username, so their .env
+# passwords are never injected and must not be required or gated.
+case "${TALOS_CLOUD_ENV:-local}" in
+local | demo) ;;
+*)
+    required+=(
+        KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD
+        KEYCLOAK_USER_PASSWORD KEYCLOAK_USER2_PASSWORD
+    )
+    gated+=(
+        KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD
+        KEYCLOAK_USER_PASSWORD KEYCLOAK_USER2_PASSWORD
+    )
+    ;;
+esac
+
+for var in "${required[@]}"; do
     if [ -z "${!var:-}" ]; then
         echo "${var} must be set in .env" >&2
         exit 1
@@ -35,9 +57,7 @@ done
 # so a placeholder must not reach the ConfigMap outside local.
 # shellcheck source=src/scripts/template-secrets.sh
 . src/scripts/template-secrets.sh
-for secret in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD \
-    KEYCLOAK_USER_PASSWORD KEYCLOAK_USER2_PASSWORD \
-    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET; do
+for secret in "${gated[@]}"; do
     refuse_template_secret "$secret" || exit 1
 done
 
@@ -49,18 +69,21 @@ fi
 # shellcheck source=src/apps/keycloak/scripts/realm-attributes.sh
 . src/apps/keycloak/scripts/realm-attributes.sh
 
-# Development runs on guessable credentials: every declared user's password is
-# its own username, so nothing in the environment has to be looked up. Any other
-# environment takes the secrets from .env.
-if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
+# Development and the ephemeral demo run on guessable credentials: every
+# declared user's password is its own username, so nothing in the environment
+# has to be looked up. Any other environment takes the secrets from .env.
+case "${TALOS_CLOUD_ENV:-local}" in
+local | demo)
     realm_admin_password="$KEYCLOAK_REALM_ADMIN_USERNAME"
     user_password="$KEYCLOAK_USER_USERNAME"
     user2_password="$KEYCLOAK_USER2_USERNAME"
-else
+    ;;
+*)
     realm_admin_password="$KEYCLOAK_REALM_ADMIN_PASSWORD"
     user_password="$KEYCLOAK_USER_PASSWORD"
     user2_password="$KEYCLOAK_USER2_PASSWORD"
-fi
+    ;;
+esac
 
 jq \
     --arg realm "$REALM" \

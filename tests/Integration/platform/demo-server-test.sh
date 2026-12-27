@@ -324,12 +324,13 @@ fi
 grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu' \
   src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must derive the demo logins under the demo domain"
-grep -Fq 'lusername="${username,,}"' src/scripts/demo-keycloak-realm.sh ||
-  fail "the realm password precheck must compare the username case-insensitively"
-if TALOS_CLOUD_PUBLIC_DOMAIN=talos-cloud.eu KEYCLOAK_REALM_ADMIN_PASSWORD=short \
-  src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
-  fail "demo-keycloak-realm.sh must refuse a password the realm policy rejects"
+if grep -Fq 'require_policy_password' src/scripts/demo-keycloak-realm.sh; then
+  fail "demo-keycloak-realm.sh must not precheck a password policy the demo realm does not carry"
 fi
+grep -Fq 'local | demo)' src/apps/keycloak/scripts/render-realm.sh ||
+  fail "the realm render must seed the demo passwords as their usernames"
+grep -Fq 'TALOS_CLOUD_ENV" = "demo"' src/apps/keycloak/scripts/realm-attributes.sh ||
+  fail "the demo realm must carry no password policy"
 grep -Fq 'allow-traefik.yaml' "$KC_OVERLAY/kustomization.yaml" ||
   fail "the Keycloak overlay must admit the demo Traefik namespace"
 grep -Fq 'kubernetes.io/metadata.name: traefik' "$KC_OVERLAY/allow-traefik.yaml" ||

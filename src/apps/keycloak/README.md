@@ -9,8 +9,8 @@ Image: `quay.io/keycloak/keycloak:26.8.2` (Apache-2.0)
 One realm, `talos-cloud`, is the platform's identity domain. Every application that
 offers a login is an OIDC client of this realm.
 
-| Group           | Purpose                                              |
-| --------------- | ---------------------------------------------------- |
+| Group                | Purpose                                              |
+| -------------------- | ---------------------------------------------------- |
 | `talos-cloud-admins` | platform administrators, full access in every client |
 | `talos-cloud-users`  | regular users; must not reach any admin backoffice   |
 
@@ -25,30 +25,34 @@ rewrite a live realm.
 
 ## Configuration
 
-| Variable                                           | Purpose                                                                      |
-| -------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm          |
+| Variable                                           | Purpose                                                                                |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `KEYCLOAK_ADMIN_USERNAME` / `_PASSWORD` / `_EMAIL` | `admin`: the Keycloak **server** administrator, in the master realm                    |
 | `KEYCLOAK_REALM_ADMIN_*`                           | `talos-cloud-admin`: the **platform** administrator, a user of the `talos-cloud` realm |
-| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `talos-cloud` realm                                         |
-| `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                        |
-| `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                      |
+| `KEYCLOAK_USER_*`, `KEYCLOAK_USER2_*`              | ordinary users of the `talos-cloud` realm                                              |
+| `KEYCLOAK_POSTGRESQL_USERNAME` / `_PASSWORD`       | the database role provisioned by the `postgresql` app                                  |
+| `FORGEJO_OIDC_CLIENT_SECRET`                       | the secret of the `forgejo` OIDC client                                                |
 
 Two administrators, deliberately different identities: `admin` governs Keycloak
 itself and cannot sign in to any application; `talos-cloud-admin` uses the platform
 and cannot open the Keycloak console.
 
-In development (`TALOS_CLOUD_ENV=local`, the default) every password **is** its
-username. For the console administrator that is `admin`/`admin`; for the realm's
-users the username is the address Talos Cloud issued, so `user1@talos-cloud.local` signs in
-with `user1@talos-cloud.local`, and likewise `talos-cloud-admin@talos-cloud.local` and
-`user2@talos-cloud.local`. `scripts/render-realm.sh` applies that when the seeder
+In development (`TALOS_CLOUD_ENV=local`, the default) and in the ephemeral
+demo (`TALOS_CLOUD_ENV=demo`) every password **is** its username. For the
+console administrator that is `admin`/`admin`; for the realm's users the
+username is the address Talos Cloud issued — `<user>@talos-cloud.local` in
+`local`, `<user>@talos-cloud.eu` in the demo — so `user1@talos-cloud.local` signs
+in with `user1@talos-cloud.local`, and likewise `talos-cloud-admin@talos-cloud.local` and
+`user2@talos-cloud.local`; in the demo the same three carry the `talos-cloud.eu`
+suffix. `scripts/render-realm.sh` applies that when the seeder
 creates a declared user; an existing user keeps the password it has, so a
 password a member changed at `/account` survives the seed's minute pass.
-`make reset-credentials` restores every declared user's password to the rendered
-value (`scripts/reset-users.sh`).
+On the local cluster, `make reset-credentials` restores every declared user's
+password to the rendered value (`scripts/reset-users.sh`); the demo's route is
+re-provisioning (`gitops/demo/README.md`).
 
-Anywhere else the realm carries a password policy, and it bites at two different
-moments. A declared user **being created** takes its password from `.env` through
+Outside `local` and `demo` the realm carries a password policy, and it bites at
+two different moments. A declared user **being created** takes its password from `.env` through
 `kcadm`, so a value shorter than the policy — or equal to its username — fails the
 apply. A declared user that **already exists** keeps the password it has: the
 seeder prints `exists` and does not touch it, deliberately, because a real person
@@ -71,16 +75,16 @@ runs, and both consumers source it — so a fresh cluster and an existing one
 cannot disagree. Two different axes decide them, which a single "dev and staging"
 column used to hide:
 
-| Attribute              | `local` (a developer's own cluster)   | Every other environment                   |
-| ---------------------- | ------------------------------------- | ----------------------------------------- |
-| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                   |
-| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send      |
-| `passwordPolicy`       | none — a dev password is the username | `length(12) and notUsername and notEmail` |
-| `bruteForceProtected`  | `true`                                | `true`                                    |
+| Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                        |
+| ---------------------- | ------------------------------------- | -------------------------------------- | ----------------------------------------- |
+| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | unset — there is no MTA                   |
+| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `false`, so no link that cannot send      |
+| `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail` |
+| `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                    |
 
 The mail pair follows _whether a transport exists_ — only the developer's cluster
 runs smtp4dev — while the policy follows _whether the credentials are disposable_,
-which `local` is and `staging` is not.
+which `local` and the ephemeral demo are and a shared instance is not.
 
 Two paths write them, and both are needed: `scripts/render-realm.sh` renders the
 template that `--import-realm` reads, which only runs for a realm that does not
