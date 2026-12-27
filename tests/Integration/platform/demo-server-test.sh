@@ -339,13 +339,29 @@ echo "      - checking the Forgejo overlay"
 FJ="gitops/demo/manifests/talos-cloud/forgejo"
 for f in "$FJ/kustomization.yaml" "$FJ/secret-generator.yaml" "$FJ/mkcert-ca.yaml" \
   "$FJ/storage-path.yaml" "$FJ/allow-traefik.yaml" "$FJ/register-oidc-job.yaml" \
-  "$FJ/config-hash.yaml" "$FJ/security-headers.yaml" \
+  "$FJ/config-hash.yaml" "$FJ/security-headers.yaml" "$FJ/login-redirect.yaml" \
   "$FJ/theme/tokens.css" "$FJ/forgejo-config.sops.yaml" \
   "$FJ/forgejo-db-credentials.sops.yaml" "$FJ/forgejo-oidc-client.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
 done
-grep -Fq 'talos-cloud-security-headers@kubernetescrd' "$FJ/kustomization.yaml" ||
-  fail "the Forgejo Ingress must keep the security headers middleware"
+grep -Eq 'router\.middlewares: talos-cloud-security-headers@kubernetescrd,talos-cloud-forgejo-login-redirect@kubernetescrd[[:space:]]*$' src/apps/forgejo/k8s/ingress.yaml ||
+  fail "the Forgejo Ingress must carry exactly the security headers and the sign-in redirect"
+grep -Fq -- '- login-redirect.yaml' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo overlay must declare the sign-in redirect Middleware"
+grep -Fq 'kind: Middleware' "$FJ/login-redirect.yaml" ||
+  fail "the demo sign-in redirect must be a Traefik Middleware"
+grep -Fq 'name: forgejo-login-redirect' "$FJ/login-redirect.yaml" ||
+  fail "the demo middleware must be named forgejo-login-redirect"
+grep -Fq 'namespace: talos-cloud' "$FJ/login-redirect.yaml" ||
+  fail "the demo middleware must live in talos-cloud"
+grep -Fq 'permanent: false' "$FJ/login-redirect.yaml" ||
+  fail "the demo sign-in redirect must not be cached permanently"
+grep -Fq 'git\.talos-cloud\.eu/user/login' "$FJ/login-redirect.yaml" ||
+  fail "the demo redirect regex must match the forge's sign-in route"
+grep -Fq '(\?.*)?$' "$FJ/login-redirect.yaml" ||
+  fail "the demo redirect regex must capture the query so redirect_to survives"
+grep -Fq 'https://git.talos-cloud.eu/user/oauth2/TalosCloud$1' "$FJ/login-redirect.yaml" ||
+  fail "the demo redirect must target the TalosCloud OIDC source and carry the query"
 grep -Fq 'config-hash.yaml' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Deployment must carry the app.ini hash annotation"
 grep -Fq 'src/apps/forgejo/k8s/' "$FJ/kustomization.yaml" ||
@@ -356,8 +372,9 @@ grep -Fq 'value: ClusterIP' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Service must not claim the node SSH port in the demo"
 [ "$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$FJ/allow-traefik.yaml" || true)" -eq 1 ] ||
   fail "the Forgejo issuer egress must admit the svclb Traefik pod"
-grep -Fq '~1router.middlewares' "$FJ/kustomization.yaml" ||
-  fail "the Forgejo Ingress must drop the local middleware annotations"
+if grep -Fq '~1router.middlewares' "$FJ/kustomization.yaml"; then
+  fail "the Forgejo overlay must inherit the base middleware list, not override it"
+fi
 grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-config.sops.yaml" ||
   fail "the Forgejo config must be SOPS-encrypted"
 grep -Fq 'ENC[AES256_GCM' "$FJ/forgejo-oidc-client.sops.yaml" ||

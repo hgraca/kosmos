@@ -1,0 +1,14 @@
+# envsubst template, restated for the demo host.
+# The OIDC source is TalosCloud.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forgejo-login-redirect
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: forgejo
+spec:
+  redirectRegex:
+    permanent: false
+    regex: '^https://git\.talos-cloud\.eu/user/login/?(\?.*)?$'
+    replacement: "https://git.talos-cloud.eu/user/oauth2/TalosCloud$1"
