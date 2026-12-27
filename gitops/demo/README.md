@@ -44,10 +44,12 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     `src/scripts/demo-forgejo-config.sh`) and credentials, the theme ConfigMap
     from `src/apps/forgejo/theme` plus the generated `theme/tokens.css`, a
     NetworkPolicy admitting the demo Traefik namespace on 3000 and its OIDC
-    calls out, and a `PostSync` Job that registers the Keycloak OAuth2 source
+    calls out, the `login-redirect.yaml` Traefik Middleware (the base template
+    restated for the demo host and the `TalosCloud` source, so `/user/login`
+    goes to Keycloak and an active realm session signs in without a prompt),
+    and a `PostSync` Job that registers the Keycloak OAuth2 source
     (`forgejo admin auth add-oauth`, the GitOps counterpart of
-    `register-oidc.sh`). The `login-redirect.yaml` Traefik middleware is left
-    out for now, as it belongs with the portal's other middlewares.
+    `register-oidc.sh`).
   - `manifests/talos-cloud/garage/` — S3 at `s3.talos-cloud.eu`: the garage.toml
     ConfigMap patched for the demo domain and path-style URLs only (no
     `root_domain`: the Ingress routes the one host and the wildcard
