@@ -1,7 +1,7 @@
 {
   "realm": "__REALM__",
   "enabled": true,
-  "displayName": "Talos Cloud",
+  "displayName": "Talos",
   "loginTheme": "__REALM__",
   "accountTheme": "__REALM__",
   "sslRequired": "external",
@@ -126,10 +126,7 @@
         "https://garage.__DOMAIN__/oauth2/callback",
         "https://traefik.__DOMAIN__/oauth2/callback"
       ],
-      "webOrigins": [
-        "https://garage.__DOMAIN__",
-        "https://traefik.__DOMAIN__"
-      ],
+      "webOrigins": ["https://garage.__DOMAIN__", "https://traefik.__DOMAIN__"],
       "defaultClientScopes": ["profile", "email", "groups", "roles"],
       "protocolMappers": [
         {

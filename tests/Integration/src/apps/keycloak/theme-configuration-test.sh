@@ -68,6 +68,8 @@ for var in '--pf-v5-global--BackgroundColor--100: var(--background)' \
   grep -Fq -- "$var" "$ACCOUNT_CSS" ||
     fail "the account theme must map $var"
 done
+grep -Fq 'content: "Talos";' "$ACCOUNT_CSS" ||
+  fail "the account console masthead wordmark must read Talos"
 
 echo "      - checking the palette is generated, not committed"
 grep -Fq 'build.mjs --out' "$SET_CONFIG" ||
@@ -100,6 +102,8 @@ grep -Fq '"accountTheme": "__REALM__"' "$REALM" ||
 grep -Fq 'THEME="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"' "$BOOTSTRAP" &&
   grep -Fq 'loginTheme=$THEME -s accountTheme=$THEME' "$BOOTSTRAP" ||
   fail "bootstrap.sh must set both themes on an existing realm, which import never rewrites"
+grep -Fq 'displayName=Talos' "$BOOTSTRAP" ||
+  fail "bootstrap.sh must set the login wordmark on an existing realm"
 
 echo "      - checking the visitor's choice travels on a cookie the site writes"
 grep -Fq "COOKIE_NAME = 'talos-cloud-theme'" "$RUNTIME" ||

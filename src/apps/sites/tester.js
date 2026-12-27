@@ -198,7 +198,7 @@ function testerEmail({ siteUrl = 'https://talos-cloud.local', unsubscribeUrl = '
     '',
     `Visit ${base}/`,
     '',
-    'Talos Cloud — The European Cloud SaaS',
+    'Talos — The European Cloud',
   ].join('\n');
 
   const html = `<!doctype html>
@@ -215,8 +215,8 @@ function testerEmail({ siteUrl = 'https://talos-cloud.local', unsubscribeUrl = '
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SLATE.raised};border:1px solid ${SLATE.border};border-radius:12px;overflow:hidden;">
           <tr>
             <td style="padding:20px 32px;background:${SLATE.surface};border-bottom:1px solid ${SLATE.border};">
-              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos Cloud</span>
-              <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">The European Cloud SaaS</span>
+              <span style="font-size:18px;font-weight:600;letter-spacing:-0.01em;color:${SLATE.foreground};">Talos</span>
+              <span style="font-family:${MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:${SLATE.muted};margin-left:12px;">The European Cloud</span>
             </td>
           </tr>
           <tr>
@@ -229,7 +229,7 @@ function testerEmail({ siteUrl = 'https://talos-cloud.local', unsubscribeUrl = '
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS. Built in Europe on free software.</td>
+            <td style="padding:16px 32px;background:${SLATE.surface};border-top:1px solid ${SLATE.border};font-size:12px;line-height:1.5;color:${SLATE.muted};">Talos — The European Cloud. Built in Europe on free software.</td>
           </tr>
         </table>
       </td>
@@ -254,7 +254,7 @@ function testerConsentEmail({ siteUrl = 'https://talos-cloud.local', unsubscribe
     '',
     `Visit ${base}/`,
     '',
-    'Talos Cloud — The European Cloud SaaS',
+    'Talos — The European Cloud',
   ].join('\n');
   const html = `<!doctype html>
 <html lang="en">
@@ -262,7 +262,7 @@ function testerConsentEmail({ siteUrl = 'https://talos-cloud.local', unsubscribe
 <body style="margin:0;padding:24px;background:${SLATE.background};color:${SLATE.foreground};font-family:${SANS};">
   <p style="margin:0 0 16px;font-size:16px;line-height:1.6;">You are on the Talos Cloud tester list and we have recorded your consent.</p>
   <p style="margin:0 0 16px;font-size:16px;line-height:1.6;"><a href="${link}" style="color:${SLATE.primary};">Unsubscribe</a> or visit <a href="${base}/" style="color:${SLATE.primary};">${base}</a>.</p>
-  <p style="margin:0;font-size:12px;color:${SLATE.muted};">Talos Cloud — The European Cloud SaaS</p>
+  <p style="margin:0;font-size:12px;color:${SLATE.muted};">Talos — The European Cloud</p>
 </body>
 </html>`;
   return { subject, text, html };

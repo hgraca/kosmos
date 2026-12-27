@@ -61,8 +61,8 @@ service is open source.
 
 ## Brand Commitments
 
-The tagline is **"Talos Cloud — The European Cloud SaaS"** and is binding. The name is
-Talos Cloud throughout; the platform's own organisation is `talos-cloud`.
+The tagline is **"Talos — The European Cloud"** and is binding. The wordmark is **Talos**;
+the product name is Talos Cloud and the platform's own organisation is `talos-cloud`.
 
 Voice: plain, factual, European, unsentimental. Claims must be defensible in
 public; under-promising beats a date that then moves.

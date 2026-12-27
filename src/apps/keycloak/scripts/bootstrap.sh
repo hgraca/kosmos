@@ -63,6 +63,7 @@ fi
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 ||
         { echo "cannot authenticate to keycloak" >&2; exit 1; }
     "$K" update "realms/$THEME" \
+        -s displayName=Talos \
         -s loginTheme=$THEME -s accountTheme=$THEME \
         -s bruteForceProtected="$1" \
         -s resetPasswordAllowed="$2" \

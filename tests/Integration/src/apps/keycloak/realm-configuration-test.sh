@@ -33,6 +33,9 @@ fi
 if [ "$(jq -r '.enabled' "$REALM")" != "true" ]; then
   fail "the realm must be enabled"
 fi
+if [ "$(jq -r '.displayName' "$REALM")" != "Talos" ]; then
+  fail "the realm's login wordmark must read Talos"
+fi
 
 echo "      - checking both platform groups exist"
 for group in talos-cloud-admins talos-cloud-users; do
@@ -338,7 +341,7 @@ fi
 echo "      - checking an existing realm is updated through the admin API"
 # The realm import only runs for a realm that does not exist yet, so bootstrap.sh
 # has to write the same attributes or a live cluster never sees them.
-for attribute in bruteForceProtected resetPasswordAllowed passwordPolicy smtpServer; do
+for attribute in bruteForceProtected resetPasswordAllowed passwordPolicy smtpServer displayName; do
   if ! grep -Fq -- "-s $attribute=" src/apps/keycloak/scripts/bootstrap.sh; then
     fail "bootstrap.sh must set $attribute on the existing realm"
   fi
