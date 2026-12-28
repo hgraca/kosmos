@@ -713,6 +713,10 @@ async function deleteBucket(res, namespace, label) {
 }
 
 async function removeBucket(res, namespace, label) {
+  if (!label || label === DEFAULT_LABEL) {
+    send(res, 400, { error: 'the default bucket cannot be deleted' });
+    return;
+  }
   const { bucket } = await bucketFor(namespace, label);
   const info = await admin('GetBucketInfo', { query: { globalAlias: bucket.name } });
   // The bucket goes first: Garage refuses a bucket that is not empty, and revoking
