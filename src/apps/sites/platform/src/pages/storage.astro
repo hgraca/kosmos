@@ -60,8 +60,8 @@ const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
                 id="bucket-label"
                 name="label"
                 label="New bucket"
-                maxlength={40}
-                pattern="[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?"
+                maxlength={26}
+                pattern="[a-z0-9]([a-z0-9-]{0,24}[a-z0-9])?"
                 title="letters, digits and dashes"
                 placeholder="photos"
               />
@@ -231,8 +231,9 @@ const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
         const row = (bucketRow.content.cloneNode(true) as DocumentFragment).firstElementChild as HTMLElement;
         if (!row) continue;
         const label = String(bucket.label || '');
+        const isDefault = !label || label === 'default';
         const name = row.querySelector('[data-bucket-name]');
-        if (name) name.textContent = label || 'Your default bucket';
+        if (name) name.textContent = isDefault ? 'Your default bucket' : label;
         const usage = row.querySelector('[data-bucket-usage]');
         const quota = bucket.quota && bucket.quota.maxSize ? ` of ${humanBytes(bucket.quota.maxSize)}` : '';
         if (usage) usage.textContent = `${humanBytes(bucket.bytes)}${quota}`;
@@ -281,7 +282,7 @@ const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
         row.querySelector('[data-add-credential]')?.addEventListener('click', () => {
           pendingBucket = label;
           if (credentialHeading) {
-            credentialHeading.textContent = `New credential for ${label || 'your default bucket'}`;
+            credentialHeading.textContent = `New credential for ${isDefault ? 'your default bucket' : label}`;
           }
           if (credentialForm) {
             credentialForm.hidden = false;
@@ -289,7 +290,7 @@ const PLATFORM_DOMAIN = Astro.site?.hostname || 'talos-cloud.local';
           }
         });
         row.querySelector('[data-delete-bucket]')?.addEventListener('click', async () => {
-          if (!label) {
+          if (isDefault) {
             sayStorage('Your default bucket cannot be deleted.');
             return;
           }

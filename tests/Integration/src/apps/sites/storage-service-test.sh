@@ -124,6 +124,10 @@ if grep -Eq '\b(provisioning|minting)\.(add|delete|has)\(' "$STORAGE"; then
     fail "one lock, not several: a stale reference reads as working code"
 fi
 
+echo "      - checking the default bucket is never removable"
+grep -Fq 'the default bucket cannot be deleted' "$STORAGE" ||
+    fail "the service must refuse to delete the member's default bucket"
+
 echo "      - checking an empty bucket is the only one removable"
 grep -Eq 'not empty' "$STORAGE" ||
     fail "the service must tell the gateway's refusal of a non-empty bucket from an outage"
