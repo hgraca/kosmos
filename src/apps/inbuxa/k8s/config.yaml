@@ -1,0 +1,13 @@
+# The data store, and nothing else: every other setting lives in inbuxa's own
+# registry once the seed has run. The password is a File reference mounted from
+# the inbuxa-credentials Secret, never a value in this manifest.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inbuxa-config
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+data:
+  config.json: |
+    {"@type":"PostgreSql","host":"postgresql","port":5432,"database":"inbuxa","authUsername":"inbuxa","authSecret":{"@type":"File","filePath":"/etc/inbuxa/secrets/pg-password"},"useTls":false,"poolMaxConnections":10}

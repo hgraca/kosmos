@@ -8,9 +8,20 @@ KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 # One list: the variables a consumer needs, the template refusal and the
 # provisioning all read it, so a new consumer is declared in one place.
-consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE TALOS_CLOUD_CORE)
+consumers=(KEYCLOAK FORGEJO NEXTCLOUD EURO_OFFICE TALOS_CLOUD_CORE INBUXA)
 
+# Inbuxa runs only in staging and prod; local does not need its database.
+# shellcheck source=src/scripts/app-applies.sh
+. src/scripts/app-applies.sh
+active_consumers=()
 for consumer in "${consumers[@]}"; do
+    if [ "$consumer" = "INBUXA" ] && ! inbuxa_available; then
+        continue
+    fi
+    active_consumers+=("$consumer")
+done
+
+for consumer in "${active_consumers[@]}"; do
     for suffix in DATABASE USERNAME PASSWORD; do
         var="${consumer}_POSTGRESQL_${suffix}"
         if [ -z "${!var:-}" ]; then
@@ -24,7 +35,7 @@ done
 # password, so it asks the same rule the consumers' own hooks ask.
 # shellcheck source=src/scripts/template-secrets.sh
 . src/scripts/template-secrets.sh
-for consumer in "${consumers[@]}"; do
+for consumer in "${active_consumers[@]}"; do
     refuse_template_secret "${consumer}_POSTGRESQL_PASSWORD" || exit 1
 done
 
@@ -85,7 +96,7 @@ SQL
     echo "Provisioned database ${database} for role ${user}"
 }
 
-for consumer in "${consumers[@]}"; do
+for consumer in "${active_consumers[@]}"; do
     database_var="${consumer}_POSTGRESQL_DATABASE"
     user_var="${consumer}_POSTGRESQL_USERNAME"
     password_var="${consumer}_POSTGRESQL_PASSWORD"

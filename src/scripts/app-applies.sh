@@ -22,3 +22,8 @@ app_applies() { # <app>
 smtp4dev_available() {
     app_applies smtp4dev
 }
+
+# The mail server shared environments run instead of the local inbox.
+inbuxa_available() {
+    app_applies inbuxa
+}

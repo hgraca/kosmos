@@ -1,0 +1,291 @@
+# Inbuxa's own boundary, plus the egress allowances the senders and the seeder
+# need to reach it. The allowances live here because inbuxa is the app that only
+# exists in staging and prod: no mail server there, no edge to open.
+# The sender rules admit 465 to both the inbuxa pods and 0.0.0.0/0 because they
+# dial mail.<domain>, whose address is the node's public IP after k3s DNAT.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-default-deny
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-ingress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa
+  policyTypes:
+    - Ingress
+  ingress:
+    # Mail from anywhere: the firewall publishes 25, 465 and 993 on the mail
+    # LoadBalancer, and in-cluster senders reach it by its public mail host.
+    - ports:
+        - port: 25
+          protocol: TCP
+        - port: 465
+          protocol: TCP
+        - port: 993
+          protocol: TCP
+    # The admin API: the seeder's JMAP calls. The overlay adds the node's
+    # pinned address for the kubelet's probes on this port.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: seeder
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
+        - port: 5432
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Outbound delivery on 25, and HTTPS for the Hetzner Object Storage bucket,
+    # the Hetzner DNS API and the ACME directory: public addresses only.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 25
+          protocol: TCP
+        - port: 443
+          protocol: TCP
+---
+# Keycloak submits password resets and notification mail as the no-reply sender.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-keycloak-smtp-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 465
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-forgejo-smtp-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 465
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-nextcloud-mail-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 465
+          protocol: TCP
+        - port: 993
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-sites-smtp-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 465
+          protocol: TCP
+---
+# The importer posts its "import finished" notice through the same transport.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-sites-importer-smtp-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sites-importer
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - port: 465
+          protocol: TCP
+---
+# The seeder reconciles member mailboxes over the admin API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-seeder-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: seeder
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+      ports:
+        - port: 8080
+          protocol: TCP

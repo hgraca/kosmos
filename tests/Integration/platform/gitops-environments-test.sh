@@ -52,7 +52,27 @@ for env in staging prod; do
     fail "gitops/$env/SECRETS.md must pass the environment to the render scripts"
   grep -Fq '**Commit and push** the created' "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must say the secrets must be committed and pushed"
+  # The import-finished notice carries the environment's address, not the
+  # literal envsubst placeholder the base manifest has.
+  env_domain="$(bash src/scripts/env-domain.sh "$env")"
+  grep -Fq "no-reply@$env_domain" "gitops/$env/manifests/talos-cloud/sites/importer-env.yaml" ||
+    fail "gitops/$env must patch the sites-importer's MAIL_FROM to its domain"
+  # The remote-only template renders the overlays staging and prod run and the
+  # demo does not (inbuxa).
+  [ -f "gitops/$env/manifests/talos-cloud/inbuxa/kustomization.yaml" ] ||
+    fail "gitops/$env must carry the remote-only inbuxa overlay"
+  [ -f "gitops/$env/NOTES.md" ] ||
+    fail "gitops/$env/NOTES.md must describe the remote-only overlays"
+  grep -Fq "inbuxa-credentials" "gitops/$env/SECRETS.md" &&
+    grep -Fq "inbuxa-seed" "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must list the inbuxa secrets"
 done
+# The demo template renders the common overlays only: inbuxa is remote-only.
+if [ -e gitops/demo/manifests/talos-cloud/inbuxa ]; then
+  fail "gitops/demo must not deploy inbuxa, which runs only in staging and prod"
+fi
+[ -d gitops/remote-template/manifests/talos-cloud/inbuxa ] ||
+  fail "the remote-only template must hold the inbuxa overlay"
 
 echo "      - checking the forgejo sign-in redirect matches its own host"
 for env in demo staging prod; do
