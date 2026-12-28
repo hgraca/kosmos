@@ -16,7 +16,7 @@ locals {
       delete_protection = true
       mail              = true
       volume            = true
-      dns_records       = ["stg", "*.stg"]
+      dns_records       = ["stg", "*.stg", "mail.stg"]
     }
     prod = {
       server_type       = "cpx42"
@@ -24,7 +24,7 @@ locals {
       delete_protection = true
       mail              = true
       volume            = true
-      dns_records       = ["@", "*"]
+      dns_records       = ["@", "*", "mail"]
     }
   }
   profile = local.profiles[var.environment]
@@ -192,6 +192,16 @@ resource "hcloud_zone_rrset" "records" {
       error_message = "Refusing to overwrite existing A records for ${join(", ", local.profile.dns_records)} in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
     }
   }
+}
+
+# The mail host's reverse DNS: outbound mail is judged by it, so the address
+# mail leaves from resolves to the MX host the environment's SPF names.
+resource "hcloud_rdns" "mail" {
+  count = local.profile.mail ? 1 : 0
+
+  primary_ip_id = hcloud_primary_ip.this.id
+  ip_address    = hcloud_primary_ip.this.ip_address
+  dns_ptr       = "mail.${var.public_domain}"
 }
 
 resource "terraform_data" "kubeconfig" {

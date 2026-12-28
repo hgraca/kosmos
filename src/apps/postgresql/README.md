@@ -9,13 +9,14 @@ Image: `postgres:17.12` (PostgreSQL licence)
 One instance, one database and one role per consumer. It is the platform's only
 relational database now that the per-app PostgreSQL and MariaDB are gone.
 
-| Consumer    | Database    | Role        |
-| ----------- | ----------- | ----------- |
-| Keycloak    | keycloak    | keycloak    |
-| Forgejo     | forgejo     | forgejo     |
-| Nextcloud   | nextcloud   | nextcloud   |
-| Euro-Office | eurooffice  | eurooffice  |
+| Consumer         | Database         | Role             |
+| ---------------- | ---------------- | ---------------- |
+| Keycloak         | keycloak         | keycloak         |
+| Forgejo          | forgejo          | forgejo          |
+| Nextcloud        | nextcloud        | nextcloud        |
+| Euro-Office      | eurooffice       | eurooffice       |
 | Talos Cloud Core | talos-cloud-core | talos_cloud_core |
+| Inbuxa           | inbuxa           | inbuxa           |
 
 `bootstrap.sh` creates those databases and roles idempotently after the
 StatefulSet is ready. An existing role keeps its password — rotating it is a
@@ -26,19 +27,20 @@ together.
 
 ## Configuration
 
-| Consumer and database                                                       |
-| --------------------------------------------------------------------------- |
-| `POSTGRESQL_PASSWORD` — the superuser                                       |
-| `KEYCLOAK_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Keycloak       |
-| `FORGEJO_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Forgejo         |
-| `NEXTCLOUD_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Nextcloud     |
-| `EURO_OFFICE_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Euro-Office |
+| Consumer and database                                                                 |
+| ------------------------------------------------------------------------------------- |
+| `POSTGRESQL_PASSWORD` — the superuser                                                 |
+| `KEYCLOAK_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Keycloak                 |
+| `FORGEJO_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Forgejo                   |
+| `NEXTCLOUD_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Nextcloud               |
+| `EURO_OFFICE_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Euro-Office           |
 | `TALOS_CLOUD_CORE_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Talos Cloud Core |
+| `INBUXA_POSTGRESQL_DATABASE` / `_USERNAME` / `_PASSWORD` — Inbuxa                     |
 
 The superuser password reaches the pod through the `postgresql-credentials`
 secret. Nothing is exposed outside the cluster: the Service is ClusterIP and the
-NetworkPolicy admits only `keycloak`, `forgejo`, `nextcloud`, `euro-office` and
-`sites` pods on port 5432.
+NetworkPolicy admits only `keycloak`, `forgejo`, `nextcloud`, `euro-office`,
+`sites` and `inbuxa` pods on port 5432.
 
 ## Storage
 

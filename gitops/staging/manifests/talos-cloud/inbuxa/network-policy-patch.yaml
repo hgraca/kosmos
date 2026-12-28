@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-allow-ingress
+  namespace: talos-cloud
+spec:
+  ingress:
+    - ports:
+        - port: 25
+          protocol: TCP
+        - port: 465
+          protocol: TCP
+        - port: 993
+          protocol: TCP
+    # The seeder's admin API, and the kubelet's probes from the node's pinned
+    # address (cloud-init's talos-node-address).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: seeder
+        - ipBlock:
+            cidr: 10.200.0.12/32
+      ports:
+        - port: 8080
+          protocol: TCP

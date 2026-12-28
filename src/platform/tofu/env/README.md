@@ -163,6 +163,20 @@ provisioning inputs: nothing else is planned against the placeholder values.
 - The firewall allows SSH (22) and the k3s API (6443) only from the
   environment's `TALOS_CLOUD_<ENV>_OPERATOR_CIDRS`; 80 and 443 are public;
   staging and prod also open 25/465/587/993 for the mail server.
+- Staging and prod own a `mail` A record and the primary IP's PTR
+  (`hcloud_rdns`), both pointing at `mail.<environment domain>`. The mail
+  records inside the domain (MX, SPF, DKIM, DMARC and the SRV/autoconfig
+  names) are published by Inbuxa itself through the environment's Hetzner DNS
+  credential (the same `TALOS_CLOUD_<ENV>_DNS_TOKEN` Traefik's ACME
+  challenge uses), so only the mail hostname and the reverse DNS live in
+  OpenTofu. Inbuxa's ACME certificate for `mail.<domain>` is issued over
+  DNS-01 through the same connection.
+- **Hetzner blocks outbound port 25 by default.** Before the environment's
+  first outgoing delivery, ask Hetzner (Cloud Console support request) to
+  unblock port 25 for the environment's server; until then the MTA cannot
+  reach other mail servers, though inbound mail and in-cluster submission
+  still work. Ports 25/465/587/993 are already opened by the firewall profile
+  above.
 - `talos-cloud.eu` is the platform's own zone (no unrelated services): each
   environment owns its records (`demo`/`*.demo`, `stg`/`*.stg`, `@`/`*`) and the
   apply and the pre-destroy plan both refuse when those sets hold any other

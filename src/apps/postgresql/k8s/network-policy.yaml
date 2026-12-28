@@ -38,6 +38,7 @@ spec:
                   - nextcloud
                   - euro-office
                   - sites
+                  - inbuxa
       ports:
         - port: 5432
           protocol: TCP

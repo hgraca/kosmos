@@ -1,0 +1,155 @@
+{
+  "using": ["urn:ietf:params:jmap:core", "urn:inbuxa:jmap:registry"],
+  "methodCalls": [
+    [
+      "x:DnsServer/set",
+      {
+        "create": {
+          "dns": {
+            "@type": "Hetzner",
+            "secret": {
+              "@type": "File",
+              "filePath": "/etc/inbuxa/secrets/dns-token"
+            },
+            "description": "Hetzner Cloud DNS"
+          }
+        }
+      },
+      "dns"
+    ],
+
+    [
+      "x:AcmeProvider/set",
+      {
+        "create": {
+          "acme": {
+            "challengeType": "Dns01",
+            "contact": { "admin@talos-cloud.eu": true },
+            "directory": "https://acme-v02.api.letsencrypt.org/directory",
+            "renewBefore": "R23"
+          }
+        }
+      },
+      "acme"
+    ],
+
+    [
+      "x:Domain/set",
+      {
+        "create": {
+          "d": {
+            "name": "talos-cloud.eu",
+            "reportAddressUri": "mailto:no-reply@talos-cloud.eu",
+            "dkimManagement": { "@type": "Automatic" },
+            "certificateManagement": {
+              "@type": "Automatic",
+              "acmeProviderId": "#acme",
+              "subjectAlternativeNames": { "mail.talos-cloud.eu": true }
+            },
+            "dnsManagement": {
+              "@type": "Automatic",
+              "dnsServerId": "#dns",
+              "origin": "talos-cloud.eu",
+              "publishRecords": {
+                "dkim": true,
+                "spf": true,
+                "mx": true,
+                "dmarc": true,
+                "tlsRpt": true
+              }
+            }
+          }
+        }
+      },
+      "domain"
+    ],
+
+    [
+      "x:SystemSettings/set",
+      {
+        "update": {
+          "singleton": {
+            "defaultHostname": "mail.talos-cloud.eu",
+            "defaultDomainId": "#d",
+            "mailExchangers": {
+              "0": { "hostname": "mail.talos-cloud.eu", "priority": 10 }
+            }
+          }
+        }
+      },
+      "settings"
+    ],
+
+    [
+      "x:BlobStore/set",
+      {
+        "update": {
+          "singleton": {
+            "@type": "S3",
+            "bucket": "talos-cloud-prod-inbuxa-blobs",
+            "region": {
+              "@type": "Custom",
+              "customEndpoint": "https://nbg1.your-objectstorage.com",
+              "customRegion": "nbg1"
+            },
+            "accessKey": {
+              "@type": "Value",
+              "value": { "$file": "/etc/inbuxa/seed-secrets/s3-access-key" }
+            },
+            "secretKey": {
+              "@type": "File",
+              "filePath": "/etc/inbuxa/secrets/s3-secret-key"
+            },
+            "timeout": 30000,
+            "maxRetries": 3,
+            "verifyAfterWrite": false
+          }
+        }
+      },
+      "blob"
+    ],
+
+    [
+      "x:Coordinator/set",
+      { "update": { "singleton": { "@type": "Disabled" } } },
+      "coordinator"
+    ],
+
+    [
+      "x:Account/set",
+      {
+        "create": {
+          "admin": {
+            "@type": "User",
+            "name": "admin",
+            "domainId": "#d",
+            "description": "System administrator",
+            "credentials": {
+              "0": {
+                "@type": "Password",
+                "secret": { "$file": "/etc/inbuxa/seed-secrets/admin-password" }
+              }
+            },
+            "roles": { "@type": "Admin" }
+          },
+          "noreply": {
+            "@type": "User",
+            "name": "no-reply",
+            "domainId": "#d",
+            "description": "Platform mail sender",
+            "credentials": {
+              "0": {
+                "@type": "Password",
+                "secret": {
+                  "$file": "/etc/inbuxa/seed-secrets/sender-password"
+                }
+              }
+            },
+            "roles": { "@type": "User" }
+          }
+        }
+      },
+      "accounts"
+    ]
+  ]
+}

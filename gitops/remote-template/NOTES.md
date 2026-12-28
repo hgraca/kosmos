@@ -1,0 +1,31 @@
+# Remote-only overlays for `staging` and `prod`
+
+Besides the overlays every environment gets from `gitops/demo`, the remote
+environments run the ones in `gitops/remote-template`:
+
+- `manifests/talos-cloud/inbuxa/` — the Inbuxa mail server: the environment's
+  domain, the Hetzner Object Storage bucket
+  `talos-cloud-<env>-inbuxa-blobs`, the Hetzner DNS/ACME configuration, and
+  the mail LoadBalancer the firewall already opens for `staging` and `prod`.
+  It needs:
+
+  | Secret               | Keys                                                                                                                                           |
+  | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `inbuxa-credentials` | `pg-password` (`INBUXA_POSTGRESQL_PASSWORD`), `s3-secret-key` (`TALOS_CLOUD_<ENV>_S3_SECRET_KEY`), `dns-token` (`TALOS_CLOUD_<ENV>_DNS_TOKEN`) |
+  | `inbuxa-seed`        | `admin-password` (`INBUXA_ADMIN_PASSWORD`), `sender-password` (`INBUXA_SMTP_PASSWORD`), `s3-access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`)    |
+
+  The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
+  `http://inbuxa:8080` when unset), `INBUXA_ADMIN_PASSWORD` and
+  `INBUXA_MAIL_PASSWORD` (`INBUXA_MAIL_PASSWORD`), and its
+  `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
+  `nextcloud-credentials` gains `mail-master-password`
+  (`INBUXA_MAIL_PASSWORD`), and `sites-mail` carries `host`, `port`, `secure`,
+  `user` and `password` (the no-reply sender). See `src/apps/inbuxa/README.md`
+  for the values and the operator steps.
+
+  Pick `INBUXA_ADMIN_PASSWORD` and `INBUXA_SMTP_PASSWORD` to pass Inbuxa's
+  password policy (8–128 characters, zxcvbn score ≥ 3): the seed checks it on
+  its last call, and a rejected first seed leaves the store refusing to seed
+  again until the `inbuxa` database is cleared. `INBUXA_MAIL_PASSWORD` is the
+  shared password every member mailbox (and Nextcloud Mail's master password)
+  uses; see the trade-off in the same README.

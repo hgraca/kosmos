@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Renders one remote environment's GitOps tree from the demo template: every
-# file under gitops/demo with the environment's domain and name in place of the
-# demo's, except the SOPS-encrypted secrets, which only the environment's own
-# operator key can produce (src/scripts/demo-sops.sh writes them into the
-# overlay). The rendered tree is a mirror: a file the template no longer has
+# Renders one remote environment's GitOps tree: every file under gitops/demo
+# (the template shared by every environment) and every file under
+# gitops/remote-template (the overlays only staging and prod run, such as
+# inbuxa), with the environment's domain and name in place of the demo's. The
+# SOPS-encrypted secrets are never rendered: only the environment's own
+# operator key can produce them (src/scripts/demo-sops.sh writes them into the
+# overlay). The rendered tree is a mirror: a file the templates no longer have
 # is removed, while operator-created *.sops.yaml files are kept.
 #
 # Usage: gitops-env-render.sh <env>            render gitops/<env>
-#        gitops-env-render.sh --check <env>    compare gitops/<env> with the template
+#        gitops-env-render.sh --check <env>    compare gitops/<env> with the templates
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -28,26 +30,25 @@ esac
 demo_domain="$(bash "$repo_root/src/scripts/env-domain.sh" demo "${PLATFORM_NAME:-talos-cloud}")"
 env_domain="$(bash "$repo_root/src/scripts/env-domain.sh" "$env_name" "${PLATFORM_NAME:-talos-cloud}")"
 template="$repo_root/gitops/demo"
+remote_template="$repo_root/gitops/remote-template"
 target="$repo_root/gitops/$env_name"
+roots=("$template")
+[ -d "$remote_template" ] && roots+=("$remote_template")
 
 # The rendered file: the demo's domain becomes the environment's, and the
 # environment name replaces demo where the template spells it (the
-# TALOS_CLOUD_ENV value, the root Application and the ApplicationSet names in
-# the README). Both the plain and the regex-escaped spelling of the domain are
-# replaced: a Traefik regex writes `git\.demo\.talos-cloud\.eu`.
-render_file() { # <relative path>
-  local rel="$1"
-  case "$rel" in
-    *.sops.yaml) return 0 ;;
-  esac
-  local src="$template/$rel" content esc_demo esc_env line inenv=0
+# TALOS_CLOUD_ENV value, the root Application, the ApplicationSet and the
+# bucket names). Both the plain and the regex-escaped spelling of the domain
+# are replaced: a Traefik regex writes `git\.demo\.talos-cloud\.eu`.
+render_file() { # <source file> <relative path>
+  local src="$1" rel="$2" content esc_demo esc_env line inenv=0
   esc_demo="$(printf '%s' "$demo_domain" | sed 's/\./\\./g')"
   esc_env="$(printf '%s' "$env_domain" | sed 's/\./\\./g')"
   content="$(cat "$src")"
   content="${content//"$esc_demo"/$esc_env}"
   content="${content//"$demo_domain"/$env_domain}"
   content="${content//demo-manifests/${env_name}-manifests}"
-  content="${content//talos-cloud-demo-root/talos-cloud-${env_name}-root}"
+  content="${content//talos-cloud-demo-/talos-cloud-${env_name}-}"
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ ^[[:space:]]*-?[[:space:]]*name:[[:space:]]*TALOS_CLOUD_ENV[[:space:]]*$ ]]; then
       printf '%s\n' "$line"
@@ -64,11 +65,32 @@ render_file() { # <relative path>
   done <<<"$content"
 }
 
-# The secrets the overlays reference, which the operator must create for this
-# environment. Their names are read from the template so the list cannot drift.
+# Every secret the overlays reference, read from their ksops generators in
+# both templates: "<app>/<name>" sorted and unique. The demo's generator lists
+# the SOPS files it keeps; a remote-only overlay lists the ones its operator
+# creates, which are never committed for staging or prod.
+template_secrets() {
+  local root gen app file
+  for root in "${roots[@]}"; do
+    while IFS= read -r gen; do
+      [ -n "$gen" ] || continue
+      app="$(basename "$(dirname "$gen")")"
+      while IFS= read -r file; do
+        file="${file#"${file%%[![:space:]]*}"}"
+        file="${file#- }"
+        file="${file%.sops.yaml}"
+        file="${file//[[:space:]]/}"
+        [ -n "$file" ] || continue
+        printf '%s/%s\n' "$app" "$file"
+      done < <(grep -E '^[[:space:]]*-[[:space:]]+[^[:space:]]+\.sops\.yaml' "$gen" |
+        sed -E 's/^[[:space:]]*-[[:space:]]+//')
+    done < <(find "$root/manifests" -name secret-generator.yaml -type f 2>/dev/null | sort)
+  done | sort -u
+}
+
 render_secrets_md() {
   local secrets
-  secrets="$(cd "$template" && find . -type f -name '*.sops.yaml' | sed 's|^\./||' | sort)"
+  secrets="$(template_secrets)"
   cat <<EOF
 # Secrets for \`gitops/$env_name\`
 
@@ -82,10 +104,11 @@ Create them with \`$env_name\`'s key pair:
 
     TALOS_CLOUD_ENV=$env_name src/scripts/demo-sops.sh gitops/$env_name/manifests/talos-cloud/<app> <secret-name> < values.env
 
-Then regenerate the rendered realm and forge configuration for \`$env_name\`:
+Then regenerate the rendered realm and forge configuration for \`$env_name\`,
+with \`INBUXA_SMTP_PASSWORD\` set for its mail transport:
 
-    TALOS_CLOUD_ENV=$env_name src/scripts/demo-keycloak-realm.sh gitops/$env_name/manifests/talos-cloud/keycloak
-    TALOS_CLOUD_ENV=$env_name src/scripts/demo-forgejo-config.sh gitops/$env_name/manifests/talos-cloud/forgejo
+    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=$env_name src/scripts/demo-keycloak-realm.sh gitops/$env_name/manifests/talos-cloud/keycloak
+    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=$env_name src/scripts/demo-forgejo-config.sh gitops/$env_name/manifests/talos-cloud/forgejo
 
 **Commit and push** the created \`*.sops.yaml\` files (they are encrypted, so
 they belong in git) to the revision Argo CD tracks: the cluster renders from
@@ -94,21 +117,26 @@ Application whose kustomization lists it fails to render. A later
 \`gitops-env-render.sh\` run keeps the operator's \`*.sops.yaml\` files and
 \`--check\` ignores them.
 
+The remote-only overlays (and the keys their secrets need) are described in
+\`NOTES.md\`.
+
 | Secret |
 | ------ |
-$(printf '%s\n' "$secrets" | sed 's|^manifests/talos-cloud/||; s|\.sops\.yaml$||' | awk -F/ '{ printf "| `%s` (`%s`) |\n", $2, $1 }')
+$(printf '%s\n' "$secrets" | awk -F/ '{ printf "| `%s` (`%s`) |\n", $2, $1 }')
 EOF
 }
 
 # Renders the whole tree into a directory (the caller gives an empty one).
 render_tree_into() { # <dir>
-  local out="$1" rel
-  (cd "$template" && find . -type f ! -name '*.sops.yaml' -print0) |
-    while IFS= read -r -d '' rel; do
-      rel="${rel#./}"
-      mkdir -p "$out/$(dirname "$rel")"
-      render_file "$rel" > "$out/$rel"
-    done
+  local out="$1" root rel
+  for root in "${roots[@]}"; do
+    (cd "$root" && find . -type f ! -name '*.sops.yaml' -print0) |
+      while IFS= read -r -d '' rel; do
+        rel="${rel#./}"
+        mkdir -p "$out/$(dirname "$rel")"
+        render_file "$root/$rel" "$rel" > "$out/$rel"
+      done
+  done
   render_secrets_md > "$out/SECRETS.md"
 }
 
@@ -121,19 +149,18 @@ if [ "$mode" = "check" ]; then
   # table while the renderer writes unaligned rows.
   diff_out="$(diff -ruN --exclude='*.sops.yaml' --exclude='SECRETS.md' "$tmp" "$target" 2>&1 || true)"
   if [ -n "$diff_out" ]; then
-    printf 'ERROR: gitops/%s is out of date with the gitops/demo template; re-run:\n  src/scripts/gitops-env-render.sh %s\n%s\n' \
+    printf 'ERROR: gitops/%s is out of date with the gitops templates; re-run:\n  src/scripts/gitops-env-render.sh %s\n%s\n' \
       "$env_name" "$env_name" "$diff_out" >&2
     exit 1
   fi
-  expected_secrets="$(cd "$template" && find . -type f -name '*.sops.yaml' |
-    sed 's|^\./manifests/talos-cloud/||; s|\.sops\.yaml$||' | awk -F/ '{ print $1 "/" $2 }' | sort)"
+  expected_secrets="$(template_secrets)"
   listed_secrets="$(sed -n 's/^| `\([^`]*\)` (`\([^`]*\)`).*/\2\/\1/p' "$target/SECRETS.md" 2>/dev/null | sort)"
   if [ "$expected_secrets" != "$listed_secrets" ]; then
-    printf 'ERROR: gitops/%s/SECRETS.md does not list the template'\''s secrets; re-run:\n  src/scripts/gitops-env-render.sh %s\n' \
+    printf 'ERROR: gitops/%s/SECRETS.md does not list the templates'\'' secrets; re-run:\n  src/scripts/gitops-env-render.sh %s\n' \
       "$env_name" "$env_name" >&2
     exit 1
   fi
-  printf 'gitops/%s matches the template\n' "$env_name"
+  printf 'gitops/%s matches the templates\n' "$env_name"
   exit 0
 fi
 
@@ -141,10 +168,10 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 render_tree_into "$tmp"
 
-printf 'Rendering gitops/%s from gitops/demo (%s)\n' "$env_name" "$env_domain"
+printf 'Rendering gitops/%s from gitops/demo and gitops/remote-template (%s)\n' "$env_name" "$env_domain"
 mkdir -p "$target"
-# A rendered tree mirrors the template: remove what the template no longer
-# has, keeping the operator-created SOPS secrets.
+# A rendered tree mirrors the templates: remove what they no longer have,
+# keeping the operator-created SOPS secrets.
 (cd "$target" && find . -type f ! -name '*.sops.yaml' -print0) |
   while IFS= read -r -d '' stale; do
     stale="${stale#./}"
@@ -156,6 +183,6 @@ mkdir -p "$target"
     mkdir -p "$target/$(dirname "$rel")"
     cp "$tmp/$rel" "$target/$rel"
   done
-# Remove directories the template dropped.
+# Remove directories the templates dropped.
 find "$target" -mindepth 1 -type d -empty -delete
 printf 'Wrote gitops/%s (secrets list in SECRETS.md)\n' "$env_name"

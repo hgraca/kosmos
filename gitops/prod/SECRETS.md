@@ -10,10 +10,11 @@ Create them with `prod`'s key pair:
 
     TALOS_CLOUD_ENV=prod src/scripts/demo-sops.sh gitops/prod/manifests/talos-cloud/<app> <secret-name> < values.env
 
-Then regenerate the rendered realm and forge configuration for `prod`:
+Then regenerate the rendered realm and forge configuration for `prod`,
+with `INBUXA_SMTP_PASSWORD` set for its mail transport:
 
-    TALOS_CLOUD_ENV=prod src/scripts/demo-keycloak-realm.sh gitops/prod/manifests/talos-cloud/keycloak
-    TALOS_CLOUD_ENV=prod src/scripts/demo-forgejo-config.sh gitops/prod/manifests/talos-cloud/forgejo
+    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=prod src/scripts/demo-keycloak-realm.sh gitops/prod/manifests/talos-cloud/keycloak
+    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=prod src/scripts/demo-forgejo-config.sh gitops/prod/manifests/talos-cloud/forgejo
 
 **Commit and push** the created `*.sops.yaml` files (they are encrypted, so
 they belong in git) to the revision Argo CD tracks: the cluster renders from
@@ -22,12 +23,17 @@ Application whose kustomization lists it fails to render. A later
 `gitops-env-render.sh` run keeps the operator's `*.sops.yaml` files and
 `--check` ignores them.
 
+The remote-only overlays (and the keys their secrets need) are described in
+`NOTES.md`.
+
 | Secret |
 | ------ |
 | `forgejo-config` (`forgejo`) |
 | `forgejo-db-credentials` (`forgejo`) |
 | `forgejo-oidc-client` (`forgejo`) |
 | `garage-credentials` (`garage`) |
+| `inbuxa-credentials` (`inbuxa`) |
+| `inbuxa-seed` (`inbuxa`) |
 | `keycloak-bootstrap-credentials` (`keycloak`) |
 | `keycloak-db-credentials` (`keycloak`) |
 | `keycloak-realm` (`keycloak`) |

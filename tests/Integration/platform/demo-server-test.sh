@@ -56,7 +56,9 @@ assert 'backups           = true' in staging and 'delete_protection = true' in s
 assert 'backups           = true' in prod and 'delete_protection = true' in prod
 assert 'mail              = false' in demo and 'mail              = true' in staging and 'mail              = true' in prod
 assert 'volume            = false' in demo and 'volume            = true' in staging and 'volume            = true' in prod
-assert '["demo", "*.demo"]' in demo and '["stg", "*.stg"]' in staging and '["@", "*"]' in prod
+assert '["demo", "*.demo"]' in demo
+assert '["stg", "*.stg", "mail.stg"]' in staging
+assert '["@", "*", "mail"]' in prod
 PY
 grep -Eq 'k3s_channel must be' "$INFRA/variables.tf" ||
   fail "k3s_channel must be validated before it enters cloud-init"
