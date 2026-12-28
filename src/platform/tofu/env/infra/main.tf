@@ -1,7 +1,40 @@
 locals {
+  # One root for every remote environment; its shape is decided here, so a new
+  # environment is a row in this table, not a second copy of the files.
+  profiles = {
+    demo = {
+      server_type       = "cpx32"
+      backups           = false
+      delete_protection = false
+      mail              = false
+      volume            = false
+      dns_records       = ["demo", "*.demo"]
+    }
+    staging = {
+      server_type       = "cpx32"
+      backups           = true
+      delete_protection = true
+      mail              = true
+      volume            = true
+      dns_records       = ["stg", "*.stg"]
+    }
+    prod = {
+      server_type       = "cpx42"
+      backups           = true
+      delete_protection = true
+      mail              = true
+      volume            = true
+      dns_records       = ["@", "*"]
+    }
+  }
+  profile = local.profiles[var.environment]
+  # The profile's protection holds unless an explicit purge lifts it; a
+  # protected server refuses its own destroy, so the purge script clears this
+  # first and destroys in the same run.
+  protect = local.profile.delete_protection && var.delete_protection
   labels = {
     project    = "talos-cloud"
-    env        = "demo"
+    env        = var.environment
     managed_by = "opentofu"
   }
 }
@@ -9,7 +42,7 @@ locals {
 provider "hcloud" {}
 
 resource "hcloud_ssh_key" "this" {
-  name       = var.cluster_name
+  name       = var.cluster_name != "" ? var.cluster_name : "talos-cloud-${var.environment}"
   public_key = trimspace(var.ssh_public_key)
   labels     = local.labels
 }
@@ -17,14 +50,14 @@ resource "hcloud_ssh_key" "this" {
 # A primary IP is reserved before the server so DNS, the kubeconfig and the
 # k3s TLS SAN can refer to an address known before the server exists.
 resource "hcloud_primary_ip" "this" {
-  name     = var.cluster_name
+  name     = var.cluster_name != "" ? var.cluster_name : "talos-cloud-${var.environment}"
   type     = "ipv4"
   location = var.location
   labels   = local.labels
 }
 
 resource "hcloud_firewall" "this" {
-  name   = var.cluster_name
+  name   = var.cluster_name != "" ? var.cluster_name : "talos-cloud-${var.environment}"
   labels = local.labels
 
   rule {
@@ -59,6 +92,17 @@ resource "hcloud_firewall" "this" {
     description = "HTTPS"
   }
 
+  dynamic "rule" {
+    for_each = local.profile.mail ? toset(["25", "465", "587", "993"]) : toset([])
+    content {
+      direction   = "in"
+      protocol    = "tcp"
+      port        = rule.value
+      source_ips  = ["0.0.0.0/0", "::/0"]
+      description = "Mail (${rule.value})"
+    }
+  }
+
   rule {
     direction   = "in"
     protocol    = "icmp"
@@ -67,10 +111,30 @@ resource "hcloud_firewall" "this" {
   }
 }
 
+# The data directory lives on a volume, so `make rebuild-<env>` can replace the
+# server without losing a member's data; `purge-<env>` deletes the volume too.
+resource "hcloud_volume" "storage" {
+  count             = local.profile.volume ? 1 : 0
+  name              = "${var.cluster_name != "" ? var.cluster_name : "talos-cloud-${var.environment}"}-storage"
+  size              = var.volume_size
+  location          = var.location
+  labels            = local.labels
+  delete_protection = local.protect
+}
+
+# Attached by its own resource so the server can read the volume's id into its
+# cloud-init without a dependency cycle; cloud-init waits for the device.
+resource "hcloud_volume_attachment" "storage" {
+  count     = local.profile.volume ? 1 : 0
+  volume_id = hcloud_volume.storage[0].id
+  server_id = hcloud_server.this.id
+  automount = false
+}
+
 resource "hcloud_server" "this" {
-  name         = var.cluster_name
+  name         = var.cluster_name != "" ? var.cluster_name : "talos-cloud-${var.environment}"
   image        = var.image
-  server_type  = var.server_type
+  server_type  = var.server_type != "" ? var.server_type : local.profile.server_type
   location     = var.location
   ssh_keys     = [hcloud_ssh_key.this.id]
   firewall_ids = [hcloud_firewall.this.id]
@@ -82,15 +146,14 @@ resource "hcloud_server" "this" {
     ipv6_enabled = false
   }
 
-  # Ephemeral demo: no automated backups and no delete protection, so
-  # `make demo-down` tears everything down cleanly.
-  backups            = false
-  delete_protection  = false
-  rebuild_protection = false
+  backups            = local.profile.backups
+  delete_protection  = local.protect
+  rebuild_protection = local.protect
 
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
     k3s_channel = var.k3s_channel
     tls_san     = hcloud_primary_ip.this.ip_address
+    volume_id   = local.profile.volume ? hcloud_volume.storage[0].id : ""
   })
 }
 
@@ -107,16 +170,16 @@ locals {
   # replaces existing A records. Refuse instead of clobbering the zone.
   conflicting_a_rrsets = [
     for r in data.hcloud_zone_rrsets.all.rrsets : r.name
-    if contains(var.dns_record_names, r.name) && r.type == "A" && length([
+    if contains(local.profile.dns_records, r.name) && r.type == "A" && length([
       for rec in r.records : rec.value if rec.value != hcloud_primary_ip.this.ip_address
     ]) > 0
   ]
 }
 
 # The environment's own records in the shared zone: `demo` and `*.demo` for the
-# demo, so the apex and `*` stay free for production.
+# demo, `stg` and `*.stg` for staging, the apex and `*` for production.
 resource "hcloud_zone_rrset" "records" {
-  for_each = toset(var.dns_record_names)
+  for_each = toset(local.profile.dns_records)
 
   zone    = data.hcloud_zone.this.name
   name    = each.value
@@ -126,7 +189,7 @@ resource "hcloud_zone_rrset" "records" {
   lifecycle {
     precondition {
       condition     = length(local.conflicting_a_rrsets) == 0
-      error_message = "Refusing to overwrite existing A records for ${join(", ", var.dns_record_names)} in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
+      error_message = "Refusing to overwrite existing A records for ${join(", ", local.profile.dns_records)} in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
     }
   }
 }
@@ -150,13 +213,15 @@ resource "terraform_data" "kubeconfig" {
       mkdir -p "$(dirname "$KUBECONFIG_PATH")"
       tmp="$(mktemp)"
       trap 'rm -f "$${tmp}"' EXIT
-      for attempt in $(seq 1 60); do
+      # cloud-init waits up to 30 minutes for the data volume before k3s
+      # installs, so this wait must outlast it: 420 attempts of 5s is 35 min.
+      for attempt in $(seq 1 420); do
         if scp -q -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KNOWN_HOSTS" \
             -i "$SSH_PRIVATE_KEY_PATH" \
             "root@$SERVER_IP:/etc/rancher/k3s/k3s.yaml" "$${tmp}" 2>/dev/null; then
           break
         fi
-        if [ "$${attempt}" -eq 60 ]; then
+        if [ "$${attempt}" -eq 420 ]; then
           printf 'ERROR: k3s kubeconfig did not appear on the server in time\n' >&2
           exit 1
         fi
@@ -168,5 +233,5 @@ resource "terraform_data" "kubeconfig" {
     EOT
   }
 
-  depends_on = [hcloud_server.this]
+  depends_on = [hcloud_server.this, hcloud_volume_attachment.storage]
 }

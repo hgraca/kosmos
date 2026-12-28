@@ -1,0 +1,138 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+  - ca-certificates
+
+write_files:
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: '0600'
+    content: |
+      # Traefik is deployed by Argo CD from the upstream chart, not by k3s.
+      disable:
+        - traefik
+      node-ip: 10.200.0.12
+      tls-san:
+        - ${tls_san}
+        - 10.200.0.12
+  # The public address is allocated per run; this stable address on a dummy
+  # interface is the node's, so the API Service and the policies name one IP.
+  - path: /etc/systemd/system/talos-node-address.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Assign the stable Talos Cloud node address
+      Before=k3s.service
+      After=network-pre.target
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=-/sbin/modprobe dummy
+      ExecStart=/sbin/ip link add talos0 type dummy
+      ExecStart=/sbin/ip addr replace 10.200.0.12/32 dev talos0
+      ExecStart=/sbin/ip link set talos0 up
+
+      [Install]
+      WantedBy=multi-user.target
+  %{ if volume_id != "" ~}
+  # The data volume is attached by a separate OpenTofu resource, so it can
+  # arrive after cloud-init starts. The mount runs as a systemd unit that waits
+  # for the device and is required by k3s, instead of a bounded wait inside
+  # runcmd whose failure would skip k3s entirely. The filesystem is created
+  # only when the volume is blank, so a rebuild keeps its data.
+  - path: /usr/local/sbin/talos-storage-volume.sh
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      dev="/dev/disk/by-id/scsi-0HC_Volume_${volume_id}"
+      i=0
+      while [ ! -e "$dev" ] && [ "$i" -lt 900 ]; do
+        i=$((i + 1))
+        sleep 2
+      done
+      if [ ! -e "$dev" ]; then
+        echo "storage volume device did not appear after 30 minutes" >&2
+        exit 1
+      fi
+      mkdir -p /var/lib/talos-cloud/storage
+      if ! blkid "$dev" >/dev/null 2>&1; then
+        mkfs.ext4 -F -L talos-cloud-storage "$dev"
+      fi
+      grep -q '/var/lib/talos-cloud/storage' /etc/fstab ||
+        echo 'LABEL=talos-cloud-storage /var/lib/talos-cloud/storage ext4 defaults,noatime 0 2' >> /etc/fstab
+      if ! mountpoint -q /var/lib/talos-cloud/storage; then
+        mount /var/lib/talos-cloud/storage
+      fi
+      # The PV hostPaths point here; the app images own the contents.
+      mkdir -p \
+        /var/lib/talos-cloud/storage/databases/postgresql \
+        /var/lib/talos-cloud/storage/databases/forgejo \
+        /var/lib/talos-cloud/storage/databases/garage/meta \
+        /var/lib/talos-cloud/storage/databases/garage/data \
+        /var/lib/talos-cloud/storage/nextcloud \
+        /var/lib/talos-cloud/storage/sites \
+        /var/lib/talos-cloud/storage/sites-sessions \
+        /var/lib/talos-cloud/storage/sites-storage-state \
+        /var/lib/talos-cloud/storage/traefik
+      # The Traefik container runs as 65532; give it the directory and keep the
+      # saved ACME state it writes there.
+      chown 65532:65532 /var/lib/talos-cloud/storage/traefik
+  - path: /etc/systemd/system/talos-storage-volume.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Mount the Talos Cloud data volume
+      Before=k3s.service
+      After=local-fs.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/talos-storage-volume.sh
+
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/k3s.service.d/10-talos-storage-volume.conf
+    permissions: '0644'
+    content: |
+      [Unit]
+      Requires=talos-storage-volume.service
+      After=talos-storage-volume.service
+  %{ endif ~}
+
+runcmd:
+  # cloud-init runs runcmd through /bin/sh (dash): stay POSIX, no pipefail.
+  - |
+    set -eu
+    systemctl daemon-reload
+    %{ if volume_id != "" ~}
+    # Type=oneshot: this blocks until the volume is attached, formatted when
+    # blank and mounted, so k3s never starts without its storage directory.
+    systemctl enable --now talos-storage-volume.service
+    %{ else ~}
+    # The demo has no volume: the PV hostPaths live on the root disk.
+    mkdir -p \
+      /var/lib/talos-cloud/storage/databases/postgresql \
+      /var/lib/talos-cloud/storage/databases/forgejo \
+      /var/lib/talos-cloud/storage/databases/garage/meta \
+      /var/lib/talos-cloud/storage/databases/garage/data \
+      /var/lib/talos-cloud/storage/nextcloud \
+      /var/lib/talos-cloud/storage/sites \
+      /var/lib/talos-cloud/storage/sites-sessions \
+      /var/lib/talos-cloud/storage/sites-storage-state \
+      /var/lib/talos-cloud/storage/traefik
+    # The Traefik container runs as 65532; give it the directory and keep the
+    # saved ACME state it writes there.
+    chown 65532:65532 /var/lib/talos-cloud/storage/traefik
+    %{ endif ~}
+  - |
+    set -eu
+    systemctl enable --now talos-node-address.service
+  - |
+    set -eu
+    curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh
+    INSTALL_K3S_CHANNEL='${k3s_channel}' sh /tmp/k3s-install.sh
+    systemctl enable k3s

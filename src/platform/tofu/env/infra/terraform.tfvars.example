@@ -1,0 +1,4 @@
+# Passed by the env scripts as -var values; this file is a reference for a
+# manual run. The DNS zone is shared, the records and sizing follow the
+# environment's profile in main.tf.
+environment = "demo"

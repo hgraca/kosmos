@@ -17,7 +17,7 @@ provider "kubectl" {
 }
 
 # Argo CD is installed once here; from then on the `argocd` Application in
-# gitops/demo/apps reconciles the same release and manages Argo CD itself.
+# gitops/<env>/apps reconciles the same release and manages Argo CD itself.
 resource "helm_release" "argo_cd" {
   name             = "argo-cd"
   namespace        = local.argocd_namespace
@@ -112,7 +112,7 @@ resource "kubectl_manifest" "namespace_policy" {
   depends_on = [kubectl_manifest.namespace]
 }
 
-# One Application per gitops/demo/manifests/<namespace>/<app-name>/ directory.
+# One Application per gitops/<env>/manifests/<namespace>/<app-name>/ directory.
 # OpenTofu owns it for one reason: it must track the same revision as the root
 # application (var.revision), which a committed ApplicationSet cannot know.
 resource "kubectl_manifest" "manifests_appset" {
@@ -120,7 +120,7 @@ resource "kubectl_manifest" "manifests_appset" {
     apiVersion = "argoproj.io/v1alpha1"
     kind       = "ApplicationSet"
     metadata = {
-      name      = "demo-manifests"
+      name      = "${var.environment}-manifests"
       namespace = local.argocd_namespace
     }
     spec = {
@@ -130,7 +130,7 @@ resource "kubectl_manifest" "manifests_appset" {
         git = {
           repoURL     = var.repo_url
           revision    = var.revision
-          directories = [{ path = "gitops/demo/manifests/*/*" }]
+          directories = [{ path = "gitops/${var.environment}/manifests/*/*" }]
         }
       }]
       template = {
@@ -168,7 +168,7 @@ resource "kubectl_manifest" "root_app" {
     kind       = "Application"
     # Non-cascading teardown: keep the controller alive.
     metadata = {
-      name      = "talos-cloud-demo-root"
+      name      = "talos-cloud-${var.environment}-root"
       namespace = local.argocd_namespace
     }
     spec = {
@@ -176,7 +176,7 @@ resource "kubectl_manifest" "root_app" {
       source = {
         repoURL        = var.repo_url
         targetRevision = var.revision
-        path           = var.apps_path
+        path           = var.apps_path != "" ? var.apps_path : "gitops/${var.environment}/apps"
         directory      = { recurse = false }
       }
       destination = {
