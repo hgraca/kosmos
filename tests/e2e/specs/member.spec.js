@@ -252,12 +252,13 @@ test('a member reaches their own surfaces and is refused the admin ones', async 
   // ── object storage: own bucket only ────────────────────────────────────────
   // The slug comes from the email, so it does not always match the login.
   const creds = s3Credentials(slug);
-  const own = await listBucket(page.request, `user-${slug}`, creds);
+  const own = await listBucket(page.request, creds.bucket, creds);
   expect(own.status()).toBe(200);
 
   // The administrator's bucket is seeded from their configured login too, so a
   // deployment that renames it is not asked for a bucket that does not exist.
-  const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
+  const adminCreds = s3Credentials(slugFor(credentials('admin').username));
+  const other = await listBucket(page.request, adminCreds.bucket, creds);
   expect(other.status()).toBe(403);
 
   // ── the backoffice: signed in, still refused ───────────────────────────────
@@ -415,35 +416,36 @@ test('a member creates a bucket and a credential, and the key works', async ({ p
   const own = await listBucket(page.request, label, creds);
   expect(own.status()).toBe(200);
 
-  const other = await listBucket(page.request, `user-${slugFor(credentials('admin').username)}`, creds);
+  const other = await listBucket(page.request, s3Credentials(slugFor(credentials('admin').username)).bucket, creds);
   expect(other.status()).toBe(403);
 
   // The key the seed made for this account reaches its default bucket and no
   // other: a member-created bucket is opened only by the credential made for it.
   const seededKey = s3Credentials(slug);
-  const seededOwn = await listBucket(page.request, `user-${slug}`, seededKey);
+  const seededOwn = await listBucket(page.request, seededKey.bucket, seededKey);
   expect(seededOwn.status()).toBe(200);
-  const seededOther = await listBucket(page.request, `user-${slug}--${label}`, seededKey);
+  const namespace = seededKey.bucket.replace(/-default$/, '');
+  const seededOther = await listBucket(page.request, `${namespace}-${label}`, seededKey);
   expect(seededOther.status()).toBe(403);
 
-  // ── the default bucket is addressable too, by the account's own label ───────
-  // Its bucket has no label to name it with, so the alias is the slug — and the
-  // page must say so, or the member cannot build a working client.
+  // ── the default bucket is addressable too, by its own label ──────────────────
+  // Its bucket is `<uuid>-default`, and the credential's local alias is the
+  // label the page prints so the member can build a working client.
   const defaultRow = card.locator('li', {
     has: page.locator('[data-bucket-name]', { hasText: 'Your default bucket' }),
   });
   await defaultRow.getByRole('button', { name: 'Add a credential' }).click();
   await page.locator('#credential-name').fill('default');
   await page.locator('[data-credential-form] button[type=submit]').click();
-  await expect(snippet).toContainText(`bucket    ${slug}`, { timeout: 20_000 });
+  await expect(snippet).toContainText('bucket    default', { timeout: 20_000 });
   const defaultShown = await snippet.textContent();
-  expect(defaultShown).toContain(`bucket    ${slug}`);
+  expect(defaultShown).toContain('bucket    default');
   const defaultKey = {
     accessKey: /access\s+(\S+)/.exec(defaultShown || '')?.[1] || '',
     secretKey: /secret\s+(\S+)/.exec(defaultShown || '')?.[1] || '',
   };
   expect(defaultKey.accessKey).not.toBe('');
-  const defaultOwn = await listBucket(page.request, slug, defaultKey);
+  const defaultOwn = await listBucket(page.request, 'default', defaultKey);
   expect(defaultOwn.status()).toBe(200);
   page.once('dialog', (dialog) => dialog.accept());
   await defaultRow

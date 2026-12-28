@@ -59,14 +59,14 @@ test('a member downloads their data archive from the account page', async ({ pag
   test.setTimeout(900_000);
   const member = credentials('user');
   const slug = slugFor(process.env.KEYCLOAK_USER_USERNAME || 'user1');
-  const bucket = `user-${slug}`;
+  const creds = s3Credentials(slug);
+  const bucket = creds.bucket;
   const nonce = crypto.randomBytes(6).toString('hex');
   const objectKey = `talos-cloud-export-e2e-${nonce}.txt`;
   const objectBody = `talos-cloud export e2e object ${nonce}`;
   const marker = `talos-cloud-export-e2e-${nonce}`;
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-export-e2e-'));
   const extracted = path.join(work, 'archive');
-  const creds = s3Credentials(slug);
 
   try {
     const put = await putObject(request, bucket, objectKey, objectBody, creds);
