@@ -59,17 +59,31 @@ fi
 if ! grep -Fq 'docker build -f src/apps/seeder/Dockerfile' "$BUILD"; then
   fail "the image must be built from the repository root"
 fi
+# The script sources app-applies.sh relative to its own directory, so the image
+# needs the copy beside /app/seed-platform.sh too, not only under /app/src/scripts.
+if grep -Fq 'BASH_SOURCE[0]}")/app-applies.sh' "$SEED"; then
+  grep -Fq 'COPY src/scripts/app-applies.sh /app/app-applies.sh' "$DOCKERFILE" ||
+    fail "the image must carry app-applies.sh beside seed-platform.sh for its own source path"
+fi
+[ "$(grep -c 'COPY src/scripts/app-applies.sh /app/' "$DOCKERFILE")" -ge 2 ] ||
+  fail "app-applies.sh must keep both copies beside the script and under src/scripts"
 
-echo "      - checking the seeder knows where the dev mail server runs"
+echo "      - checking the seeder knows where each mail server runs"
 grep -Fq 'COPY src/apps/smtp4dev' "$DOCKERFILE" ||
   fail "the image must carry the smtp4dev module markers the shared rule reads"
+grep -Fq 'COPY src/apps/inbuxa' "$DOCKERFILE" ||
+  fail "the image must carry the inbuxa module markers the shared rule reads"
 probe="$(mktemp -d)"
 trap 'rm -rf "$probe"' EXIT
-mkdir -p "$probe/src/scripts" "$probe/src/apps/smtp4dev"
+mkdir -p "$probe/src/scripts" "$probe/src/apps/smtp4dev" "$probe/src/apps/inbuxa"
 cp src/scripts/app-applies.sh "$probe/src/scripts/"
 cp src/apps/smtp4dev/ENVIRONMENTS "$probe/src/apps/smtp4dev/"
+cp src/apps/inbuxa/ENVIRONMENTS "$probe/src/apps/inbuxa/"
 available() { # <env>
   (cd "$probe" && TALOS_CLOUD_ENV="$1" bash -c '. src/scripts/app-applies.sh && smtp4dev_available') </dev/null
+}
+inbuxa_available() { # <env>
+  (cd "$probe" && TALOS_CLOUD_ENV="$1" bash -c '. src/scripts/app-applies.sh && inbuxa_available') </dev/null
 }
 if ! available local; then
   fail "smtp4dev must be available in local inside the seeder layout"
@@ -78,7 +92,28 @@ for env in staging prod; do
   if available "$env"; then
     fail "smtp4dev must not be available in $env inside the seeder layout"
   fi
+  inbuxa_available "$env" || fail "inbuxa must be available in $env inside the seeder layout"
 done
+for env in local demo; do
+  if inbuxa_available "$env"; then
+    fail "inbuxa must not be available in $env inside the seeder layout"
+  fi
+done
+echo "      - checking the seeder provisions Inbuxa mailboxes and knows the environment domain"
+grep -Fq 'inbuxa_ensure_accounts' "$SEED" ||
+  fail "the seed must reconcile the member mailboxes"
+grep -Fq "jq -ce '.methodResponses'" "$SEED" ||
+  fail "the JMAP helper must unwrap methodResponses for its callers"
+grep -Fq 'inbuxa_response_ok' "$SEED" ||
+  fail "a failed or error JMAP lookup must not read as an absent account"
+grep -Fq 'inbuxa_delete_account' "$SEED" ||
+  fail "the seed must remove the mailbox when the account is removed"
+grep -Fq 'inbuxa_available' "$SEED" ||
+  fail "mailbox provisioning belongs to the environments that run inbuxa"
+grep -Fq 'TALOS_CLOUD_DOMAIN="${issuer_host#*.}"' "$SEED" ||
+  fail "the seeder must read the environment domain from auth.<domain>, not the last two labels"
+grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS" ||
+  fail "the seeder secret must carry the mailbox master password"
 
 echo "      - checking the privilege stays in the namespace and stays small"
 for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do

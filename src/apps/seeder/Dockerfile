@@ -17,6 +17,7 @@ COPY src/scripts/seed-platform.sh /app/seed-platform.sh
 COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 COPY src/scripts/template-secrets.sh /app/template-secrets.sh
 COPY src/scripts/template-secrets.sh /app/src/scripts/template-secrets.sh
+COPY src/scripts/app-applies.sh /app/app-applies.sh
 COPY src/scripts/app-applies.sh /app/src/scripts/app-applies.sh
 COPY src/scripts/export-accounts.sh /app/src/scripts/export-accounts.sh
 # The in-cluster counterpart of the Nextcloud bootstrap and seed steps, which
@@ -28,6 +29,7 @@ COPY src/apps/nextcloud/scripts/seed.sh /app/src/apps/nextcloud/scripts/seed.sh
 # The shared rule reads ENVIRONMENTS/DISABLED from the module directory; without
 # the marker every environment would believe the dev mail server runs.
 COPY src/apps/smtp4dev /app/src/apps/smtp4dev
+COPY src/apps/inbuxa /app/src/apps/inbuxa
 # The seed applies the bucket quota policy, so the file it reads travels with it:
 # a path that exists only on a workstation fails every in-cluster reconcile.
 COPY src/apps/garage/config/bucket-quotas.json /app/src/apps/garage/config/bucket-quotas.json
