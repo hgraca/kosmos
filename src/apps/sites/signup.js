@@ -183,7 +183,7 @@ function validateSignup(input, domain, taken = new Set()) {
     return { error: 'email' };
   }
   if (taken.has(host)) return { error: 'taken' };
-  // The label leads `user-<slug>`, which a bucket name caps at 63 characters.
+  // The label leads the member's hostname, and a DNS label caps at 63.
   if (host.length > 58) return { error: 'email' };
   if (password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
     return { error: 'password' };
