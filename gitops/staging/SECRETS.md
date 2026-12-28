@@ -1,0 +1,44 @@
+# Secrets for `gitops/staging`
+
+The overlays reference SOPS-encrypted secrets that are not committed for
+`staging`: each environment's secrets are encrypted to its own age key.
+Add a `creation_rules` entry for `^gitops/staging/` with that key to
+`.sops.yaml` first (see the comment there); the demo rule does not encrypt to
+it.
+
+Create them with `staging`'s key pair:
+
+    TALOS_CLOUD_ENV=staging src/scripts/demo-sops.sh gitops/staging/manifests/talos-cloud/<app> <secret-name> < values.env
+
+Then regenerate the rendered realm and forge configuration for `staging`:
+
+    TALOS_CLOUD_ENV=staging src/scripts/demo-keycloak-realm.sh gitops/staging/manifests/talos-cloud/keycloak
+    TALOS_CLOUD_ENV=staging src/scripts/demo-forgejo-config.sh gitops/staging/manifests/talos-cloud/forgejo
+
+**Commit and push** the created `*.sops.yaml` files (they are encrypted, so
+they belong in git) to the revision Argo CD tracks: the cluster renders from
+the remote repository, so an uncommitted secret is invisible and every
+Application whose kustomization lists it fails to render. A later
+`gitops-env-render.sh` run keeps the operator's `*.sops.yaml` files and
+`--check` ignores them.
+
+| Secret |
+| ------ |
+| `forgejo-config` (`forgejo`) |
+| `forgejo-db-credentials` (`forgejo`) |
+| `forgejo-oidc-client` (`forgejo`) |
+| `garage-credentials` (`garage`) |
+| `keycloak-bootstrap-credentials` (`keycloak`) |
+| `keycloak-db-credentials` (`keycloak`) |
+| `keycloak-realm` (`keycloak`) |
+| `nextcloud-credentials` (`nextcloud`) |
+| `nextcloud-db-credentials` (`nextcloud`) |
+| `nextcloud-oidc-client` (`nextcloud`) |
+| `postgresql-consumers` (`postgresql`) |
+| `postgresql-credentials` (`postgresql`) |
+| `seeder-env` (`seeder`) |
+| `sites-core-db` (`sites`) |
+| `sites-import` (`sites`) |
+| `sites-mail` (`sites`) |
+| `sites-social` (`sites`) |
+| `sites-usage` (`sites`) |

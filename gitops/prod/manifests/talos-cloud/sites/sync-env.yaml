@@ -1,0 +1,33 @@
+# The sync controller's environment for the demo, and the CA mount it does not
+# have here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-sync
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      containers:
+        - name: sync
+          env:
+            - name: FORGEJO_URL
+              value: https://git.talos-cloud.eu
+            - name: PLATFORM_DOMAIN
+              value: talos-cloud.eu
+            - name: PLATFORM_ORG
+              value: talos-cloud
+            - name: PUBLIC_CONTROLLER_CONTACT
+              value: hallo@talos-cloud.eu
+            - name: PUBLIC_PRIVACY_CONTACT
+              value: privacy@talos-cloud.eu
+            - name: NODE_EXTRA_CA_CERTS
+              $patch: delete
+            - name: GIT_SSL_CAINFO
+              $patch: delete
+          volumeMounts:
+            - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              $patch: delete
+      volumes:
+        - name: mkcert-ca
+          $patch: delete

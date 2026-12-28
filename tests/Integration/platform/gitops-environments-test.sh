@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Every remote environment has its own GitOps tree, rendered from the demo
+# template with the environment's domain; secrets are not rendered and each
+# environment lists the ones its operator must create.
+
+set -euo pipefail
+
+fail() {
+  echo "GITOPS ENVIRONMENTS TEST FAILED: $1" >&2
+  exit 1
+}
+
+echo "    - validating the rendered GitOps trees"
+
+[ -x src/scripts/gitops-env-render.sh ] || fail "src/scripts/gitops-env-render.sh must exist"
+
+for env in staging prod; do
+  [ -d "gitops/$env" ] || fail "gitops/$env must exist"
+  src/scripts/gitops-env-render.sh --check "$env" >/dev/null ||
+    fail "gitops/$env is out of date with the gitops/demo template"
+done
+
+[ "$(grep -F 'hostname:' gitops/staging/apps/argocd.yaml | tr -d ' ')" = "hostname:argocd.stg.talos-cloud.eu" ] ||
+  fail "staging must publish Argo CD on argocd.stg.talos-cloud.eu"
+[ "$(grep -F 'hostname:' gitops/prod/apps/argocd.yaml | tr -d ' ')" = "hostname:argocd.talos-cloud.eu" ] ||
+  fail "prod must publish Argo CD on argocd.talos-cloud.eu"
+grep -Fq 'auth.stg.talos-cloud.eu' gitops/staging/manifests/talos-cloud/keycloak/issuer-env.yaml ||
+  fail "staging's issuer must use stg.talos-cloud.eu"
+grep -Fq 'auth.talos-cloud.eu' gitops/prod/manifests/talos-cloud/keycloak/issuer-env.yaml ||
+  fail "prod's issuer must use the apex domain"
+
+for env in staging prod; do
+  if grep -rn "demo.talos-cloud.eu" "gitops/$env" --include='*.yaml' --include='*.ftl' >/dev/null; then
+    fail "gitops/$env still carries a demo hostname"
+  fi
+  # The environment name must move too, not only the domain.
+  if grep -rn -A1 "name: TALOS_CLOUD_ENV" "gitops/$env" --include='*.yaml' | grep -q "value: demo"; then
+    fail "gitops/$env still declares TALOS_CLOUD_ENV: demo"
+  fi
+  if grep -rln "demo-manifests\|talos-cloud-demo-root\|TALOS_CLOUD_DEMO_REVISION\|images-demo" "gitops/$env" >/dev/null; then
+    fail "gitops/$env still names demo objects or the retired revision variable"
+  fi
+  found="$(find "gitops/$env" -name '*.sops.yaml' | head -1)"
+  [ -z "$found" ] ||
+    fail "gitops/$env must not carry SOPS secrets (found $found): each environment has its own key"
+  [ -f "gitops/$env/SECRETS.md" ] || fail "gitops/$env/SECRETS.md must list the secrets to create"
+  grep -Fq 'demo-sops.sh' "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must say how to create the secrets"
+  grep -Fq "creation_rules\` entry for \`^gitops/$env/" "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must name the per-environment SOPS creation rule"
+  grep -Fq "TALOS_CLOUD_ENV=$env src/scripts/demo-keycloak-realm.sh" "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must pass the environment to the render scripts"
+  grep -Fq '**Commit and push** the created' "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must say the secrets must be committed and pushed"
+done
+
+echo "      - checking the forgejo sign-in redirect matches its own host"
+for env in demo staging prod; do
+  domain="$(bash src/scripts/env-domain.sh "$env")"
+  file="gitops/$env/manifests/talos-cloud/forgejo/login-redirect.yaml"
+  escaped="$(printf '%s' "$domain" | sed 's/\./\\./g')"
+  grep -Fq "regex: '^https://git\.$escaped/user/login/?(\?.*)?\$'" "$file" ||
+    fail "$file must match git.$domain on its sign-in route"
+  grep -Fq "replacement: \"https://git.$domain/user/oauth2/TalosCloud\$1\"" "$file" ||
+    fail "$file must redirect to the OIDC source on git.$domain"
+done
+grep -Fq 'creation_rules' .sops.yaml && grep -Fq '^gitops/staging/' .sops.yaml ||
+  fail "the staging SOPS rule placeholder must be documented in .sops.yaml"
+
+# The demo template keeps its encrypted secrets and its own domain.
+[ -f gitops/demo/manifests/talos-cloud/postgresql/postgresql-credentials.sops.yaml ] ||
+  fail "the demo template must keep its SOPS-encrypted secrets"
+if src/scripts/gitops-env-render.sh demo >/dev/null 2>&1; then
+  fail "the renderer must refuse the demo (it is the template)"
+fi
+
+echo "    gitops environments are valid"

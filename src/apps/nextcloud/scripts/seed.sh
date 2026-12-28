@@ -295,8 +295,13 @@ if [ -z "$(occ config:app:get libresign rootCert 2>/dev/null || true)" ]; then
         fail "could not generate the LibreSign root certificate"
 fi
 
-# Whiteboard, Talk and the office connector have no server in the demo.
-if [ "${TALOS_CLOUD_ENV:-local}" != "demo" ]; then
+# Whiteboard, Talk and the office connector are configured only where their
+# app's credentials exist: the demo has none of them, and staging and prod are
+# rendered from the demo overlay set, so neither do they.
+has_secret() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" >/dev/null 2>&1
+}
+if has_secret whiteboard-credentials; then
 echo "==> Pointing Whiteboard at its collaboration server"
 whiteboard_jwt_raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret whiteboard-credentials \
     --ignore-not-found -o jsonpath='{.data.jwt-secret}')" ||
@@ -309,6 +314,8 @@ occ config:app:set whiteboard collabBackendUrl --value="https://whiteboard.${PLA
 occ config:app:set whiteboard jwt_secret_key --value="$whiteboard_jwt" --sensitive >/dev/null ||
     fail "could not share Whiteboard's JWT secret"
 
+fi
+if has_secret talk-credentials; then
 echo "==> Pointing Talk at its signaling server, TURN and STUN"
 TALK_SIGNALING_URL="wss://signaling.${PLATFORM_DOMAIN}"
 TALK_TURN_SERVER="signaling.${PLATFORM_DOMAIN}:3478"
@@ -361,6 +368,8 @@ if ! jq -e --arg server "$TALK_TURN_SERVER" '. == [$server]' <<<"$stun_list" >/d
         fail "could not point Talk at the platform's STUN server"
 fi
 
+fi
+if has_secret euro-office-credentials; then
 echo "==> Pointing the office connector at the document server"
 # Three addresses, and none of them is the others: the browser loads the editor
 # from the public host, Nextcloud checks the server through the cluster Service,
