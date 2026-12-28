@@ -1,0 +1,9 @@
+{
+  "name": "talos-cloud-s3-gateway",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Member bucket administration and S3 data path in front of Garage or Hetzner Object Storage.",
+  "engines": {
+    "node": ">=24"
+  }
+}

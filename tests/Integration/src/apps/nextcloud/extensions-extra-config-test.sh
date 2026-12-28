@@ -47,7 +47,7 @@ for app in groupfolders files_accesscontrol previewgenerator workflowengine; do
 done
 
 echo "      - checking group folders take the platform quota as their default"
-grep -Fq 'quotas_file="src/apps/garage/config/bucket-quotas.json"' "$SEED" ||
+grep -Fq 'quotas_file="src/apps/s3-gateway/config/bucket-quotas.json"' "$SEED" ||
   fail "the seed must read the platform quota policy"
 grep -Fq "occ config:system:set groupfolders.quota.default --value=\"\$quota_bytes\" --type=integer" "$SEED" ||
   fail "the group folders default quota must match the bucket quota policy"

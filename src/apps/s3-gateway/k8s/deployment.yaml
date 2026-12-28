@@ -1,0 +1,176 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: s3-gateway
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: s3-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: s3-gateway
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fix-state-permissions
+          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "chown -R 1000:1000 /state"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, DAC_OVERRIDE]
+          volumeMounts:
+            - name: state
+              mountPath: /state
+      containers:
+        - name: gateway
+          image: talos-cloud-s3-gateway:local
+          imagePullPolicy: Never
+          ports:
+            - name: s3
+              containerPort: 9000
+              protocol: TCP
+            - name: admin
+              containerPort: 9001
+              protocol: TCP
+          env:
+            - name: TALOS_CLOUD_ENV
+              value: ${TALOS_CLOUD_ENV}
+            - name: S3_PORT
+              value: "9000"
+            - name: ADMIN_PORT
+              value: "9001"
+            - name: STATE_FILE
+              value: /state/state.json
+            - name: QUOTAS_FILE
+              value: /etc/talos-cloud/bucket-quotas.json
+            # Shared with the storage service; the seed mints it on first run.
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: s3-gateway
+                  key: admin-token
+                  optional: true
+            # Local/demo backend: Garage. Optional so the staging/prod pod starts
+            # without a Garage secret that does not exist there.
+            - name: GARAGE_ADMIN_URL
+              value: http://garage:3903
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: garage-credentials
+                  key: admin-token
+                  optional: true
+            - name: GARAGE_S3_URL
+              value: http://garage:3900
+            - name: GARAGE_S3_REGION
+              value: garage
+            # Staging/prod backend: the environment's Hetzner Object Storage key.
+            - name: HETZNER_S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: s3-gateway-hetzner
+                  key: endpoint
+                  optional: true
+            - name: HETZNER_S3_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: s3-gateway-hetzner
+                  key: region
+                  optional: true
+            - name: HETZNER_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-gateway-hetzner
+                  key: access-key
+                  optional: true
+            - name: HETZNER_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-gateway-hetzner
+                  key: secret-key
+                  optional: true
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: admin
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: admin
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: admin
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: state
+              mountPath: /state
+            - name: quotas
+              mountPath: /etc/talos-cloud
+              readOnly: true
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: s3-gateway-state-pvc
+        - name: quotas
+          configMap:
+            name: s3-gateway-bucket-quotas
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: s3-gateway
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  selector:
+    app.kubernetes.io/name: s3-gateway
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+      protocol: TCP
+    - name: admin
+      port: 9001
+      targetPort: admin
+      protocol: TCP

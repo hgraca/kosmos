@@ -132,8 +132,8 @@ for tool in 'zip' 'unzip' 'aws-cli'; do
   grep -Fq "$tool" "$SEEDER_DOCKERFILE" || fail "the seeder image needs $tool for the archive"
 done
 for marker in 'export_account_json' 'account.json' 'website.bundle' 'user:export' '--types=' 'mail_config.php' \
-  'mail_export.py' 'export_garage_list' 'ListKeysInfo' 'offset' '--expires-in 1h' \
-  'export_cleanup_garage_keys' 'export_cleanup_nextcloud_tmp' 'aws --endpoint-url' 's3 sync' 'zip -q -r'; do
+  'mail_export.py' 'export_storage_list' 'ListKeysInfo' 'todateiso8601' \
+  'export_cleanup_storage_keys' 'export_cleanup_nextcloud_tmp' 'aws --endpoint-url' 's3 sync' 'zip -q -r'; do
   grep -Fq -- "$marker" "$SEEDER_SCRIPT" || fail "the export builder must carry $marker"
 done
 grep -Fq 'php /usr/share/talos-cloud/export/mail_config.php "$user" > "$config"' "$SEEDER_SCRIPT" ||
@@ -205,8 +205,10 @@ fi
 if grep -Fq 'smtp4dev' "$SEEDER_SCRIPT"; then
   fail "the export must reach the mailbox over IMAP, never smtp4dev's own interface"
 fi
-grep -Fq 'exec statefulset/garage -- /garage' "$SEED_PLATFORM" ||
-  fail "the seeder's garage helper must run Garage through kubectl exec"
+grep -Fq 'gateway_admin() {' "$SEED_PLATFORM" ||
+  fail "the seeder's storage helper must run the gateway administration call through kubectl exec"
+grep -Fq 'admin-cli.js' "$SEED_PLATFORM" ||
+  fail "the seeder must call the gateway's administration CLI"
 grep -Fq 'export_fail "could not prepare the export directory' "$SEEDER_SCRIPT" ||
   fail "the export queue must report a missing shared volume with export_fail"
 NC_POLICY="src/apps/nextcloud/k8s/network-policy.yaml"
@@ -230,17 +232,12 @@ grep -Fq -- '-ge 3600' "$SEEDER_SCRIPT" ||
 if ! grep -Fq 'now_ms="$(( $(date +%s) * 1000 ))"' "$SEEDER_SCRIPT"; then
   fail "the seeder must write readyAt in milliseconds, the portal's unit"
 fi
-GARAGE_POLICY="src/apps/garage/k8s/network-policy.yaml"
-[ -f "$GARAGE_POLICY" ] || fail "missing $GARAGE_POLICY"
-seeder_garage="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*garage-allow-s3-from-seeder/ {print}' "$GARAGE_POLICY")"
-[ -n "$seeder_garage" ] || fail "the seeder needs allow-s3-from-seeder ingress to Garage"
-grep -Fq 'app.kubernetes.io/name: seeder' <<<"$seeder_garage" ||
-  fail "garage-allow-s3-from-seeder must select the seeder pods"
-grep -Fq 'port: 3900' <<<"$seeder_garage" ||
-  fail "garage-allow-s3-from-seeder must allow the S3 port"
-if grep -Fq 'port: 3903' <<<"$seeder_garage"; then
-  fail "garage-allow-s3-from-seeder must not allow the administration port"
-fi
+GATEWAY_POLICY="src/apps/s3-gateway/k8s/network-policy.yaml"
+[ -f "$GATEWAY_POLICY" ] || fail "missing $GATEWAY_POLICY"
+grep -Fq 'app.kubernetes.io/name: seeder' "$GATEWAY_POLICY" ||
+  fail "the gateway policy must admit the seeder's export reads"
+grep -Fq 'port: 9000' "$GATEWAY_POLICY" ||
+  fail "the seeder reads objects over the gateway's S3 data port"
 if grep -Fq 'smtp4dev' "$MAIL_EXPORT"; then
   fail "the mail exporter must speak IMAP to whatever server the account names"
 fi

@@ -241,7 +241,7 @@ echo "==> Setting what a new account starts from"
 # One value: the bucket quota policy, which the seed and storage service apply to
 # Garage buckets as well. Nextcloud's default quota keeps the local home in step;
 # the mounted drive itself is bounded by its Garage bucket quota.
-quotas_file="src/apps/garage/config/bucket-quotas.json"
+quotas_file="src/apps/s3-gateway/config/bucket-quotas.json"
 [ -f "$quotas_file" ] || fail "missing the bucket quota policy: ${quotas_file}"
 quota_bytes="$(jq -r '.default.maxSize // empty' "$quotas_file")"
 if ! [[ "$quota_bytes" =~ ^[0-9]+$ ]] || [ "$quota_bytes" -le 0 ]; then

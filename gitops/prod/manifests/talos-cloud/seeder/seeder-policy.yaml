@@ -1,6 +1,6 @@
 # The reconcile loop carries the platform's admin and storage credentials, so
 # its egress is fenced: the API server, DNS, the public platform hosts through
-# the demo Traefik, and Garage's data path.
+# the demo Traefik, and the S3 gateway's data path.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -50,9 +50,9 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: garage
+              app.kubernetes.io/name: s3-gateway
       ports:
-        - port: 3900
+        - port: 9000
           protocol: TCP
     - to:
         - namespaceSelector:

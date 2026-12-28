@@ -294,7 +294,7 @@ grep -Fq 'prepare-import-dir' "$IMPORTER" || fail "an init container must create
 grep -Fq 'name: IMPORT_IMAP_SECURE' "$IMPORTER" || fail "the importer must read the IMAP TLS setting"
 grep -Fq 'name: IMPORT_IMAP_SHARED' "$IMPORTER" || fail "the importer must read the shared-login flag"
 grep -Fq 'name: IMPORT_IMAP_USER' "$IMPORTER" || fail "the importer must read the IMAP login"
-grep -Fq 'GARAGE_S3_URL' "$IMPORTER" || fail "the importer must reach Garage"
+grep -Fq 'STORAGE_S3_URL' "$IMPORTER" || fail "the importer must reach the S3 gateway"
 grep -Fq 'STORAGE_TOKEN' "$IMPORTER" || fail "the importer must read the storage service token"
 grep -Fq 'NEXTCLOUD_URL' "$IMPORTER" || fail "the importer must reach Nextcloud"
 grep -Fq 'serviceAccountName: sites-importer' "$IMPORTER" || fail "the importer must run as its own service account"
@@ -363,8 +363,8 @@ if awk '/name: sites-storage/,/^---/' "$NETWORK_POLICY" | grep -Fq 'sites-storag
 fi
 grep -Fq 'nextcloud-allow-dav-from-sites-importer' src/apps/nextcloud/k8s/network-policy.yaml ||
   fail "nextcloud ingress must admit the importer's DAV writes"
-grep -Fq 'garage-allow-s3-from-sites-importer' src/apps/garage/k8s/network-policy.yaml ||
-  fail "garage ingress must admit the importer's S3 writes"
+grep -Fq 'app.kubernetes.io/name: sites-importer' src/apps/s3-gateway/k8s/network-policy.yaml ||
+  fail "the gateway ingress must admit the importer's S3 writes"
 if ! awk '/name: sites-importer/,0' "$NETWORK_POLICY" | grep -Fq 'port: 1025'; then
   fail "the importer egress must allow the notification SMTP port"
 fi

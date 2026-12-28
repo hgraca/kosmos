@@ -100,8 +100,8 @@ spec:
                   optional: true
             # The member's drive is their Garage bucket, and the storage service
             # reports its usage and quota.
-            - name: GARAGE_S3_URL
-              value: http://garage:3900
+            - name: STORAGE_S3_URL
+              value: http://s3-gateway:9000
             - name: STORAGE_URL
               value: http://sites-storage:8091
             # The narrower importer bearer, never the portal's full token: it

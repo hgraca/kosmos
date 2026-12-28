@@ -289,14 +289,14 @@ grep -Fq 'DeleteBucket' <<<"$new_bucket" ||
   fail "a failed grant must remove the bucket it made"
 grep -Fq 'DeleteKey' <<<"$new_bucket" ||
   fail "a failed grant must remove the key it made"
-grep -Fq 'GARAGE_S3_URL' "$STORAGE_MANIFEST" || fail "the manifest must declare the data path"
-grep -Fq 'value: http://garage:3900' "$STORAGE_MANIFEST" ||
+grep -Fq 'STORAGE_S3_URL' "$STORAGE_MANIFEST" || fail "the manifest must declare the data path"
+grep -Fq 'value: http://s3-gateway:9000' "$STORAGE_MANIFEST" ||
   fail "the manifest must name Garage's S3 port"
 storage_policy="$(awk '/^  name: sites-storage$/{flag=1} flag{print} flag && /^  name: / && !/sites-storage/{exit}' "$POLICY")"
 [ -n "$storage_policy" ] || fail "could not extract the storage service policy"
-grep -Fq 'port: 3900' <<<"$storage_policy" ||
+grep -Fq 'port: 9000' <<<"$storage_policy" ||
   fail "the storage service's egress must allow the object data path"
-grep -Fq 'port: 3903' <<<"$storage_policy" ||
+grep -Fq 'port: 9001' <<<"$storage_policy" ||
   fail "the storage service's egress must keep the administration API"
 grep -Fq 'AWS4-HMAC-SHA256' "$S3" || fail "the S3 client must sign with SigV4"
 

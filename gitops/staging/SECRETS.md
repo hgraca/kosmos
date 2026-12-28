@@ -31,7 +31,6 @@ The remote-only overlays (and the keys their secrets need) are described in
 | `forgejo-config` (`forgejo`) |
 | `forgejo-db-credentials` (`forgejo`) |
 | `forgejo-oidc-client` (`forgejo`) |
-| `garage-credentials` (`garage`) |
 | `inbuxa-credentials` (`inbuxa`) |
 | `inbuxa-seed` (`inbuxa`) |
 | `keycloak-bootstrap-credentials` (`keycloak`) |
@@ -42,9 +41,16 @@ The remote-only overlays (and the keys their secrets need) are described in
 | `nextcloud-oidc-client` (`nextcloud`) |
 | `postgresql-consumers` (`postgresql`) |
 | `postgresql-credentials` (`postgresql`) |
+| `s3-gateway-hetzner` (`s3-gateway-hetzner`) |
 | `seeder-env` (`seeder`) |
 | `sites-core-db` (`sites`) |
 | `sites-import` (`sites`) |
 | `sites-mail` (`sites`) |
 | `sites-social` (`sites`) |
 | `sites-usage` (`sites`) |
+
+For `s3-gateway-hetzner`, set `access-key` and `secret-key` to this
+environment's Hetzner Object Storage key pair
+(`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY` / `TALOS_CLOUD_<ENV>_S3_SECRET_KEY`), and
+`endpoint`/`region` when `TALOS_CLOUD_<ENV>_S3_ENDPOINT` /
+`TALOS_CLOUD_<ENV>_S3_REGION` override the nbg1 defaults.

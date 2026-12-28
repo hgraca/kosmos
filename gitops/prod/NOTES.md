@@ -14,6 +14,15 @@ environments run the ones in `gitops/remote-template`:
   | `inbuxa-credentials` | `pg-password` (`INBUXA_POSTGRESQL_PASSWORD`), `s3-secret-key` (`TALOS_CLOUD_<ENV>_S3_SECRET_KEY`), `dns-token` (`TALOS_CLOUD_<ENV>_DNS_TOKEN`) |
   | `inbuxa-seed`        | `admin-password` (`INBUXA_ADMIN_PASSWORD`), `sender-password` (`INBUXA_SMTP_PASSWORD`), `s3-access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`)    |
 
+- `manifests/talos-cloud/s3-gateway-hetzner/` — the gateway's HTTPS egress
+  allowance, and the `s3-gateway-hetzner` credential Secret it reads. The
+  Secret carries `access-key` and `secret-key`
+  (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY` / `_S3_SECRET_KEY`) and, when the
+  environment overrides them, `endpoint` and `region`
+  (`TALOS_CLOUD_<ENV>_S3_ENDPOINT` / `_S3_REGION`; both default to nbg1). The
+  gateway overlay itself is in the common template; the demo fronts in-cluster
+  Garage and does not get this overlay.
+
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
   `http://inbuxa:8080` when unset), `INBUXA_ADMIN_PASSWORD` and
   `INBUXA_MAIL_PASSWORD` (`INBUXA_MAIL_PASSWORD`), and its

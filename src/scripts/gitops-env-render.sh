@@ -65,16 +65,38 @@ render_file() { # <source file> <relative path>
   done <<<"$content"
 }
 
+# The overlay directory an app's files live under: manifests/<namespace>/<app>/...
+overlay_app() { # <relative path>
+  local rel="$1" rest
+  case "$rel" in
+    manifests/*/*/*)
+      rest="${rel#manifests/*/}"
+      printf '%s' "${rest%%/*}"
+      ;;
+  esac
+}
+
+# Whether the target environment applies that app: an app's ENVIRONMENTS file
+# limits it, exactly as the local apply loop and its explicit-APP guard do.
+env_admits_overlay() { # <app>
+  local app="$1" marker="$repo_root/src/apps/$1/ENVIRONMENTS"
+  [ -n "$app" ] || return 0
+  [ -f "$marker" ] || return 0
+  grep -qw "$env_name" "$marker"
+}
+
 # Every secret the overlays reference, read from their ksops generators in
 # both templates: "<app>/<name>" sorted and unique. The demo's generator lists
 # the SOPS files it keeps; a remote-only overlay lists the ones its operator
-# creates, which are never committed for staging or prod.
+# creates, which are never committed for staging or prod. An app gated out of
+# this environment by ENVIRONMENTS contributes neither overlays nor secrets.
 template_secrets() {
   local root gen app file
   for root in "${roots[@]}"; do
     while IFS= read -r gen; do
       [ -n "$gen" ] || continue
       app="$(basename "$(dirname "$gen")")"
+      env_admits_overlay "$app" || continue
       while IFS= read -r file; do
         file="${file#"${file%%[![:space:]]*}"}"
         file="${file#- }"
@@ -123,6 +145,12 @@ The remote-only overlays (and the keys their secrets need) are described in
 | Secret |
 | ------ |
 $(printf '%s\n' "$secrets" | awk -F/ '{ printf "| `%s` (`%s`) |\n", $2, $1 }')
+
+For \`s3-gateway-hetzner\`, set \`access-key\` and \`secret-key\` to this
+environment's Hetzner Object Storage key pair
+(\`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY\` / \`TALOS_CLOUD_<ENV>_S3_SECRET_KEY\`), and
+\`endpoint\`/\`region\` when \`TALOS_CLOUD_<ENV>_S3_ENDPOINT\` /
+\`TALOS_CLOUD_<ENV>_S3_REGION\` override the nbg1 defaults.
 EOF
 }
 
@@ -133,6 +161,7 @@ render_tree_into() { # <dir>
     (cd "$root" && find . -type f ! -name '*.sops.yaml' -print0) |
       while IFS= read -r -d '' rel; do
         rel="${rel#./}"
+        env_admits_overlay "$(overlay_app "$rel")" || continue
         mkdir -p "$out/$(dirname "$rel")"
         render_file "$root/$rel" "$rel" > "$out/$rel"
       done

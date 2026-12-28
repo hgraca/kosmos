@@ -1,0 +1,26 @@
+# The base policy admits the local (kube-system) Traefik; in a remote
+# environment Traefik runs in its own namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: s3-gateway-allow-traefik
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: s3-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 9000
+          protocol: TCP

@@ -66,13 +66,37 @@ for env in staging prod; do
   grep -Fq "inbuxa-credentials" "gitops/$env/SECRETS.md" &&
     grep -Fq "inbuxa-seed" "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must list the inbuxa secrets"
+  # ENVIRONMENTS gates the app overlays: Garage stays local/demo, the gateway
+  # fronts every remote environment.
+  [ ! -d "gitops/$env/manifests/talos-cloud/garage" ] ||
+    fail "gitops/$env must not carry the local/demo Garage overlay"
+  [ -d "gitops/$env/manifests/talos-cloud/s3-gateway" ] ||
+    fail "gitops/$env must deploy the S3 gateway"
+  grep -Fq 's3-gateway-hetzner' "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must list the Hetzner S3 gateway secret"
+  if grep -Fq 'garage-credentials' "gitops/$env/SECRETS.md"; then
+    fail "gitops/$env/SECRETS.md must not list Garage secrets"
+  fi
+  grep -Fq "value: $env" "gitops/$env/manifests/talos-cloud/s3-gateway/env-patch.yaml" ||
+    fail "gitops/$env must switch the gateway backend with TALOS_CLOUD_ENV"
+  [ -f "gitops/$env/manifests/talos-cloud/s3-gateway-hetzner/network-policy.yaml" ] ||
+    fail "gitops/$env must allow the gateway egress to Hetzner Object Storage"
 done
+[ ! -e gitops/demo/manifests/talos-cloud/s3-gateway-hetzner ] ||
+  fail "the demo must not get the Hetzner gateway egress allowance"
 # The demo template renders the common overlays only: inbuxa is remote-only.
 if [ -e gitops/demo/manifests/talos-cloud/inbuxa ]; then
   fail "gitops/demo must not deploy inbuxa, which runs only in staging and prod"
 fi
 [ -d gitops/remote-template/manifests/talos-cloud/inbuxa ] ||
   fail "the remote-only template must hold the inbuxa overlay"
+[ -d gitops/demo/manifests/talos-cloud/garage ] ||
+  fail "the demo keeps its Garage backend overlay"
+grep -qw 'demo' src/apps/garage/ENVIRONMENTS ||
+  fail "Garage's ENVIRONMENTS must allow demo"
+if grep -qw 'staging' src/apps/garage/ENVIRONMENTS || grep -qw 'prod' src/apps/garage/ENVIRONMENTS; then
+  fail "Garage's ENVIRONMENTS must not allow staging or prod"
+fi
 
 echo "      - checking the forgejo sign-in redirect matches its own host"
 for env in demo staging prod; do

@@ -158,15 +158,15 @@ export_cleanup() {
     done
 }
 
-export_cleanup_garage_keys() { # <export_dir>
+export_cleanup_storage_keys() { # <export_dir>
     local keys_dir="${1}/keys" marker id
     for marker in "${keys_dir}"/*; do
         [ -e "${marker}" ] || continue
         id="$(basename "${marker}")"
-        if garage key delete --yes "${id}" >/dev/null 2>&1; then
+        if gateway_admin DeleteKey "$(jq -nc --arg id "${id}" '{id: $id}')" >/dev/null 2>&1; then
             rm -f "${marker}"
-        elif garage key list 2>/dev/null |
-            awk -v i="${id}" 'NR > 1 && $1 == i {found = 1} END {exit !found}'; then
+        elif gateway_list_keys 2>/dev/null |
+            jq -e --arg id "${id}" 'any(.[]; .accessKeyId == $id)' >/dev/null 2>&1; then
             echo "WARN: could not delete stale export key ${id}" >&2
         else
             rm -f "${marker}"
@@ -337,33 +337,17 @@ export_mailbox() { # <out> <slug> <login>
     "${nc[@]}" rm -rf "${tmp}" >/dev/null 2>&1 || true
 }
 
-export_garage_list() { # <endpoint>
-    local endpoint="$1" offset="" page all='[]' count
-    while :; do
-        if [ -n "${offset}" ]; then
-            page="$(garage json-api "${endpoint}" "$(jq -nc --arg o "${offset}" '{limit: 500, offset: $o}')" 2>/dev/null)" ||
-                return 1
-        else
-            page="$(garage json-api "${endpoint}" '{"limit":500}' 2>/dev/null)" || return 1
-        fi
-        jq -e 'type == "array"' >/dev/null <<<"${page}" 2>/dev/null || return 1
-        all="$(jq -c --argjson p "${page}" '. + $p' <<<"${all}")" || return 1
-        count="$(jq 'length' <<<"${page}")" || return 1
-        [ "${count}" -lt 500 ] && break
-        if [ "${endpoint}" = "ListBuckets" ]; then
-            offset="$(jq -r '.[-1].id // empty' <<<"${page}")"
-        else
-            offset="$(jq -r '.[-1].accessKeyId // empty' <<<"${page}")"
-        fi
-        [ -n "${offset}" ] || break
-    done
-    printf '%s' "${all}"
+export_storage_list() { # <endpoint>
+    local page
+    page="$(gateway_admin "$1" '{}' 2>/dev/null)" || return 1
+    jq -e 'type == "array"' >/dev/null <<<"${page}" 2>/dev/null || return 1
+    printf '%s' "${page}"
 }
 
 export_storage_cleanup() {
     local id="${EXPORT_STORAGE_KEY_ID:-}"
     if [ -n "${id}" ]; then
-        if garage key delete --yes "${id}" >/dev/null 2>&1; then
+        if gateway_admin DeleteKey "$(jq -nc --arg id "${id}" '{id: $id}')" >/dev/null 2>&1; then
             if [ -n "${EXPORT_STORAGE_KEYS_DIR:-}" ]; then
                 rm -f "${EXPORT_STORAGE_KEYS_DIR}/${id}"
             fi
@@ -380,34 +364,34 @@ export_storage_cleanup() {
     return 0
 }
 
-export_storage() { # <out> <slug> <keys_dir>
-    local out="$1" slug="$2" keys_dir="$3"
+export_storage() { # <out> <slug> <namespace> <keys_dir>
+    local out="$1" slug="$2" namespace="$3" keys_dir="$4"
     mkdir -p "${out}" "${keys_dir}"
     local listing keys_json candidates
-    listing="$(export_garage_list ListBuckets)" ||
+    local default_bucket="${namespace}-default" owner_key="${namespace}-default"
+    local marker_name="owner-${namespace}"
+    listing="$(export_storage_list ListBuckets)" ||
         export_fail "could not list the object store buckets"
-    keys_json="$(export_garage_list ListKeysInfo)" ||
+    keys_json="$(export_storage_list ListKeysInfo)" ||
         export_fail "could not list the object store keys"
 
-    candidates="$(jq -c --arg prefix "user-${slug}" '
-        [ .[] | select(any(.globalAliases[]?; . == $prefix or startswith($prefix + "--")))
+    candidates="$(jq -c --arg ns "${namespace}" '
+        [ .[] | select(any(.globalAliases[]?; startswith($ns + "-")))
           | { id: .id,
-              default: ((.globalAliases | index($prefix)) != null),
-              name: (if (.globalAliases | index($prefix)) then $prefix
-                     else ([.globalAliases[] | select(startswith($prefix + "--"))] | sort | .[0])
-                     end) } ]
+              default: ((.globalAliases | index($ns + "-default")) != null),
+              name: (.globalAliases | map(select(startswith($ns + "-"))) | sort | .[0]) } ]
     ' <<<"${listing}")" || export_fail "could not read the object store buckets"
 
     local default_info default_granted owner_candidates owner_id candidate
     jq -e 'any(.[]; .default == true)' >/dev/null <<<"${candidates}" 2>/dev/null ||
         export_fail "the account has no owned default storage bucket"
-    default_info="$(garage json-api GetBucketInfo "$(jq -nc --arg b "user-${slug}" '{globalAlias: $b}')" 2>/dev/null)" ||
+    default_info="$(gateway_admin GetBucketInfo "$(jq -nc --arg b "${default_bucket}" '{globalAlias: $b}')" 2>/dev/null)" ||
         export_fail "could not read the default storage bucket"
     jq -e '.keys | type == "array"' >/dev/null <<<"${default_info}" 2>/dev/null ||
         export_fail "the default storage bucket could not be read"
     default_granted="$(jq -r '.keys[]?.accessKeyId' <<<"${default_info}")" ||
         export_fail "the default storage bucket could not be read"
-    owner_candidates="$(jq -r --arg n "user-${slug}" '.[] | select(.name == $n) | .accessKeyId' <<<"${keys_json}")" ||
+    owner_candidates="$(jq -r --arg n "${owner_key}" '.[] | select(.name == $n) | .accessKeyId' <<<"${keys_json}")" ||
         export_fail "could not read the object store keys"
     owner_id=""
     while IFS= read -r candidate; do
@@ -420,7 +404,7 @@ export_storage() { # <out> <slug> <keys_dir>
     [ -n "${owner_id}" ] || export_fail "the account has no owned default storage bucket"
 
     local marker_candidates marker_count marker_id
-    marker_candidates="$(jq -r --arg n "owner-user-${slug}" '.[] | select(.name == $n) | .accessKeyId' <<<"${keys_json}")" ||
+    marker_candidates="$(jq -r --arg n "${marker_name}" '.[] | select(.name == $n) | .accessKeyId' <<<"${keys_json}")" ||
         export_fail "could not read the object store keys"
     marker_count="$(grep -c . <<<"${marker_candidates}" || true)"
     if [ "${marker_count}" -gt 1 ]; then
@@ -431,14 +415,14 @@ export_storage() { # <out> <slug> <keys_dir>
     local owned=() owned_bytes=0 bucket_name bucket_info bucket_keys bucket_bytes
     while IFS= read -r bucket_name; do
         [ -n "${bucket_name}" ] || continue
-        bucket_info="$(garage json-api GetBucketInfo "$(jq -nc --arg b "${bucket_name}" '{globalAlias: $b}')" 2>/dev/null)" ||
+        bucket_info="$(gateway_admin GetBucketInfo "$(jq -nc --arg b "${bucket_name}" '{globalAlias: $b}')" 2>/dev/null)" ||
             export_fail "could not read the storage bucket ${bucket_name}"
         jq -e '.keys | type == "array"' >/dev/null <<<"${bucket_info}" 2>/dev/null ||
             export_fail "the storage bucket ${bucket_name} could not be read"
         bucket_keys="$(jq -r '.keys[]?.accessKeyId' <<<"${bucket_info}")" ||
             export_fail "the storage bucket ${bucket_name} could not be read"
         local owned_bucket=no
-        if [ "${bucket_name}" = "user-${slug}" ]; then
+        if [ "${bucket_name}" = "${default_bucket}" ]; then
             if grep -qxF "${owner_id}" <<<"${bucket_keys}"; then owned_bucket=yes; fi
         elif [ -n "${marker_id}" ] && grep -qxF "${marker_id}" <<<"${bucket_keys}"; then
             owned_bucket=yes
@@ -454,13 +438,16 @@ export_storage() { # <out> <slug> <keys_dir>
     export_budget "$(dirname "${out}")" "${owned_bytes}"
 
     local key_name="talos-cloud-export-${slug}-$(date +%s)-${RANDOM}"
-    local created key_id secret
+    local created key_id secret expiration
     EXPORT_STORAGE_KEYS_DIR="${keys_dir}"
     trap export_storage_cleanup EXIT
-    created="$(garage key create --expires-in 1h "${key_name}" 2>/dev/null)" ||
+    expiration="$(jq -rn '((now + 3600) | todateiso8601)')" ||
+        export_fail "could not compute the temporary key expiry"
+    created="$(gateway_admin CreateKey "$(jq -nc --arg n "${key_name}" --arg e "${expiration}" \
+        '{name: $n, expiration: $e}')" 2>/dev/null)" ||
         export_fail "could not create a temporary storage key"
-    key_id="$(awk -F': *' '/^Key ID:/ {print $2}' <<<"${created}")"
-    secret="$(awk -F': *' '/^Secret key:/ {print $2}' <<<"${created}")"
+    key_id="$(jq -r '.accessKeyId // empty' <<<"${created}")"
+    secret="$(jq -r '.secretAccessKey // empty' <<<"${created}")"
     if [ -z "${key_id}" ] || [ -z "${secret}" ]; then
         export_fail "could not read the temporary storage key"
     fi
@@ -473,20 +460,23 @@ export_storage() { # <out> <slug> <keys_dir>
     local aws_config failed="" bucket aws_output aws_error
     aws_config="$(mktemp)"
     EXPORT_STORAGE_AWS_CONFIG="${aws_config}"
-    printf '[default]\nregion = garage\ns3 =\n    addressing_style = path\n' > "${aws_config}"
+    printf '[default]\nregion = talos-cloud\ns3 =\n    addressing_style = path\n' > "${aws_config}"
     export AWS_CONFIG_FILE="${aws_config}"
     export AWS_ACCESS_KEY_ID="${key_id}"
     export AWS_SECRET_ACCESS_KEY="${secret}"
-    export AWS_DEFAULT_REGION="garage"
+    export AWS_DEFAULT_REGION="talos-cloud"
     export AWS_EC2_METADATA_DISABLED="true"
 
+    local bucket_id
     for bucket in "${owned[@]}"; do
-        if ! garage bucket allow --read "${bucket}" --key "${key_id}" >/dev/null 2>&1; then
+        bucket_id="$(gateway_admin GetBucketInfo "$(jq -nc --arg b "${bucket}" '{globalAlias: $b}')" | jq -r '.id // empty')"
+        if ! gateway_admin AllowBucketKey "$(jq -nc --arg b "${bucket_id}" --arg k "${key_id}" \
+            '{bucketId: $b, accessKeyId: $k, permissions: {read: true, write: false}}')" >/dev/null 2>&1; then
             failed="could not grant read access to ${bucket}"
             break
         fi
         mkdir -p "${out}/${bucket}"
-        if ! aws_output="$(aws --endpoint-url http://garage:3900 s3 sync "s3://${bucket}" "${out}/${bucket}" \
+        if ! aws_output="$(aws --endpoint-url http://s3-gateway:9000 s3 sync "s3://${bucket}" "${out}/${bucket}" \
             --only-show-errors 2>&1)"; then
             aws_error="$(printf '%s' "${aws_output}" | tail -n 1 | head -c 120)"
             failed="could not export bucket ${bucket}: ${aws_error}"
@@ -494,7 +484,7 @@ export_storage() { # <out> <slug> <keys_dir>
         fi
     done
 
-    if ! garage key delete --yes "${key_id}" >/dev/null 2>&1; then
+    if ! gateway_admin DeleteKey "$(jq -nc --arg id "${key_id}" '{id: $id}')" >/dev/null 2>&1; then
         echo "WARN: temporary storage key ${key_id} could not be removed" >&2
         [ -n "${failed}" ] || failed="could not remove the temporary storage key"
     else
@@ -520,7 +510,7 @@ build_account_export() { # <stage> <slug> <login> <subject> <archive> <keys_dir>
     export_budget "${stage}" 0
     export_mailbox "${stage}/mail" "${slug}" "${login}"
     export_budget "${stage}" 0
-    export_storage "${stage}/storage" "${slug}" "${keys_dir}"
+    export_storage "${stage}/storage" "${slug}" "${subject}" "${keys_dir}"
     export_budget "${stage}" 0
     export_zip_room "${stage}"
     jq -n --arg account "${login}" --arg slug "${slug}" --argjson createdAt "$(date +%s)" '
@@ -674,7 +664,7 @@ process_account_exports() {
         "${export_dir}/results" "${export_dir}/keys" ||
         export_fail "could not prepare the export directory ${export_dir}"
     export_cleanup "${export_dir}"
-    export_cleanup_garage_keys "${export_dir}"
+    export_cleanup_storage_keys "${export_dir}"
     export_cleanup_nextcloud_tmp
     local request_file
     for request_file in "${export_dir}/requests"/*.json; do

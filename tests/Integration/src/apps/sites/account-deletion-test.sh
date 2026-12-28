@@ -255,7 +255,7 @@ fi
 if ! grep -Fq 'DeleteBucket' "$SEED"; then
   fail "removal must delete every Garage bucket in the account namespace"
 fi
-if ! grep -Fq 'garage-s3-${slug}' "$SEED"; then
+if ! grep -Fq 's3-member-${slug}' "$SEED"; then
   fail "removal must delete the account's S3 key Secret"
 fi
 if ! grep -Fq '.scm/${owner}' "$SEED"; then
@@ -290,7 +290,7 @@ if ! grep -Fq 's3://feedback-attachments/${key}' "$SEED" ||
   ! grep -Fq 'sites-feedback' "$SEED"; then
   fail "feedback removal must delete the member's screenshots from the platform bucket"
 fi
-if ! grep -Fq 'garage_list_keys 2>/dev/null | jq' "$SEED"; then
+if ! grep -Fq 'gateway_list_keys 2>/dev/null | jq' "$SEED"; then
   fail "feedback removal must page the key list, not read one page"
 fi
 if grep -Fq 'keycloak_user_id' "$SEED"; then
@@ -298,6 +298,9 @@ if grep -Fq 'keycloak_user_id' "$SEED"; then
 fi
 if ! grep -Fq 'ignoring removal request without a subject' "$SEED"; then
   fail "a removal request without a subject must be ignored, not guessed at"
+fi
+if ! grep -Fq "tr '[:upper:]' '[:lower:]'" "$SEED"; then
+  fail "the removal subject must be normalized to the lowercase bucket namespace"
 fi
 if ! grep -Fq 'SUB.test(sub)' "$DELETION" || ! grep -Fq "typeof sub !== 'string'" "$DELETION"; then
   fail "the portal must refuse a removal request without a Keycloak subject"
@@ -345,9 +348,9 @@ fb_delete_line="$(grep -n 'DELETE FROM feedback WHERE' "$SEED" | sed -n '1p' | c
 gates="$(grep -c 'if \[ "${deletion_ok}" = yes \]; then' "$SEED" || true)"
 [ "$gates" -ge 5 ] || fail "each destructive step must wait for the previous one"
 kc_line="$(grep -n 'keycloak_delete_user "\${deletion_login}"' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
-garage_line="$(grep -n 'garage_delete_account "\${deletion_slug}"' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
+garage_line="$(grep -n 'storage_delete_account "\${deletion_slug}" "\${deletion_namespace}"' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
 [ -n "$kc_line" ] || fail "removal must delete the Keycloak account"
-[ -n "$garage_line" ] || fail "removal must delete the account's Garage storage"
+[ -n "$garage_line" ] || fail "removal must delete the account's storage"
 [ "$kc_line" -gt "$garage_line" ] ||
   fail "the Keycloak account must be deleted after its storage, so a retry stays possible"
 feedback_line="$(grep -n 'feedback_delete_account "${deletion_login}"' "$SEED" | sed -n '1p' | cut -d: -f1 || true)"
@@ -357,14 +360,14 @@ feedback_line="$(grep -n 'feedback_delete_account "${deletion_login}"' "$SEED" |
 if ! grep -Fq 'user:list --output=json --limit=0' "$SEED" || ! grep -Fq 'nextcloud_purge_comments' "$SEED"; then
   fail "Nextcloud removal must verify the user exists and purge its comments first"
 fi
-if ! grep -Fq 'garage_list_buckets' "$SEED" || ! grep -Fq 'garage_list_keys' "$SEED"; then
-  fail "Garage cleanup must paginate its bucket and key lists"
+if ! grep -Fq 'gateway_list_buckets' "$SEED" || ! grep -Fq 'gateway_list_keys' "$SEED"; then
+  fail "storage cleanup must list buckets and keys through the gateway"
 fi
-if ! grep -Fq 'garage_key_owned' "$SEED" || ! grep -Fq 'ListKeysInfo' "$SEED"; then
-  fail "Garage cleanup must prove each key is owned before deleting it"
+if ! grep -Fq 'storage_key_owned' "$SEED" || ! grep -Fq 'ListKeysInfo' "$SEED"; then
+  fail "storage cleanup must prove each key is owned before deleting it"
 fi
-if ! grep -Fq 'garage_state_save' "$SEED" || ! grep -Fq '.garage-' "$SEED"; then
-  fail "Garage cleanup must persist verified key ids across retries"
+if ! grep -Fq 'storage_state_save' "$SEED" || ! grep -Fq '.storage-' "$SEED"; then
+  fail "storage cleanup must persist verified key ids across retries"
 fi
 if grep -Fq 'leftover_temps' "$SEED" || grep -Fq 'orphan_creds' "$SEED"; then
   fail "Garage cleanup must not delete keys identified only by name"
