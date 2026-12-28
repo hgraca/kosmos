@@ -28,7 +28,7 @@ test('a signed PUT carries the credential scope and the payload hash', () => {
   assert.equal(headers['content-type'], 'image/png');
   assert.match(
     headers.authorization,
-    /^AWS4-HMAC-SHA256 Credential=GK0123\/20260102\/garage\/s3\/aws4_request, SignedHeaders=/,
+    /^AWS4-HMAC-SHA256 Credential=GK0123\/20260102\/talos-cloud\/s3\/aws4_request, SignedHeaders=/,
   );
   assert.match(headers.authorization, /host;x-amz-content-sha256;x-amz-date/);
   assert.match(headers.authorization, /content-type/);

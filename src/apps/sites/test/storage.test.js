@@ -3,109 +3,86 @@
 // questions, and the difference is what keeps one member out of another's bucket.
 //
 // `storage` refuses to load without its credentials, so they are stubbed here —
-// nothing in these tests reaches Garage.
-process.env.GARAGE_ADMIN_TOKEN ??= 'test-admin-token';
+// nothing in these tests reaches the gateway.
+process.env.STORAGE_ADMIN_TOKEN ??= 'test-admin-token';
 process.env.STORAGE_TOKEN ??= 'test-storage-token';
-process.env.GARAGE_ADMIN_URL ??= 'http://garage:3903';
+process.env.STORAGE_ADMIN_URL ??= 'http://s3-gateway:9001';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { bucketName, inNamespace, labelOf, quotaFor, validLabel, validSlug, validObjectKey, validImportKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_SLUG, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES } = require('../storage');
+const { bucketName, defaultBucketName, inNamespace, labelOf, quotaFor, validLabel, validCredentialName, validNamespace, validObjectKey, validImportKey, withinLimit, labelBudget, LIMITS, MAX_NAME, MAX_LABEL, MAX_CREDENTIAL, DEFAULT_LABEL, FEEDBACK_BUCKET, FEEDBACK_KEY, FEEDBACK_MARKER, MAX_OBJECT_BYTES } = require('../storage');
 
-test('a created bucket is led by the member slug', () => {
-  assert.equal(bucketName('ann', 'photos'), 'user-ann--photos');
-  assert.equal(bucketName('aaaa-dddd', 'backups'), 'user-aaaa-dddd--backups');
+const UUID = '550e8400-e29b-41d4-a716-446655440000';
+const OTHER = '550e8400-e29b-41d4-a716-446655440001';
+
+test('a created bucket is led by the member uuid', () => {
+  assert.equal(bucketName(UUID, 'photos'), `${UUID}-photos`);
+  assert.equal(bucketName(UUID, ''), `${UUID}-default`);
+  assert.equal(defaultBucketName(UUID), `${UUID}-default`);
+  assert.equal(DEFAULT_LABEL, 'default');
 });
 
 test('the default bucket and the created ones share one namespace', () => {
-  assert.equal(inNamespace('user-ann', 'ann'), true, 'the seeded default bucket');
-  assert.equal(inNamespace('user-ann--photos', 'ann'), true, 'a bucket ann created');
-  assert.equal(inNamespace('user-ann-photos', 'ann'), false, 'no separator, no member bucket');
-  assert.equal(inNamespace('user-bob--photos', 'ann'), false, 'another member');
-  assert.equal(inNamespace('user-annabel', 'ann'), false, 'a longer slug is another member');
+  assert.equal(inNamespace(`${UUID}-default`, UUID), true, 'the seeded default bucket');
+  assert.equal(inNamespace(`${UUID}-photos`, UUID), true, 'a bucket the member created');
+  assert.equal(inNamespace(OTHER, UUID), false, 'another member');
+  assert.equal(inNamespace(`${OTHER}-photos`, UUID), false, 'another member bucket');
+  assert.equal(inNamespace(`${UUID}photos`, UUID), false, 'no separator, no member bucket');
 });
 
-// The scheme's whole safety: a member cannot name a future account's default
-// bucket, because no label can reproduce the boundary the slug owns.
-test('no created bucket can collide with any account default bucket', () => {
-  for (const slug of ['ann', 'ann-bob', 'a-b-c']) {
-    for (const label of ['bob', 'b', 'c']) {
-      const name = bucketName(slug, label);
-      // A slug may never contain `--`, so the first double dash is the boundary
-      // and the only pair that produces this name is (slug, label).
-      const boundary = name.indexOf('--', 'user-'.length);
-      assert.equal(name.slice(0, boundary), `user-${slug}`);
-      assert.equal(name.slice(boundary + 2), label);
-    }
-  }
-  // The names a squatter would want are the ones the scheme cannot produce.
-  assert.notEqual(bucketName('ann', 'bob'), 'user-ann-bob');
-  assert.notEqual(bucketName('ann', 'b'), 'user-ann-b');
-});
-
-test('a slug is short enough for the default bucket and never doubles a dash', () => {
-  for (const slug of ['ann', 'aaaa-dddd', 'talos-cloud-admin', 'a'.repeat(MAX_SLUG)]) {
-    assert.equal(validSlug(slug), true, slug);
-  }
-  // `user-<slug>` must stay inside the 63 a bucket name may carry, and the
-  // separator must never appear inside the slug itself.
-  assert.equal(`user-${'a'.repeat(MAX_SLUG)}`.length, MAX_NAME);
-  for (const bad of ['a--b', '--a', 'a-', '-a', '', 'a'.repeat(MAX_SLUG + 1)]) {
-    assert.equal(validSlug(bad), false, bad);
+test('another namespace can never produce the same bucket name', () => {
+  for (const label of ['default', 'photos', 'bob']) {
+    assert.equal(inNamespace(bucketName(UUID, label), UUID), true);
+    assert.equal(inNamespace(bucketName(UUID, label), OTHER), false);
   }
 });
 
-test('the namespaces are disjoint, so a name cannot be claimed twice', () => {
-  // `ann` naming a bucket `bob` used to land on `user-ann-bob` — ann-bob's own
-  // default bucket. The separator keeps the two apart: that name belongs to
-  // ann-bob's namespace alone and ann cannot produce it.
-  assert.equal(inNamespace('user-ann-bob', 'ann'), false);
-  assert.equal(inNamespace('user-ann-bob', 'ann-bob'), true);
-  assert.equal(inNamespace(bucketName('ann', 'bob'), 'ann'), true);
-  assert.equal(inNamespace(bucketName('ann', 'bob'), 'ann-bob'), false);
-});
-
-test('a name in the namespace is still not proof of ownership', () => {
-  // A hand-made bucket could carry any name. The service decides by the grant the
-  // member's own key holds, never by the name alone — this asserts the name half
-  // is not treated as the answer.
-  assert.equal(inNamespace('user-ann--photos', 'ann'), true);
-  assert.equal(inNamespace('user-ann--photos', 'bob'), false);
+test('the namespace is the Keycloak user id, a canonical uuid', () => {
+  assert.equal(validNamespace(UUID), true);
+  assert.equal(validNamespace(UUID.toUpperCase()), false, 'bucket names are lowercase');
+  for (const bad of ['ann', 'aaaa-dddd', '', UUID.slice(0, 35), `${UUID}0`, `${UUID}-extra`]) {
+    assert.equal(validNamespace(bad), false, bad);
+  }
 });
 
 test('a label is what the name carries beyond the namespace', () => {
-  assert.equal(labelOf('user-ann', 'ann'), '', 'the default bucket has no label');
-  assert.equal(labelOf('user-ann--photos', 'ann'), 'photos');
-  assert.equal(labelOf('user-aaaa-dddd--backups', 'aaaa-dddd'), 'backups');
+  assert.equal(labelOf(`${UUID}-default`, UUID), 'default');
+  assert.equal(labelOf(`${UUID}-photos`, UUID), 'photos');
+  assert.equal(labelOf(`${OTHER}-photos`, UUID), '');
 });
 
 test('a label is one DNS label, so every S3 client can carry it', () => {
-  for (const good of ['photos', 'a', 'a1', 'my-backups-2026', 'a'.repeat(40)]) {
+  assert.equal(MAX_LABEL, 26);
+  for (const good of ['default', 'photos', 'a', 'a1', 'my-backups-2026', 'a'.repeat(MAX_LABEL)]) {
     assert.equal(validLabel(good), true, good);
   }
-  for (const bad of ['', '-photos', 'photos-', 'Photo', 'photos.old', 'a/b', 'a b', 'a'.repeat(41)]) {
+  for (const bad of ['', '-photos', 'photos-', 'Photo', 'photos.old', 'a/b', 'a b', 'a'.repeat(MAX_LABEL + 1)]) {
     assert.equal(validLabel(bad), false, bad);
   }
-  // The separator is reserved: a label holding it would make the boundary
-  // ambiguous, and two accounts could produce one name.
   for (const doubled of ['a--b', 'photos--', '--photos']) {
     assert.equal(validLabel(doubled), false, doubled);
   }
 });
 
 test('the composed name fits what a client must carry', () => {
-  // 63 is S3's limit and Garage's; `user-` and the separator are paid for first.
   assert.equal(MAX_NAME, 63);
-  for (const slug of ['ann', 'aaaa-dddd', 'a'.repeat(40)]) {
-    const budget = labelBudget(slug);
-    assert.equal(bucketName(slug, 'x'.repeat(budget)).length, MAX_NAME, slug);
-    assert.ok(bucketName(slug, 'x'.repeat(budget + 1)).length > MAX_NAME, slug);
-  }
-  // A slug long enough to spend the whole name leaves no budget at all, and the
-  // service answers 400 rather than sending a name its client cannot carry.
-  assert.equal(labelBudget('a'.repeat(56)), 0);
-  assert.equal(labelBudget('a'.repeat(63)) < 1, true);
+  const budget = labelBudget(UUID);
+  assert.equal(budget, MAX_LABEL);
+  assert.equal(bucketName(UUID, 'x'.repeat(budget)).length, MAX_NAME);
+  assert.ok(bucketName(UUID, 'x'.repeat(budget + 1)).length > MAX_NAME);
+});
+
+test('a credential name keeps its own bound, so an import name fits', () => {
+  const importName = `import-${'a'.repeat(24)}-${'b'.repeat(8)}`;
+  assert.equal(importName.length, 40);
+  assert.equal(MAX_CREDENTIAL, 40);
+  assert.equal(validCredentialName(importName), true);
+  assert.equal(validCredentialName('a'.repeat(MAX_CREDENTIAL)), true);
+  assert.equal(validCredentialName('a'.repeat(MAX_CREDENTIAL + 1)), false);
+  assert.equal(validCredentialName('Bad Slug'), false);
+  // A bucket label is still bounded by the uuid prefix.
+  assert.equal(validLabel(importName), false);
 });
 
 test('the caps are counts, not guesses', () => {
@@ -113,13 +90,6 @@ test('the caps are counts, not guesses', () => {
   assert.equal(withinLimit(19, LIMITS.buckets), true);
   assert.equal(withinLimit(20, LIMITS.buckets), false, 'the cap is the ceiling');
   assert.equal(withinLimit(0, LIMITS.credentials), true);
-});
-
-test('a slug is longer than a label but bounded by the bucket name it leads', () => {
-  assert.equal(validSlug('aaaa-dddd'), true);
-  assert.equal(validSlug('a'.repeat(MAX_SLUG)), true);
-  assert.equal(validSlug('a'.repeat(MAX_SLUG + 1)), false, 'no room left for `user-`');
-  assert.equal(validSlug('-a'), false);
 });
 
 test('the quota policy has one default and refuses a missing one', () => {

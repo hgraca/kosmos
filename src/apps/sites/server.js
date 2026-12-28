@@ -4218,10 +4218,12 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, 401, { error: 'not signed in' });
       return;
     }
-    // The namespace is the account's own label, read from the session rather than
-    // the request: a browser may name a bucket, never another member's space.
+    // The namespace is the account's own Keycloak user id, read from the session
+    // rather than the request: a browser may name a bucket, never another
+    // member's space.
     const slug = slugFor(session.login);
-    if (!slug) {
+    const namespace = String(session.sub || '').toLowerCase();
+    if (!slug || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(namespace)) {
       sendJSON(res, 400, { error: 'this account has no namespace' });
       return;
     }
@@ -4246,7 +4248,7 @@ const server = http.createServer(async (req, res) => {
         }
         payload = read.body.toString('utf8');
       }
-      const answer = await fetch(`${STORAGE_URL}/accounts/${encodeURIComponent(slug)}${rest}`, {
+      const answer = await fetch(`${STORAGE_URL}/accounts/${encodeURIComponent(namespace)}${rest}`, {
         method: req.method,
         headers: {
           authorization: `Bearer ${STORAGE_TOKEN}`,

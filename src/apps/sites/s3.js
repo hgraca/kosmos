@@ -32,7 +32,7 @@ function signV4({
   query = '',
   headers = {},
   payload = Buffer.alloc(0),
-  region = 'garage',
+  region = 'talos-cloud',
   service = 's3',
   accessKeyId,
   secretAccessKey,
@@ -94,7 +94,7 @@ function objectPath(bucket, key) {
 function createS3Client({
   endpoint,
   bucket,
-  region = 'garage',
+  region = 'talos-cloud',
   accessKeyId,
   secretAccessKey,
   fetchImpl = fetch,

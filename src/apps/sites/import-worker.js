@@ -100,15 +100,34 @@ function defaultDeps(config, request = null) {
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
       }),
-    bucketCredentials: async (slug) =>
-      mintBucketCredentials({ slug, request, config, fetchImpl: fetch }),
+    bucketCredentials: async () =>
+      mintBucketCredentials({ namespace: request && request.subject, request, config, fetchImpl: fetch }),
     releaseCredentials: async (slug, accessKeyId, credentialRequest = request) =>
-      releaseBucketCredentials({ slug, request: credentialRequest, accessKeyId, config, fetchImpl: fetch }),
-    bucketUsage: async (slug) => readBucketUsage({ slug, request, config, fetchImpl: fetch }),
+      releaseBucketCredentials({
+        namespace: request && request.subject,
+        request: credentialRequest,
+        accessKeyId,
+        config,
+        fetchImpl: fetch,
+      }),
+    bucketUsage: async () =>
+      readBucketUsage({ namespace: request && request.subject, request, config, fetchImpl: fetch }),
     objectExists: async (slug, key, requestOverride) =>
-      objectExistsViaStorage({ slug, key, request: requestOverride || request, config, fetchImpl: fetch }),
+      objectExistsViaStorage({
+        namespace: request && request.subject,
+        key,
+        request: requestOverride || request,
+        config,
+        fetchImpl: fetch,
+      }),
     revokeCapability: async (slug, requestId, capability) =>
-      revokeCapabilityViaStorage({ slug, requestId, capability, config, fetchImpl: fetch }),
+      revokeCapabilityViaStorage({
+        namespace: request && request.subject,
+        requestId,
+        capability,
+        config,
+        fetchImpl: fetch,
+      }),
     notify: async (to, message) => {
       try {
         return await mailer(to, message);
@@ -123,22 +142,22 @@ function defaultDeps(config, request = null) {
 // The importer never reads a Secret: it asks the storage service for a
 // short-lived write key on the member's default bucket, writes with it, and
 // deletes it when the job ends. The admin token stays in the storage service.
-async function mintBucketCredentials({ slug, request = null, config, fetchImpl = fetch } = {}) {
-  if (!core.validSlug(slug)) throw new Error('invalid slug');
+async function mintBucketCredentials({ namespace, request = null, config, fetchImpl = fetch } = {}) {
+  if (!core.validNamespace(namespace)) throw new Error('invalid namespace');
   if (!config.storageUrl || !config.storageToken) {
     throw new Error('the storage service is not configured');
   }
   const name = `import-${String((request && request.requestId) || '')}-${crypto.randomBytes(4).toString('hex')}`;
   const answer = await fetchImpl(
-    `${config.storageUrl}/accounts/${encodeURIComponent(slug)}/import-credential`,
+    `${config.storageUrl}/accounts/${encodeURIComponent(namespace)}/import-credential`,
     {
       method: 'POST',
       headers: {
         authorization: `Bearer ${config.storageToken}`,
         'content-type': 'application/json',
       },
-      // The request's capability binds the key to this member's slug and job;
-      // the importer carries it but cannot mint one.
+      // The request's capability binds the key to this member's namespace and
+      // job; the importer carries it but cannot mint one.
       body: JSON.stringify({
         name,
         requestId: (request && request.requestId) || '',
@@ -154,15 +173,15 @@ async function mintBucketCredentials({ slug, request = null, config, fetchImpl =
   return {
     accessKeyId: body.accessKeyId,
     secretAccessKey: body.secretAccessKey,
-    bucket: body.bucket || `user-${slug}`,
+    bucket: body.bucket || `${namespace}-default`,
   };
 }
 
-async function releaseBucketCredentials({ slug, request = null, accessKeyId, config, fetchImpl = fetch } = {}) {
+async function releaseBucketCredentials({ namespace, request = null, accessKeyId, config, fetchImpl = fetch } = {}) {
   if (!config.storageUrl || !config.storageToken || !accessKeyId) return false;
   try {
     const answer = await fetchImpl(
-      `${config.storageUrl}/accounts/${encodeURIComponent(slug)}/credentials/${encodeURIComponent(accessKeyId)}`,
+      `${config.storageUrl}/accounts/${encodeURIComponent(namespace)}/credentials/${encodeURIComponent(accessKeyId)}`,
       {
         method: 'DELETE',
         headers: {
@@ -178,11 +197,11 @@ async function releaseBucketCredentials({ slug, request = null, accessKeyId, con
   }
 }
 
-async function readBucketUsage({ slug, request = null, config, fetchImpl = fetch }) {
+async function readBucketUsage({ namespace, request = null, config, fetchImpl = fetch }) {
   if (!config.storageUrl || !config.storageToken) {
     return { used: 0, quota: config.quotaDefault };
   }
-  const answer = await fetchImpl(`${config.storageUrl}/accounts/${encodeURIComponent(slug)}/buckets`, {
+  const answer = await fetchImpl(`${config.storageUrl}/accounts/${encodeURIComponent(namespace)}/buckets`, {
     headers: {
       authorization: `Bearer ${config.storageToken}`,
       'x-import-request': (request && request.requestId) || '',
@@ -193,8 +212,8 @@ async function readBucketUsage({ slug, request = null, config, fetchImpl = fetch
   const body = await answer.json();
   const buckets = Array.isArray(body.buckets) ? body.buckets : [];
   const bucket =
-    buckets.find((entry) => entry.name === `user-${slug}`) ||
-    buckets.find((entry) => !entry.label);
+    buckets.find((entry) => entry.name === `${namespace}-default`) ||
+    buckets.find((entry) => entry.label === 'default');
   if (!bucket) return { used: 0, quota: config.quotaDefault };
   // The service reports Garage's quota as {maxSize, maxObjects}; a plain
   // number or an absent quota falls back to the policy's default.
@@ -207,9 +226,9 @@ async function readBucketUsage({ slug, request = null, config, fetchImpl = fetch
   };
 }
 
-async function objectExistsViaStorage({ slug, key, request = null, config, fetchImpl = fetch }) {
+async function objectExistsViaStorage({ namespace, key, request = null, config, fetchImpl = fetch }) {
   if (!config.storageUrl || !config.storageToken) throw new Error('the storage service is not configured');
-  const answer = await fetchImpl(`${config.storageUrl}/accounts/${encodeURIComponent(slug)}/import-exists`, {
+  const answer = await fetchImpl(`${config.storageUrl}/accounts/${encodeURIComponent(namespace)}/import-exists`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${config.storageToken}`,
@@ -226,11 +245,11 @@ async function objectExistsViaStorage({ slug, key, request = null, config, fetch
   return { exists: Boolean(body && body.exists), etag: String((body && body.etag) || '') };
 }
 
-async function revokeCapabilityViaStorage({ slug, requestId, capability, config, fetchImpl = fetch }) {
+async function revokeCapabilityViaStorage({ namespace, requestId, capability, config, fetchImpl = fetch }) {
   if (!config.storageUrl || !config.storageToken) return false;
   try {
     const answer = await fetchImpl(
-      `${config.storageUrl}/accounts/${encodeURIComponent(slug)}/import-capability/revoke`,
+      `${config.storageUrl}/accounts/${encodeURIComponent(namespace)}/import-capability/revoke`,
       {
         method: 'POST',
         headers: {

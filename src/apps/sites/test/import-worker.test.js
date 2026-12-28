@@ -20,6 +20,7 @@ const {
 } = require('../import-worker');
 
 const KEY = 'import-key';
+const NS = '550e8400-e29b-41d4-a716-446655440000';
 
 function scratch() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'talos-cloud-import-worker-'));
@@ -108,7 +109,7 @@ function fakeDeps({ items, downloads, convert, usage, mail, calendars, contacts,
           return { answer: { ok: true } };
         },
       }),
-      bucketCredentials: async () => ({ accessKeyId: 'ak', secretAccessKey: 'sk', bucket: 'user-user1' }),
+      bucketCredentials: async () => ({ accessKeyId: 'ak', secretAccessKey: 'sk', bucket: `${NS}-default` }),
       objectExists: async () => ({ exists: false, etag: '' }),
       revokeCapability: async (slug, requestId, capability) => {
         revokedCapabilities.push({ slug, requestId, capability });
@@ -912,33 +913,33 @@ test('the temporary storage key is minted and deleted through the storage servic
       return {
         ok: true,
         status: 201,
-        json: async () => ({ accessKeyId: 'ak-import', secretAccessKey: 'sk-import', bucket: 'user-user1' }),
+        json: async () => ({ accessKeyId: 'ak-import', secretAccessKey: 'sk-import', bucket: `${NS}-default` }),
       };
     }
     return { ok: true, status: 204, json: async () => ({}) };
   };
   const request = { requestId: 'abcdef0123456789abcdef01', capability: 'cap-value' };
-  const creds = await mintBucketCredentials({ slug: 'user1', request, config, fetchImpl });
-  assert.deepEqual(creds, { accessKeyId: 'ak-import', secretAccessKey: 'sk-import', bucket: 'user-user1' });
-  assert.equal(calls[0].url, 'http://storage/accounts/user1/import-credential');
+  const creds = await mintBucketCredentials({ namespace: NS, request, config, fetchImpl });
+  assert.deepEqual(creds, { accessKeyId: 'ak-import', secretAccessKey: 'sk-import', bucket: `${NS}-default` });
+  assert.equal(calls[0].url, `http://storage/accounts/${NS}/import-credential`);
   assert.equal(calls[0].init.headers.authorization, 'Bearer tok');
   const body = JSON.parse(calls[0].init.body);
   assert.match(body.name, /^import-abcdef0123456789abcdef01-[0-9a-f]{8}$/, 'the key name carries the job id');
   assert.equal(body.requestId, 'abcdef0123456789abcdef01');
   assert.equal(body.capability, 'cap-value');
   assert.equal(
-    await releaseBucketCredentials({ slug: 'user1', request, accessKeyId: 'ak-import', config, fetchImpl }),
+    await releaseBucketCredentials({ namespace: NS, request, accessKeyId: 'ak-import', config, fetchImpl }),
     true,
   );
   assert.equal(calls[1].init.method, 'DELETE');
-  assert.equal(calls[1].url, 'http://storage/accounts/user1/credentials/ak-import');
+  assert.equal(calls[1].url, `http://storage/accounts/${NS}/credentials/ak-import`);
   assert.equal(calls[1].init.headers['x-import-request'], 'abcdef0123456789abcdef01');
   assert.equal(calls[1].init.headers['x-import-capability'], 'cap-value');
   await assert.rejects(
-    () => mintBucketCredentials({ slug: 'user1', config: baseConfig(scratch()), fetchImpl }),
+    () => mintBucketCredentials({ namespace: NS, config: baseConfig(scratch()), fetchImpl }),
     /not configured/,
   );
-  await assert.rejects(() => mintBucketCredentials({ slug: 'Bad Slug', config, fetchImpl }), /invalid slug/);
+  await assert.rejects(() => mintBucketCredentials({ namespace: 'Bad Slug', config, fetchImpl }), /invalid namespace/);
 });
 
 test('bucket usage reads Garage quota objects and the default bucket label', async () => {
@@ -951,26 +952,26 @@ test('bucket usage reads Garage quota objects and the default bucket label', asy
       status: 200,
       json: async () => ({
         buckets: [
-          { label: 'photos', name: 'user-user1--photos', bytes: 1, quota: null },
-          { label: '', name: 'user-user1', bytes: 42, quota: { maxSize: 100, maxObjects: null } },
+          { label: 'photos', name: `${NS}-photos`, bytes: 1, quota: null },
+          { label: 'default', name: `${NS}-default`, bytes: 42, quota: { maxSize: 100, maxObjects: null } },
         ],
       }),
     };
   };
   const request = { requestId: 'abcdef0123456789abcdef01', capability: 'cap' };
-  assert.deepEqual(await readBucketUsage({ slug: 'user1', request, config, fetchImpl }), { used: 42, quota: 100 });
+  assert.deepEqual(await readBucketUsage({ namespace: NS, request, config, fetchImpl }), { used: 42, quota: 100 });
   assert.equal(seenHeaders['x-import-request'], request.requestId);
   assert.equal(seenHeaders['x-import-capability'], 'cap');
-  assert.deepEqual(await readBucketUsage({ slug: 'user1', config: baseConfig(scratch()), fetchImpl }), {
+  assert.deepEqual(await readBucketUsage({ namespace: NS, config: baseConfig(scratch()), fetchImpl }), {
     used: 0,
     quota: 10 * 1024 ** 3,
   });
   const noQuota = async () => ({
     ok: true,
     status: 200,
-    json: async () => ({ buckets: [{ label: '', name: 'user-user1', bytes: 7, quota: null }] }),
+    json: async () => ({ buckets: [{ label: 'default', name: `${NS}-default`, bytes: 7, quota: null }] }),
   });
-  assert.deepEqual(await readBucketUsage({ slug: 'user1', config, fetchImpl: noQuota }), {
+  assert.deepEqual(await readBucketUsage({ namespace: NS, config, fetchImpl: noQuota }), {
     used: 7,
     quota: 10 * 1024 ** 3,
   });

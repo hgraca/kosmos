@@ -350,7 +350,7 @@ test('pruning keeps the per-member map so mail markers survive', () => {
   assert.deepEqual(mapFor(dir, 'user1'), { 'mail:INBOX:m1': { folder: 'Google/INBOX' } });
 });
 
-test('the capability binds a request to its slug, request id and expiry', () => {
+test('the capability binds a request to its namespace, request id and expiry', () => {
   const dir = scratch();
   const expiry = 5000;
   const capability = importCapability('cap-key', 'user1', 'abc123', expiry);
@@ -371,7 +371,7 @@ test('the capability binds a request to its slug, request id and expiry', () => 
     now: 1000,
   });
   const request = currentRequest(dir, 'user1');
-  assert.equal(request.capability, importCapability('cap-key', 'user1', request.requestId, 1000 + TTL_MS));
+  assert.equal(request.capability, importCapability('cap-key', 's', request.requestId, 1000 + TTL_MS));
   // The token discard also drops the capability: a terminal request has neither.
   markCancelled(dir, 'user1');
   clearCancelled(dir, 'user1');

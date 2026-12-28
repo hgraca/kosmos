@@ -39,24 +39,24 @@ const PROVIDERS = {
 
 // The capability the portal puts in a request and the storage service checks
 // before minting, deleting or reading usage for an import key of one member: it
-// binds the action to the member's slug, that request and an expiry, and only
-// the portal and storage hold the signing key — the importer only carries it.
-function importCapability(capabilityKey, slug, requestId, expiresAt) {
+// binds the action to the member's namespace, that request and an expiry, and
+// only the portal and storage hold the signing key — the importer only carries it.
+function importCapability(capabilityKey, namespace, requestId, expiresAt) {
   const expiry = Number(expiresAt) || 0;
   const signature = crypto
     .createHmac('sha256', String(capabilityKey))
-    .update(`${slug}:${requestId}:${expiry}`)
+    .update(`${namespace}:${requestId}:${expiry}`)
     .digest('hex');
   return `${expiry}.${signature}`;
 }
 
-function capabilityValid(capabilityKey, slug, requestId, capability, now = Date.now()) {
+function capabilityValid(capabilityKey, namespace, requestId, capability, now = Date.now()) {
   if (!capabilityKey) return false;
   const parts = String(capability || '').split('.');
   if (parts.length !== 2) return false;
   const expiry = Number(parts[0]);
   if (!Number.isFinite(expiry) || expiry < now) return false;
-  const expected = importCapability(capabilityKey, slug, requestId, expiry);
+  const expected = importCapability(capabilityKey, namespace, requestId, expiry);
   const offered = Buffer.from(String(capability));
   const wanted = Buffer.from(expected);
   return offered.length === wanted.length && crypto.timingSafeEqual(offered, wanted);
@@ -69,6 +69,11 @@ function providerOf(alias) {
 function validSlug(slug) {
   const value = String(slug || '');
   return value.length <= MAX_SLUG && SLUG.test(value);
+}
+
+// The storage namespace is the member's Keycloak user id.
+function validNamespace(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(value || ''));
 }
 
 function validRequestId(value) {
@@ -375,7 +380,7 @@ function queue(dir, key, { slug, login, subject, provider, tokens, capabilityKey
     requestId,
     provider,
     requestedAt: now,
-    ...(capabilityKey ? { capability: importCapability(capabilityKey, slug, requestId, now + TTL_MS) } : {}),
+    ...(capabilityKey ? { capability: importCapability(capabilityKey, subject, requestId, now + TTL_MS) } : {}),
     sealedTokens: sealTokens(key, tokens),
   });
   return { status: 'queued', requestId };
@@ -671,6 +676,7 @@ module.exports = {
   TTL_MS,
   STALE_MS,
   validSlug,
+  validNamespace,
   validRequestId,
   providerOf,
   importCapability,
