@@ -19,14 +19,15 @@ RESTORE="src/scripts/restore.sh"
 FENCE="src/scripts/drive-fence.sh"
 LOCK="src/scripts/lease-lock.sh"
 GARAGE_STORE="src/scripts/garage-store.sh"
+GATEWAY_STORE="src/scripts/s3-gateway-store.sh"
 
-for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE" Makefile; do
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE" "$GATEWAY_STORE" Makefile; do
   [ -f "$f" ] || fail "missing $f"
 done
 for f in "$BACKUP" "$RESTORE"; do
   [ -x "$f" ] || fail "$f must be executable"
 done
-for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE"; do
+for f in "$BACKUP" "$RESTORE" "$FENCE" "$LOCK" "$GARAGE_STORE" "$GATEWAY_STORE"; do
   bash -n "$f" || fail "$f does not parse"
 done
 
@@ -324,6 +325,13 @@ grep -Fq 'garage_stop' "$BACKUP" || fail "the backup must stop Garage before cop
 grep -Fq 'garage_volume_pod_start' "$BACKUP" || fail "the backup must copy through a helper pod"
 grep -Fq 'garage-data.tar' "$BACKUP" || fail "the backup must write garage-data.tar"
 grep -Fq 'garage_start' "$BACKUP" || fail "the backup must restart Garage after copying it"
+grep -Fq 's3_gateway_stop' "$BACKUP" || fail "the backup must stop the S3 gateway before copying its state"
+grep -Fq 's3-gateway-state.tar' "$BACKUP" || fail "the backup must write s3-gateway-state.tar"
+grep -Fq 's3-gateway-secrets.json' "$BACKUP" || fail "the backup must export the gateway and member Secrets"
+grep -Fq 's3_gateway_volume_pod_start' "$BACKUP" || fail "the backup must copy the gateway state through a helper pod"
+grep -Fq 's3_gateway_start' "$BACKUP" || fail "the backup must restart the S3 gateway after copying its state"
+grep -Fq 'scaled to 0; start it before copying it' "$GATEWAY_STORE" ||
+  fail "a gateway already stopped with no record must fail the backup, not skip its state"
 grep -Fq 'garage: the garage-meta-pvc and garage-data-pvc volumes' "$BACKUP" ||
   fail "the MANIFEST must name Garage's volumes"
 grep -Fq 'garage_volume_pod_delete' "$BACKUP" ||
@@ -362,6 +370,12 @@ fi
 # The restore must check the archive exists, fence Garage with the other writers,
 # restore its volumes through a helper, and bring it back before the drive.
 grep -Fq 'garage-data.tar' "$RESTORE" || fail "the restore must read garage-data.tar"
+grep -Fq 's3-gateway-state.tar' "$RESTORE" || fail "the restore must read s3-gateway-state.tar"
+grep -Fq 's3-gateway-restore-${HELPER_SUFFIX}' "$RESTORE" ||
+  fail "the restore helper pod must carry this run's name"
+grep -Fq 'deployment/s3-gateway' "$RESTORE" ||
+  fail "the gateway must stop with the other writers on a failed restore"
+grep -Fq 's3-gateway-secrets.json' "$RESTORE" || fail "the restore must reapply the S3 gateway secrets"
 grep -Fq 'garage-data.tar is missing but Garage is deployed' "$RESTORE" ||
   fail "a deployed Garage with no archive is an incomplete backup"
 grep -Fq 'garage-data.tar is empty: the backup is damaged, not old' "$RESTORE" ||
@@ -370,14 +384,23 @@ grep -Fq 'statefulset/garage' "$RESTORE" ||
   fail "the restore must stop and restart Garage with the other writers"
 grep -Fq 'garage-restore-${HELPER_SUFFIX}' "$RESTORE" ||
   fail "the restore helper pod must carry this run's name"
-grep -Fq 'deployment/sites-storage deployment/garage-webui' "$RESTORE" ||
-  fail "Garage's clients must stop before restore and restart after it"
+grep -Fq 'deployment/sites-storage' "$RESTORE" ||
+  fail "the storage service must stop with the store it administers"
+grep -Fq 'deployment/sites-importer' "$RESTORE" ||
+  fail "the importer must stop with the gateway it writes through"
+grep -Fq 's3_gateway_stop_record_get' "$RESTORE" ||
+  fail "the restore must read the S3 gateway stop record when it sits at 0"
+grep -Fq 's3_gateway_stop_record_clear' "$RESTORE" ||
+  fail "a successful restore must clear the S3 gateway stop record"
+grep -Fq 'deployment/garage-webui' "$RESTORE" ||
+  fail "Garage's console must stop before restore and restart after it"
 grep -Fq 'could not ask whether ${workload} is deployed' "$RESTORE" ||
   fail "a failed client lookup must fail closed, not skip stopping the client"
-garage_clients_line="$(grep -n 'deployment/sites-storage deployment/garage-webui' "$RESTORE" | head -1 | cut -d: -f1)"
+garage_clients_line="$(grep -n 'deployment/sites-storage' "$RESTORE" | head -1 | cut -d: -f1)"
+webui_line="$(grep -n 'deployment/garage-webui' "$RESTORE" | head -1 | cut -d: -f1)"
 garage_stop_line="$(grep -n 'stopped_workloads+=(statefulset/garage)' "$RESTORE" | head -1 | cut -d: -f1)"
-[ -n "$garage_clients_line" ] && [ -n "$garage_stop_line" ] &&
-  [ "$garage_clients_line" -lt "$garage_stop_line" ] ||
+[ -n "$garage_clients_line" ] && [ -n "$webui_line" ] && [ -n "$garage_stop_line" ] &&
+  [ "$garage_clients_line" -lt "$garage_stop_line" ] && [ "$webui_line" -lt "$garage_stop_line" ] ||
   fail "Garage's clients must stop before Garage itself"
 grep -Fq 'scale "$workload" --replicas="${saved}"' "$RESTORE" ||
   fail "Garage's clients must come back at their saved scale"
@@ -443,8 +466,8 @@ grep -Fq 'is not a valid list of Garage Secrets' "$RESTORE" ||
   fail "the restore must reject any archive item that is not a garage- Secret"
 grep -Fq '(.metadata.namespace == $ns)' "$RESTORE" ||
   fail "an archived Secret must belong to the restore's namespace"
-grep -Fq 'deployment/sites-storage deployment/garage-webui' "$RESTORE" ||
-  fail "Garage's credential consumers must restart on the restored secrets"
+grep -Fq 'for workload in deployment/garage-webui; do' "$RESTORE" ||
+  fail "Garage's console must restart on the restored secrets"
 
 echo "      - checking the portal audit trail travels with the backup"
 grep -Fq 'sites-audit.tar' "$BACKUP" ||
@@ -587,7 +610,7 @@ done
 wait "$first" || fail "the first backup failed after the lock was released"
 wait "$second" || fail "the second backup failed after the lock was released"
 for run in a b; do
-  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar sites-audit.tar garage-data.tar garage-secrets.json MANIFEST; do
+  for artifact in postgres.dump forgejo-data.tar nextcloud-data.tar sites-audit.tar garage-data.tar garage-secrets.json s3-gateway-state.tar s3-gateway-secrets.json MANIFEST; do
     [ -s "$scratch/$run/$artifact" ] || fail "the $run backup is missing a non-empty $artifact"
   done
 done
