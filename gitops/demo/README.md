@@ -52,19 +52,24 @@ tree by `src/scripts/gitops-env-render.sh`.
     and a `PostSync` Job that registers the Keycloak OAuth2 source
     (`forgejo admin auth add-oauth`, the GitOps counterpart of
     `register-oidc.sh`).
-  - `manifests/talos-cloud/garage/` — S3 at `s3.demo.talos-cloud.eu`: the garage.toml
-    ConfigMap patched for the demo domain and path-style URLs only (no
-    `root_domain`: the Ingress routes the one host and the wildcard
-    certificate does not cover `bucket.s3.demo.talos-cloud.eu`); its secrets stay
-    template placeholders filled by the initContainer from the SOPS-encrypted
-    `garage-credentials` secret; the two data paths, the Ingress patch, the
-    Traefik/seed NetworkPolicy rules, a `garage-bootstrap` headless Service
-    with `publishNotReadyAddresses` (the public `garage` Service must keep
-    routing only ready pods; the seed needs the admin API before the layout
-    exists), and a seed Job (a plain resource, not a hook: the StatefulSet is
-    not Ready until the layout exists) that assigns the node to `dc1` with
-    1 GiB and applies the layout over the admin API — the GitOps counterpart
-    of `seed.sh`.
+  - `manifests/talos-cloud/s3-gateway/` — the member storage front door at
+    `s3.demo.talos-cloud.eu`: the gateway Deployment with its `TALOS_CLOUD_ENV`
+    patch (the renderer switches it to each environment, selecting Garage for
+    demo and Hetzner for staging/prod), the Ingress patch, the Traefik
+    NetworkPolicy rule, the state path and the quota ConfigMap. The Hetzner
+    credential secret and the gateway's HTTPS egress allowance are remote-only
+    (`gitops/remote-template/manifests/talos-cloud/s3-gateway-hetzner/`), so the
+    demo never mounts that key.
+  - `manifests/talos-cloud/garage/` — the demo's backend behind the gateway
+    (Garage is gated to local and demo by `ENVIRONMENTS`, so the renderer omits
+    this overlay from staging/prod). The garage.toml ConfigMap keeps the
+    path-style region; its secrets stay template placeholders filled by the
+    initContainer from the SOPS-encrypted `garage-credentials` secret; the two
+    data paths, the seed NetworkPolicy rule, a `garage-bootstrap` headless
+    Service with `publishNotReadyAddresses`, and a seed Job (a plain resource,
+    not a hook: the StatefulSet is not Ready until the layout exists) that
+    assigns the node to `dc1` with 1 GiB and applies the layout over the admin
+    API — the GitOps counterpart of `seed.sh`.
   - `manifests/talos-cloud/sites/` — the portal on every user, organisation and
     platform host: the base Deployments with the demo environment (domain,
     issuer, admin, contacts), the data paths under `/var/lib/talos-cloud/storage`,

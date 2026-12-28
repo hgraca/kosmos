@@ -3,7 +3,7 @@
 Runs the platform seed inside the cluster, once a minute, so an account that
 appears in the realm becomes everything it owns: a forge account, `<login>-org`,
 `<login>/site` seeded from the template, the `sites-users` ingress rule, the
-`sites-sync` entry, the Garage bucket, and the pre-provisioned Nextcloud account
+`sites-sync` entry, the storage bucket through the S3 gateway, and the pre-provisioned Nextcloud account
 with its drive mounted on that bucket.
 
 It exists because a sign-up happens with nobody at a workstation, and
@@ -63,9 +63,9 @@ is removed by the 24-hour sweep. Request, result and archive files older than
 and tester records — no credentials), `website.bundle` (the member's
 `<user>/site` repository), `nextcloud/` (`occ user:export` from `user_migration`),
 `mail/` (the Mail account read over IMAP and saved as raw `.eml` files) and
-`storage/` (every Garage bucket in the `user-<slug>` namespace, copied with a
-temporary read-only key that expires after an hour and is deleted on the success
-path). `manifest.json` records any content the automated export omits and why:
+`storage/` (every bucket in the member's `<uuid>-` namespace, copied through the
+S3 gateway with a temporary read-only key that expires after an hour and is
+deleted on the success path). `manifest.json` records any content the automated export omits and why:
 `nextcloud/tables` is retrieved as `nextcloud-tables.zip` by the DSAR operator
 procedure (`docs/legal/dsar-procedure.md`), and `mail_account` settings are
 replaced by the IMAP `mail/` export. The portal streams the archive once and
@@ -99,14 +99,15 @@ tombstone cleanup. On the first run after that time this CronJob removes the
 account and all its data, idempotently and in this order: the Nextcloud account
 and its external mount (comments tables first, then `occ user:delete`), the
 Forgejo account (`--purge`, including repositories and organisations), every
-Garage bucket in the `user-<slug>` namespace (emptied with `aws-cli`, then
-deleted together with its keys and `garage-s3-<slug>` Secret), the site data and
+bucket in the member's `<uuid>-` namespace through the S3 gateway (emptied with
+`aws-cli`, then deleted together with its keys and `s3-member-<slug>` Secret),
+the site data and
 git cache, the sign-up reservation, and finally the Keycloak user. The pass
 stops at the first step that fails, leaving the request pending for the next
 run; no later destructive step runs until it succeeds, and the realm user is
 removed last.
 
-Garage cleanup proves ownership before touching anything: the default bucket
+Storage cleanup proves ownership before touching anything: the default bucket
 needs the seeded key's grant, other namespace buckets need the unique ownership
 marker's grant, and only keys that are unique by id and confined to those owned
 buckets are deleted. An unproven namespace bucket leaves the removal incomplete
@@ -118,7 +119,7 @@ Nextcloud account after it is deleted; Nextcloud absence is verified again
 before the realm user is removed. A single-user Nextcloud mount is deleted
 rather than made global, and a shared mount only loses the departing user's
 applicability; a missing Nextcloud deployment keeps the request pending because
-its retained volume may still hold data. Garage cleanup persists verified key ids in `.garage-<slug>.json` across
+its retained volume may still hold data. Storage cleanup persists verified key ids in `.storage-<slug>.json` across
 retries, revalidates buckets before and after removing evidence, and deletes
 keys only by their proven id rather than by name. Before deleting site data the seeder pauses `sites-sync`, drains the
 owner's build Jobs, removes the owner tree and cache, and verifies they stay
@@ -160,7 +161,7 @@ archive staging are never shared by concurrent runs.
 
 ## Why the cluster is trusted with this
 
-The seed reaches Forgejo, Keycloak, Garage and Nextcloud by `kubectl exec` into their pods,
+The seed reaches Forgejo, Keycloak, the S3 gateway and Nextcloud by `kubectl exec` into their pods,
 and writes the `sites-sync` Secret, the `sites-users` Ingress and the `sites`
 deployment. That is a namespace-wide privilege. It is deliberately _not_ given to
 the `sites` pod, which builds and serves untrusted user sites: the front door and
@@ -232,7 +233,7 @@ To erase a protected account safely:
    removal).
 3. Revoke the account's cached Forgejo token (see `.token-owner`).
 4. Disable the Keycloak identity, delete the Nextcloud account and mount, the
-   Forgejo user (`--purge`), the Garage buckets/keys/Secret and the sites data.
+   Forgejo user (`--purge`), the storage buckets/keys/Secret and the sites data.
 5. Using the addresses recorded in step 1, delete any `tester_signups` rows for
    the login, the current recovery email and every address listed in the
    address history while the Keycloak user is still present — under the same

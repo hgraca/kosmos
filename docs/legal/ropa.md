@@ -88,8 +88,9 @@ components until that classification is confirmed.
 
 ### 3. Drive and collaboration — Nextcloud + Garage
 
-- **Purpose:** file storage for each member (drive in the member's Garage bucket
-  `user-<slug>` mounted via `files_external`) and the groupware apps baked into
+- **Purpose:** file storage for each member (drive in the member's
+  `<uuid>-default` bucket, reached through the S3 gateway and mounted via
+  `files_external`) and the groupware apps baked into
   the Nextcloud image (Calendar, Contacts, Mail, Deck, Tasks, Notes, Forms,
   Polls, Appointments, Collectives, Tables, Cospend, Memories, Passwords,
   LibreSign, Whiteboard, Talk and related apps). Document editing runs through
@@ -108,7 +109,8 @@ components until that classification is confirmed.
   media pass through their self-hosted services; boards and conversations are
   stored in Nextcloud.
 - **Lawful basis:** Art. 6(1)(b) contract.
-- **Recipients / processors:** self-hosted Nextcloud, Garage S3, the shared
+- **Recipients / processors:** self-hosted Nextcloud, the S3 gateway (Garage in
+  local/demo, Hetzner Object Storage in staging/prod), the shared
   `nextcloud` database, Valkey cache, the Euro-Office document server
   (`office.talos-cloud.local`, database `eurooffice`, hostPath PV
   `storage/euro-office`), the Whiteboard websocket server
@@ -229,7 +231,8 @@ components until that classification is confirmed.
 - **Data subjects:** all members and testers (full copies).
 - **Personal data:** `postgres.dump` (all databases, including identity, forge,
   Nextcloud and tester rows), `forgejo-data.tar`, `nextcloud-data.tar`,
-  `garage-data.tar` (drive and buckets), `garage-secrets.json`, `MANIFEST`.
+  `garage-data.tar` (drive and buckets), `garage-secrets.json`,
+  `s3-gateway-state.tar` and `s3-gateway-secrets.json`, `MANIFEST`.
 - **Lawful basis:** Art. 6(1)(f) legitimate interest (service continuity and
   security — see the assessment in [lawful-bases.md](lawful-bases.md)).
 - **Recipients / processors:** hosting provider (infrastructure holding the host
