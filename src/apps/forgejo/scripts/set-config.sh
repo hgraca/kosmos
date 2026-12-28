@@ -40,13 +40,36 @@ node src/design-system/build.mjs --out "$tokens_css" >/dev/null || {
     exit 1
 }
 
+# --- the brand -------------------------------------------------------------
+# Custom public img files override the image's own.
+BRAND="src/design-system/assets/brand"
+brand_assets=(
+    "logo.svg=$BRAND/icon/favicon.svg"
+    "favicon.svg=$BRAND/icon/favicon.svg"
+    "favicon.png=$BRAND/icon/apple-touch-icon-180.png"
+    "apple-touch-icon.png=$BRAND/icon/apple-touch-icon-180.png"
+    "logo.png=$BRAND/icon/icon-512.png"
+    "avatar_default.png=$BRAND/icon/icon-192.png"
+)
+brand_from_file=()
+for asset in "${brand_assets[@]}"; do
+    key="${asset%%=*}"
+    path="${asset#*=}"
+    if [ ! -f "$path" ]; then
+        echo "Missing Forgejo brand asset: $path" >&2
+        exit 1
+    fi
+    brand_from_file+=(--from-file="$key=$path")
+done
+
 kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap forgejo-theme \
     --from-file=header.tmpl="$THEME_DIR/header.tmpl" \
     --from-file=talos-cloud-tokens.css="$tokens_css" \
     --from-file=talos-cloud.css="$THEME_DIR/talos-cloud.css" \
+    "${brand_from_file[@]}" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
-echo "Added Forgejo theme config"
+echo "Added Forgejo theme and brand config"
 
 # A subPath mount is not refreshed in a running pod, so a changed app.ini or a
 # rebuilt theme only takes effect after a restart.

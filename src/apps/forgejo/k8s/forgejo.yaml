@@ -51,10 +51,14 @@ spec:
         - name: fix-permissions
           image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
           imagePullPolicy: IfNotPresent
-          # The subPath mount makes kubelet create its parents as root, so the
-          # directories Forgejo writes to must exist before the app starts. The
-          # theme's mount points are created here too.
-          command: ["sh", "-c", "mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories /data/ssh /data/gitea/templates/custom /data/gitea/public/assets/css && chown -R 1000:1000 /data"]
+          # kubelet creates subPath parents as root.
+          # Theme and brand mount dirs are created here too.
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /data/gitea/conf /data/gitea/log /data/git/repositories /data/ssh /data/gitea/templates/custom /data/gitea/public/assets/css /data/gitea/public/assets/img &&
+                chown -R 1000:1000 /data
           resources:
             requests:
               cpu: 10m
@@ -156,6 +160,9 @@ spec:
             - name: theme-assets
               mountPath: /data/gitea/public/assets/css
               readOnly: true
+            - name: brand-assets
+              mountPath: /data/gitea/public/assets/img
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -182,5 +189,21 @@ spec:
                 path: talos-cloud-tokens.css
               - key: talos-cloud.css
                 path: talos-cloud.css
+        - name: brand-assets
+          configMap:
+            name: forgejo-theme
+            items:
+              - key: logo.svg
+                path: logo.svg
+              - key: favicon.svg
+                path: favicon.svg
+              - key: favicon.png
+                path: favicon.png
+              - key: apple-touch-icon.png
+                path: apple-touch-icon.png
+              - key: logo.png
+                path: logo.png
+              - key: avatar_default.png
+                path: avatar_default.png
         - name: tmp
           emptyDir: {}

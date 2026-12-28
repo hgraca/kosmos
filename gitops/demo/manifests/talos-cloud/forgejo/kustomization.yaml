@@ -67,5 +67,12 @@ configMapGenerator:
       - header.tmpl=../../../../../src/apps/forgejo/theme/header.tmpl
       - talos-cloud.css=../../../../../src/apps/forgejo/theme/talos-cloud.css
       - talos-cloud-tokens.css=theme/tokens.css
+      # Design-system brand images for /assets/img.
+      - logo.svg=../../../../../src/design-system/assets/brand/icon/favicon.svg
+      - favicon.svg=../../../../../src/design-system/assets/brand/icon/favicon.svg
+      - favicon.png=../../../../../src/design-system/assets/brand/icon/apple-touch-icon-180.png
+      - apple-touch-icon.png=../../../../../src/design-system/assets/brand/icon/apple-touch-icon-180.png
+      - logo.png=../../../../../src/design-system/assets/brand/icon/icon-512.png
+      - avatar_default.png=../../../../../src/design-system/assets/brand/icon/icon-192.png
 generatorOptions:
   disableNameSuffixHash: true
