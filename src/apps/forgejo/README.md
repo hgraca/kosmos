@@ -91,13 +91,23 @@ The files:
 | `theme/header.tmpl`                    | the `custom/header` hook Forgejo renders at the end of `<head>`          |
 | `theme/talos-cloud.css`                | the mapping from Forgejo's variables to the tokens, plus component fixes |
 | _(generated)_ `talos-cloud-tokens.css` | every variant, built from `src/design-system/tokens` at apply time       |
+| `src/design-system/assets/brand/…`     | the logo, favicon, app tiles and default avatar                          |
 
-`scripts/set-config.sh` runs `src/design-system/build.mjs --out` and publishes
-the three files as the `forgejo-theme` ConfigMap. The workload mounts the
-template at `/data/gitea/templates/custom/header.tmpl` and the stylesheets at
-`/data/gitea/public/assets/css/`, which Forgejo serves at `/assets` — hence
-`GITEA_CUSTOM=/data/gitea`, stated explicitly so the mounts follow the paths the
-application actually reads.
+`scripts/set-config.sh` runs `src/design-system/build.mjs --out` and publishes the
+template, the stylesheets and the brand images from
+`src/design-system/assets/brand/` as the `forgejo-theme` ConfigMap: `logo.svg` and
+`favicon.svg` come from
+`icon/favicon.svg` (the navbar renders the logo at 30 px, below the size where the
+circuit traces stay legible), `favicon.png` and `apple-touch-icon.png` from
+`icon/apple-touch-icon-180.png`, `logo.png` from `icon/icon-512.png`, and
+`avatar_default.png` from `icon/icon-192.png`. The workload mounts the template at
+`/data/gitea/templates/custom/header.tmpl`, the stylesheets at
+`/data/gitea/public/assets/css/` and the brand images at
+`/data/gitea/public/assets/img/`, which Forgejo serves at `/assets` ahead of its
+embedded copies — hence `GITEA_CUSTOM=/data/gitea`, stated explicitly so the mounts
+follow the paths the application actually reads. The product name and tagline come
+from `app.ini`: `APP_NAME = Talos`, `APP_SLOGAN = The European Cloud` and
+`APP_DISPLAY_NAME_FORMAT = {APP_NAME} — {APP_SLOGAN}`.
 
 **The variant is the visitor's, not the instance's.** The site saves its choice
 in localStorage, which does not cross origins, so the design system's runtime
@@ -131,6 +141,10 @@ otherwise, the same behaviour as the login theme.
 `scripts/set-config.sh` applies `scripts/render-config.sh`, which renders
 `config/app.ini.template` into the `forgejo-config` ConfigMap: the template is
 committed, the rendered file (which carries the database password) is not.
+In the GitOps environments `app.ini` is the encrypted
+`forgejo-config.sops.yaml` their overlay carries; after a template change,
+re-render it with `TALOS_CLOUD_ENV=<env> src/scripts/demo-forgejo-config.sh
+gitops/<env>/manifests/talos-cloud/forgejo`, which also updates the config hash.
 
 ## Mail
 

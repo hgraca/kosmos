@@ -1,4 +1,6 @@
-APP_NAME = Forgejo
+APP_NAME = Talos
+APP_SLOGAN = The European Cloud
+APP_DISPLAY_NAME_FORMAT = {APP_NAME} — {APP_SLOGAN}
 RUN_USER = git
 WORK_PATH = /data
 RUN_MODE = prod
