@@ -67,23 +67,24 @@ on the portal hosts would avoid that at the cost of a same-origin referrer.
 ## The storage service
 
 `sites-storage` (`storage.js`, same image, its own Deployment) is the only thing
-in the cluster allowed to administer Garage: it creates a member's buckets, mints
-their S3 keys and deletes both. It holds no session — the portal asks it with a
-bearer token from the Secret `sites-storage`, carrying the namespace derived from
-the session's own login, and the portal never holds a key it issued.
+in the cluster allowed to administer the S3 gateway: it creates a member's
+buckets, mints their S3 keys and deletes both. It holds no session — the portal
+asks it with a bearer token from the Secret `sites-storage`, carrying the
+namespace derived from the session's own Keycloak subject (the user uuid) — and
+the portal never holds a key it issued.
 
 The portal serves `/account/storage/…` and forwards the rest of the path to the
 service under the session's own namespace, so `/account/storage/buckets` reaches
-`GET /accounts/<slug>/buckets` here.
+`GET /accounts/<uuid>/buckets` here.
 
-| Portal route                | Service route                              | Does                                                        |
-| --------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
-| `GET …/buckets`             | `GET /accounts/<slug>/buckets`             | the member's buckets, with usage, quota and credentials     |
-| `POST …/buckets`            | `POST /accounts/<slug>/buckets`            | creates `user-<slug>--<label>` and applies the quota policy |
-| `DELETE …/buckets/<label>`  | `DELETE /accounts/<slug>/buckets/<label>`  | removes an empty bucket and every grant on it               |
-| `POST …/credentials`        | `POST /accounts/<slug>/credentials`        | mints a key on one bucket, with read/write and expiry       |
-| `GET …/credentials/<id>`    | `GET /accounts/<slug>/credentials/<id>`    | the key's secret, for the page's "show secret"              |
-| `DELETE …/credentials/<id>` | `DELETE /accounts/<slug>/credentials/<id>` | deletes the key, which ends its access everywhere           |
+| Portal route                | Service route                               | Does                                                                 |
+| --------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| `GET …/buckets`             | `GET /accounts/<uuid>/buckets`              | the member's buckets, with usage, quota and credentials              |
+| `POST …/buckets`            | `POST /accounts/<uuid>/buckets`             | creates `<uuid>-<label>` and applies the quota policy                |
+| `DELETE …/buckets/<label>`  | `DELETE /accounts/<uuid>/buckets/<label>`   | removes an empty bucket and every grant on it; `default` is refused  |
+| `POST …/credentials`        | `POST /accounts/<uuid>/credentials`         | mints a key on one bucket, with read/write and expiry                |
+| `GET …/credentials/<id>`    | `GET /accounts/<uuid>/credentials/<id>`     | the key's secret, for the page's "show secret"                       |
+| `DELETE …/credentials/<id>` | `DELETE /accounts/<uuid>/credentials/<id>`  | deletes the key, which ends its access everywhere                    |
 
 The service also keeps the platform's own feedback screenshots in a bucket of
 its own, `feedback-attachments`, opened by one fixed key, `sites-feedback`; both
@@ -96,26 +97,26 @@ for them with the same bearer token:
 | `GET /feedback/objects/<key>`    | streams the screenshot back                                     |
 | `DELETE /feedback/objects/<key>` | removes the screenshot                                          |
 
-Object requests travel to Garage's S3 endpoint (`GARAGE_S3_URL`) signed with
-that key by `s3.js`. The bucket sits outside every member's namespace, so no
-member key can open it; the service's NetworkPolicy admits Garage's data path
-for these objects, and the single key granted on `feedback-attachments` is what
-confines them to that bucket. The bucket is made with an `owner-feedback-attachments`
-ownership record (read only, never handed out); an existing bucket is used only when its
-grants are exactly that key and the record — a foreign or missing grant is refused rather
-than adopted.
+Object requests travel to the gateway's S3 data path (`STORAGE_S3_URL`) signed
+with that key by `s3.js`. The bucket sits outside every member's namespace, so no
+member key can open it; the service's NetworkPolicy admits the gateway's data
+path for these objects, and the single key granted on `feedback-attachments` is
+what confines them to that bucket. The bucket is made with an
+`owner-feedback-attachments` ownership record (read only, never handed out); an
+existing bucket is used only when its grants are exactly that key and the record —
+a foreign or missing grant is refused rather than adopted.
 
 A credential's read and write are chosen when it is minted and cannot change
-afterwards: Garage's grant flags are per key per bucket, so tightening one means a
-different key, and the page's answer is to remove the credential and mint another.
-An account holds at most 20 buckets and a bucket at most 8 credentials (`LIMITS`
-in `storage.js`): the quota is per bucket, and that cap is what bounds a member's
-usage.
+afterwards: the gateway's grant flags are per key per bucket, so tightening one
+means a different key, and the page's answer is to remove the credential and mint
+another. An account holds at most 20 buckets and a bucket at most 8 credentials
+(`LIMITS` in `storage.js`): the quota is per bucket, and that cap is what bounds a
+member's usage.
 
 Anything but a read must come from the platform's own page (`trustedWriteOrigin`),
 the same rule `/logout` and `/account/email` follow. The naming and ownership
 rules — and why a bucket name is not proof of ownership — live in
-`src/apps/garage/README.md`.
+`src/apps/s3-gateway/README.md`.
 
 ## The CMS sign-in
 
@@ -469,7 +470,7 @@ not automount a ServiceAccount token either; a projected token is mounted into i
 container alone:
 
 - **Files** — the source tree is mirrored under `Google Drive/` or `OneDrive/` in the
-  member's drive (the `user-<slug>` Garage bucket). The importer holds no Secret: it asks
+  member's drive (the `<uuid>-default` bucket). The importer holds no Secret: it asks
   the storage service — with a bearer narrower than the portal's, allowed only to read
   usage, mint its own temporary key and delete one it minted — for a short-lived
   **write-only** key on that bucket (`POST /accounts/<slug>/import-credential`) and
@@ -482,7 +483,7 @@ container alone:
   an init container — so a restart does not reopen it, and reports a failed persist so the
   worker retries) and erased with the sealed token; a job whose temporary-key cleanup or
   revocation is pending keeps the capability value for the retry. Member-created credential names may not start with `import-`. The importer's
-  NetworkPolicy names every destination it may reach (DNS, storage, Nextcloud, Garage,
+  NetworkPolicy names every destination it may reach (DNS, storage, Nextcloud, the gateway,
   the dev inbox, a real IMAP server on 143/993, the provider APIs on public 443 and the
   API server) instead of leaving egress open. Two files with the same
   sibling name (which Drive allows, and which a Google Doc's `.odt` export can also
@@ -497,7 +498,7 @@ container alone:
   any other failure skips the file) and writes a suffixed name instead — existing member
   data is never overwritten. The probe also returns the object's ETag: a changed source
   replaces only the exact object this map recorded, so a member's edit is never
-  overwritten. The probe and the PUT are separate calls — Garage ignores S3 conditional
+  overwritten. The probe and the PUT are separate calls — the store ignores S3 conditional
   writes — so a member creating the path in that instant is the one race left; a
   conditional-create write would need object-store support. Editable office
   formats — Google documents/sheets/slides and
@@ -542,7 +543,7 @@ container alone:
   cancellation before every event and contact write too, so a running job keeps its lease; the lock file's owner is authoritative, so a takeover fences the
   old worker at every update and immediately before each external write (upload, mail
   append, DAV write, old-object delete) and from releasing the lock or cleaning up. The egress `smtp4dev` rule admits SMTP
-  1025 as well, and the storage, Nextcloud and Garage policies admit the importer as an
+  1025 as well, and the storage, Nextcloud and gateway policies admit the importer as an
   ingress source. A worker that lost its lease skips the sweep and the revoke, so a
   stale attempt never touches a replacement's credential. A missing default calendar or
   address book, or a failed revoke, is listed in the report.
@@ -659,9 +660,9 @@ due time rather than extending the wait.
 The portal deletes nothing itself: the seeder's CronJob runs every minute (and
 `make seed` on the host reads the same deletion directory), and on the first pass
 after `dueAt` it removes the account everywhere — Nextcloud user and drive mount,
-Forgejo user with repositories and organisations, every Garage bucket in
-`user-<slug>` whose grant proves it is the account's (emptied first, with only
-keys that are unique and confined to those buckets deleted), the account's
+Forgejo user with repositories and organisations, every bucket in the
+`<uuid>-` namespace whose grant proves it is the account's (emptied first, with
+only keys that are unique and confined to those buckets deleted), the account's
 Secret, the member's site data and git cache, the member's feedback reports,
 comments and screenshots (screenshots first, matched by the Keycloak subject the request
 records),

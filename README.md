@@ -98,7 +98,8 @@ Four personas, from the outside in:
 | `keycloak`     | identity and SSO, realm `talos-cloud`                                              | `auth.talos-cloud.local`                                                             |
 | `forgejo`      | git hosting, OIDC client                                                           | `git.talos-cloud.local`, SSH on `2222`                                               |
 | `sites`        | every site: the platform's, one per user, one per organisation — Astro + Decap CMS | `talos-cloud.local`, `www.`, `<slug>.`, `<org>.`                                     |
-| `garage`       | S3 object storage; one bucket and key per user                                     | `s3.talos-cloud.local` (region `garage`)                                             |
+| `s3-gateway`   | member S3 storage: front of Garage (local/demo) or Hetzner (staging/prod)         | `s3.talos-cloud.local` (region `talos-cloud`)                                        |
+| `garage`       | object store backend in local and demo only, behind the gateway                    | in-cluster                                                                           |
 | `garage-webui` | storage console, `talos-cloud-admins` only                                         | `garage.talos-cloud.local`                                                           |
 | `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                             |
 | `postgresql`   | database for Keycloak, Forgejo, Nextcloud and the office suite                     | internal                                                                             |
@@ -161,16 +162,18 @@ A backup is `pg_dumpall --clean --if-exists` (so roles and databases come back
 together), a tar of Forgejo's `/data`, a tar of the drive's `config`, `data`,
 `custom_apps` and `themes`, a tar of Garage's `garage-meta-pvc` and
 `garage-data-pvc` volumes (the drive's files live there), a `garage-secrets.json`
-holding the `garage-*` Secrets its metadata knows (admin credentials, storage
-token, per-user S3 keys), and a `MANIFEST` naming what was taken. Member S3
-clients are not fenced by Nextcloud's maintenance mode, so Garage is stopped
-before the database and drive snapshots are taken, both volumes are copied
-through a helper pod, and the store starts again before the fence lifts. The stop
-is recorded on the Garage StatefulSet (`talos-cloud.local/garage-stopped-scale`), so a
-run interrupted before the restart leaves the pre-stop scale for the next backup
-or restore to put back; if it must be recovered by hand, `make apply APP=garage`
-(or `kubectl --kubeconfig .kube/config -n talos-cloud scale statefulset/garage --replicas=1`)
-starts it again.
+holding the `garage-*` Secrets its metadata knows, the S3 gateway's
+`s3-gateway-state.tar` and `s3-gateway-secrets.json` (the member credentials,
+bucket records and the `s3-gateway*`/`s3-member-*` Secrets), and a `MANIFEST`
+naming what was taken. Member S3 clients are not fenced by Nextcloud's
+maintenance mode, so Garage and the gateway are stopped before the database and
+drive snapshots are taken, their volumes are copied through helper pods, and the
+stores start again before the fence lifts. The stop is recorded on the Garage
+StatefulSet (`talos-cloud.local/garage-stopped-scale`) and the gateway Deployment
+(`talos-cloud.local/s3-gateway-stopped-scale`), so a run interrupted before the
+restart leaves the pre-stop scale for the next backup or restore to put back; if
+it must be recovered by hand, `make apply APP=garage` and `make apply APP=s3-gateway`
+start them again.
 
 **One run at a time.** `backup.sh`, `restore.sh` and the seeder take one Kubernetes
 Lease (`platform-lock`) before they read anything, so a second run cannot trample

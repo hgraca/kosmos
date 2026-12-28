@@ -342,7 +342,7 @@ names that pattern in `NEXTCLOUD_VALKEY_KEY_PATTERNS`.
 
 ## Member storage
 
-The drive's files are the member's own Garage bucket `user-<slug>`: the
+The drive's files are the member's own default bucket `<uuid>-default`: the
 `files_external` app mounts it with the Amazon S3 backend (`amazons3`, static
 `amazons3::accesskey` credentials) at `/`. `ConfigAdapter` maps `/` onto the
 user's `files/` root, so the mount shadows the local home folder and the bucket's
@@ -354,11 +354,11 @@ installs start fresh. Group folders are the exception: their contents stay on
 the instance volume (`__groupfolders`), not in the bucket — see
 [Extensions](#extensions).
 
-The mount reuses the seeded key in Secret `garage-s3-<slug>` — it is not listed
+The mount reuses the seeded key in Secret `s3-member-<slug>` — it is not listed
 on `/storage`, so it remains separate from the credentials a member mints. The
-server reaches Garage over the in-cluster Service `http://garage:3900` (path
-style, region `garage`, no TLS); the NetworkPolicy pair admits only the S3 port
-3900, never the administration port. The mount enables sharing and checks for
+server reaches the S3 gateway over the in-cluster Service `http://s3-gateway:9000`
+(path style, region `talos-cloud`, no TLS); the NetworkPolicy pair admits only the
+S3 port 9000, never the administration port. The mount enables sharing and checks for
 changes on direct access (`filesystem_check_changes=1`), so an object written
 straight into the bucket is picked up on the next folder read. Trash and versions
 stay in the local data directory, as external storage keeps them.
@@ -379,16 +379,17 @@ mounts stay off:
 next one-minute run; a person signing in before the seeder reaches them still
 gets an account from the token.
 
-The quota has one source: `src/apps/garage/config/bucket-quotas.json` (10 GiB).
-The seed applies that figure to Garage buckets, so **the member's bucket quota is
-the drive's effective cap**. Nextcloud's `default_quota` (and the per-user quota
-set when an account is provisioned) are read from the same file for the local
-home storage, but the mounted external
-drive is not wrapped by Nextcloud's quota wrapper and its S3 backend reports no
-free space: a member sees no quota figure on the drive root and a write past the
-limit is refused by Garage. `make backup` archives Garage's two volumes with
-the drive, because that is where the member's own files live; group-folder
-contents are archived with the instance volume (`nextcloud-data.tar`).
+The quota has one source: `src/apps/s3-gateway/config/bucket-quotas.json` (10 GiB).
+The seed applies that figure to member buckets and the gateway enforces it on the
+data path, so **the member's bucket quota is the drive's effective cap**.
+Nextcloud's `default_quota` (and the per-user quota set when an account is
+provisioned) are read from the same file for the local home storage, but the
+mounted external drive is not wrapped by Nextcloud's quota wrapper and its S3
+backend reports no free space: a member sees no quota figure on the drive root
+and a write past the limit is refused by the gateway. `make backup` archives the
+gateway's state volume with Garage's volumes, because that is where the member's
+own files and credentials live; group-folder contents are archived with the
+instance volume (`nextcloud-data.tar`).
 
 ## What a new account gets
 
@@ -406,11 +407,11 @@ bucket quota policy, `en_GB` language and locale, the platform's logo and slogan
 calendar beside the files. It is read when the instance initialises a person's
 files, and the seeder copies any missing skeleton file into the bucket once the
 mount is attached, marking the mount so it never re-copies the skeleton over a
-member's edits; an existing account keeps whatever it has. Garage ignores S3
+member's edits; an existing account keeps whatever it has. The backend ignores S3
 conditional writes (`If-None-Match`), so the seed checks the folder immediately
 before writing each missing file rather than relying on a storage-level
 create-if-absent; a concurrent direct-S3 write of the same name in that instant is
-subject to Garage's last-writer-wins semantics.
+subject to last-writer-wins semantics.
 
 The first-run wizard (`firstrunwizard`) is disabled by the seed: a member meets
 the drive, not Nextcloud's onboarding splash or its app-recommendation
@@ -452,7 +453,7 @@ their own dashboard keeps that choice; the default is the platform's.
 ## User data export
 
 The account page's export assembles a ZIP containing the member's account record,
-website repository, Nextcloud data, Garage buckets and Talos Cloud mailbox. The
+website repository, Nextcloud data, storage buckets and Talos Cloud mailbox. The
 Nextcloud slice is `occ user:export` from `user_migration` v10.5.0, pinned and
 baked into the image like every other app and enabled by `scripts/seed.sh`: it
 exports the profile, settings, files, calendars, contacts and whatever migrators
@@ -497,7 +498,7 @@ the password, disables the account and delays its purge (24 hours by default)
 before a background job deletes it — but it deletes only the Nextcloud account,
 and it refuses backends that are not local database users, which excludes every
 member provisioned through `user_oidc`. Accounting for an account's whole life
-needs the realm, Forgejo, the site, the Garage buckets and the Nextcloud user
+needs the realm, Forgejo, the site, the storage buckets and the Nextcloud user
 together, so removal is orchestrated by the portal and the seeder
 (`src/scripts/seed-platform.sh`): it takes `drop_account`'s delay-then-purge
 idea, and deletes the Nextcloud user (plus its external mount) with `occ
