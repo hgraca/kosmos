@@ -1,0 +1,193 @@
+# Demo GitOps
+
+Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
+(`src/platform/tofu/env/argocd/`) installs Argo CD once and applies the
+`talos-cloud-<env>-root` Application (demo: `talos-cloud-staging-root`); everything
+below it lives here. `gitops/staging` and `gitops/prod` are rendered from this
+tree by `src/scripts/gitops-env-render.sh`.
+
+## Layout
+
+- `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
+  - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
+    and publishes itself at `argocd.stg.talos-cloud.eu`. The host is static here;
+    the Makefile derives the domain from `TALOS_CLOUD_ENV`
+    (`src/scripts/env-domain.sh`) and refuses a `PLATFORM_DOMAIN` that disagrees. It also mounts KSOPS and the `sops-age` secret into the
+    repo-server.
+  - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
+    resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
+    The websecure entrypoint carries no default resolver: the certificates are
+    requested once by the bootstrap routers below, and every other host matches
+    them in Traefik's certificate store. Its `/data` directory is the pinned
+    `traefik-data` claim (hostPath under the demo storage root).
+- `manifests/<namespace>/<app-name>/` — one Kustomize overlay per application.
+  The overlay builds from the local manifests under `src/apps/<app>/k8s` and
+  carries only what the demo changes: the data path under
+  `/var/lib/talos-cloud/storage`, the demo hostnames, and SOPS-encrypted secrets.
+  The `<env>-manifests` ApplicationSet (demo: `staging-manifests`) that turns
+  every such directory into an Application is created by the `argocd` OpenTofu
+  root — OpenTofu owns it so it can follow the same revision as the root
+  application (`TALOS_CLOUD_ENV_REVISION`).
+  - `manifests/talos-cloud/postgresql/` — the shared database: hostPath data dir,
+    the SOPS credential, and the script that creates one role and database per
+    consumer from the `postgresql-consumers` secret — run by the Postgres
+    entrypoint on first initialisation and again by a `PostSync` Job after
+    every sync, so a consumer added later reaches an existing data directory.
+  - `manifests/talos-cloud/keycloak/` — identity at `auth.stg.talos-cloud.eu`: issuer
+    env and Ingress host patches, SOPS credentials, the realm ConfigMap
+    (rendered from `src/apps/keycloak/config/realm.json` by
+    `src/scripts/demo-keycloak-realm.sh`), and the theme ConfigMap built from
+    `src/apps/keycloak/theme` plus the generated `theme/tokens.css`. The
+    portal's account-console redirect (`ingressroute-account.yaml`) is not part
+    of the demo yet.
+  - `manifests/talos-cloud/forgejo/` — the forge at `git.stg.talos-cloud.eu`: host and
+    annotation patches, the mkcert CA mount dropped (the demo uses public
+    TLS), the data path, SOPS-encrypted `app.ini` (rendered by
+    `src/scripts/demo-forgejo-config.sh`) and credentials, the theme ConfigMap
+    from `src/apps/forgejo/theme` plus the generated `theme/tokens.css`, a
+    NetworkPolicy admitting the demo Traefik namespace on 3000 and its OIDC
+    calls out, the `login-redirect.yaml` Traefik Middleware (the base template
+    restated for the demo host and the `TalosCloud` source, so `/user/login`
+    goes to Keycloak and an active realm session signs in without a prompt),
+    and a `PostSync` Job that registers the Keycloak OAuth2 source
+    (`forgejo admin auth add-oauth`, the GitOps counterpart of
+    `register-oidc.sh`).
+  - `manifests/talos-cloud/garage/` — S3 at `s3.stg.talos-cloud.eu`: the garage.toml
+    ConfigMap patched for the demo domain and path-style URLs only (no
+    `root_domain`: the Ingress routes the one host and the wildcard
+    certificate does not cover `bucket.s3.stg.talos-cloud.eu`); its secrets stay
+    template placeholders filled by the initContainer from the SOPS-encrypted
+    `garage-credentials` secret; the two data paths, the Ingress patch, the
+    Traefik/seed NetworkPolicy rules, a `garage-bootstrap` headless Service
+    with `publishNotReadyAddresses` (the public `garage` Service must keep
+    routing only ready pods; the seed needs the admin API before the layout
+    exists), and a seed Job (a plain resource, not a hook: the StatefulSet is
+    not Ready until the layout exists) that assigns the node to `dc1` with
+    1 GiB and applies the layout over the admin API — the GitOps counterpart
+    of `seed.sh`.
+  - `manifests/talos-cloud/sites/` — the portal on every user, organisation and
+    platform host: the base Deployments with the demo environment (domain,
+    issuer, admin, contacts), the data paths under `/var/lib/talos-cloud/storage`,
+    the mkcert CA mounts dropped, the policies pointed at the demo Traefik
+    namespace and the k3s CIDRs, and the SOPS secrets `sites-core-db`,
+    `sites-mail`, `sites-usage` and `sites-social`. The per-user `sites-users`
+    Ingress and the sync, session and storage tokens are written by the seeder.
+  - `manifests/talos-cloud/seeder/` — the in-cluster reconcile loop: the base
+    CronJob with its SOPS-encrypted `seeder-env` and the mkcert CA mount
+    dropped, plus the base RBAC. Every minute it converges each declared
+    account into a forge account, a site, an ingress rule and a bucket.
+  - `manifests/talos-cloud/nextcloud/` — the drive at `cloud.stg.talos-cloud.eu`:
+    the HelmChart's values block rewritten for the demo domain with the absent
+    Valkey environment dropped (a Kustomize patch cannot edit inside the
+    scalar, so the overlay carries the block), SOPS-encrypted credentials, the
+    data path, the Ingress host and annotations, the policies pointed at the
+    demo Traefik namespace and k3s CIDRs, and a plain bootstrap Job on the
+    seeder image that runs `bootstrap.sh` and `seed.sh` in-cluster with its own
+    ServiceAccount — the GitOps counterpart of the local bootstrap and seed
+    steps, skipping the servers the demo does not run.
+  - `manifests/talos-cloud/traefik/` — the certificates every demo host shares
+    and the volume their ACME state lives on: a wildcard router asking Let's
+    Encrypt for `*.stg.talos-cloud.eu` over DNS-01 and an apex router for
+    `stg.talos-cloud.eu` over TLS-ALPN-01. One SAN certificate for both fails on
+    Hetzner DNS because the two identifiers answer the same `_acme-challenge`
+    TXT name and the values collide. Both sit behind a selector-less
+    placeholder Service, and the hostPath PV/PVC behind Traefik's `/data`
+    (`/var/lib/talos-cloud/storage/traefik`, owned by uid 65532 by cloud-init)
+    keeps ACME state across runs. Every host the demo routes matches one of
+    the two certificates.
+
+## How the pipeline fits together
+
+1. `make up-demo` runs OpenTofu: the `infra` root provisions the Hetzner server,
+   firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
+   disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`.
+2. When a saved ACME state sits beside the demo kubeconfig (written by a
+   previous `make purge-demo`), `up-demo` copies it over SSH to
+   `/var/lib/talos-cloud/storage/traefik/acme.json` before Argo CD starts
+   Traefik, so the certificates are reused instead of re-issued.
+3. `make up-demo` then runs `src/scripts/env-images.sh` (make target
+   `images-<env>`): it builds the Sites,
+   seeder and Nextcloud images locally and streams each one over SSH into the
+   server's containerd (`k3s ctr images import`) — the box has no registry, and
+   the pods' `:local` tags are pulled from the node.
+4. The `argocd` root applies the shared workload namespace baseline
+   (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
+   and the Hetzner DNS token secret, the repository read secret, the
+   `talos-cloud-<env>-root` Application (demo: `talos-cloud-staging-root`) and the
+   `<env>-manifests` ApplicationSet (demo: `staging-manifests`);
+   `up-demo` then writes the `sops-age` secret from the operator's age key file.
+5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
+   `ApplicationSet` creates one Application per overlay directory. The
+   bootstrap routers request the wildcard for `*.stg.talos-cloud.eu` through DNS-01
+   (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
+   `stg.talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
+6. `make purge-demo` copies the ACME state back over SSH, then destroys the
+   `argocd` root and the `infra` root, deleting the server and the DNS records.
+
+## Secrets
+
+App secrets are SOPS-encrypted Kubernetes Secrets committed as
+`*.sops.yaml` in the overlay (`src/scripts/demo-sops.sh` writes one). The
+`.sops.yaml` at the repo root encrypts only `data`/`stringData`, so the
+manifest structure stays readable. Argo CD's repo-server runs KSOPS with the
+age private key from the `sops-age` Secret, which `make up-demo` writes from
+`TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
+git and never in OpenTofu state.
+
+The committed secrets are encrypted to the demo instance's age recipient in
+`.sops.yaml`. An operator holding that private key file can use them as they
+are; anyone starting from their own key pair regenerates them with
+`src/scripts/demo-sops.sh` after putting their public key into `.sops.yaml`.
+The service credentials (the databases, Garage, the sites tokens) may then
+take fresh random values. An OIDC client secret lives in two places — its
+`<app>-oidc-client` Secret and the realm ConfigMap — so set it in `.env` and
+re-run `src/scripts/demo-keycloak-realm.sh gitops/demo/manifests/talos-cloud/keycloak`
+(and update `seeder-env` for `OAUTH2_PROXY_CLIENT_SECRET`). The seeded user
+logins must not take fresh values: the demo gives every declared account
+its username as password — the realm users, the Keycloak console `admin`
+(`keycloak-bootstrap-credentials.password` and `seeder-env.KEYCLOAK_ADMIN_PASSWORD`
+must both be `admin`) and the Nextcloud `admin` (`nextcloud-credentials`).
+The box is ephemeral and its data synthetic, so a guessable platform-admin
+password is accepted for the demo.
+
+The provisioning `HCLOUD_TOKEN` is never given to the cluster.
+
+The Let's Encrypt account email is the literal `admin@talos-cloud.eu` in
+`apps/traefik.yaml`.
+
+## Adding the Talos Cloud apps
+
+Each app gets a directory `manifests/<namespace>/<app-name>/` with a
+`kustomization.yaml` that lists the files of `src/apps/<name>/k8s` as
+resources, patches the demo differences, and generates its SOPS-encrypted
+secrets through a `ksops` generator. The overlay's base lives outside its
+directory, so Argo CD builds with `--load-restrictor LoadRestrictionsNone`.
+Secrets are written with `src/scripts/demo-sops.sh <overlay> <secret-name>`,
+which reads `KEY=VALUE` lines from stdin so the plaintext never appears in the
+argument list. The Keycloak realm is the one rendered artifact:
+`src/scripts/demo-keycloak-realm.sh <overlay>` runs the existing
+`render-realm.sh` with the demo values, rewrites the template's
+`talos-cloud.local` hosts to `TALOS_CLOUD_PUBLIC_DOMAIN`, and encrypts the ConfigMap;
+`src/scripts/demo-forgejo-config.sh` does the same for Forgejo's `app.ini`
+through `render-config.sh`.
+`theme/tokens.css` is generated by `node src/design-system/build.mjs` and
+committed so the kustomization needs no build step. The `make apply`
+`envsubst` pipeline still serves the local cluster; the demo overlay is the
+only consumer of the GitOps path.
+
+In-cluster calls to the public `*.stg.talos-cloud.eu` hostnames resolve to the
+node's address, where k3s's serviceLB pod (`kube-system`, labelled
+`svccontroller.k3s.cattle.io/svcname: traefik`) takes the packet first and
+forwards it to Traefik. An egress policy that admits the demo Traefik route
+must admit that serviceLB pod on 443 alongside the Traefik pod, or the call
+is rejected with no clue beyond a connection failure.
+
+The Keycloak realm is imported once, when the realm does not exist yet
+(`--import-realm`): a fresh cluster imports the rendered template with the
+demo values, while an existing realm keeps what it has — its policies and
+passwords included. A realm change reaches a running demo only when the box is
+re-provisioned (`make purge-demo` then `make up-demo`), or by resetting the
+realm's attributes and declared users' passwords through the Keycloak admin
+API. The local pipeline's post-import `bootstrap.sh` steps (user-profile
+`unmanagedAttributePolicy` and disabling the direct-grant OTP step) are not
+ported yet — they belong with the portal's `sites-sessions` client.

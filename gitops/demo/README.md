@@ -2,15 +2,17 @@
 
 Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 (`src/platform/tofu/env/argocd/`) installs Argo CD once and applies the
-`talos-cloud-demo-root` Application; everything below it lives here.
+`talos-cloud-<env>-root` Application (demo: `talos-cloud-demo-root`); everything
+below it lives here. `gitops/staging` and `gitops/prod` are rendered from this
+tree by `src/scripts/gitops-env-render.sh`.
 
 ## Layout
 
 - `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
   - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
-    and publishes itself at `argocd.demo.talos-cloud.eu`. The host is static here,
-    so the Makefile refuses a demo `TALOS_CLOUD_PUBLIC_DOMAIN` other than
-    `demo.talos-cloud.eu`. It also mounts KSOPS and the `sops-age` secret into the
+    and publishes itself at `argocd.demo.talos-cloud.eu`. The host is static here;
+    the Makefile derives the domain from `TALOS_CLOUD_ENV`
+    (`src/scripts/env-domain.sh`) and refuses a `PLATFORM_DOMAIN` that disagrees. It also mounts KSOPS and the `sops-age` secret into the
     repo-server.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
     resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
@@ -22,10 +24,10 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
   The overlay builds from the local manifests under `src/apps/<app>/k8s` and
   carries only what the demo changes: the data path under
   `/var/lib/talos-cloud/storage`, the demo hostnames, and SOPS-encrypted secrets.
-  The `demo-manifests` ApplicationSet that turns every such directory into an
-  Application is created by the `argocd` OpenTofu root — OpenTofu owns it so
-  it can follow the same revision as the root application
-  (`TALOS_CLOUD_DEMO_REVISION`).
+  The `<env>-manifests` ApplicationSet (demo: `demo-manifests`) that turns
+  every such directory into an Application is created by the `argocd` OpenTofu
+  root — OpenTofu owns it so it can follow the same revision as the root
+  application (`TALOS_CLOUD_ENV_REVISION`).
   - `manifests/talos-cloud/postgresql/` — the shared database: hostPath data dir,
     the SOPS credential, and the script that creates one role and database per
     consumer from the `postgresql-consumers` secret — run by the Postgres
@@ -103,14 +105,16 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
    previous `make purge-demo`), `up-demo` copies it over SSH to
    `/var/lib/talos-cloud/storage/traefik/acme.json` before Argo CD starts
    Traefik, so the certificates are reused instead of re-issued.
-3. `make up-demo` then runs `src/scripts/images-demo.sh`: it builds the Sites,
+3. `make up-demo` then runs `src/scripts/env-images.sh` (make target
+   `images-<env>`): it builds the Sites,
    seeder and Nextcloud images locally and streams each one over SSH into the
    server's containerd (`k3s ctr images import`) — the box has no registry, and
    the pods' `:local` tags are pulled from the node.
 4. The `argocd` root applies the shared workload namespace baseline
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
-   `talos-cloud-demo-root` Application and the `demo-manifests` ApplicationSet;
+   `talos-cloud-<env>-root` Application (demo: `talos-cloud-demo-root`) and the
+   `<env>-manifests` ApplicationSet (demo: `demo-manifests`);
    `up-demo` then writes the `sops-age` secret from the operator's age key file.
 5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
    `ApplicationSet` creates one Application per overlay directory. The

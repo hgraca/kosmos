@@ -109,6 +109,16 @@ for var in LANG LC_ALL; do
     fail "the drive needs ${var}=C.UTF-8 for LibreSign's Java signer"
 done
 
+echo "      - checking the extra-service wiring is gated on the credentials existing"
+# staging and prod render the demo overlay set, which deploys none of these
+# servers; the seed must skip each block instead of failing on a missing secret.
+for secret in whiteboard-credentials talk-credentials euro-office-credentials; do
+  grep -Fq "if has_secret ${secret}; then" "$SEED" ||
+    fail "the seed must configure ${secret} only when its app's secret exists"
+done
+grep -Fq 'has_secret() {' "$SEED" ||
+  fail "the seed must define has_secret for the extra-service gates"
+
 echo "      - checking Whiteboard is pointed at its collaboration server"
 grep -Fq 'secret whiteboard-credentials' "$SEED" && grep -Fq '.data.jwt-secret' "$SEED" ||
   fail "the seed must read the shared Whiteboard JWT secret"

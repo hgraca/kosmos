@@ -1,0 +1,23 @@
+# The session service's issuer for the demo, and the CA mount it does not have
+# here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-sessions
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      containers:
+        - name: sessions
+          env:
+            - name: KC_ISSUER
+              value: https://auth.talos-cloud.eu/realms/talos-cloud
+            - name: NODE_EXTRA_CA_CERTS
+              $patch: delete
+          volumeMounts:
+            - mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              $patch: delete
+      volumes:
+        - name: mkcert-ca
+          $patch: delete

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The demo's ingress certificate and its persistent data directory: one
+# wildcard bootstrap router, and the hostPath volume that keeps acme.json
+# across demo runs.
+resources:
+  - acme-bootstrap.yaml
+  - storage.yaml
