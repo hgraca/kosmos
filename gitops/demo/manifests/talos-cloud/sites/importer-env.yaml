@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sites-importer
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      containers:
+        - name: importer
+          env:
+            - name: MAIL_FROM
+              value: "Talos Cloud <no-reply@demo.talos-cloud.eu>"

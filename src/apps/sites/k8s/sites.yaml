@@ -162,7 +162,29 @@ spec:
                   name: sites-mail
                   key: host
             - name: MAIL_PORT
-              value: "1025"
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: port
+                  optional: true
+            - name: MAIL_SECURE
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: secure
+                  optional: true
+            - name: MAIL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: user
+                  optional: true
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: password
+                  optional: true
             - name: MAIL_FROM
               value: "Talos Cloud <no-reply@${PLATFORM_DOMAIN}>"
             # Signing up writes a request onto the volume the seeder also mounts;

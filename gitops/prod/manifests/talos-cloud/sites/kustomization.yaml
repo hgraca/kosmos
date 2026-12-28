@@ -19,6 +19,7 @@ generators:
   - secret-generator.yaml
 patches:
   - path: sites-env.yaml
+  - path: importer-env.yaml
   - path: sync-env.yaml
   - path: sessions-env.yaml
   - target:

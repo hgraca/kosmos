@@ -29,19 +29,20 @@ spec:
       existingSecret:
         enabled: true
         secretName: nextcloud-credentials
-      # SMTP through smtp4dev where one runs. The secret decides: under local it
-      # carries the dev inbox, elsewhere it carries an empty host, and the
-      # image's smtp.config.php then writes no transport at all.
+      # SMTP through Inbuxa where it runs (staging and prod submit as the
+      # no-reply sender on 465); the demo's secret carries an empty host and
+      # the image's smtp.config.php then writes no transport at all.
       mail:
         enabled: true
         fromAddress: talos-cloud
         domain: talos-cloud.eu
         smtp:
-          secure: ""
-          port: 1025
-          authtype: ""
+          secure: "ssl"
+          port: 465
+          authtype: "LOGIN"
       # The demo runs no cache, so no Redis extraEnv is set: sessions stay
-      # on this single pod's files.
+      # on this single pod's files. The master password is the shared one
+      # Inbuxa mailboxes are provisioned with where Inbuxa runs.
       #
       # The hook re-copies the apps out of the built image, because the
       # entrypoint syncs them into the instance on install or upgrade alone — a
@@ -65,6 +66,12 @@ spec:
           value: C.UTF-8
         - name: LC_ALL
           value: C.UTF-8
+        - name: INBUXA_MAIL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nextcloud-credentials
+              key: mail-master-password
+              optional: true
       extraVolumes:
         - name: export-tmp
           emptyDir:

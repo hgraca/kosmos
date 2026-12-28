@@ -5,6 +5,7 @@ set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
 TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
+PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
@@ -79,24 +80,56 @@ if [ "$had_secret" -eq 1 ] &&
         { echo "ERROR: could not set the password for role ${TALOS_CLOUD_CORE_POSTGRESQL_USERNAME}" >&2; exit 1; }
 fi
 
-# smtp4dev is a development inbox, and only where it runs. An empty host leaves
-# the transport off: the sign-up is kept, and the confirmation mail is not sent.
+# smtp4dev is a development inbox, and only where it runs. Staging and prod
+# submit through Inbuxa as the no-reply sender. An empty host leaves the
+# transport off: the sign-up is kept, and the confirmation mail is not sent.
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 mail_host=""
+mail_port="1025"
+mail_secure="false"
+mail_user=""
+mail_password=""
 if smtp4dev_available; then
     mail_host="smtp4dev"
+elif inbuxa_available; then
+    mail_host="mail.${PLATFORM_DOMAIN}"
+    mail_port="465"
+    mail_secure="true"
+    mail_user="no-reply@${PLATFORM_DOMAIN}"
+    mail_password="${INBUXA_SMTP_PASSWORD:-}"
+    if [ -z "${mail_password}" ] || [[ "${mail_password}" == CHANGE_ME* ]]; then
+        echo "ERROR: INBUXA_SMTP_PASSWORD must be set in .env" >&2
+        exit 1
+    fi
 fi
 
 mail_changed=0
 mail_secret="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
     --ignore-not-found -o name)" || { echo "ERROR: could not read sites-mail" >&2; exit 1; }
+join_mail_values() {
+    local out="" first=1 value
+    for value in "$@"; do
+        if [ "$first" -eq 1 ]; then out="$value"; first=0; else out="${out}"$'\n'"$value"; fi
+    done
+    printf '%s' "$out"
+}
 if [ -n "$mail_secret" ]; then
-    raw="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-        -o jsonpath='{.data.host}')" || { echo "ERROR: could not read sites-mail" >&2; exit 1; }
-    previous_mail_host="$(printf '%s' "$raw" | base64 -d 2>/dev/null)" ||
-        { echo "ERROR: could not decode sites-mail host" >&2; exit 1; }
-    if [ "$previous_mail_host" != "$mail_host" ]; then mail_changed=1; fi
+    previous_mail_host="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.host}' | base64 -d 2>/dev/null)" ||
+        { echo "ERROR: could not read sites-mail host" >&2; exit 1; }
+    previous_mail_port="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.port}' | base64 -d 2>/dev/null || true)"
+    previous_mail_secure="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.secure}' | base64 -d 2>/dev/null || true)"
+    previous_mail_user="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.user}' | base64 -d 2>/dev/null || true)"
+    previous_mail_password="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
+        -o jsonpath='{.data.password}' | base64 -d 2>/dev/null || true)"
+    previous_mail="$(join_mail_values "${previous_mail_host}" "${previous_mail_port}" "${previous_mail_secure}" \
+        "${previous_mail_user}" "${previous_mail_password}")"
+    now_mail="$(join_mail_values "${mail_host}" "${mail_port}" "${mail_secure}" "${mail_user}" "${mail_password}")"
+    if [ "${previous_mail}" != "${now_mail}" ]; then mail_changed=1; fi
 fi
 
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-core-db \
@@ -108,6 +141,10 @@ fi
 
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-mail \
     --from-literal=host="${mail_host}" \
+    --from-literal=port="${mail_port}" \
+    --from-literal=secure="${mail_secure}" \
+    --from-literal=user="${mail_user}" \
+    --from-literal=password="${mail_password}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 
 if { [ "$db_changed" -eq 1 ] || [ "$mail_changed" -eq 1 ]; } &&

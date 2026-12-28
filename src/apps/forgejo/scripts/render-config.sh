@@ -8,6 +8,7 @@ set -euo pipefail
 TEMPLATE="src/apps/forgejo/config/app.ini.template"
 PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
 MAILER="src/apps/forgejo/config/mailer.ini"
+MAILER_INBUXA="src/apps/forgejo/config/mailer-inbuxa.ini"
 OUT="${1:-}"
 
 if [ -z "$OUT" ]; then
@@ -58,11 +59,22 @@ fi
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 
-# No transport where no mail server runs, so
-# a pod's message cannot reach a real inbox.
+# No transport where no mail server runs, so a pod's message cannot reach a
+# real inbox. Local uses the dev inbox, staging and prod submit through Inbuxa.
+mailer_file=""
 if smtp4dev_available; then
-    if [ ! -f "$MAILER" ]; then
-        echo "Missing mail transport: $MAILER" >&2
+    mailer_file="$MAILER"
+elif inbuxa_available; then
+    mailer_file="$MAILER_INBUXA"
+    if [ -z "${INBUXA_SMTP_PASSWORD:-}" ]; then
+        echo "INBUXA_SMTP_PASSWORD must be set in .env" >&2
+        exit 1
+    fi
+    refuse_template_secret INBUXA_SMTP_PASSWORD || exit 1
+fi
+if [ -n "$mailer_file" ]; then
+    if [ ! -f "$mailer_file" ]; then
+        echo "Missing mail transport: $mailer_file" >&2
         exit 1
     fi
     notify_mail="ENABLE_NOTIFY_MAIL = true"
@@ -90,5 +102,12 @@ sed \
 
 if [ "$mail_transport" -eq 1 ]; then
     printf '\n' >> "$OUT"
-    sed -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" "$MAILER" >> "$OUT"
+    if [ "$mailer_file" = "$MAILER" ]; then
+        sed -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" "$MAILER" >> "$OUT"
+    else
+        sed \
+            -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" \
+            -e "s|__SMTP_PASSWORD__|$(escape_sed "$INBUXA_SMTP_PASSWORD")|g" \
+            "$mailer_file" >> "$OUT"
+    fi
 fi
