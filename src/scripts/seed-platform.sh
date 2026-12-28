@@ -20,6 +20,11 @@ fail() {
 refuse_template_secret KEYCLOAK_ADMIN_PASSWORD || exit 1
 refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
 
+# The apply loop's own rule, so the seeder agrees with what is deployed about
+# which mail server (smtp4dev, Inbuxa or none) an environment runs.
+# shellcheck source=src/scripts/app-applies.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/app-applies.sh"
+
 # Validated before any side effect: a wrong issuer must stop
 # the seed, not leave half a reconcile behind.
 ISSUER="${TALOS_CLOUD_ISSUER:?TALOS_CLOUD_ISSUER must be set (see .env.dist)}"
@@ -58,17 +63,24 @@ forge_login() {
 }
 
 TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
-# The issuer's host sits under the platform domain (auth.talos-cloud.local and
-# login.talos-cloud.local both serve talos-cloud.local): take its last two labels.
+# The issuer's host is auth.<environment domain> (auth.talos-cloud.local,
+# auth.stg.talos-cloud.eu, auth.talos-cloud.eu): the domain is what follows
+# after that first label. An explicit PLATFORM_DOMAIN wins when a caller sets it.
 issuer_host="${TALOS_CLOUD_ISSUER#*://}"
 issuer_host="${issuer_host%%/*}"
 issuer_host="${issuer_host%%:*}"
-IFS='.' read -ra issuer_labels <<<"${issuer_host}"
-issuer_label_count="${#issuer_labels[@]}"
-if [ "${issuer_label_count}" -ge 2 ]; then
-    TALOS_CLOUD_DOMAIN="${issuer_labels[issuer_label_count - 2]}.${issuer_labels[issuer_label_count - 1]}"
+if [ -n "${PLATFORM_DOMAIN:-}" ]; then
+    TALOS_CLOUD_DOMAIN="${PLATFORM_DOMAIN}"
+elif [ "${issuer_host%%.*}" = "auth" ] && [ "${issuer_host#*.}" != "${issuer_host}" ]; then
+    TALOS_CLOUD_DOMAIN="${issuer_host#*.}"
 else
-    TALOS_CLOUD_DOMAIN="${issuer_host}"
+    IFS='.' read -ra issuer_labels <<<"${issuer_host}"
+    issuer_label_count="${#issuer_labels[@]}"
+    if [ "${issuer_label_count}" -ge 2 ]; then
+        TALOS_CLOUD_DOMAIN="${issuer_labels[issuer_label_count - 2]}.${issuer_labels[issuer_label_count - 1]}"
+    else
+        TALOS_CLOUD_DOMAIN="${issuer_host}"
+    fi
 fi
 # The same domain, escaped for the jsonpath labels carry.
 TALOS_CLOUD_DOMAIN_RE="${TALOS_CLOUD_DOMAIN//./\\.}"
@@ -122,6 +134,132 @@ secret_value() {
 
 api() {
     curl -sS -H "Authorization: token ${TOKEN}" -H 'Content-Type: application/json' "$@"
+}
+
+# --- Inbuxa mail server -----------------------------------------------------
+#
+# Inbuxa runs in the environments its ENVIRONMENTS lists (staging and prod).
+# The seeded administrator reconciles one mailbox per realm member over the
+# admin API; every member account gets the shared master password Nextcloud's
+# Mail app is provisioned with, so members read and send without a second
+# password.
+INBUXA_URL="${INBUXA_URL:-http://inbuxa:8080}"
+
+inbuxa_jmap() { # <methodCalls json array>
+    local calls="$1" request cfg body
+    request="$(printf '%s' "${calls}" |
+        jq -nc '{using: ["urn:ietf:params:jmap:core", "urn:inbuxa:jmap:registry"], methodCalls: input}')" || return 1
+    cfg="$(mktemp)"
+    (umask 077 && printf 'header = "Authorization: Basic %s"\n' \
+        "$(printf '%s:%s' "admin@${TALOS_CLOUD_DOMAIN}" "${INBUXA_ADMIN_PASSWORD:-}" | base64 | tr -d '\n')" > "${cfg}")
+    if ! body="$(printf '%s' "${request}" | curl -fsS --max-time 20 -K "${cfg}" \
+        -H 'Content-Type: application/json' --data-binary @- "${INBUXA_URL}/jmap" 2>/dev/null |
+        jq -ce '.methodResponses')"; then
+        rm -f "${cfg}"
+        return 1
+    fi
+    rm -f "${cfg}"
+    printf '%s' "${body}"
+}
+
+inbuxa_response_ok() { # <method name>; a valid response for that method, no error call
+    jq -e --arg method "$1" 'any(.[]; .[0] == $method) and all(.[]; .[0] != "error")' >/dev/null 2>&1
+}
+
+inbuxa_domain_id() {
+    local resp
+    resp="$(inbuxa_jmap "$(jq -nc --arg domain "${TALOS_CLOUD_DOMAIN}" '[
+        ["x:Domain/query", {filter: {name: $domain}}, "dq"],
+        ["x:Domain/get", {"#ids": {resultOf: "dq", name: "x:Domain/query", path: "/ids"}, properties: ["name"]}, "dg"]
+    ]')")" || return 1
+    inbuxa_response_ok x:Domain/get <<<"${resp}" || return 1
+    jq -r --arg domain "${TALOS_CLOUD_DOMAIN}" '
+        [.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
+        | select(.name == $domain) | .id' <<<"${resp}" | head -n1
+}
+
+inbuxa_account_id() { # <login> <domainId>
+    local login="$1" domain_id="$2" name calls resp
+    name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
+    calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" '[
+        ["x:Account/query", {filter: {name: $name, domainId: $domain_id}, limit: 2}, "aq"],
+        ["x:Account/get", {"#ids": {resultOf: "aq", name: "x:Account/query", path: "/ids"}, properties: ["name", "domainId"]}, "ag"]
+    ]')" || return 1
+    resp="$(inbuxa_jmap "${calls}")" || return 1
+    inbuxa_response_ok x:Account/get <<<"${resp}" || return 1
+    jq -r --arg name "${name}" --arg domain_id "${domain_id}" '
+        [.[] | select(.[0] == "x:Account/get")][0][1].list[]?
+        | select(.name == $name and .domainId == $domain_id) | .id' <<<"${resp}" | head -n1
+}
+
+# The seed creates these two accounts itself; a realm member with the same
+# local part would share the server's administrator or sender identity.
+inbuxa_reserved_login() { # <name>
+    case "$1" in
+    admin | no-reply) return 0 ;;
+    esac
+    return 1
+}
+
+inbuxa_ensure_accounts() {
+    local password domain_id resp calls login name pwfile account_id
+    password="${INBUXA_MAIL_PASSWORD:-}"
+    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]] ||
+        [ -z "${password}" ] || [[ "${password}" == CHANGE_ME* ]]; then
+        echo "WARN: Inbuxa credentials are missing; mailboxes not provisioned yet" >&2
+        return 1
+    fi
+    domain_id="$(inbuxa_domain_id)" || return 1
+    if [ -z "${domain_id}" ]; then
+        echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; mailboxes not provisioned" >&2
+        return 1
+    fi
+    pwfile="$(mktemp)"
+    (umask 077 && printf '%s' "${password}" > "${pwfile}")
+    while IFS= read -r login; do
+        [ -n "${login}" ] || continue
+        name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
+        [ -n "${name}" ] || continue
+        if inbuxa_reserved_login "${name}"; then
+            echo "WARN: ${name}@${TALOS_CLOUD_DOMAIN} collides with the server's own account; skipped" >&2
+            continue
+        fi
+        account_id="$(inbuxa_account_id "${login}" "${domain_id}")" || { rm -f "${pwfile}"; return 1; }
+        [ -z "${account_id}" ] || continue
+        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --rawfile pw "${pwfile}" '[
+            ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
+                credentials: {"0": {"@type": "Password", secret: $pw}}, roles: {"@type": "User"}}}}, "c"]
+        ]')" || { rm -f "${pwfile}"; return 1; }
+        if ! resp="$(inbuxa_jmap "${calls}")"; then
+            rm -f "${pwfile}"
+            return 1
+        fi
+        if ! jq -e '[.[] | select(.[0] == "x:Account/set")][0][1] | ((.created // {}) | length) > 0' \
+            <<<"${resp}" >/dev/null 2>&1; then
+            echo "WARN: Inbuxa did not create ${name}@${TALOS_CLOUD_DOMAIN}: $(jq -c '[.[] | select(.[0] == "x:Account/set")][0][1].notCreated // empty' <<<"${resp}" 2>/dev/null | head -c 300)" >&2
+            rm -f "${pwfile}"
+            return 1
+        fi
+        echo "    mailbox ${name}@${TALOS_CLOUD_DOMAIN}"
+    done < <(jq -r '.[]?.username // empty' <<<"${users_json:-[]}")
+    rm -f "${pwfile}"
+}
+
+inbuxa_delete_account() { # <login>
+    local login="$1" name domain_id account_id resp
+    inbuxa_available || return 0
+    name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
+    if inbuxa_reserved_login "${name}"; then
+        echo "WARN: refusing to delete the server's own ${name} account" >&2
+        return 0
+    fi
+    domain_id="$(inbuxa_domain_id)" || return 1
+    [ -n "${domain_id}" ] || return 0
+    account_id="$(inbuxa_account_id "${login}" "${domain_id}")" || return 1
+    [ -n "${account_id}" ] || return 0
+    resp="$(inbuxa_jmap "$(jq -nc --arg id "${account_id}" '[["x:Account/set", {destroy: [$id]}, "d"]]')")" || return 1
+    jq -e '[.[] | select(.[0] == "x:Account/set")][0][1] | ((.notDestroyed // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
 }
 
 # Who a Forgejo token actually belongs to; a cached token may belong to an
@@ -2037,6 +2175,9 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             feedback_delete_account "${deletion_login}" "${deletion_sub}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
+            inbuxa_delete_account "${deletion_login}" || deletion_ok=no
+        fi
+        if [ "${deletion_ok}" = yes ]; then
             nextcloud_verify_absent "${deletion_login}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
@@ -3499,6 +3640,13 @@ for workload in sites sites-storage sites-importer; do
     fi
 done
 
+echo "==> Inbuxa mailboxes"
+if inbuxa_available; then
+    if ! inbuxa_ensure_accounts; then
+        echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
+    fi
+fi
+
 # --- 14. Nextcloud accounts, their Garage-backed drive and the dev inbox -----
 #
 # Task 1 let user_oidc provision an account from the token at first sign-in. A
@@ -3857,7 +4005,7 @@ else
             fi
             echo "    drive   ${nc_user} -> ${bucket}"
         done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" "))] | @tsv' <<<"${users_json}")
-        if smtp4dev_available; then
+        if smtp4dev_available || inbuxa_available; then
             if ! nextcloud_occ mail:provisioning:apply >/dev/null; then
                 echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2
             elif ! nextcloud_apply_mail_passwords; then

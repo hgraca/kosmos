@@ -32,6 +32,9 @@ kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create secret ge
     --from-literal=KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}" \
     --from-literal=KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME}" \
     --from-literal=OAUTH2_PROXY_CLIENT_SECRET="${OAUTH2_PROXY_CLIENT_SECRET}" \
+    --from-literal=INBUXA_URL="${INBUXA_URL:-}" \
+    --from-literal=INBUXA_ADMIN_PASSWORD="${INBUXA_ADMIN_PASSWORD:-}" \
+    --from-literal=INBUXA_MAIL_PASSWORD="${INBUXA_MAIL_PASSWORD:-}" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
 echo "Added the seeder credentials"

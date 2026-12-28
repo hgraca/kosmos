@@ -197,11 +197,17 @@ Email verification and captcha: every account is created with `emailVerified:
 true`, and no captcha stands in front of the form. The sign-up route itself _is_
 throttled — the portal answers `429` after five requests a minute from one client
 (`SIGNUP_LIMIT`, `src/apps/sites/ratelimit.js`), which bounds both the disk and the
-realm. Keycloak does have a transport in development — the realm points at
-smtp4dev, which is what makes the password-reset link work there — but smtp4dev runs
-only on a developer's own machine, so no shared environment can send anything yet.
-Before any deployment that is not a development cluster, verification and a captcha
-are still owed.
+realm. Keycloak points at smtp4dev in local and at Inbuxa in staging and prod,
+which is what makes the password-reset link work in both. Verification and a
+captcha are still owed before a public deployment.
+
+## Mailboxes
+
+In the environments that run Inbuxa (staging and prod), the seed reconciles one
+Inbuxa mailbox per realm member through its admin API as `admin@<domain>`,
+creating missing accounts with the shared `INBUXA_MAIL_PASSWORD` (the same
+master password Nextcloud Mail is provisioned with). Account removal deletes
+the mailbox before the Keycloak user.
 
 ## Operator deletion for protected accounts
 
@@ -213,7 +219,7 @@ To erase a protected account safely:
    address history (`/data/emails/<sha256(login)>.json`), then publish the
    erasure guard **before** changing the declaration: from a checkout with
    cluster access run `src/scripts/guard-erasure.sh <login> <slug>
-   <current-recovery> [former addresses]` (it defaults to
+<current-recovery> [former addresses]` (it defaults to
    `<project>/storage/sites/deletions`; set `DELETION_DIR` when the volume is
    elsewhere). It refuses while a pending self-service request exists for the
    slug, writes a minimised record with `status: "protected"` under
@@ -231,7 +237,7 @@ To erase a protected account safely:
    the login, the current recovery email and every address listed in the
    address history while the Keycloak user is still present — under the same
    exclusive table lock as the automated executor: run `src/scripts/guard-erasure.sh
-   purge <login> <current-recovery> [former addresses]` (it executes
+purge <login> <current-recovery> [former addresses]` (it executes
    `BEGIN; LOCK TABLE tester_signups IN EXCLUSIVE MODE; DELETE ...; COMMIT;`).
    On the sites volume also remove the account's terms-acceptance record
    (`/data/acceptances/<sha256(login)>.json`) and, for an account created by
