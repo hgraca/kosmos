@@ -15,9 +15,9 @@ command -v tofu >/dev/null 2>&1 || {
   exit 1
 }
 
-if [ ! -f "$env_tofu_dir/infra/terraform.tfstate.d/$env_name/terraform.tfstate" ] &&
-  [ ! -f "$env_tofu_dir/infra/terraform.tfstate" ]; then
-  printf '%s has no provisioned server in the infra state; nothing to stop\n' "$env_name"
+env_refuse_legacy_state infra || exit 1
+if [ ! -f "$env_tofu_dir/infra/terraform.tfstate.d/$env_name/terraform.tfstate" ]; then
+  printf '%s has no provisioned server in the %s workspace; nothing to stop\n' "$env_name" "$env_name"
   exit 0
 fi
 

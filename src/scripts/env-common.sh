@@ -197,6 +197,39 @@ env_operator_cidrs_hcl() {
   printf '%s' "$out"
 }
 
+# Environments that keep platform data in Hetzner Object Storage buckets; the
+# demo keeps its data in-cluster.
+env_has_s3() {
+  [ "$env_name" = "staging" ] || [ "$env_name" = "prod" ]
+}
+
+# The Console-created S3 key pair the s3 root authenticates with.
+env_require_s3_credentials() {
+  local suffix var
+  for suffix in S3_ACCESS_KEY S3_SECRET_KEY; do
+    var="$(env_var_name "$suffix")"
+    env_require_token "$var" "${!var:-}" || return 1
+  done
+}
+
+# Runs the s3 root in this environment's workspace: apply creates the buckets,
+# destroy wipes them (force_destroy) with everything in them.
+env_s3_tofu() { # <apply|destroy> [extra args...]
+  local sub="$1" endpoint region
+  shift || true
+  endpoint="$(env_var S3_ENDPOINT)"
+  [ -n "$endpoint" ] || endpoint="nbg1.your-objectstorage.com"
+  region="$(env_var S3_REGION)"
+  [ -n "$region" ] || region="nbg1"
+  env_tofu_init s3
+  TF_VAR_environment="$env_name" \
+    TF_VAR_s3_access_key="$(env_var S3_ACCESS_KEY)" \
+    TF_VAR_s3_secret_key="$(env_var S3_SECRET_KEY)" \
+    TF_VAR_s3_endpoint="$endpoint" \
+    TF_VAR_s3_region="$region" \
+    env_tofu s3 "$sub" -input=false -auto-approve "$@"
+}
+
 # A destructive target on production needs the environment named back: an
 # operator who typed prod in the command confirms it with CONFIRM=prod.
 env_require_confirmation() { # <action>
@@ -217,10 +250,24 @@ env_require_confirmation() { # <action>
   return 1
 }
 
+# Refuses a root whose state is still the pre-workspace terraform.tfstate: the
+# scripts select the environment's workspace and would otherwise operate on an
+# empty one (creating a duplicate server, or reporting success without touching
+# the real stack). src/platform/tofu/env/README.md carries the migration.
+env_refuse_legacy_state() { # <root: infra|argocd|s3>
+  local legacy="$env_tofu_dir/$1/terraform.tfstate"
+  if [ -f "$legacy" ]; then
+    printf 'ERROR: %s has a pre-workspace state at %s; move it to %s/terraform.tfstate.d/%s/terraform.tfstate first (see src/platform/tofu/env/README.md)\n' \
+      "$1" "$legacy" "$env_tofu_dir/$1" "$env_name" >&2
+    return 1
+  fi
+}
+
 # Select the environment's OpenTofu workspace (state per environment), after
 # initialising the providers. Every tofu call also carries TF_WORKSPACE, so a
 # concurrent run cannot redirect it to another environment's state.
 env_tofu_init() { # <root: infra|argocd|s3>
+  env_refuse_legacy_state "$1" || return 1
   tofu -chdir="$env_tofu_dir/$1" init -input=false >/dev/null
   TF_WORKSPACE="$env_name" tofu -chdir="$env_tofu_dir/$1" workspace select -or-create "$env_name" >/dev/null
 }

@@ -120,8 +120,31 @@ in `src/platform/tofu/demo/{infra,argocd}`) to the `demo` OpenTofu workspace
 - move the two state files: `mkdir -p src/platform/tofu/env/{infra,argocd}/terraform.tfstate.d/demo`
   and `mv src/platform/tofu/demo/{infra,argocd}/terraform.tfstate` into the
   `demo/` directory of the matching new root (copy the old `.terraform.lock.hcl`
-  is unnecessary — the new root has its own); or
+  is unnecessary — the new root has its own), then **forget the old DNS
+  resources before the first apply** — the old state carries
+  `hcloud_zone_rrset.apex` and `hcloud_zone_rrset.wildcard` (`@` and `*`), which
+  this root no longer manages (it owns `hcloud_zone_rrset.records["demo"]` and
+  `["*.demo"]`). Applying with them still in state would plan their destruction
+  and delete the `@`/`*` records:
+
+  ```bash
+  tofu -chdir=src/platform/tofu/env/infra workspace select demo
+  tofu -chdir=src/platform/tofu/env/infra state rm \
+    hcloud_zone_rrset.apex hcloud_zone_rrset.wildcard
+  ```
+
+  The records stay in the zone, pointed at the old demo server; `up-demo` then
+  owns only `demo` and `*.demo`. When production comes up it owns `@`/`*`, and
+  because its precondition refuses to overwrite foreign A records, point those
+  records at the production address (or remove them when the demo is
+  decommissioned) before `up-prod`; or
+
 - destroy the old stack with the old tree first and start clean with `make up-demo`.
+
+Until that move is done the scripts refuse to run against a root that still
+has a `terraform.tfstate`: they select the environment's workspace and would
+otherwise act on an empty one (a duplicate server, or a purge that reports
+success without touching the real stack).
 
 The retired `TALOS_CLOUD_PUBLIC_DOMAIN` key may be removed from `.env`: the
 domain is derived from `TALOS_CLOUD_ENV` and the key is ignored.
