@@ -118,8 +118,61 @@ test('the address must be one this platform gives out', () => {
 });
 
 test('an address whose host the platform already answers on is refused', () => {
-  for (const email of ['auth@talos-cloud.local', 'git@talos-cloud.local', 'admin@talos-cloud.local']) {
+  for (const email of [
+    'auth@talos-cloud.local',
+    'git@talos-cloud.local',
+    'admin@talos-cloud.local',
+    'cloud@talos-cloud.local',
+    'argocd@talos-cloud.local',
+    'mail@talos-cloud.local',
+  ]) {
     assert.deepEqual(validateSignup(valid({ email }), DOMAIN), { error: 'email' }, email);
+  }
+});
+
+test('every host the platform serves through an ingress is reserved', () => {
+  const root = path.resolve(__dirname, '../../../..');
+  const apps = path.join(root, 'src/apps');
+  const labels = new Set();
+  for (const app of fs.readdirSync(apps)) {
+    const k8s = path.join(apps, app, 'k8s');
+    if (!fs.existsSync(k8s)) continue;
+    for (const file of fs.readdirSync(k8s)) {
+      if (!/\.ya?ml$/.test(file)) continue;
+      const text = fs.readFileSync(path.join(k8s, file), 'utf8');
+      for (const m of text.matchAll(/host:\s*([a-z0-9-]+)\.\$\{PLATFORM_DOMAIN\}/g)) {
+        labels.add(m[1]);
+      }
+      for (const m of text.matchAll(/match:\s*Host\(`([a-z0-9-]+)\.\$\{PLATFORM_DOMAIN\}`\)/g)) {
+        labels.add(m[1]);
+      }
+    }
+  }
+  assert.ok(labels.size > 0, 'no base ingress hosts found to cross-check');
+  for (const label of labels) {
+    assert.deepEqual(
+      validateSignup(valid({ email: `${label}@talos-cloud.local` }), DOMAIN),
+      { error: 'email' },
+      `${label} is a platform ingress host and must be reserved`,
+    );
+  }
+});
+
+test('an address taking an environment name is refused', () => {
+  for (const email of ['demo@talos-cloud.local', 'stg@talos-cloud.local', 'qa@talos-cloud.local']) {
+    assert.deepEqual(validateSignup(valid({ email }), DOMAIN), { error: 'email' }, email);
+  }
+  // The suggestion must never offer one either: the reserved name is skipped.
+  const held = { emails: new Set(), orgs: new Set() };
+  for (const name of ['Demo', 'Stg', 'Qa']) {
+    const suggested = suggestEmail(name, DOMAIN, held);
+    assert.ok(suggested.email, name);
+    assert.notEqual(
+      slug(suggested.email.split('@')[0]),
+      name.toLowerCase(),
+      `${name} must not be suggested as its own host`,
+    );
+    assert.deepEqual(validateSignup(valid({ email: suggested.email }), DOMAIN)?.error, undefined, name);
   }
 });
 

@@ -9,7 +9,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Hosts the platform already answers on, plus names the forge and the seed
-// reserve. The site's hostname is the local part of the address, so these are taken.
+// reserve, plus every environment's own host: a site answered on `demo`,
+// `stg` or `qa` would collide with an environment's hostname or reserved QA
+// instance. The site's hostname is the local part of the address, so these are
+// taken.
 const RESERVED_HOSTS = new Set([
   'talos-cloud',
   'www',
@@ -17,6 +20,17 @@ const RESERVED_HOSTS = new Set([
   'git',
   'garage',
   's3',
+  'cloud',
+  'argocd',
+  'mail',
+  'office',
+  'drawio',
+  'routing',
+  'signaling',
+  'whiteboard',
+  'garage-webui',
+  'oauth2-proxy',
+  'nextcloud',
   'traefik',
   'traefik-fallback',
   'smtp4dev',
@@ -30,6 +44,9 @@ const RESERVED_HOSTS = new Set([
   'seed-bootstrap',
   'talos-cloud-ops',
   'talos-cloud-admin',
+  'demo',
+  'stg',
+  'qa',
 ]);
 
 const EMAIL =
