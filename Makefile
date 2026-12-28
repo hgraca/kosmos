@@ -20,11 +20,10 @@ EXEC_SHELL=/bin/bash
 ## SECONDEXPANSION is needed to be able to resolve `psr4: .docker-wrap-$$@` to `psr4: .docker-wrap-psr4`
 #.SECONDEXPANSION:
 
-# The platform's name: the one declaration `.env.dist` sets, and the local
-# domain, the issuer default, the realm, the namespace and the cluster all
-# derive from it. The default keeps a checkout working before the file is read.
+# The platform's name: the one declaration `.env.dist` sets, and the domain,
+# the issuer default, the realm, the namespace and the cluster all derive from
+# it. The default keeps a checkout working before the file is read.
 PLATFORM_NAME ?= talos-cloud
-PLATFORM_DOMAIN ?= $(PLATFORM_NAME).local
 
 # Freeze command-line values before any $(shell).
 $(foreach key,$(filter-out .%,$(.VARIABLES)),$(if $(filter command line,$(origin $(key))),$(eval override $(key) := $$(value $(key)))))
@@ -43,31 +42,50 @@ export
 $(foreach key,$(ENV_FILE_KEYS),$(if $(_ENV_PRESENT_$(key)),$(eval override $(key) := $$(_ENV_SAVED_$(key)))))
 # local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 TALOS_CLOUD_ENV ?= local
-# The public domain the demo serves on; every other environment stays on
-# `<name>.local` (mkcert and dnsmasq) until it gets a public domain of its own.
-TALOS_CLOUD_PUBLIC_DOMAIN ?= talos-cloud.eu
+# An empty value means the default, as it does in the scripts; override so a
+# command-line `TALOS_CLOUD_ENV=` arrives at the same default.
+ifeq ($(strip $(TALOS_CLOUD_ENV)),)
+override TALOS_CLOUD_ENV := local
+endif
+# One domain per environment, declared once in src/scripts/env-domain.sh, found
+# beside this Makefile so `make -C <dir> -f <path>` works. Both values reach the
+# shell quoted, and $(value) keeps them unexpanded, so neither can smuggle a
+# quote or a Make function into the lookup. A failed lookup is an error, never
+# a silent fallback: an unknown environment must not resolve to a domain.
+TALOS_CLOUD_ENV_DOMAIN_SCRIPT := $(wildcard $(dir $(firstword $(MAKEFILE_LIST)))src/scripts/env-domain.sh)
+ifeq ($(TALOS_CLOUD_ENV_DOMAIN_SCRIPT),)
+$(error src/scripts/env-domain.sh is missing beside the Makefile: the environment domain cannot be derived)
+endif
+TALOS_CLOUD_ENV_SH := $(subst ','\'',$(value TALOS_CLOUD_ENV))
+PLATFORM_NAME_SH := $(subst ','\'',$(value PLATFORM_NAME))
+TALOS_CLOUD_ENV_DOMAIN := $(shell bash '$(TALOS_CLOUD_ENV_DOMAIN_SCRIPT)' '$(TALOS_CLOUD_ENV_SH)' '$(PLATFORM_NAME_SH)' 2>/dev/null)
+ifeq ($(strip $(TALOS_CLOUD_ENV_DOMAIN)),)
+$(error TALOS_CLOUD_ENV must be local, demo, staging or prod: $(value TALOS_CLOUD_ENV))
+endif
 # The domain is data that reaches a shell regex: read it raw, quote it for the
 # shell, and refuse anything outside a bare hostname grammar.
-TALOS_CLOUD_PUBLIC_DOMAIN_SH := $(subst ','\'',$(value TALOS_CLOUD_PUBLIC_DOMAIN))
-TALOS_CLOUD_PUBLIC_DOMAIN_VALID := $(shell printf '%s\n' '$(TALOS_CLOUD_PUBLIC_DOMAIN_SH)' | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$$' && echo yes)
-ifeq ($(TALOS_CLOUD_PUBLIC_DOMAIN_VALID),)
-$(error TALOS_CLOUD_PUBLIC_DOMAIN must be a bare domain name: $(value TALOS_CLOUD_PUBLIC_DOMAIN))
+TALOS_CLOUD_ENV_DOMAIN_SH := $(subst ','\'',$(value TALOS_CLOUD_ENV_DOMAIN))
+TALOS_CLOUD_ENV_DOMAIN_VALID := $(shell printf '%s\n' '$(TALOS_CLOUD_ENV_DOMAIN_SH)' | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$$' && echo yes)
+ifeq ($(TALOS_CLOUD_ENV_DOMAIN_VALID),)
+$(error the environment domain must be a bare domain name: $(value TALOS_CLOUD_ENV_DOMAIN))
 endif
-# The GitOps layer publishes Argo CD on argocd.talos-cloud.eu, so the demo
-# domain is fixed there too: another domain would provision DNS for one host
-# while the Ingress routes and requests a certificate for another.
-ifeq ($(TALOS_CLOUD_ENV),demo)
-ifneq ($(value TALOS_CLOUD_PUBLIC_DOMAIN),talos-cloud.eu)
-$(error the demo publishes argocd.talos-cloud.eu from gitops/demo/apps/argocd.yaml, so TALOS_CLOUD_PUBLIC_DOMAIN must be talos-cloud.eu: $(value TALOS_CLOUD_PUBLIC_DOMAIN))
+# `.env` may pin the domain for a local run; every other environment serves on
+# the domain its name declares, so a second answer is refused.
+ifeq ($(origin PLATFORM_DOMAIN),undefined)
+PLATFORM_DOMAIN := $(TALOS_CLOUD_ENV_DOMAIN)
+endif
+ifneq ($(TALOS_CLOUD_ENV),local)
+ifneq ($(PLATFORM_DOMAIN),$(TALOS_CLOUD_ENV_DOMAIN))
+$(error PLATFORM_DOMAIN must be $(TALOS_CLOUD_ENV_DOMAIN) for TALOS_CLOUD_ENV=$(TALOS_CLOUD_ENV): $(value PLATFORM_DOMAIN))
 endif
 endif
-# The issuer's host must belong to the environment's domain.
-TALOS_CLOUD_ISSUER_DOMAIN := $(if $(filter demo,$(TALOS_CLOUD_ENV)),$(TALOS_CLOUD_PUBLIC_DOMAIN),$(PLATFORM_DOMAIN))
-TALOS_CLOUD_ISSUER_DOMAIN_SH := $(subst ','\'',$(value TALOS_CLOUD_ISSUER_DOMAIN))
-TALOS_CLOUD_ISSUER_DOMAIN_RE := $(subst .,\.,$(TALOS_CLOUD_ISSUER_DOMAIN_SH))
+# The environment's public domain — the name the remote-environment scripts use.
+TALOS_CLOUD_PUBLIC_DOMAIN := $(PLATFORM_DOMAIN)
+# The domain escaped for a regex, for manifests that match a hostname.
+PLATFORM_DOMAIN_RE := $(subst .,\.,$(value PLATFORM_DOMAIN))
 # The realm's public issuer. `.env` wins when it sets one; the default derives
 # from the platform's name, so a checkout without one still renders a value.
-TALOS_CLOUD_ISSUER ?= https://auth.$(TALOS_CLOUD_ISSUER_DOMAIN)/realms/$(PLATFORM_NAME)
+TALOS_CLOUD_ISSUER ?= https://auth.$(PLATFORM_DOMAIN)/realms/$(PLATFORM_NAME)
 # Expand once and freeze: a recursive default or an override reaches the shell
 # as plain text, never as a Make expression.
 override TALOS_CLOUD_ISSUER := $(TALOS_CLOUD_ISSUER)
@@ -76,10 +94,10 @@ export TALOS_CLOUD_ISSUER
 # The value is quoted for the shell (a single quote is escaped) so an override
 # can never become a command.
 TALOS_CLOUD_ISSUER_SH := $(subst ','\'',$(TALOS_CLOUD_ISSUER))
-TALOS_CLOUD_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(TALOS_CLOUD_ISSUER_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/$(PLATFORM_NAME)$$
+TALOS_CLOUD_ISSUER_RE := ^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?\.$(PLATFORM_DOMAIN_RE)(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*/realms/$(PLATFORM_NAME)$$
 TALOS_CLOUD_ISSUER_VALID := $(shell printf '%s\n' '$(TALOS_CLOUD_ISSUER_SH)' | grep -Eq '$(TALOS_CLOUD_ISSUER_RE)' && echo yes)
 ifeq ($(TALOS_CLOUD_ISSUER_VALID),)
-$(error TALOS_CLOUD_ISSUER must be https://<host>.$(TALOS_CLOUD_ISSUER_DOMAIN)[/<prefix>]/realms/$(PLATFORM_NAME): $(value TALOS_CLOUD_ISSUER))
+$(error TALOS_CLOUD_ISSUER must be https://<host>.$(PLATFORM_DOMAIN)[/<prefix>]/realms/$(PLATFORM_NAME): $(value TALOS_CLOUD_ISSUER))
 endif
 # Still one declaration: Keycloak's host and the routes are derived from it, so
 # an override cannot leave them publishing the old address.
@@ -93,12 +111,6 @@ TALOS_CLOUD_ISSUER_PREFIX := $(patsubst %/realms/$(TALOS_CLOUD_ISSUER_REALM),%,$
 TALOS_CLOUD_ISSUER_HTTP_PATH := $(if $(TALOS_CLOUD_ISSUER_PREFIX),$(TALOS_CLOUD_ISSUER_PREFIX),/)
 
 TALOS_CLOUD_NAMESPACE ?= $(PLATFORM_NAME)
-# The domain escaped for a regex, for manifests that match a hostname.
-PLATFORM_DOMAIN_RE = $(subst .,\.,$(PLATFORM_DOMAIN))
-# The declared realm logins follow the platform's name and domain.
-KEYCLOAK_REALM_ADMIN_USERNAME ?= $(PLATFORM_NAME)-admin@$(PLATFORM_DOMAIN)
-KEYCLOAK_USER_USERNAME ?= user1@$(PLATFORM_DOMAIN)
-KEYCLOAK_USER2_USERNAME ?= user2@$(PLATFORM_DOMAIN)
 # The declared realm logins follow the platform's name and domain.
 KEYCLOAK_REALM_ADMIN_USERNAME ?= $(PLATFORM_NAME)-admin@$(PLATFORM_DOMAIN)
 KEYCLOAK_USER_USERNAME ?= user1@$(PLATFORM_DOMAIN)

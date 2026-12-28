@@ -9,7 +9,8 @@ no delete protection, local OpenTofu state.
 
 - `infra/` — cloud infrastructure: SSH key, primary IPv4, firewall, CPX32 server
   (cloud-init installs k3s with the bundled Traefik disabled), Hetzner Cloud DNS
-  records (`@` and `*` A records for `talos-cloud.eu`), and the kubeconfig fetch.
+  records (`demo` and `*.demo` A records in the `talos-cloud.eu` zone, leaving
+  `@` and `*` to production), and the kubeconfig fetch.
 - `argocd/` — cluster bootstrap: the `argo-cd` Helm release, the `traefik`
   namespace and its Hetzner-DNS-token secret, the repository read secret, and
   the `talos-cloud-demo-root` app-of-apps Application.
@@ -43,7 +44,6 @@ each is applied with `tofu -chdir=…`.
 Fill the demo block in `.env` (see `.env.dist`):
 
 ```dotenv
-TALOS_CLOUD_PUBLIC_DOMAIN=talos-cloud.eu
 HCLOUD_TOKEN=...
 TALOS_CLOUD_DEMO_DNS_TOKEN=...
 ARGOCD_REPO_TOKEN=...
@@ -97,12 +97,14 @@ in its overlay.
 - The firewall allows SSH (22) and the k3s API (6443) only from
   `TALOS_CLOUD_DEMO_OPERATOR_CIDRS`; 80 and 443 are public.
 - `talos-cloud.eu` is the platform's own zone (no unrelated services): the
-  stack owns its `@` and `*` A records. The apply and the pre-destroy plan both
-  refuse when those sets hold any other address. The kubeconfig fetch pins the
+  stack owns its `demo` and `*.demo` A records, while `@` and `*` belong to
+  production. The apply and the pre-destroy plan both refuse when those sets
+  hold any other address. The kubeconfig fetch pins the
   server host key in `<kubeconfig>.known_hosts`.
 - The demo is treated as production-shaped in naming only: the shared-domain
   ADR (`20261129205200`) is accepted for the demo with synthetic data and is
   revisited before any real tenant.
-- The demo domain is fixed at `talos-cloud.eu`: the GitOps layer publishes
-  Argo CD on `argocd.talos-cloud.eu`, so the Makefile refuses another
-  `TALOS_CLOUD_PUBLIC_DOMAIN` for `TALOS_CLOUD_ENV=demo`.
+- The demo serves on `demo.talos-cloud.eu` (`src/scripts/env-domain.sh`): the
+  GitOps layer publishes Argo CD on `argocd.demo.talos-cloud.eu`, so the
+  Makefile derives the domain from the environment and refuses a `PLATFORM_DOMAIN`
+  that disagrees.

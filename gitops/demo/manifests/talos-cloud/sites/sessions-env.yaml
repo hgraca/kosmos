@@ -12,7 +12,7 @@ spec:
         - name: sessions
           env:
             - name: KC_ISSUER
-              value: https://auth.talos-cloud.eu/realms/talos-cloud
+              value: https://auth.demo.talos-cloud.eu/realms/talos-cloud
             - name: NODE_EXTRA_CA_CERTS
               $patch: delete
           volumeMounts:

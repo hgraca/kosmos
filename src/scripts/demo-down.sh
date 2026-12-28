@@ -90,7 +90,7 @@ if [ -f "$demo_tofu_dir/infra/terraform.tfstate" ]; then
   # The rrsets are whole sets: a plan refreshes them and the resource guard
   # refuses if @ or * hold any A record other than this demo's address.
   printf '\n==> Verifying the DNS records belong to this demo before teardown\n'
-  if ! TF_VAR_domain="$demo_domain" \
+  if ! TF_VAR_domain="$demo_zone" \
     TF_VAR_operator_cidrs='["127.0.0.1/32"]' \
     TF_VAR_ssh_public_key="" \
     TF_VAR_ssh_private_key_path="" \
@@ -102,7 +102,7 @@ if [ -f "$demo_tofu_dir/infra/terraform.tfstate" ]; then
   printf '\n==> Destroying the demo server (OpenTofu infra)\n'
   # Destroy needs none of the provisioning inputs: a placeholder CIDR satisfies
   # the variable check and the SSH values are only read when the server is born.
-  if TF_VAR_domain="$demo_domain" \
+  if TF_VAR_domain="$demo_zone" \
     TF_VAR_operator_cidrs='["127.0.0.1/32"]' \
     TF_VAR_ssh_public_key="" \
     TF_VAR_ssh_private_key_path="" \

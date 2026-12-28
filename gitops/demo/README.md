@@ -8,9 +8,9 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 
 - `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
   - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
-    and publishes itself at `argocd.talos-cloud.eu`. The host is static here,
+    and publishes itself at `argocd.demo.talos-cloud.eu`. The host is static here,
     so the Makefile refuses a demo `TALOS_CLOUD_PUBLIC_DOMAIN` other than
-    `talos-cloud.eu`. It also mounts KSOPS and the `sops-age` secret into the
+    `demo.talos-cloud.eu`. It also mounts KSOPS and the `sops-age` secret into the
     repo-server.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
     resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
@@ -31,14 +31,14 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     consumer from the `postgresql-consumers` secret — run by the Postgres
     entrypoint on first initialisation and again by a `PostSync` Job after
     every sync, so a consumer added later reaches an existing data directory.
-  - `manifests/talos-cloud/keycloak/` — identity at `auth.talos-cloud.eu`: issuer
+  - `manifests/talos-cloud/keycloak/` — identity at `auth.demo.talos-cloud.eu`: issuer
     env and Ingress host patches, SOPS credentials, the realm ConfigMap
     (rendered from `src/apps/keycloak/config/realm.json` by
     `src/scripts/demo-keycloak-realm.sh`), and the theme ConfigMap built from
     `src/apps/keycloak/theme` plus the generated `theme/tokens.css`. The
     portal's account-console redirect (`ingressroute-account.yaml`) is not part
     of the demo yet.
-  - `manifests/talos-cloud/forgejo/` — the forge at `git.talos-cloud.eu`: host and
+  - `manifests/talos-cloud/forgejo/` — the forge at `git.demo.talos-cloud.eu`: host and
     annotation patches, the mkcert CA mount dropped (the demo uses public
     TLS), the data path, SOPS-encrypted `app.ini` (rendered by
     `src/scripts/demo-forgejo-config.sh`) and credentials, the theme ConfigMap
@@ -50,10 +50,10 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     and a `PostSync` Job that registers the Keycloak OAuth2 source
     (`forgejo admin auth add-oauth`, the GitOps counterpart of
     `register-oidc.sh`).
-  - `manifests/talos-cloud/garage/` — S3 at `s3.talos-cloud.eu`: the garage.toml
+  - `manifests/talos-cloud/garage/` — S3 at `s3.demo.talos-cloud.eu`: the garage.toml
     ConfigMap patched for the demo domain and path-style URLs only (no
     `root_domain`: the Ingress routes the one host and the wildcard
-    certificate does not cover `bucket.s3.talos-cloud.eu`); its secrets stay
+    certificate does not cover `bucket.s3.demo.talos-cloud.eu`); its secrets stay
     template placeholders filled by the initContainer from the SOPS-encrypted
     `garage-credentials` secret; the two data paths, the Ingress patch, the
     Traefik/seed NetworkPolicy rules, a `garage-bootstrap` headless Service
@@ -74,7 +74,7 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     CronJob with its SOPS-encrypted `seeder-env` and the mkcert CA mount
     dropped, plus the base RBAC. Every minute it converges each declared
     account into a forge account, a site, an ingress rule and a bucket.
-  - `manifests/talos-cloud/nextcloud/` — the drive at `cloud.talos-cloud.eu`:
+  - `manifests/talos-cloud/nextcloud/` — the drive at `cloud.demo.talos-cloud.eu`:
     the HelmChart's values block rewritten for the demo domain with the absent
     Valkey environment dropped (a Kustomize patch cannot edit inside the
     scalar, so the overlay carries the block), SOPS-encrypted credentials, the
@@ -85,8 +85,8 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
     steps, skipping the servers the demo does not run.
   - `manifests/talos-cloud/traefik/` — the certificates every demo host shares
     and the volume their ACME state lives on: a wildcard router asking Let's
-    Encrypt for `*.talos-cloud.eu` over DNS-01 and an apex router for
-    `talos-cloud.eu` over TLS-ALPN-01. One SAN certificate for both fails on
+    Encrypt for `*.demo.talos-cloud.eu` over DNS-01 and an apex router for
+    `demo.talos-cloud.eu` over TLS-ALPN-01. One SAN certificate for both fails on
     Hetzner DNS because the two identifiers answer the same `_acme-challenge`
     TXT name and the values collide. Both sit behind a selector-less
     placeholder Service, and the hostPath PV/PVC behind Traefik's `/data`
@@ -114,9 +114,9 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
    `demo-up` then writes the `sops-age` secret from the operator's age key file.
 5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
    `ApplicationSet` creates one Application per overlay directory. The
-   bootstrap routers request the wildcard for `*.talos-cloud.eu` through DNS-01
+   bootstrap routers request the wildcard for `*.demo.talos-cloud.eu` through DNS-01
    (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
-   `talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
+   `demo.talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
 6. `make demo-down` copies the ACME state back over SSH, then destroys the
    `argocd` root and the `infra` root, deleting the server and the DNS records.
 
@@ -171,7 +171,7 @@ committed so the kustomization needs no build step. The `make apply`
 `envsubst` pipeline still serves the local cluster; the demo overlay is the
 only consumer of the GitOps path.
 
-In-cluster calls to the public `*.talos-cloud.eu` hostnames resolve to the
+In-cluster calls to the public `*.demo.talos-cloud.eu` hostnames resolve to the
 node's address, where k3s's serviceLB pod (`kube-system`, labelled
 `svccontroller.k3s.cattle.io/svcname: traefik`) takes the packet first and
 forwards it to Traefik. An egress policy that admits the demo Traefik route

@@ -80,7 +80,7 @@ sops_age_key_file="$(demo_expand_path "$TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE")"
 
 printf '\n==> Provisioning the demo server (OpenTofu infra)\n'
 tofu -chdir="$demo_tofu_dir/infra" init -input=false
-TF_VAR_domain="$demo_domain" \
+TF_VAR_domain="$demo_zone" \
   TF_VAR_operator_cidrs="[${operator_cidrs_hcl}]" \
   TF_VAR_ssh_public_key="$(cat "$ssh_public_key_file")" \
   TF_VAR_ssh_private_key_path="$ssh_private_key_file" \

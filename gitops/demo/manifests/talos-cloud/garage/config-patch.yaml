@@ -18,10 +18,10 @@ data:
     api_bind_addr = "0.0.0.0:3900"
     s3_region = "garage"
     # No root_domain in the demo: the Ingress routes the one host
-    # s3.talos-cloud.eu (the wildcard certificate covers *.talos-cloud.eu, not
-    # bucket.s3.talos-cloud.eu), so only path-style URLs are generated.
+    # s3.demo.talos-cloud.eu (the wildcard certificate covers *.demo.talos-cloud.eu, not
+    # bucket.s3.demo.talos-cloud.eu), so only path-style URLs are generated.
     # What a pre-signed URL is built from; Traefik is the only way in.
-    public_endpoint = "https://s3.talos-cloud.eu"
+    public_endpoint = "https://s3.demo.talos-cloud.eu"
 
     [admin]
     api_bind_addr = "0.0.0.0:3903"

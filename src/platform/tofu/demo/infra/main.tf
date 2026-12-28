@@ -104,40 +104,29 @@ data "hcloud_zone_rrsets" "all" {
 
 locals {
   # An hcloud_zone_rrset owns the whole record set, so creating one silently
-  # replaces existing @ / * A records. Refuse instead of clobbering the zone.
+  # replaces existing A records. Refuse instead of clobbering the zone.
   conflicting_a_rrsets = [
     for r in data.hcloud_zone_rrsets.all.rrsets : r.name
-    if contains(["@", "*"], r.name) && r.type == "A" && length([
+    if contains(var.dns_record_names, r.name) && r.type == "A" && length([
       for rec in r.records : rec.value if rec.value != hcloud_primary_ip.this.ip_address
     ]) > 0
   ]
 }
 
-resource "hcloud_zone_rrset" "apex" {
+# The environment's own records in the shared zone: `demo` and `*.demo` for the
+# demo, so the apex and `*` stay free for production.
+resource "hcloud_zone_rrset" "records" {
+  for_each = toset(var.dns_record_names)
+
   zone    = data.hcloud_zone.this.name
-  name    = "@"
+  name    = each.value
   type    = "A"
   records = [{ value = hcloud_primary_ip.this.ip_address }]
 
   lifecycle {
     precondition {
       condition     = length(local.conflicting_a_rrsets) == 0
-      error_message = "Refusing to overwrite existing A records for @ or * in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
-    }
-  }
-}
-
-# One wildcard covers the fixed hosts (auth, git, ...) and every per-user site.
-resource "hcloud_zone_rrset" "wildcard" {
-  zone    = data.hcloud_zone.this.name
-  name    = "*"
-  type    = "A"
-  records = [{ value = hcloud_primary_ip.this.ip_address }]
-
-  lifecycle {
-    precondition {
-      condition     = length(local.conflicting_a_rrsets) == 0
-      error_message = "Refusing to overwrite existing A records for @ or * in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
+      error_message = "Refusing to overwrite existing A records for ${join(", ", var.dns_record_names)} in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
     }
   }
 }

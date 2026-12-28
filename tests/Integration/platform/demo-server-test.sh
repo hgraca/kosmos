@@ -16,7 +16,7 @@ MAKEFILE="Makefile"
 INFRA="src/platform/tofu/demo/infra"
 ARGOCD="src/platform/tofu/demo/argocd"
 GITOPS="gitops/demo/apps"
-DOMAIN="talos-cloud.eu"
+DOMAIN="demo.talos-cloud.eu"
 
 for f in \
   "$INFRA/versions.tf" "$INFRA/variables.tf" "$INFRA/main.tf" "$INFRA/outputs.tf" \
@@ -87,14 +87,16 @@ fi
 
 grep -Fq 'data "hcloud_zone" "this"' "$INFRA/main.tf" ||
   fail "the DNS zone must be looked up in Hetzner Cloud DNS"
-grep -Eq 'name[[:space:]]*=[[:space:]]*"@"' "$INFRA/main.tf" || fail "apex A record missing"
-grep -Eq 'name[[:space:]]*=[[:space:]]*"\*"' "$INFRA/main.tf" || fail "wildcard A record missing"
+grep -Eq 'default[[:space:]]*=[[:space:]]*\["demo",[[:space:]]*"\*\.demo"\]' "$INFRA/variables.tf" ||
+  fail "the demo must own the demo and *.demo records in the shared zone"
+grep -Fq 'for_each = toset(var.dns_record_names)' "$INFRA/main.tf" ||
+  fail "the DNS records must follow the environment's record names"
 [ "$(grep -c 'hcloud_primary_ip.this.ip_address' "$INFRA/main.tf")" -ge 3 ] ||
   fail "server, DNS and kubeconfig must share the reserved primary IP"
 grep -Fq 'data "hcloud_zone_rrsets" "all"' "$INFRA/main.tf" ||
   fail "existing DNS records must be read before replacing the rrsets"
 grep -Fq 'conflicting_a_rrsets' "$INFRA/main.tf" ||
-  fail "existing @ and * A records must be guarded against overwriting"
+  fail "existing environment A records must be guarded against overwriting"
 
 grep -Fq 'environment = {' "$INFRA/main.tf" ||
   fail "kubeconfig fetch inputs must travel as provisioner environment values"
@@ -253,8 +255,8 @@ grep -Fq 'src/apps/keycloak/k8s/' "$KC_OVERLAY/kustomization.yaml" ||
   fail "the Keycloak overlay must build from the src/apps base"
 grep -Fq 'KC_HOSTNAME' "$KC_OVERLAY/issuer-env.yaml" ||
   fail "the Keycloak overlay must set the issuer hostname"
-grep -Fq 'auth.talos-cloud.eu' "$KC_OVERLAY/issuer-env.yaml" ||
-  fail "the Keycloak issuer must be auth.talos-cloud.eu"
+grep -Fq 'auth.demo.talos-cloud.eu' "$KC_OVERLAY/issuer-env.yaml" ||
+  fail "the Keycloak issuer must be auth.demo.talos-cloud.eu"
 grep -Fq '~1router.tls' "$KC_OVERLAY/kustomization.yaml" ||
   fail "the Keycloak Ingress must drop the pinning annotations for ACME"
 grep -Fq 'disableNameSuffixHash: true' "$KC_OVERLAY/kustomization.yaml" ||
@@ -321,7 +323,7 @@ fi
 if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
   fail "demo-keycloak-realm.sh must refuse a domain the overlay does not serve"
 fi
-grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu' \
+grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=demo.talos-cloud.eu' \
   src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must derive the demo logins under the demo domain"
 if grep -Fq 'require_policy_password' src/scripts/demo-keycloak-realm.sh; then
@@ -361,14 +363,14 @@ grep -Fq 'git\.talos-cloud\.eu/user/login' "$FJ/login-redirect.yaml" ||
   fail "the demo redirect regex must match the forge's sign-in route"
 grep -Fq '(\?.*)?$' "$FJ/login-redirect.yaml" ||
   fail "the demo redirect regex must capture the query so redirect_to survives"
-grep -Fq 'https://git.talos-cloud.eu/user/oauth2/TalosCloud$1' "$FJ/login-redirect.yaml" ||
+grep -Fq 'https://git.demo.talos-cloud.eu/user/oauth2/TalosCloud$1' "$FJ/login-redirect.yaml" ||
   fail "the demo redirect must target the TalosCloud OIDC source and carry the query"
 grep -Fq 'config-hash.yaml' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Deployment must carry the app.ini hash annotation"
 grep -Fq 'src/apps/forgejo/k8s/' "$FJ/kustomization.yaml" ||
   fail "the Forgejo overlay must build from the src/apps base"
-grep -Fq 'git.talos-cloud.eu' "$FJ/kustomization.yaml" ||
-  fail "the Forgejo Ingress must serve git.talos-cloud.eu"
+grep -Fq 'git.demo.talos-cloud.eu' "$FJ/kustomization.yaml" ||
+  fail "the Forgejo Ingress must serve git.demo.talos-cloud.eu"
 grep -Fq 'value: ClusterIP' "$FJ/kustomization.yaml" ||
   fail "the Forgejo Service must not claim the node SSH port in the demo"
 [ "$(grep -c 'svccontroller.k3s.cattle.io/svcname: traefik' "$FJ/allow-traefik.yaml" || true)" -eq 1 ] ||
@@ -405,10 +407,10 @@ for f in "$GA/kustomization.yaml" "$GA/secret-generator.yaml" "$GA/config-patch.
 done
 grep -Fq 'src/apps/garage/k8s/' "$GA/kustomization.yaml" ||
   fail "the Garage overlay must build from the src/apps base"
-grep -Fq 's3.talos-cloud.eu' "$GA/config-patch.yaml" ||
+grep -Fq 's3.demo.talos-cloud.eu' "$GA/config-patch.yaml" ||
   fail "the Garage config must carry the demo S3 domain"
-grep -Fq 's3.talos-cloud.eu' "$GA/kustomization.yaml" ||
-  fail "the Garage Ingress must serve s3.talos-cloud.eu"
+grep -Fq 's3.demo.talos-cloud.eu' "$GA/kustomization.yaml" ||
+  fail "the Garage Ingress must serve s3.demo.talos-cloud.eu"
 grep -Fq 'ENC[AES256_GCM' "$GA/garage-credentials.sops.yaml" ||
   fail "the Garage credentials must be SOPS-encrypted"
 grep -Fq 'ApplyClusterLayout' "$GA/seed-job.yaml" ||
@@ -440,15 +442,15 @@ for f in "$SI/kustomization.yaml" "$SI/secret-generator.yaml" "$SI/sites-env.yam
 done
 grep -Fq 'src/apps/sites/k8s/' "$SI/kustomization.yaml" ||
   fail "the Sites overlay must build from the src/apps base"
-grep -Fq 'https://git.talos-cloud.eu' "$SI/sites-env.yaml" ||
+grep -Fq 'https://git.demo.talos-cloud.eu' "$SI/sites-env.yaml" ||
   fail "the Sites portal must reach the demo forge"
-grep -Fq 'value: talos-cloud.eu' "$SI/sites-env.yaml" ||
+grep -Fq 'value: demo.talos-cloud.eu' "$SI/sites-env.yaml" ||
   fail "the Sites portal must serve the demo domain"
-grep -Fq 'value: https://auth.talos-cloud.eu/realms/talos-cloud' "$SI/sites-env.yaml" ||
+grep -Fq 'value: https://auth.demo.talos-cloud.eu/realms/talos-cloud' "$SI/sites-env.yaml" ||
   fail "the Sites portal must trust the demo issuer"
-grep -Fq 'value: talos-cloud.eu,www.talos-cloud.eu' "$SI/sites-env.yaml" ||
+grep -Fq 'value: demo.talos-cloud.eu,www.demo.talos-cloud.eu' "$SI/sites-env.yaml" ||
   fail "the Sites platform hosts must name the demo domain"
-grep -Fq 'talos-cloud-admin@talos-cloud.eu' "$SI/sites-env.yaml" ||
+grep -Fq 'talos-cloud-admin@demo.talos-cloud.eu' "$SI/sites-env.yaml" ||
   fail "the Sites portal must know the demo realm admin login"
 grep -Fq 'value: talos-cloud-admins' "$SI/sites-env.yaml" ||
   fail "the Sites portal must use the renamed admin group"
@@ -541,7 +543,7 @@ grep -Fq 'src/apps/nextcloud/k8s/helmchart.yaml' "$NCO/kustomization.yaml" ||
 if grep -Eq '^namespace:' "$NCO/kustomization.yaml"; then
   fail "the Nextcloud kustomization must not rewrite the HelmChart namespace"
 fi
-grep -Fq 'cloud.talos-cloud.eu' "$NCO/helmchart-values.yaml" ||
+grep -Fq 'cloud.demo.talos-cloud.eu' "$NCO/helmchart-values.yaml" ||
   fail "the Nextcloud chart values must carry the demo host"
 grep -Fq "overwrite.cli.url" "$NCO/helmchart-values.yaml" ||
   fail "the Nextcloud chart values must keep the instance URL config"
@@ -637,9 +639,9 @@ grep -Fq 'certResolver: hetzner' "$TR/acme-bootstrap.yaml" ||
   fail "the wildcard router must name the hetzner certResolver"
 grep -Fq 'certResolver: hetzner-tls' "$TR/acme-bootstrap.yaml" ||
   fail "the apex router must use the TLS-ALPN resolver"
-grep -Fq 'main: talos-cloud.eu' "$TR/acme-bootstrap.yaml" ||
+grep -Fq 'main: demo.talos-cloud.eu' "$TR/acme-bootstrap.yaml" ||
   fail "the apex certificate must name the apex as main"
-grep -Fq 'main: "*.talos-cloud.eu"' "$TR/acme-bootstrap.yaml" ||
+grep -Fq 'main: "*.demo.talos-cloud.eu"' "$TR/acme-bootstrap.yaml" ||
   fail "the wildcard certificate must name the wildcard as main"
 grep -Fq 'hetzner-tls' "$GITOPS/traefik.yaml" ||
   fail "Traefik must declare the TLS-ALPN resolver for the apex"
@@ -759,60 +761,57 @@ grep -Fq 'demo_require_token TALOS_CLOUD_DEMO_DNS_TOKEN' src/scripts/demo-up.sh 
 grep -Fq 'seq 1 180' src/scripts/demo-up.sh ||
   fail "demo-up must give a cold cluster longer than five minutes to sync"
 
-if ! make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+if ! make -s TALOS_CLOUD_ENV=demo \
     TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the demo environment must accept an issuer under $DOMAIN"
 fi
-if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+if make -s TALOS_CLOUD_ENV=demo \
     TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the demo environment must reject a talos-cloud.local issuer"
 fi
-if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' \
+if make -s TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN='demo.example.com' \
     TALOS_CLOUD_ISSUER='https://auth.demo.example.com/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the demo must refuse a public domain other than $DOMAIN"
+  fail "the demo must refuse a PLATFORM_DOMAIN other than $DOMAIN"
 fi
-if ! make -s TALOS_CLOUD_ENV=local TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+if ! make -s TALOS_CLOUD_ENV=local \
     TALOS_CLOUD_ISSUER='https://auth.talos-cloud.local/realms/talos-cloud' \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the local environment must still accept a talos-cloud.local issuer"
 fi
-if make -s TALOS_CLOUD_ENV=local TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN" \
+if make -s TALOS_CLOUD_ENV=local \
     TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
   fail "the local environment must reject the public demo domain"
 fi
 
-for bad in 'demo..example.com' 'demo.-example.com' 'demo-.example.com' 'example.com.' 'localhost'; do
-  if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$bad" \
-      TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
+for bad in 'qa' 'unknown' ''; do
+  if make -s TALOS_CLOUD_ENV="$bad" \
       --eval='p: ; @:' p >/dev/null 2>&1; then
-    fail "the Makefile must reject the malformed public domain ${bad}"
+    fail "the Makefile must reject an unknown TALOS_CLOUD_ENV: ${bad:-<empty>}"
   fi
 done
 
-# The public domain reaches a shell regex: a quote or a Make function in it
-# must be refused, never executed.
+# The environment reaches a shell lookup: a quote or a Make function in it must
+# be refused, never executed.
 pwn="$(mktemp -u "${TMPDIR:-/tmp}/talos-cloud-domain.XXXXXX")"
-if make -s TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$DOMAIN'; touch ${pwn}; echo '" \
-    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
+if make -s TALOS_CLOUD_ENV="demo'; touch ${pwn}; echo '" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the Makefile must reject a shell quote in TALOS_CLOUD_PUBLIC_DOMAIN"
+  fail "the Makefile must reject a shell quote in TALOS_CLOUD_ENV"
 fi
 if [ -e "$pwn" ]; then
   rm -f "$pwn"
-  fail "the Makefile must not let a shell quote in TALOS_CLOUD_PUBLIC_DOMAIN run"
+  fail "the Makefile must not let a shell quote in TALOS_CLOUD_ENV run"
 fi
-if make -s TALOS_CLOUD_ENV=demo "TALOS_CLOUD_PUBLIC_DOMAIN=\$(shell touch ${pwn})" \
-    TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
+if make -s "TALOS_CLOUD_ENV=\$(shell touch ${pwn})" \
     --eval='p: ; @:' p >/dev/null 2>&1; then
-  fail "the Makefile must reject a Make function in TALOS_CLOUD_PUBLIC_DOMAIN"
+  fail "the Makefile must reject a Make function in TALOS_CLOUD_ENV"
 fi
 if [ -e "$pwn" ]; then
   rm -f "$pwn"
-  fail "the Makefile must not evaluate a function embedded in TALOS_CLOUD_PUBLIC_DOMAIN"
+  fail "the Makefile must not evaluate a function embedded in TALOS_CLOUD_ENV"
 fi
 
 echo "      - checking the demo script guards"

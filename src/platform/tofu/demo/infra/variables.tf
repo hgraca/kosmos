@@ -1,7 +1,18 @@
 variable "domain" {
-  description = "Public domain the demo serves on, as a Hetzner Cloud DNS zone."
+  description = "The Hetzner Cloud DNS zone holding the environment's records (talos-cloud.eu)."
   type        = string
   default     = "talos-cloud.eu"
+}
+
+variable "dns_record_names" {
+  description = "The A record set names this environment owns in the shared zone; the demo owns demo and *.demo, leaving @ and * to production."
+  type        = list(string)
+  default     = ["demo", "*.demo"]
+
+  validation {
+    condition     = length(var.dns_record_names) > 0
+    error_message = "At least one DNS record name is required."
+  }
 }
 
 variable "cluster_name" {

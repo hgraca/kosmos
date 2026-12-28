@@ -9,9 +9,9 @@ spec:
       containers:
         - name: keycloak
           env:
-            # TALOS_CLOUD_ISSUER = https://auth.talos-cloud.eu/realms/talos-cloud: no
+            # TALOS_CLOUD_ISSUER = https://auth.demo.talos-cloud.eu/realms/talos-cloud: no
             # path prefix, so the relative path stays /.
             - name: KC_HOSTNAME
-              value: https://auth.talos-cloud.eu
+              value: https://auth.demo.talos-cloud.eu
             - name: KC_HTTP_RELATIVE_PATH
               value: /

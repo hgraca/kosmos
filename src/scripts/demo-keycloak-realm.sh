@@ -10,7 +10,7 @@
 # The plaintext lives in temporary files only: the ConfigMap is encrypted to the
 # recipient in .sops.yaml before it reaches the overlay.
 #
-# Usage: demo-keycloak-realm.sh <overlay-dir>
+# Usage: [TALOS_CLOUD_ENV=<env>] demo-keycloak-realm.sh <overlay-dir>
 # Needs `sops` on PATH.
 set -euo pipefail
 
@@ -25,9 +25,19 @@ dir="$1"
     exit 1
 }
 
-# The demo serves auth.talos-cloud.eu, so the realm's logins and issuer derive
-# under it, not the platform's local suffix.
-export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu
+# The overlay's environment decides the domain (default demo: the template):
+# the realm's logins and issuer derive under it, not the platform's local
+# suffix. TALOS_CLOUD_ENV=staging|prod renders an environment's own overlay.
+env_name="${TALOS_CLOUD_ENV:-demo}"
+case "$env_name" in
+    demo | staging | prod) ;;
+    *)
+        echo "demo-keycloak-realm.sh: TALOS_CLOUD_ENV must be demo, staging or prod: ${env_name}" >&2
+        exit 1
+        ;;
+esac
+expected_domain="$(bash src/scripts/env-domain.sh "$env_name" "${PLATFORM_NAME:-talos-cloud}")"
+export TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$expected_domain"
 # Layer .env.dist and .env underneath whatever the caller exported before
 # deriving anything from it: a TALOS_CLOUD_PUBLIC_DOMAIN in .env must win over the
 # default.
@@ -36,7 +46,7 @@ export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=talos-cloud.eu
 
 # A bare DNS name, the same grammar the Makefile enforces: labels of
 # alphanumerics and inner hyphens, each at most 63 characters, 253 in total.
-domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
+domain="${PLATFORM_DOMAIN}"
 invalid_domain() {
     echo "demo-keycloak-realm.sh: invalid public domain: $domain" >&2
     exit 1
@@ -54,11 +64,11 @@ for label in "${domain_labels[@]}"; do
     [ "${#label}" -le 63 ] || invalid_domain
 done
 
-# The overlay's issuer patch and Ingress serve auth.talos-cloud.eu - the same
-# fixed domain the Makefile enforces for the demo - so a realm rendered for
-# another domain would point at hosts the cluster does not serve.
-if [ "$domain" != "talos-cloud.eu" ]; then
-    echo "demo-keycloak-realm.sh: the demo overlay serves auth.talos-cloud.eu, so TALOS_CLOUD_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
+# The overlay's issuer patch and Ingress serve auth.<environment domain>; a
+# realm rendered for another domain would point at hosts the cluster does not
+# serve.
+if [ "$domain" != "$expected_domain" ]; then
+    echo "demo-keycloak-realm.sh: the $env_name overlay serves auth.$expected_domain, so PLATFORM_DOMAIN must be $expected_domain: $domain" >&2
     exit 1
 fi
 
@@ -74,7 +84,7 @@ plain="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm.XXXXXX.yaml")"
 tmp_out="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-realm-sops.XXXXXX.yaml")"
 trap 'rm -f "$rendered" "$plain" "$tmp_out"' EXIT
 
-TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh "$rendered"
+TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh "$rendered"
 
 {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: keycloak-realm\n'

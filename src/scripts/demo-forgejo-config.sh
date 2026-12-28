@@ -10,7 +10,7 @@
 # files only: the ConfigMap is encrypted to the recipient in .sops.yaml before
 # it reaches the overlay.
 #
-# Usage: demo-forgejo-config.sh <overlay-dir>
+# Usage: [TALOS_CLOUD_ENV=<env>] demo-forgejo-config.sh <overlay-dir>
 # Needs `sops` on PATH; reads the same variables as render-config.sh.
 set -euo pipefail
 
@@ -25,12 +25,23 @@ dir="$1"
     exit 1
 }
 
+# The overlay's environment decides the domain (default demo: the template).
+env_name="${TALOS_CLOUD_ENV:-demo}"
+case "$env_name" in
+    demo | staging | prod) ;;
+    *)
+        echo "demo-forgejo-config.sh: TALOS_CLOUD_ENV must be demo, staging or prod: ${env_name}" >&2
+        exit 1
+        ;;
+esac
+expected_domain="$(bash src/scripts/env-domain.sh "$env_name" "${PLATFORM_NAME:-talos-cloud}")"
+export TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$expected_domain"
 # shellcheck source=src/scripts/load-env.sh
 . src/scripts/load-env.sh .
 
-domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
-if [ "$domain" != "talos-cloud.eu" ]; then
-    echo "demo-forgejo-config.sh: the demo overlay serves git.talos-cloud.eu, so TALOS_CLOUD_PUBLIC_DOMAIN must stay talos-cloud.eu: $domain" >&2
+domain="${PLATFORM_DOMAIN}"
+if [ "$domain" != "$expected_domain" ]; then
+    echo "demo-forgejo-config.sh: the $env_name overlay serves git.$expected_domain, so PLATFORM_DOMAIN must be $expected_domain: $domain" >&2
     exit 1
 fi
 
@@ -44,7 +55,7 @@ plain="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-forgejo-config.XXXXXX.yaml")"
 tmp_out="$(mktemp "${TMPDIR:-/tmp}/talos-cloud-forgejo-config-sops.XXXXXX.yaml")"
 trap 'rm -f "$rendered" "$plain" "$tmp_out"' EXIT
 
-TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh "$rendered"
+TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh "$rendered"
 
 {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: forgejo-config\n'
