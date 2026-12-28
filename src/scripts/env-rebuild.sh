@@ -19,6 +19,11 @@ ssh_key_var="$(env_var_name SSH_PRIVATE_KEY_FILE)"
 : "${!ssh_pub_var:?${ssh_pub_var} is required (see .env.dist)}"
 : "${!ssh_key_var:?${ssh_key_var} is required (see .env.dist)}"
 operator_cidrs_hcl="$(env_operator_cidrs_hcl)" || exit 1
+# staging and prod also need their S3 key pair before the server is replaced:
+# a missing key would leave a fresh, unbootstrapped server behind.
+if env_has_s3; then
+  env_require_s3_credentials || exit 1
+fi
 
 command -v tofu >/dev/null 2>&1 || {
   printf 'ERROR: tofu is not installed\n' >&2

@@ -20,6 +20,11 @@ sops_key_var="$(env_var_name SOPS_AGE_KEY_FILE)"
 : "${!ssh_key_var:?${ssh_key_var} is required (see .env.dist)}"
 : "${!sops_key_var:?${sops_key_var} is required (see .env.dist)}"
 operator_cidrs_hcl="$(env_operator_cidrs_hcl)" || exit 1
+# staging and prod also need their S3 key pair: refuse before any infrastructure
+# is created, so a missing key never leaves a half-built environment behind.
+if env_has_s3; then
+  env_require_s3_credentials || exit 1
+fi
 
 for tool in tofu kubectl ssh scp git; do
   command -v "$tool" >/dev/null 2>&1 || {
@@ -110,6 +115,11 @@ kubectl --kubeconfig "$env_kubeconfig" get nodes >/dev/null 2>&1 || {
   printf 'ERROR: the k3s API on %s did not answer\n' "$server_ip" >&2
   exit 1
 }
+
+if env_has_s3; then
+  printf '\n==> Applying the %s Hetzner Object Storage buckets\n' "$env_name"
+  env_s3_tofu apply
+fi
 
 # The demo has no data volume, so its Traefik ACME state lives only on the
 # server's root disk; restoring the copy a previous purge saved keeps its
