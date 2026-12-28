@@ -83,7 +83,7 @@ PUBLISH_WORK="${PUBLISH_WORK:-/tmp/talos-cloud-website-publish-${SLUG}}"
 # different platform wearing its name. The draw.io editor, maps routing, Talk
 # and Whiteboard are singletons bound to one hostname, so a branch shares them
 # as well.
-SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing talk whiteboard "
+SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui s3-gateway oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing talk whiteboard "
 
 # ── 1. the branch exists, and locally it is what origin has ───────────────────
 # The baseline is this branch against main, so main is refreshed with it: a stale

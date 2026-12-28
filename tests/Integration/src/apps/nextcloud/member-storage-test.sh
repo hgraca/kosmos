@@ -14,7 +14,7 @@ echo "    - validating the drive's Garage backing"
 
 SEED="src/scripts/seed-platform.sh"
 NC_SEED="src/apps/nextcloud/scripts/seed.sh"
-QUOTAS="src/apps/garage/config/bucket-quotas.json"
+QUOTAS="src/apps/s3-gateway/config/bucket-quotas.json"
 for f in "$SEED" "$NC_SEED" "$QUOTAS"; do
   [ -f "$f" ] || fail "missing $f"
 done
@@ -33,8 +33,8 @@ grep -Fq 'user_mounting_backends --type=string --value=""' "$NC_SEED" ||
 echo "      - checking one quota policy drives both sides"
 [ "$(jq -r '.default.maxSize' "$QUOTAS")" = "10737418240" ] ||
   fail "the bucket quota policy must declare 10 GiB (10737418240 bytes)"
-grep -Fq 'quotas_file="src/apps/garage/config/bucket-quotas.json"' "$NC_SEED" ||
-  fail "Nextcloud's default quota must come from the same policy file Garage reads"
+grep -Fq 'quotas_file="src/apps/s3-gateway/config/bucket-quotas.json"' "$NC_SEED" ||
+  fail "Nextcloud's default quota must come from the same policy file the gateway enforces"
 grep -Fq 'default_quota --value="$quota_bytes"' "$NC_SEED" ||
   fail "the seed must set Nextcloud's default_quota from the policy value"
 if grep -qE 'default_quota --value="10 GB"' "$NC_SEED"; then
@@ -70,11 +70,11 @@ grep -Fq -- '-c nextcloud deployment/nextcloud' "$SEED" ||
   fail "the drive pod runs two containers; every exec must name the app container"
 
 echo "      - checking the mount reuses the seeded bucket and key"
-grep -Fq 'bucket="user-${slug}"' "$SEED" ||
-  fail "the mount bucket is the member's default user-<slug> bucket"
-grep -Fq 'secret_value "garage-s3-${slug}" access-key-id' "$SEED" ||
+grep -Fq 'bucket="${namespace}-default"' "$SEED" ||
+  fail "the mount bucket is the member's default <uuid>-default bucket"
+grep -Fq 'secret_value "s3-member-${slug}" access-key-id' "$SEED" ||
   fail "the mount must reuse the seeded access key id"
-grep -Fq 'secret_value "garage-s3-${slug}" secret-access-key' "$SEED" ||
+grep -Fq 'secret_value "s3-member-${slug}" secret-access-key' "$SEED" ||
   fail "the mount must reuse the seeded secret access key"
 nc_section="$(awk '/Nextcloud accounts, their Garage-backed drive and the dev inbox/{found=1} found' "$SEED")"
 if grep -Fq 'CreateKey' <<<"$nc_section" || grep -Fq 'key create' <<<"$nc_section"; then
@@ -91,9 +91,9 @@ grep -Fq 'files_external:create / amazons3 amazons3::accesskey' "$SEED" ||
   fail "the mount must be an Amazon S3 external storage with static credentials at /"
 for cfg in \
   '--config bucket=' \
-  '--config hostname=garage' \
-  '--config port=3900' \
-  '--config region=garage' \
+  '--config hostname=s3-gateway' \
+  '--config port=9000' \
+  '--config region=talos-cloud' \
   '--config use_ssl=false' \
   '--config use_path_style=true' \
   '--config legacy_auth=false'; do

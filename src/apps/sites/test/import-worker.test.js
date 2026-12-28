@@ -33,7 +33,7 @@ function baseConfig(dir, extra = {}) {
     port: 0,
     pollMs: 100000,
     clients: { google: { clientId: 'gid', clientSecret: 'gsec' }, microsoft: { clientId: 'mid', clientSecret: 'msec' } },
-    garageS3Url: 'http://garage:3900',
+    s3Url: 'http://s3-gateway:9000',
     storageUrl: '',
     storageToken: '',
     namespace: 'talos-cloud',

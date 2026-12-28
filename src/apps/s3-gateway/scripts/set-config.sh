@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Publishes the bucket quota policy the storage service and the seed both read.
+# Publishes the bucket quota policy the gateway, the storage service and the
+# seed all read.
 #
 # One file states the default every new bucket gets; `byAccountType` is where a
-# later account type overrides it. The ConfigMap is mounted by the storage
-# service, which re-reads it on every bucket creation, so a changed default
-# reaches the cluster without a restart.
+# later account type overrides it. The gateway enforces it on the data path, and
+# the storage service and the seed apply it to each bucket they create.
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-QUOTAS_FILE="src/apps/garage/config/bucket-quotas.json"
+QUOTAS_FILE="src/apps/s3-gateway/config/bucket-quotas.json"
 
 if [ ! -f "$QUOTAS_FILE" ]; then
     echo "Missing quota policy: $QUOTAS_FILE" >&2
@@ -29,8 +29,8 @@ if ! jq -e '.byAccountType | type == "object"' "$QUOTAS_FILE" >/dev/null 2>&1; t
     exit 1
 fi
 
-kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap garage-bucket-quotas \
+kubectl --kubeconfig ".kube/config" -n "$TALOS_CLOUD_NAMESPACE" create configmap s3-gateway-bucket-quotas \
     --from-file=bucket-quotas.json="$QUOTAS_FILE" \
     --dry-run=client -o yaml | kubectl --kubeconfig ".kube/config" apply -f -
 
-echo "Added Garage bucket quota policy"
+echo "Added the S3 gateway bucket quota policy"

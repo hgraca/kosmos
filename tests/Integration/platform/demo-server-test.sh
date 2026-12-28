@@ -481,7 +481,7 @@ done
 echo "      - checking the Garage overlay"
 GA="gitops/demo/manifests/talos-cloud/garage"
 for f in "$GA/kustomization.yaml" "$GA/secret-generator.yaml" "$GA/config-patch.yaml" \
-  "$GA/allow-traefik.yaml" "$GA/bootstrap-service.yaml" "$GA/seed-job.yaml" \
+  "$GA/allow-seed.yaml" "$GA/bootstrap-service.yaml" "$GA/seed-job.yaml" \
   "$GA/garage-credentials.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
 done
@@ -489,8 +489,20 @@ grep -Fq 'src/apps/garage/k8s/' "$GA/kustomization.yaml" ||
   fail "the Garage overlay must build from the src/apps base"
 grep -Fq 's3.demo.talos-cloud.eu' "$GA/config-patch.yaml" ||
   fail "the Garage config must carry the demo S3 domain"
-grep -Fq 's3.demo.talos-cloud.eu' "$GA/kustomization.yaml" ||
-  fail "the Garage Ingress must serve s3.demo.talos-cloud.eu"
+GW="gitops/demo/manifests/talos-cloud/s3-gateway"
+for f in "$GW/kustomization.yaml" "$GW/env-patch.yaml" "$GW/allow-traefik.yaml"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 's3.demo.talos-cloud.eu' "$GW/kustomization.yaml" ||
+  fail "the S3 gateway Ingress must serve s3.demo.talos-cloud.eu"
+grep -Fq 'value: demo' "$GW/env-patch.yaml" ||
+  fail "the S3 gateway must run the demo environment (Garage backend)"
+if find "$GW" -name '*.sops.yaml' | grep -q .; then
+  fail "the demo gateway must not carry the Hetzner credential secret"
+fi
+grep -Fq 's3-gateway-hetzner.sops.yaml' \
+  gitops/remote-template/manifests/talos-cloud/s3-gateway-hetzner/secret-generator.yaml ||
+  fail "the remote-only overlay must generate the Hetzner gateway secret"
 grep -Fq 'ENC[AES256_GCM' "$GA/garage-credentials.sops.yaml" ||
   fail "the Garage credentials must be SOPS-encrypted"
 grep -Fq 'ApplyClusterLayout' "$GA/seed-job.yaml" ||

@@ -43,20 +43,31 @@ if ! grep -R --include="*.yaml" --include="*.yml" -q "kind:[[:space:]]*NetworkPo
   fail "No NetworkPolicy manifest found under $GARAGE_K8S_DIR"
 fi
 
-# The admin API stays internal; only the S3 API is routed, because a user's key
-# is scoped to their own bucket and has to be usable from the host.
-echo "      - checking the only route is the S3 API on s3.talos-cloud.local"
+# The S3 gateway fronts Garage; no Ingress exposes Garage itself, and Garage
+# applies only in local and demo, where it is the gateway's backend.
+echo "      - checking Garage is not exposed directly"
 ingress_files="$(grep -Rl --include="*.yaml" --include="*.yml" 'kind:[[:space:]]*Ingress' "$GARAGE_K8S_DIR" || true)"
-ingress_count="$(printf '%s' "$ingress_files" | grep -c . || true)"
-if [ "$ingress_count" -ne 1 ]; then
-  fail "Garage must expose exactly one Ingress — the S3 API (found $ingress_count)"
+if [ -n "$ingress_files" ]; then
+  fail "Garage must expose no Ingress — the S3 gateway owns s3.<domain>"
 fi
-if ! grep -Eq 'host:[[:space:]]*s3\.\$\{PLATFORM_DOMAIN\}' "$ingress_files"; then
-  fail "The Garage Ingress must route s3.talos-cloud.local"
-fi
-if ! grep -Eq 'number:[[:space:]]*3900' "$ingress_files"; then
-  fail "The Garage Ingress must target the S3 API on port 3900 — the admin API stays in-cluster"
-fi
+echo "      - checking Garage is gated to local and demo"
+[ -f "$GARAGE_ROOT/ENVIRONMENTS" ] || fail "Garage must carry an ENVIRONMENTS marker"
+grep -qw 'local' "$GARAGE_ROOT/ENVIRONMENTS" || fail "Garage must run in local"
+grep -qw 'demo' "$GARAGE_ROOT/ENVIRONMENTS" || fail "Garage must stay the demo backend"
+for env in staging prod; do
+  if grep -qw "$env" "$GARAGE_ROOT/ENVIRONMENTS"; then
+    fail "Garage must not apply in ${env}"
+  fi
+done
+# The console dials Garage and needs its admin Secret: it is gated with it.
+[ -f src/apps/garage-webui/ENVIRONMENTS ] || fail "garage-webui must carry an ENVIRONMENTS marker"
+grep -qw local src/apps/garage-webui/ENVIRONMENTS || fail "garage-webui must run in local"
+grep -qw demo src/apps/garage-webui/ENVIRONMENTS || fail "garage-webui must run in demo"
+for env in staging prod; do
+  if grep -qw "$env" src/apps/garage-webui/ENVIRONMENTS; then
+    fail "garage-webui must not apply in ${env}"
+  fi
+done
 
 echo "      - checking for forbidden manifest patterns"
 if grep -R --include="*.yaml" --include="*.yml" -Eq 'image:[[:space:]]*[^[:space:]]+:latest([[:space:]]|$)' "$GARAGE_K8S_DIR"; then

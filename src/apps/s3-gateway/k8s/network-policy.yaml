@@ -1,0 +1,116 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: s3-gateway-default-deny
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: s3-gateway
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: s3-gateway-allow-ingress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: s3-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    # The public S3 data path through the local Traefik; the demo overlay admits
+    # Traefik's own namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 9000
+          protocol: TCP
+    # The storage service administers buckets and keys and reads the feedback
+    # bucket's objects.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-storage
+      ports:
+        - port: 9000
+          protocol: TCP
+        - port: 9001
+          protocol: TCP
+    # The cloud importer writes imported files into the member's bucket.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: sites-importer
+      ports:
+        - port: 9000
+          protocol: TCP
+    # The drive mounts the member's bucket through external storage; S3 only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nextcloud
+      ports:
+        - port: 9000
+          protocol: TCP
+    # The seeder copies a member's buckets into their data export; S3 only.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: seeder
+      ports:
+        - port: 9000
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: s3-gateway-allow-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: s3-gateway
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: s3-gateway
+  policyTypes:
+    - Egress
+  egress:
+    # The local/demo backend: Garage's administration and S3 APIs.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: garage
+      ports:
+        - port: 3900
+          protocol: TCP
+        - port: 3903
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP

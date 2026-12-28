@@ -244,6 +244,10 @@ async function memberBuckets(namespace) {
   // one thing that cannot be copied: its grant on the account's default bucket.
   const named = keys.filter((key) => key.name === ownerKeyName(namespace));
   if (named.length === 0) return { owner: null, marker: null, buckets: [] };
+  if (named.length > 1) {
+    console.error(`[storage] ${namespace} has ${named.length} seeded keys; refusing to guess`);
+    return { owner: null, marker: null, buckets: [] };
+  }
   // A name is only how the record is found; the grant below is what it proves. A
   // second key with the same name is a name that no longer identifies one record,
   // so the account fails closed rather than picking one of them.

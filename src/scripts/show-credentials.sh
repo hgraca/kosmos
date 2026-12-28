@@ -145,15 +145,15 @@ print_row "Keycloak" "Member 2" "${KEYCLOAK_USER2_USERNAME:-user2@${PLATFORM_DOM
 print_row "Garage" "Admin Token" "$garage_admin_token" "<n/a>"
 
 # One S3 key per user, scoped to a bucket of their own. The secret lives in
-# `garage-s3-<slug>`, so a new user adds a row without touching this script.
+# `s3-member-<slug>`, so a new user adds a row without touching this script.
 s3_slugs="$(kubectl --kubeconfig ".kube/config" -n "${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}" \
-    get secrets -o name 2>/dev/null | sed -n 's|^secret/garage-s3-||p' | sort || true)"
+    get secrets -o name 2>/dev/null | sed -n 's|^secret/s3-member-||p' | sort || true)"
 if [ -n "$s3_slugs" ]; then
-  printf '\nPer-user S3 access — bucket user-<slug>, endpoint https://s3.%s:\n' "$PLATFORM_DOMAIN"
+  printf '\nPer-user S3 access — bucket <uuid>-<label>, endpoint https://s3.%s:\n' "$PLATFORM_DOMAIN"
   while read -r slug; do
     [ -n "$slug" ] || continue
-    printf '  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" bucket)" "user-$slug")"
-    printf '    access key  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" access-key-id)" "<set in secret>")"
-    printf '    secret key  %s\n' "$(value_or_fallback "$(get_secret_value "garage-s3-$slug" secret-access-key)" "<set in secret>")"
+    printf '  %s\n' "$(value_or_fallback "$(get_secret_value "s3-member-$slug" bucket)" "<uuid>-default")"
+    printf '    access key  %s\n' "$(value_or_fallback "$(get_secret_value "s3-member-$slug" access-key-id)" "<set in secret>")"
+    printf '    secret key  %s\n' "$(value_or_fallback "$(get_secret_value "s3-member-$slug" secret-access-key)" "<set in secret>")"
   done <<<"$s3_slugs"
 fi

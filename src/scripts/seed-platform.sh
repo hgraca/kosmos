@@ -98,10 +98,6 @@ forgejo() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/forgejo -- forgejo -w /data "$@"
 }
 
-garage() {
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/garage -- /garage "$@"
-}
-
 nextcloud_occ() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php /var/www/html/occ "$@"
@@ -130,6 +126,19 @@ restart_workload() {
 secret_value() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" \
         -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
+}
+
+# Probes a Secret separately so a transient API error is never read as "no
+# Secret yet" and never rotates a token a running pod still holds.
+secret_present_or_fail() {
+    local err
+    if err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" -o name 2>&1 >/dev/null)"; then
+        return 0
+    fi
+    case "${err}" in
+        *"not found"* | *NotFound*) return 1 ;;
+        *) fail "could not read secret $1: ${err}" ;;
+    esac
 }
 
 api() {
@@ -339,6 +348,62 @@ trap seed_cleanup EXIT
 if ! lease_lock_acquire; then
     echo "==> another run holds the platform lock; leaving this pass to it"
     exit 0
+fi
+
+# Runs one gateway administration call inside the gateway pod: the pod holds
+# the bearer token and the gateway is the only caller of the admin API.
+gateway_admin() { # <endpoint> [json-body]
+    local endpoint="$1" payload="${2:-{\}}"
+    printf '%s' "${payload}" | "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" \
+        exec -i deployment/s3-gateway -- node /app/admin-cli.js "${endpoint}"
+}
+
+gateway_list() { # <endpoint>
+    local page
+    page="$(gateway_admin "$1" '{}' 2>/dev/null)" || return 1
+    jq -e 'type == "array"' >/dev/null <<<"${page}" 2>/dev/null || return 1
+    printf '%s\n' "${page}"
+}
+
+gateway_list_buckets() { gateway_list ListBuckets; }
+gateway_list_keys() { gateway_list ListKeysInfo; }
+
+gateway_bucket_exists() { # <global-alias>
+    gateway_admin GetBucketInfo "$(jq -nc --arg b "$1" '{globalAlias: $b}')" >/dev/null 2>&1
+}
+
+# --- the gateway administration token ----------------------------------------
+#
+# The gateway and the storage service share one bearer for the gateway's
+# administration API. The seed mints it once into the Secret both read, and
+# rolls them when it changes; a first apply knows no secret yet, so this is
+# also the step that wakes the gateway from its token-less boot.
+echo "==> Storage gateway administration token"
+gateway_secret="s3-gateway"
+if secret_present_or_fail "${gateway_secret}"; then
+    gateway_admin_token="$(secret_value "${gateway_secret}" admin-token)"
+else
+    gateway_admin_token=""
+fi
+previous_gateway_token="${gateway_admin_token}"
+gateway_admin_token="${gateway_admin_token:-$(openssl rand -hex 32)}"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${gateway_secret}" \
+    --from-literal=admin-token="${gateway_admin_token}" \
+    --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+if [ -z "${previous_gateway_token}" ]; then
+    echo "    secret  ${gateway_secret}"
+else
+    echo "    current ${gateway_secret}"
+fi
+gateway_token_hash="$(printf '%s' "${gateway_admin_token}" | sha256sum | cut -c1-16)"
+for workload in s3-gateway sites-storage; do
+    if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment "${workload}" --type merge -p \
+            "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-gateway-token-hash\":\"${gateway_token_hash}\"}}}}}" >/dev/null
+    fi
+done
+if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment s3-gateway >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/s3-gateway --timeout=180s >/dev/null
 fi
 
 # --- 1. the OIDC source must exist before accounts can be bound to it ---------
@@ -1152,40 +1217,14 @@ forgejo_delete_user() { # <username>
     echo "    forgejo ${forge_user}"
 }
 
-garage_release_key() { # <access-key-id>
+storage_release_key() { # <access-key-id>
     [ -n "$1" ] || return 0
-    garage json-api DeleteKey "$(jq -nc --arg id "$1" '{id: $id}')" >/dev/null 2>&1 || true
-}
-
-garage_list() { # <endpoint> <id-field>
-    local endpoint="$1" id_field="$2" offset="" page count all="[]" payload
-    while :; do
-        payload="$(jq -nc --arg offset "${offset}" \
-            '{limit: 500} + (if $offset == "" then {} else {offset: $offset} end)')" || return 1
-        page="$(garage json-api "${endpoint}" "${payload}" 2>/dev/null)" || return 1
-        if ! jq -e 'type == "array"' <<<"${page}" >/dev/null 2>&1; then
-            return 1
-        fi
-        count="$(jq 'length' <<<"${page}")" || return 1
-        all="$(jq -c --argjson page "${page}" '. + $page' <<<"${all}")" || return 1
-        [ "${count}" -lt 500 ] && break
-        offset="$(jq -r --arg field "${id_field}" '.[-1][$field] // empty' <<<"${page}")" || return 1
-        [ -n "${offset}" ] || break
-    done
-    printf '%s\n' "${all}"
-}
-
-garage_list_buckets() {
-    garage_list ListBuckets id
-}
-
-garage_list_keys() {
-    garage_list ListKeysInfo accessKeyId
+    gateway_admin DeleteKey "$(jq -nc --arg id "$1" '{id: $id}')" >/dev/null 2>&1 || true
 }
 
 # A key belongs to this account only when it is unique by id and every bucket
 # it is granted on is one we proved owned; shared or ambiguous keys stay.
-garage_key_owned() { # <keys-json> <owned-bucket-ids> <access-key-id> [require-grant]
+storage_key_owned() { # <keys-json> <owned-bucket-ids> <access-key-id> [require-grant]
     jq -e --arg id "$3" --argjson owned "$2" --arg require "${4:-no}" '
         [.[] | select(.accessKeyId == $id)] as $key
         | ($key | length) == 1
@@ -1198,20 +1237,20 @@ garage_key_owned() { # <keys-json> <owned-bucket-ids> <access-key-id> [require-g
 
 # Verified key ids for one account, persisted across retries so a credential
 # whose bucket is already gone can still be deleted by id, never by name.
-garage_state_file() {
-    printf '%s/.garage-%s.json' "${deletion_dir}" "$1"
+storage_state_file() {
+    printf '%s/.storage-%s.json' "${deletion_dir}" "$1"
 }
 
-garage_state_load() { # <slug>
+storage_state_load() { # <slug>
     local file
-    file="$(garage_state_file "$1")"
+    file="$(storage_state_file "$1")"
     [ -f "${file}" ] || return 0
     jq -r 'if type == "array" then .[] else error("bad") end' "${file}" 2>/dev/null || return 1
 }
 
-garage_state_save() { # <slug> <newline-ids>
+storage_state_save() { # <slug> <newline-ids>
     local file tmp
-    file="$(garage_state_file "$1")"
+    file="$(storage_state_file "$1")"
     tmp="${file}.${$}.tmp"
     if ! jq -Rn '[inputs | select(. != "")] | unique' <<<"$2" > "${tmp}"; then
         rm -f "${tmp}"
@@ -1220,44 +1259,46 @@ garage_state_save() { # <slug> <newline-ids>
     mv "${tmp}" "${file}" && chmod 600 "${file}"
 }
 
-garage_delete_account() { # <slug>
-    local slug="$1" buckets bucket_list="" keys_json
+storage_delete_account() { # <slug> <namespace>
+    local slug="$1" namespace="$2" buckets bucket_list="" keys_json
     local id bucket info kid temp_json temp_access temp_secret config
     local owner_id="" marker_id="" owner_from_secret=no owner_candidates marker_candidates
     local owner_count marker_count id_in_state require_grant
     local owned_buckets="" candidate_ids="" owned_bucket_ids key_ids="" state_ids=""
     local credential_ids ambiguous=no
     local after_buckets leftover_buckets
+    local default_bucket="${namespace}-default" owner_key="${namespace}-default"
+    local marker_name="owner-${namespace}" secret_name="s3-member-${slug}"
     local -a aws_env
-    buckets="$(garage_list_buckets)" || {
-        echo "WARN: Garage could not list buckets for ${slug}" >&2
+    buckets="$(gateway_list_buckets)" || {
+        echo "WARN: the storage gateway could not list buckets for ${slug}" >&2
         return 1
     }
-    keys_json="$(garage_list_keys)" || {
-        echo "WARN: Garage could not list keys for ${slug}" >&2
+    keys_json="$(gateway_list_keys)" || {
+        echo "WARN: the storage gateway could not list keys for ${slug}" >&2
         return 1
     }
-    state_ids="$(garage_state_load "${slug}")" || {
-        echo "WARN: Garage key state for ${slug} is unreadable" >&2
+    state_ids="$(storage_state_load "${slug}")" || {
+        echo "WARN: storage key state for ${slug} is unreadable" >&2
         return 1
     }
-    owner_id="$(secret_value "garage-s3-${slug}" access-key-id)"
+    owner_id="$(secret_value "${secret_name}" access-key-id)"
     if [ -n "${owner_id}" ]; then
-        if jq -e --arg id "${owner_id}" --arg name "user-${slug}" \
+        if jq -e --arg id "${owner_id}" --arg name "${owner_key}" \
             'any(.[]; .accessKeyId == $id and .name == $name)' <<<"${keys_json}" >/dev/null 2>&1; then
             owner_from_secret=yes
         else
-            echo "WARN: garage-s3-${slug} names no live key of this account; ignoring it" >&2
+            echo "WARN: ${secret_name} names no live key of this account; ignoring it" >&2
             owner_id=""
         fi
     fi
     if [ -z "${owner_id}" ]; then
-        owner_candidates="$(jq -r --arg name "user-${slug}" \
+        owner_candidates="$(jq -r --arg name "${owner_key}" \
             '[.[] | select(.name == $name) | .accessKeyId] | .[]' <<<"${keys_json}")" || return 1
         owner_count="$(printf '%s\n' "${owner_candidates}" | grep -c . || true)"
         if [ "${owner_count}" -eq 1 ]; then owner_id="${owner_candidates}"; fi
     fi
-    marker_candidates="$(jq -r --arg name "owner-user-${slug}" \
+    marker_candidates="$(jq -r --arg name "${marker_name}" \
         '[.[] | select(.name == $name) | .accessKeyId] | .[]' <<<"${keys_json}")" || return 1
     marker_count="$(printf '%s\n' "${marker_candidates}" | grep -c . || true)"
     if [ "${marker_count}" -eq 1 ]; then
@@ -1266,21 +1307,21 @@ garage_delete_account() { # <slug>
         echo "WARN: multiple ownership markers for ${slug}; refusing to pick one" >&2
     fi
 
-    bucket_list="$(jq -r --arg ns "user-${slug}" '
+    bucket_list="$(jq -r --arg ns "${namespace}" '
         .[] | . as $b
-        | ($b.globalAliases | map(select(. == $ns or startswith($ns + "--"))) | .[0]) as $alias
+        | ($b.globalAliases | map(select(startswith($ns + "-"))) | .[0]) as $alias
         | select($alias != null) | [$b.id, $alias] | @tsv
     ' <<<"${buckets}" 2>/dev/null)" || {
-        echo "WARN: Garage returned an unreadable bucket list" >&2
+        echo "WARN: the storage gateway returned an unreadable bucket list" >&2
         return 1
     }
     while IFS=$'\t' read -r id bucket; do
         [ -n "${id}" ] && [ -n "${bucket}" ] || continue
-        info="$(garage json-api GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
-            echo "WARN: Garage could not read bucket ${bucket}" >&2
+        info="$(gateway_admin GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
+            echo "WARN: the storage gateway could not read bucket ${bucket}" >&2
             return 1
         }
-        if [ "${bucket}" = "user-${slug}" ]; then
+        if [ "${bucket}" = "${default_bucket}" ]; then
             if [ -z "${owner_id}" ] || ! jq -e --arg id "${owner_id}" \
                 'any(.keys[]?; .accessKeyId == $id)' <<<"${info}" >/dev/null 2>&1; then
                 echo "WARN: leaving ${bucket} untouched: no seeded key grant proves ownership" >&2
@@ -1296,7 +1337,7 @@ garage_delete_account() { # <slug>
         owned_buckets="${owned_buckets}${id}"$'\t'"${bucket}"$'\n'
     done <<<"${bucket_list}"
     if [ "${ambiguous}" = yes ]; then
-        echo "WARN: Garage removal for ${slug} is incomplete: unproven namespace buckets remain" >&2
+        echo "WARN: storage removal for ${slug} is incomplete: unproven namespace buckets remain" >&2
         return 1
     fi
 
@@ -1316,39 +1357,39 @@ garage_delete_account() { # <slug>
             { [ "${kid}" = "${owner_id}" ] && [ "${owner_from_secret}" = yes ]; }; then
             require_grant=no
         fi
-        if garage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" "${require_grant}"; then
+        if storage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" "${require_grant}"; then
             key_ids="${key_ids}"$'\n'"${kid}"
         else
             echo "WARN: key ${kid} is unverified, shared or ambiguous for ${slug}; leaving it" >&2
         fi
     done <<<"$(printf '%s\n' "${candidate_ids}" | sort -u)"
     state_ids="${key_ids}"
-    garage_state_save "${slug}" "${state_ids}" || {
-        echo "WARN: could not record Garage key state for ${slug}" >&2
+    storage_state_save "${slug}" "${state_ids}" || {
+        echo "WARN: could not record storage key state for ${slug}" >&2
         return 1
     }
 
     if [ -n "${owned_buckets}" ]; then
-        temp_json="$(garage json-api CreateKey "$(jq -nc --arg n "delete-${slug}-$(date +%s)" \
+        temp_json="$(gateway_admin CreateKey "$(jq -nc --arg n "delete-${slug}-$(date +%s)" \
             '{name: $n, neverExpires: true}')" 2>/dev/null)" || {
-            echo "WARN: Garage could not mint a temporary key for ${slug}" >&2
+            echo "WARN: the storage gateway could not mint a temporary key for ${slug}" >&2
             return 1
         }
         temp_access="$(jq -r '.accessKeyId // empty' <<<"${temp_json}" 2>/dev/null || true)"
         temp_secret="$(jq -r '.secretAccessKey // empty' <<<"${temp_json}" 2>/dev/null || true)"
         if [ -z "${temp_access}" ]; then
-            echo "WARN: Garage returned no temporary key for ${slug}" >&2
+            echo "WARN: the storage gateway returned no temporary key for ${slug}" >&2
             return 1
         fi
         if [ -z "${temp_secret}" ]; then
-            garage_release_key "${temp_access}"
-            echo "WARN: Garage returned no secret for its temporary key" >&2
+            storage_release_key "${temp_access}"
+            echo "WARN: the storage gateway returned no secret for its temporary key" >&2
             return 1
         fi
         key_ids="${key_ids}"$'\n'"${temp_access}"
         state_ids="${state_ids}"$'\n'"${temp_access}"
-        if ! garage_state_save "${slug}" "${state_ids}"; then
-            garage_release_key "${temp_access}"
+        if ! storage_state_save "${slug}" "${state_ids}"; then
+            storage_release_key "${temp_access}"
             echo "WARN: could not record temporary key state for ${slug}" >&2
             return 1
         fi
@@ -1357,7 +1398,7 @@ garage_delete_account() { # <slug>
         aws_env=(
             "AWS_ACCESS_KEY_ID=${temp_access}"
             "AWS_SECRET_ACCESS_KEY=${temp_secret}"
-            "AWS_DEFAULT_REGION=garage"
+            "AWS_DEFAULT_REGION=talos-cloud"
             "AWS_CONFIG_FILE=${config}"
         )
         for candidate in /etc/ssl/certs/mkcert-rootCA.pem "${SSL_CERT_FILE:-}" \
@@ -1369,73 +1410,72 @@ garage_delete_account() { # <slug>
         done
         while IFS=$'\t' read -r id bucket; do
             [ -n "${id}" ] && [ -n "${bucket}" ] || continue
-            info="$(garage json-api GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
+            info="$(gateway_admin GetBucketInfo "$(jq -nc --arg id "${id}" '{id: $id}')" 2>/dev/null)" || {
                 rm -f "${config}"
-                garage_release_key "${temp_access}"
-                echo "WARN: Garage could not read bucket ${bucket}" >&2
+                storage_release_key "${temp_access}"
+                echo "WARN: the storage gateway could not read bucket ${bucket}" >&2
                 return 1
             }
             # Credential keys go before their bucket, so a failed bucket delete
             # cannot leave them undiscoverable on the next pass.
-            credential_ids="$(jq -r --arg alias "${bucket}" --arg ns "user-${slug}" \
-                --arg slug "${slug}" '
+            credential_ids="$(jq -r --arg alias "${bucket}" --arg ns "${namespace}" '
                 .keys[]?
                 | . as $k
-                | (if $alias == $ns then $slug else ($alias | ltrimstr($ns + "--")) end) as $label
+                | ($alias | ltrimstr($ns + "-")) as $label
                 | select(($k.name | startswith($alias + "."))
                     and (($k.bucketLocalAliases // $k.localAliases // []) | index($label) != null))
                 | $k.accessKeyId
             ' <<<"${info}" 2>/dev/null)" || {
                 rm -f "${config}"
-                garage_release_key "${temp_access}"
-                echo "WARN: Garage returned unreadable grants for ${bucket}" >&2
+                storage_release_key "${temp_access}"
+                echo "WARN: the storage gateway returned unreadable grants for ${bucket}" >&2
                 return 1
             }
             while IFS= read -r kid; do
                 [ -n "${kid}" ] || continue
-                if ! garage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" yes; then
+                if ! storage_key_owned "${keys_json}" "${owned_bucket_ids}" "${kid}" yes; then
                     echo "WARN: credential key ${kid} on ${bucket} is shared; leaving it" >&2
                     continue
                 fi
                 state_ids="${state_ids}"$'\n'"${kid}"
-                if ! garage_state_save "${slug}" "${state_ids}"; then
+                if ! storage_state_save "${slug}" "${state_ids}"; then
                     rm -f "${config}"
-                    garage_release_key "${temp_access}"
+                    storage_release_key "${temp_access}"
                     echo "WARN: could not record credential key ${kid}" >&2
                     return 1
                 fi
-                if ! garage json-api DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
+                if ! gateway_admin DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
                     rm -f "${config}"
-                    garage_release_key "${temp_access}"
-                    echo "WARN: Garage could not delete credential key ${kid}" >&2
+                    storage_release_key "${temp_access}"
+                    echo "WARN: the storage gateway could not delete credential key ${kid}" >&2
                     return 1
                 fi
                 state_ids="$(printf '%s\n' "${state_ids}" | grep -Fvx -- "${kid}" || true)"
-                if ! garage_state_save "${slug}" "${state_ids}"; then
+                if ! storage_state_save "${slug}" "${state_ids}"; then
                     rm -f "${config}"
-                    garage_release_key "${temp_access}"
+                    storage_release_key "${temp_access}"
                     echo "WARN: could not update credential key state for ${slug}" >&2
                     return 1
                 fi
             done <<<"$(printf '%s\n' "${credential_ids}" | sort -u)"
-            if ! garage json-api AllowBucketKey "$(jq -nc --arg b "${id}" --arg k "${temp_access}" \
+            if ! gateway_admin AllowBucketKey "$(jq -nc --arg b "${id}" --arg k "${temp_access}" \
                 '{bucketId: $b, accessKeyId: $k, permissions: {read: true, write: true}}')" >/dev/null 2>&1; then
                 rm -f "${config}"
-                garage_release_key "${temp_access}"
-                echo "WARN: Garage could not grant the temporary key on ${bucket}" >&2
+                storage_release_key "${temp_access}"
+                echo "WARN: the storage gateway could not grant the temporary key on ${bucket}" >&2
                 return 1
             fi
             if ! env "${aws_env[@]}" aws --endpoint-url https://s3.${TALOS_CLOUD_DOMAIN} \
                 s3 rm "s3://${bucket}" --recursive --only-show-errors >/dev/null; then
                 rm -f "${config}"
-                garage_release_key "${temp_access}"
+                storage_release_key "${temp_access}"
                 echo "WARN: could not empty ${bucket} for ${slug}" >&2
                 return 1
             fi
-            if ! garage json-api DeleteBucket "$(jq -nc --arg id "${id}" '{id: $id}')" >/dev/null 2>&1; then
+            if ! gateway_admin DeleteBucket "$(jq -nc --arg id "${id}" '{id: $id}')" >/dev/null 2>&1; then
                 rm -f "${config}"
-                garage_release_key "${temp_access}"
-                echo "WARN: Garage could not delete ${bucket}" >&2
+                storage_release_key "${temp_access}"
+                echo "WARN: the storage gateway could not delete ${bucket}" >&2
                 return 1
             fi
         done <<<"${owned_buckets}"
@@ -1444,61 +1484,61 @@ garage_delete_account() { # <slug>
 
     # A storage request in flight can land after the snapshot; revalidate before
     # removing the evidence or secret, so a leftover bucket stays resolvable.
-    after_buckets="$(garage_list_buckets)" || {
-        echo "WARN: Garage could not revalidate buckets for ${slug}" >&2
+    after_buckets="$(gateway_list_buckets)" || {
+        echo "WARN: the storage gateway could not revalidate buckets for ${slug}" >&2
         return 1
     }
-    leftover_buckets="$(jq -r --arg ns "user-${slug}" '
-        .[] | select(.globalAliases | any(. == $ns or startswith($ns + "--")))
+    leftover_buckets="$(jq -r --arg ns "${namespace}" '
+        .[] | select(.globalAliases | any(startswith($ns + "-")))
         | (.globalAliases[0] // .id)
     ' <<<"${after_buckets}" 2>/dev/null)" || return 1
     if [ -n "${leftover_buckets}" ]; then
-        echo "WARN: Garage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
-        garage_release_key "${temp_access:-}"
+        echo "WARN: storage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
+        storage_release_key "${temp_access:-}"
         return 1
     fi
 
     while IFS= read -r kid; do
         [ -n "${kid}" ] || continue
         state_ids="${state_ids}"$'\n'"${kid}"
-        if ! garage_state_save "${slug}" "${state_ids}"; then
+        if ! storage_state_save "${slug}" "${state_ids}"; then
             echo "WARN: could not record key state for ${kid}" >&2
             return 1
         fi
-        if ! garage json-api DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
-            echo "WARN: Garage could not delete key ${kid}" >&2
+        if ! gateway_admin DeleteKey "$(jq -nc --arg id "${kid}" '{id: $id}')" >/dev/null 2>&1; then
+            echo "WARN: the storage gateway could not delete key ${kid}" >&2
             return 1
         fi
         state_ids="$(printf '%s\n' "${state_ids}" | grep -Fvx -- "${kid}" || true)"
-        if ! garage_state_save "${slug}" "${state_ids}"; then
+        if ! storage_state_save "${slug}" "${state_ids}"; then
             echo "WARN: could not update key state for ${kid}" >&2
             return 1
         fi
     done <<<"$(printf '%s\n' "${key_ids}" | sort -u)"
-    if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete secret "garage-s3-${slug}" --ignore-not-found >/dev/null 2>&1; then
-        echo "WARN: could not delete secret garage-s3-${slug}" >&2
+    if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete secret "${secret_name}" --ignore-not-found >/dev/null 2>&1; then
+        echo "WARN: could not delete secret ${secret_name}" >&2
         return 1
     fi
     # Revalidate buckets after the secret is gone; a leftover bucket must never
     # be reported gone, even if a concurrent request landed after the first scan.
-    after_buckets="$(garage_list_buckets)" || {
-        echo "WARN: Garage could not revalidate buckets for ${slug}" >&2
+    after_buckets="$(gateway_list_buckets)" || {
+        echo "WARN: the storage gateway could not revalidate buckets for ${slug}" >&2
         return 1
     }
-    leftover_buckets="$(jq -r --arg ns "user-${slug}" '
-        .[] | select(.globalAliases | any(. == $ns or startswith($ns + "--")))
+    leftover_buckets="$(jq -r --arg ns "${namespace}" '
+        .[] | select(.globalAliases | any(startswith($ns + "-")))
         | (.globalAliases[0] // .id)
     ' <<<"${after_buckets}" 2>/dev/null)" || return 1
     if [ -n "${leftover_buckets}" ]; then
-        echo "WARN: Garage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
+        echo "WARN: storage still holds namespace buckets for ${slug}: ${leftover_buckets}" >&2
         return 1
     fi
     if [ -n "$(printf '%s\n' "${state_ids}" | grep . || true)" ]; then
-        echo "WARN: Garage still holds tracked keys for ${slug}" >&2
+        echo "WARN: storage still holds tracked keys for ${slug}" >&2
         return 1
     fi
-    rm -f "$(garage_state_file "${slug}")" || return 1
-    echo "    garage  user-${slug}"
+    rm -f "$(storage_state_file "${slug}")" || return 1
+    echo "    storage ${default_bucket}"
 }
 
 sites_sync_paused=no
@@ -1748,16 +1788,16 @@ SQL
             return 1
         }
         if [ -n "${keys}" ] && [ -z "${key_id}" ]; then
-            key_id="$(garage_list_keys 2>/dev/null | jq -r \
+            key_id="$(gateway_list_keys 2>/dev/null | jq -r \
                 '[.[] | select(.name == "sites-feedback")] | if length == 1 then .[0].accessKeyId else empty end' 2>/dev/null)" || {
-                echo "WARN: Garage could not list keys for the feedback bucket" >&2
+                echo "WARN: the storage gateway could not list keys for the feedback bucket" >&2
                 return 1
             }
             if [ -z "${key_id}" ]; then
                 echo "WARN: the feedback attachment key is missing or ambiguous" >&2
                 return 1
             fi
-            secret="$(garage json-api GetKeyInfo "$(jq -nc --arg id "${key_id}" '{id: $id, showSecretKey: true}')" 2>/dev/null | jq -r '.secretAccessKey // empty')" || secret=""
+            secret="$(gateway_admin GetKeyInfo "$(jq -nc --arg id "${key_id}" '{id: $id, showSecretKey: true}')" 2>/dev/null | jq -r '.secretAccessKey // empty')" || secret=""
             if [ -z "${secret}" ]; then
                 echo "WARN: the feedback attachment key secret is unreadable" >&2
                 return 1
@@ -1767,7 +1807,7 @@ SQL
             fb_s3_env=(
                 "AWS_ACCESS_KEY_ID=${key_id}"
                 "AWS_SECRET_ACCESS_KEY=${secret}"
-                "AWS_DEFAULT_REGION=garage"
+                "AWS_DEFAULT_REGION=talos-cloud"
                 "AWS_CONFIG_FILE=${config}"
             )
             for candidate in /etc/ssl/certs/mkcert-rootCA.pem "${SSL_CERT_FILE:-}" "${HOME:-}/.local/share/mkcert/rootCA.pem"; do
@@ -2157,7 +2197,8 @@ if [ -n "${deletion_dir}" ] && [ -d "${deletion_dir}" ]; then
             forgejo_delete_user "${deletion_owner}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
-            garage_delete_account "${deletion_slug}" || deletion_ok=no
+            deletion_namespace="$(printf '%s' "${deletion_sub}" | tr '[:upper:]' '[:lower:]')"
+            storage_delete_account "${deletion_slug}" "${deletion_namespace}" || deletion_ok=no
         fi
         if [ "${deletion_ok}" = yes ]; then
             sites_pause_sync || deletion_ok=no
@@ -2555,17 +2596,17 @@ slugs="$(jq -r '.[].username' <<<"${users_json}" | while IFS= read -r login; do
     forge_user="${login%@*}"
     printf '%s\t%s\n' "${forge_user}" "$(slugify_name "${forge_user}")"
 done)"
-# The slug is the account's namespace: its hostname, its bucket and its keys. Two
-# logins reduce to one label (`a.b` and `a_b` both give `a-b`), and they would then
-# share one storage, so that is refused rather than merged.
+# The slug is the account's hostname and forge name. Two logins reduce to one
+# label (`a.b` and `a_b` both give `a-b`), and they would then share one site,
+# so that is refused rather than merged.
 shared_slugs="$(cut -f2 <<<"${slugs}" | sort | uniq -d | paste -sd, -)"
 if [ -n "${shared_slugs}" ]; then
     fail "two accounts reduce to the same namespace: ${shared_slugs} — rename one of them"
 fi
-# `user-<slug>` is a bucket name, and Garage caps those at 63.
+# The slug leads the member's hostname, a DNS label capped at 63 characters.
 long_slugs="$(cut -f2 <<<"${slugs}" | awk 'length($0) > 58' | paste -sd, -)"
 if [ -n "${long_slugs}" ]; then
-    fail "these accounts' names leave no room for a bucket name: ${long_slugs}"
+    fail "these accounts' names leave no room for a hostname label: ${long_slugs}"
 fi
 redirects="$(while IFS=$'\t' read -r user slug; do printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/\n" "${slug}"; done <<<"${slugs}" | paste -sd, -)"
 
@@ -3399,93 +3440,95 @@ fi
 
 # --- 12. one S3 bucket and key per user -------------------------------------
 #
-# The console is a platform-operator tool and sees every bucket. A user reaches
-# storage through an S3 key scoped to a bucket of their own, so the seed creates
-# both and keeps the key in a Secret: Garage prints a new key's secret once, so
-# it cannot be recovered later and a lost one is replaced.
+# Every member owns one default bucket `<uuid>-default` and one seeded key
+# scoped to it. The gateway prints a new key's secret only at creation, so it
+# is kept in the Secret `s3-member-<slug>`: a key whose Secret is lost is
+# repaired from the gateway's record, and a Secret naming no live key is
+# refused rather than handed someone else's storage.
 #
 # Every bucket carries the quota policy's default. The storage service applies
-# the same file when a member creates a bucket, so the two cannot disagree; this
-# one is set on every run, which is also how a drift earns the current default.
+# the same file when a member creates a bucket, so the two cannot disagree.
 echo "==> S3 buckets and keys"
 
-quotas_file="src/apps/garage/config/bucket-quotas.json"
+quotas_file="src/apps/s3-gateway/config/bucket-quotas.json"
 if [ ! -f "${quotas_file}" ]; then
     fail "missing the bucket quota policy: ${quotas_file}"
 fi
 quota_bytes="$(jq -r '.default.maxSize' "${quotas_file}")"
-quota_max_size="${quota_bytes}B"
-quota_max_objects="$(jq -r '.default.maxObjects // "none"' "${quotas_file}")"
+quota_max_objects_json="$(jq -r '.default.maxObjects' "${quotas_file}")"
 if ! [[ "${quota_bytes}" =~ ^[0-9]+$ ]] || [ "${quota_bytes}" -le 0 ]; then
     fail "the bucket quota policy has no positive default.maxSize"
 fi
 
-# The scope Garage actually holds for an administration token, sorted so it can be
-# compared as a set. `admin-token list` truncates it (`ListBuckets, ... (11)`) and
-# the text of `admin-token info` is a layout, not a contract, so the question is
-# asked of the JSON API.
-garage_admin_token_scope() {
-    garage json-api ListAdminTokens 2>/dev/null \
-        | jq -r --arg name "$1" '[.[] | select(.name == $name) | .scope[]] | sort | join(",")' 2>/dev/null
-}
-
-# Every access-key id Garage knows. Names are not unique there, so an id is the
-# only thing a Secret can be checked against.
-garage_key_ids() {
-    garage key list 2>/dev/null | awk 'NR>1 {print $1}'
-}
-
-# A key's secret, from the administration API: the CLI redacts it, and the admin
-# API does not. Used to repair a Secret whose value was lost, without deleting the
-# key — which would drop every grant it holds.
-garage_key_secret() {
-    garage json-api GetKeyInfo "$(jq -nc --arg id "$1" '{id: $id, showSecretKey: true}')" 2>/dev/null \
+gateway_key_secret() { # <access-key-id>
+    gateway_admin GetKeyInfo "$(jq -nc --arg id "$1" '{id: $id, showSecretKey: true}')" 2>/dev/null \
         | jq -r '.secretAccessKey // empty'
 }
 
-# The keys granted on a bucket, one per line. The shape comes from Garage's own
-# JSON API, so nothing here parses a human-formatted table.
-bucket_keys() {
+bucket_keys() { # <global-alias>
     local bucket="$1" info
-    info="$(garage json-api GetBucketInfo "$(jq -nc --arg bucket "${bucket}" '{globalAlias: $bucket}')" 2>/dev/null)" \
+    info="$(gateway_admin GetBucketInfo "$(jq -nc --arg bucket "${bucket}" '{globalAlias: $bucket}')" 2>/dev/null)" \
         || return 1
-    # The id, not the name: Garage key names are not unique, so a grant is only
-    # this account's when its access-key id says so.
     jq -r '.keys[] | "\(.accessKeyId) \(.name)"' <<<"${info}" 2>/dev/null || return 1
 }
 
-while IFS=$'\t' read -r user slug; do
-    [ -n "${slug}" ] || continue
-    bucket="user-${slug}"
-    key="user-${slug}"
-    secret_name="garage-s3-${slug}"
+storage_accounts="$(jq -r '.[] | "\(.username)\t\(.id)"' <<<"${users_json}" | while IFS=$'\t' read -r login namespace; do
+    printf '%s\t%s\t%s\n' "${login}" "${namespace}" "$(slugify_name "${login%@*}")"
+done)"
 
-    # The account's key is the one its Secret names, and only while Garage still
-    # knows an id by that name: a Secret pointing anywhere else is not evidence of
-    # ownership, and neither is a name on a grant. Anything unproven is refused
-    # rather than adopted — a wrong id here would hand out someone else's key.
-    key_ids="$(garage_key_ids)"
+while IFS=$'\t' read -r user namespace slug; do
+    [ -n "${slug}" ] || continue
+    [ -n "${namespace}" ] || fail "the realm user ${user} has no Keycloak id"
+    bucket="${namespace}-default"
+    key="${namespace}-default"
+    secret_name="s3-member-${slug}"
+
+    # The account's key is the one its Secret names, and only while the gateway
+    # still knows an id by that name: a Secret pointing anywhere else is not
+    # evidence of ownership, and neither is a name on a grant.
+    keys_json="$(gateway_list_keys)" || fail "could not list the storage keys"
+    key_ids="$(jq -r '.[].accessKeyId' <<<"${keys_json}")"
+    named_keys="$(jq -r --arg n "${key}" '[.[] | select(.name == $n)] | length' <<<"${keys_json}")"
+    if [ "${named_keys}" -gt 1 ]; then
+        fail "${key} exists ${named_keys} times in the gateway; resolve the duplicate by hand, then seed again"
+    fi
     access_key_id=""
     stored_id="$(secret_value "${secret_name}" access-key-id)"
     if [ -n "${stored_id}" ] && grep -qx "${stored_id}" <<<"${key_ids}" \
-        && [ "$(garage key list 2>/dev/null | awk -v id="${stored_id}" '$1 == id {print $3}')" = "${key}" ]; then
+        && [ "$(jq -r --arg id "${stored_id}" '.[] | select(.accessKeyId == $id) | .name' <<<"${keys_json}")" = "${key}" ]; then
         access_key_id="${stored_id}"
     fi
 
-    if [ -z "${access_key_id}" ] && garage bucket info "${bucket}" >/dev/null 2>&1; then
-        # The bucket exists but no key of this account's can be proven. Re-keying
-        # now would orphan the bucket, and guessing would be worse than stopping.
+    bucket_exists=no
+    if gateway_bucket_exists "${bucket}"; then bucket_exists=yes; fi
+    if [ -z "${access_key_id}" ] && [ "${bucket_exists}" = yes ]; then
         fail "${bucket} exists but ${secret_name} names no key of this account; delete the bucket, or create ${key} and grant it, then seed again"
+    fi
+    # A key is never widened: the seeded key may only hold this account's
+    # default bucket, never another account's or another bucket's grant.
+    if [ -n "${access_key_id}" ]; then
+        buckets_json="$(gateway_list_buckets)" || fail "could not list the storage buckets"
+        if ! jq -ne --argjson keys "${keys_json}" --argjson buckets "${buckets_json}" \
+            --arg id "${access_key_id}" --arg allowed "${bucket}" '
+            ($buckets | map({key: .id, value: (.globalAliases[0])}) | from_entries) as $names
+            | [ $keys[] | select(.accessKeyId == $id) | (.buckets // [])[].id ] as $granted
+            | ($granted | map(. as $bid | ($names[$bid] // "") == $allowed) | all)
+        '; then
+            fail "${key} (${access_key_id}) has grants outside ${bucket}; refusing to widen its access"
+        fi
     fi
 
     if [ -n "${access_key_id}" ]; then
-        # The id is verified; only a half-written Secret needs repair, and the key
-        # itself is the record its secret is read back from.
-        if [ -z "$(secret_value "${secret_name}" secret-access-key)" ]; then
-            secret_access_key="$(garage_key_secret "${access_key_id}")"
-            if [ -z "${secret_access_key}" ]; then
+        stored_secret="$(secret_value "${secret_name}" secret-access-key)"
+        stored_bucket="$(secret_value "${secret_name}" bucket)"
+        if [ -z "${stored_secret}" ] || [ "${stored_bucket}" != "${bucket}" ]; then
+            if [ -z "${stored_secret}" ]; then
+                stored_secret="$(gateway_key_secret "${access_key_id}")"
+            fi
+            if [ -z "${stored_secret}" ]; then
                 fail "could not read the secret of ${access_key_id} to repair ${secret_name}"
             fi
+            secret_access_key="${stored_secret}"
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${secret_name}" \
                 --from-literal=access-key-id="${access_key_id}" \
                 --from-literal=secret-access-key="${secret_access_key}" \
@@ -3496,16 +3539,14 @@ while IFS=$'\t' read -r user slug; do
             echo "    current ${key}"
         fi
     else
-        # No verifiable key and no bucket: make one — unless Garage already holds a
-        # key under this name, which is not ours to revoke. Names are not unique,
-        # so deleting by name could take someone else's access with it.
-        clashing="$(garage key list 2>/dev/null | awk -v n="${key}" 'NR>1 && $3 == n {print $1}' | paste -sd, -)"
+        clashing="$(jq -r --arg n "${key}" '[.[] | select(.name == $n) | .accessKeyId] | join(",")' <<<"${keys_json}")"
         if [ -n "${clashing}" ]; then
             fail "${key} already exists (${clashing}) but ${secret_name} does not name it; resolve that key by hand, then seed again"
         fi
-        created="$(garage key create "${key}" 2>/dev/null)"
-        access_key_id="$(awk -F': *' '/^Key ID:/ {print $2}' <<<"${created}")"
-        secret_access_key="$(awk -F': *' '/^Secret key:/ {print $2}' <<<"${created}")"
+        created="$(gateway_admin CreateKey "$(jq -nc --arg n "${key}" '{name: $n, neverExpires: true}')")" \
+            || fail "could not create the S3 key for ${user}"
+        access_key_id="$(jq -r '.accessKeyId // empty' <<<"${created}")"
+        secret_access_key="$(jq -r '.secretAccessKey // empty' <<<"${created}")"
         if [ -z "${access_key_id}" ] || [ -z "${secret_access_key}" ]; then
             fail "could not create the S3 key for ${user}"
         fi
@@ -3517,19 +3558,12 @@ while IFS=$'\t' read -r user slug; do
         echo "    key     ${key}"
     fi
 
-    if ! garage bucket info "${bucket}" >/dev/null 2>&1; then
-        garage bucket create "${bucket}" >/dev/null 2>&1
+    if [ "${bucket_exists}" = no ]; then
+        gateway_admin CreateBucket "$(jq -nc --arg n "${bucket}" '{globalAlias: $n}')" >/dev/null \
+            || fail "could not create ${bucket}"
         echo "    bucket  ${bucket}"
     else
-        # A bucket that already exists is granted on only when it is provably this
-        # account's: this account's own access-key id is already on it, and no
-        # other key is. A stale or hand-made name is then refused instead of being
-        # adopted — the one way an account could be handed someone else's data.
-        # The repair for a lost key is deliberate: delete the bucket, or grant the
-        # new key by hand, and run the seed again.
         granted="$(bucket_keys "${bucket}")" || fail "could not read the grants on ${bucket}"
-        # `grep -v` exits 1 when every grant is the user's own, and `pipefail`
-        # would read that as a failure of the pipeline that proves it is theirs.
         foreign="$(grep -v "^${access_key_id} " <<<"${granted}" | grep -v '^$' | paste -sd, - || true)"
         if [ -n "${foreign}" ]; then
             fail "${bucket} is granted to ${foreign}; refusing to give ${user} a bucket that is not theirs"
@@ -3539,82 +3573,37 @@ while IFS=$'\t' read -r user slug; do
         fi
     fi
 
-    # By id: the CLI resolves a name by search, and a duplicate name would grant
-    # the wrong key. The id is the one this account was verified against above.
-    garage bucket allow --read --write "${bucket}" --key "${access_key_id}" >/dev/null 2>&1 \
+    bucket_id="$(gateway_admin GetBucketInfo "$(jq -nc --arg b "${bucket}" '{globalAlias: $b}')" \
+        | jq -r '.id // empty')"
+    if [ -z "${bucket_id}" ]; then
+        fail "could not read ${bucket}'s id"
+    fi
+    gateway_admin AllowBucketKey "$(jq -nc --arg b "${bucket_id}" --arg k "${access_key_id}" \
+        '{bucketId: $b, accessKeyId: $k, permissions: {read: true, write: true}}')" >/dev/null \
         || fail "could not grant ${access_key_id} access to ${bucket}"
 
-    garage bucket set-quotas "${bucket}" \
-        --max-size "${quota_max_size}" --max-objects "${quota_max_objects}" >/dev/null 2>&1 \
+    quota_json="$(jq -nc --argjson size "${quota_bytes}" --argjson objects "${quota_max_objects_json}" \
+        '{maxSize: $size, maxObjects: $objects}')"
+    gateway_admin UpdateBucket "$(jq -nc --arg id "${bucket_id}" --argjson q "${quota_json}" \
+        '{id: $id, quotas: $q}')" >/dev/null \
         || fail "could not apply the quota policy to ${bucket}"
-done <<<"${slugs}"
+done <<<"${storage_accounts}"
 
-# --- 13. one scoped administration token for the storage service -------------
+# --- 13. the bearer the portal and the storage service share ------------------
 #
-# The storage service creates buckets and keys on a member's behalf, so it needs
-# the administration API — but not the master token, which also administers the
-# cluster layout and every bucket. A scoped token names the endpoints it may call
-# and nothing more. Garage hashes it on creation and never shows it again, so the
-# Secret is the only copy: its presence is what makes this converge, and a token
-# that never reaches the Secret is deleted rather than left unusable.
-echo "==> Storage service administration token"
-
-storage_token_secret="garage-storage-token"
-storage_token_name="talos-cloud-storage"
-storage_token_scope="ListBuckets,GetBucketInfo,CreateBucket,DeleteBucket,UpdateBucket,AddBucketAlias,ListKeysInfo,GetKeyInfo,CreateKey,DeleteKey,AllowBucketKey"
-
-# The list is read once into a variable: `grep -q` exits at its first match, and a
-# producer upstream of it then dies of SIGPIPE — which `pipefail` reports as a
-# failed pipeline that found what it looked for.
-token_names="$(garage admin-token list 2>/dev/null | awk 'NR>1 {print $3}')"
-if grep -qx "${storage_token_name}" <<<"${token_names}"; then token_present="true"; else token_present="false"; fi
-
-# Absence and unreadability are different answers: a flaky kubectl must not be
-# mistaken for "no Secret", or the live token is revoked out from under the pod.
-secret_probe="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "${storage_token_secret}" -o name 2>&1)" \
-    && token_secret_present="true" || token_secret_present="false"
-if [ "${token_secret_present}" = "false" ] && ! grep -q 'NotFound' <<<"${secret_probe}"; then
-    fail "could not read ${storage_token_secret}: ${secret_probe}"
-fi
-# The scope is part of the configuration, so a re-run compares it — against what
-# Garage holds, not against the copy this seed wrote into the Secret.
-
-stored_token="$(secret_value "${storage_token_secret}" token)"
-actual_scope="$(garage_admin_token_scope "${storage_token_name}")"
-wanted_scope="$(tr ',' '\n' <<<"${storage_token_scope}" | sort -u | paste -sd, -)"
-if [ "${token_present}" = "true" ] && [ "${token_secret_present}" = "true" ] \
-    && [ -n "${stored_token}" ] && [ "${actual_scope}" = "${wanted_scope}" ]; then
-    echo "    current ${storage_token_name}"
-else
-    if [ "${token_present}" = "true" ]; then
-        garage admin-token delete --yes "${storage_token_name}" >/dev/null 2>&1 \
-            || fail "could not replace the orphaned ${storage_token_name} token"
-    fi
-    created="$(garage admin-token create --scope "${storage_token_scope}" "${storage_token_name}" 2>/dev/null)" \
-        || fail "could not create the scoped storage administration token"
-    # Garage prints the token as one indented line of <id>.<secret> before the
-    # token's own information block. The parts are bounded so a timestamp is not
-    # mistaken for one, and `-m1` stops at the first match: a `head` in the pipe
-    # would take SIGPIPE and the `pipefail` above would end the run.
-    storage_token="$(printf '%s\n' "${created}" \
-        | grep -m1 -oE '[0-9a-f]{16,}\.[A-Za-z0-9_-]{20,}' || true)"
-    if [ -z "${storage_token}" ]; then
-        fail "could not read the scoped storage administration token from Garage"
-    fi
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${storage_token_secret}" \
-        --from-literal=token="${storage_token}" \
-        --from-literal=scope="${storage_token_scope}" \
-        --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
-    echo "    token   ${storage_token_name}"
-fi
-
 # The portal is the only caller, so the token between them is one value both
 # read once: a Secret is how they carry the same one, and it survives an apply.
+echo "==> Storage service bearer"
 storage_secret="sites-storage"
-storage_bearer="$(secret_value "${storage_secret}" token)"
+if secret_present_or_fail "${storage_secret}"; then
+    storage_bearer="$(secret_value "${storage_secret}" token)"
+    storage_import_bearer="$(secret_value "${storage_secret}" import-token)"
+else
+    storage_bearer=""
+    storage_import_bearer=""
+fi
 previous_bearer="${storage_bearer}"
 storage_bearer="${storage_bearer:-$(openssl rand -hex 32)}"
-storage_import_bearer="$(secret_value "${storage_secret}" import-token)"
 storage_import_bearer="${storage_import_bearer:-$(openssl rand -hex 32)}"
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic "${storage_secret}" \
     --from-literal=token="${storage_bearer}" \
@@ -3631,7 +3620,7 @@ fi
 # a reissued token cannot leave a pod answering 401 with the old one.
 # Read back rather than reused: after a reissue the Secret holds the new token,
 # and hashing the old one would roll the pods again on the very next run.
-storage_admin="$(secret_value "${storage_token_secret}" token)"
+storage_admin="$(secret_value "${gateway_secret}" admin-token)"
 storage_hash="$(printf '%s' "${storage_bearer}${storage_import_bearer}${storage_admin}" | sha256sum | cut -c1-16)"
 for workload in sites sites-storage sites-importer; do
     if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "${workload}" >/dev/null 2>&1; then
@@ -3821,9 +3810,9 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
     if [ "${count}" -eq 0 ]; then
         if ! id="$(nextcloud_occ files_external:create / amazons3 amazons3::accesskey \
             --config bucket="${bucket}" \
-            --config hostname=garage \
-            --config port=3900 \
-            --config region=garage \
+            --config hostname=s3-gateway \
+            --config port=9000 \
+            --config region=talos-cloud \
             --config use_ssl=false \
             --config use_path_style=true \
             --config legacy_auth=false \
@@ -3861,9 +3850,9 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
         config_drift="$(jq -r --arg bucket "${bucket}" '
             [
               (if (.configuration.bucket // "") != $bucket then "bucket" else empty end),
-              (if (.configuration.hostname // "") != "garage" then "hostname" else empty end),
-              (if ((.configuration.port // "") | tostring) != "3900" then "port" else empty end),
-              (if (.configuration.region // "") != "garage" then "region" else empty end),
+              (if (.configuration.hostname // "") != "s3-gateway" then "hostname" else empty end),
+              (if ((.configuration.port // "") | tostring) != "9000" then "port" else empty end),
+              (if (.configuration.region // "") != "talos-cloud" then "region" else empty end),
               (if ((.configuration.use_ssl // false) | tostring) != "false" then "use_ssl" else empty end),
               (if ((.configuration.use_path_style // false) | tostring) != "true" then "use_path_style" else empty end),
               (if ((.configuration.legacy_auth // false) | tostring) != "false" then "legacy_auth" else empty end)
@@ -3881,9 +3870,9 @@ nextcloud_ensure_mount() { # <uid> <bucket> <access-key> <secret-key>
             [ -n "${config_key}" ] || continue
             case "${config_key}" in
                 bucket) value="${bucket}" ;;
-                hostname) value="garage" ;;
-                port) value="3900" ;;
-                region) value="garage" ;;
+                hostname) value="s3-gateway" ;;
+                port) value="9000" ;;
+                region) value="talos-cloud" ;;
                 use_ssl) value="false" ;;
                 use_path_style) value="true" ;;
                 legacy_auth) value="false" ;;
@@ -3949,16 +3938,16 @@ else
         echo "WARN: could not read Nextcloud's external mounts; will retry next run" >&2
     else
         nextcloud_clear_mount_temps
-        while IFS=$'\t' read -r nc_user nc_email nc_display; do
+        while IFS=$'\t' read -r nc_user nc_email nc_display namespace; do
             [ -n "${nc_user}" ] || continue
             [ -n "${nc_display}" ] || nc_display="${nc_user}"
             slug="$(slugify_name "${nc_user%@*}")"
-            bucket="user-${slug}"
-            access_key="$(secret_value "garage-s3-${slug}" access-key-id)"
-            secret_key="$(secret_value "garage-s3-${slug}" secret-access-key)"
-            stored_bucket="$(secret_value "garage-s3-${slug}" bucket)"
+            bucket="${namespace}-default"
+            access_key="$(secret_value "s3-member-${slug}" access-key-id)"
+            secret_key="$(secret_value "s3-member-${slug}" secret-access-key)"
+            stored_bucket="$(secret_value "s3-member-${slug}" bucket)"
             if [ -z "${access_key}" ] || [ -z "${secret_key}" ] || [ "${stored_bucket}" != "${bucket}" ]; then
-                echo "WARN: garage-s3-${slug} is missing or does not name ${bucket}; Nextcloud drive not reconciled for ${nc_user}" >&2
+                echo "WARN: s3-member-${slug} is missing or does not name ${bucket}; Nextcloud drive not reconciled for ${nc_user}" >&2
                 continue
             fi
             account_exists=yes
@@ -4004,7 +3993,7 @@ else
                 fi
             fi
             echo "    drive   ${nc_user} -> ${bucket}"
-        done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" "))] | @tsv' <<<"${users_json}")
+        done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" ")), .id] | @tsv' <<<"${users_json}")
         if smtp4dev_available || inbuxa_available; then
             if ! nextcloud_occ mail:provisioning:apply >/dev/null; then
                 echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2

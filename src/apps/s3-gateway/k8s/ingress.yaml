@@ -1,18 +1,18 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: garage-s3
+  name: s3-gateway
   namespace: talos-cloud
   labels:
-    app.kubernetes.io/name: garage
+    app.kubernetes.io/name: s3-gateway
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
   rules:
-    # Path-style S3. A user's key is scoped to their own bucket, which is what
-    # makes one shared endpoint safe.
+    # Path-style S3. A member's key reaches only its own buckets through the
+    # gateway's grants; the administration port has no public route.
     - host: s3.${PLATFORM_DOMAIN}
       http:
         paths:
@@ -20,6 +20,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: garage
+                name: s3-gateway
                 port:
-                  number: 3900
+                  number: 9000

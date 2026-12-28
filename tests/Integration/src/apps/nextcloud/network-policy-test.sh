@@ -25,7 +25,7 @@ grep -Fq 'number: 8080' src/apps/nextcloud/k8s/ingress.yaml ||
   fail "the Ingress must target the Service's port, which the chart sets to 8080"
 
 echo "      - checking every dependency it talks to is admitted"
-for dependency in 'app.kubernetes.io/name: postgresql:5432' 'app.kubernetes.io/name: valkey:6379' 'app.kubernetes.io/name: garage:3900'; do
+for dependency in 'app.kubernetes.io/name: postgresql:5432' 'app.kubernetes.io/name: valkey:6379' 'app.kubernetes.io/name: s3-gateway:9000'; do
   label="${dependency%:*}"
   port="${dependency##*:}"
   grep -Fq "$label" "$POLICY" || fail "egress must admit ${label}"
@@ -61,16 +61,13 @@ grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/valkey/k8s/network-policy.
 grep -Fq 'port: 6379' src/apps/valkey/k8s/network-policy.yaml ||
   fail "the valkey policy must open 6379 to it"
 
-echo "      - checking Garage admits the drive on the S3 API only"
-grep -Fq 'name: garage-allow-s3-from-nextcloud' src/apps/garage/k8s/network-policy.yaml ||
-  fail "garage's policy must admit the drive's external storage"
-garage_doc="$(awk 'BEGIN{RS="---"} /name:[[:space:]]*garage-allow-s3-from-nextcloud/ {print}' src/apps/garage/k8s/network-policy.yaml)"
-grep -Fq 'app.kubernetes.io/name: nextcloud' <<<"$garage_doc" ||
-  fail "the Garage allowance must select the drive"
-grep -Fq 'port: 3900' <<<"$garage_doc" ||
-  fail "the drive talks to Garage's S3 API on 3900"
-if grep -Fq 'port: 3903' <<<"$garage_doc"; then
-  fail "the drive must not reach Garage's administration API"
+echo "      - checking the gateway admits the drive on the S3 API only"
+grep -Fq 'app.kubernetes.io/name: nextcloud' src/apps/s3-gateway/k8s/network-policy.yaml ||
+  fail "the gateway policy must admit the drive's external storage"
+grep -Fq 'port: 9000' src/apps/s3-gateway/k8s/network-policy.yaml ||
+  fail "the drive talks to the gateway's S3 API on 9000"
+if grep -Fq 'port: 9001' "$POLICY"; then
+  fail "the drive must not reach the gateway's administration API"
 fi
 
 echo "      - checking the mail edge lives beside the mail server"

@@ -45,12 +45,13 @@ ssh_opts=(
 
 sites_image="talos-cloud-sites:local"
 importer_image="talos-cloud-importer:local"
+gateway_image="talos-cloud-s3-gateway:local"
 seeder_image="talos-cloud-seeder:local"
 nextcloud_image="docker.io/library/talos-cloud-nextcloud:35-apache"
 # The manifests reference these tags; an override would import an image the
 # pods never ask for, so only the exact value is accepted.
 for override in "SITES_IMAGE:$sites_image" "SITES_IMPORTER_IMAGE:$importer_image" \
-  "SEEDER_IMAGE:$seeder_image" "NEXTCLOUD_IMAGE:$nextcloud_image"; do
+  "S3_GATEWAY_IMAGE:$gateway_image" "SEEDER_IMAGE:$seeder_image" "NEXTCLOUD_IMAGE:$nextcloud_image"; do
   name="${override%%:*}"
   expected="${override#*:}"
   if [ -n "${!name:-}" ] && [ "${!name}" != "$expected" ]; then
@@ -60,8 +61,8 @@ for override in "SITES_IMAGE:$sites_image" "SITES_IMPORTER_IMAGE:$importer_image
   fi
 done
 export SITES_IMAGE="$sites_image" SITES_IMPORTER_IMAGE="$importer_image"
-export SEEDER_IMAGE="$seeder_image" NEXTCLOUD_IMAGE="$nextcloud_image"
-images=("$sites_image" "$importer_image" "$seeder_image" "$nextcloud_image")
+export S3_GATEWAY_IMAGE="$gateway_image" SEEDER_IMAGE="$seeder_image" NEXTCLOUD_IMAGE="$nextcloud_image"
+images=("$sites_image" "$importer_image" "$gateway_image" "$seeder_image" "$nextcloud_image")
 
 cd "$env_repo_root"
 
@@ -71,6 +72,7 @@ export DOCKER_DEFAULT_PLATFORM=linux/amd64
 
 printf '\n==> Building the %s images\n' "$env_name"
 src/apps/sites/scripts/build-image.sh --no-import
+src/apps/s3-gateway/scripts/build-image.sh --no-import
 src/apps/seeder/scripts/build-image.sh --no-import
 src/apps/nextcloud/scripts/build-image.sh --no-import
 
@@ -102,7 +104,7 @@ done
 }
 kube=(kubectl --kubeconfig "$env_kubeconfig")
 namespace="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
-for deployment in sites sites-sessions sites-storage sites-sync sites-importer nextcloud; do
+for deployment in sites sites-sessions sites-storage sites-sync sites-importer s3-gateway nextcloud; do
   if "${kube[@]}" -n "$namespace" get deployment "$deployment" >/dev/null 2>&1; then
     "${kube[@]}" -n "$namespace" rollout restart "deployment/$deployment" >/dev/null
   fi

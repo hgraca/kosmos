@@ -27,7 +27,7 @@ function configFromEnv(env = process.env) {
     port: Number(env.PORT || 8093),
     pollMs: Number(env.IMPORT_POLL_MS || 5000),
     clients: core.loadClients(env.IMPORT_CLIENTS || ''),
-    garageS3Url: env.GARAGE_S3_URL || 'http://garage:3900',
+    s3Url: env.STORAGE_S3_URL || 'http://s3-gateway:9000',
     storageUrl: env.STORAGE_URL || '',
     storageToken: env.STORAGE_TOKEN || '',
     namespace: env.TALOS_CLOUD_NAMESPACE || 'talos-cloud',
@@ -95,7 +95,7 @@ function defaultDeps(config, request = null) {
     revokeJobTokens: (args) => nextcloud.revokeJobTokens({ ...args, run: nextcloud.defaultRun }),
     s3For: (creds) =>
       createS3Client({
-        endpoint: config.garageS3Url,
+        endpoint: config.s3Url,
         bucket: creds.bucket,
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
