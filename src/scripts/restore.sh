@@ -38,6 +38,8 @@ SOURCE="$(cd "$SOURCE" && pwd)"
 . src/scripts/drive-fence.sh
 # shellcheck source=src/scripts/garage-store.sh
 . src/scripts/garage-store.sh
+# shellcheck source=src/scripts/s3-gateway-store.sh
+. src/scripts/s3-gateway-store.sh
 
 LEASE_NAME=platform-lock
 LEASE_LABEL=restore
@@ -243,7 +245,7 @@ cleanup_restore_helpers() {
         fi
         printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
         held="$(drive_fence_held)"
-        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
+        for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "s3-gateway-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
             if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)" ]; then
                 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete "pod/${helper}" \
@@ -259,7 +261,7 @@ cleanup_restore_helpers() {
     fi
     # The helpers hold ReadWriteOnce claims, and each run owns its own names: they
     # go whether or not this run still holds the lock.
-    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
+    for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "s3-gateway-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
         "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
         helper_pods=""
         if ! helper_pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod "${helper}" -o name --ignore-not-found 2>/dev/null)"; then
@@ -325,10 +327,27 @@ cleanup_restore_helpers() {
                 HOLD_REASON="${HOLD_REASON:-Garage stop unrecorded}"
             fi
         fi
+        gateway_saved=""
+        for entry in ${WRITER_REPLICAS}; do
+            if [ "${entry%%=*}" = "deployment/s3-gateway" ]; then gateway_saved="${entry##*=}"; fi
+        done
+        gateway_stop_safe=yes
+        if [ "$gateway_deployed" -eq 1 ] && [ -n "${gateway_saved}" ] && [ "${gateway_saved}" != 0 ]; then
+            if ! s3_gateway_stop_record_set "${gateway_saved}"; then
+                gateway_stop_safe=no
+                printf 'WARN: could not record S3 gateway scale; leaving it running so the next run can recover it\n' >&2
+                LEASE_HOLD=yes
+                HOLD_REASON="${HOLD_REASON:-S3 gateway stop unrecorded}"
+            fi
+        fi
         for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
             deployment/sites deployment/sites-sync deployment/sites-sessions \
-            deployment/sites-storage deployment/garage-webui statefulset/garage; do
+            deployment/sites-storage deployment/sites-importer deployment/garage-webui \
+            statefulset/garage deployment/s3-gateway; do
             if [ "${workload}" = "statefulset/garage" ] && [ "${garage_stop_safe}" = no ]; then
+                continue
+            fi
+            if [ "${workload}" = "deployment/s3-gateway" ] && [ "${gateway_stop_safe:-yes}" = no ]; then
                 continue
             fi
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
@@ -336,8 +355,11 @@ cleanup_restore_helpers() {
         # Scaling is asynchronous: a terminating pod keeps writing until it goes,
         # and the lock must not pass to the next run before then.
         for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions \
-            sites-storage garage-webui garage; do
+            sites-storage sites-importer garage-webui garage s3-gateway; do
             if [ "${writer}" = "garage" ] && [ "${garage_stop_safe:-yes}" = no ]; then
+                continue
+            fi
+            if [ "${writer}" = "s3-gateway" ] && [ "${gateway_stop_safe:-yes}" = no ]; then
                 continue
             fi
             pods=""
@@ -458,15 +480,64 @@ if [ -e "$SOURCE/garage-secrets.json" ]; then
     ' "$SOURCE/garage-secrets.json" >/dev/null 2>&1 ||
         fail "garage-secrets.json is not a valid list of Garage Secrets for ${TALOS_CLOUD_NAMESPACE}"
 fi
+gateway_deployed=0
+if ! gateway_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment/s3-gateway 2>&1 >/dev/null)"; then
+    case "$gateway_err" in
+        *"not found"* | *NotFound*) ;;
+        *) fail "could not ask whether the S3 gateway is deployed: ${gateway_err}" ;;
+    esac
+else
+    gateway_deployed=1
+fi
+if [ ! -e "$SOURCE/s3-gateway-state.tar" ] && [ "$gateway_deployed" -eq 1 ]; then
+    fail "s3-gateway-state.tar is missing but the S3 gateway is deployed: the backup is incomplete"
+fi
+if [ -e "$SOURCE/s3-gateway-state.tar" ] && [ ! -s "$SOURCE/s3-gateway-state.tar" ]; then
+    fail "s3-gateway-state.tar is empty: the backup is damaged, not old"
+fi
+if [ ! -e "$SOURCE/s3-gateway-secrets.json" ] && [ "$gateway_deployed" -eq 1 ]; then
+    fail "s3-gateway-secrets.json is missing but the S3 gateway is deployed: the backup is incomplete"
+fi
+if [ -e "$SOURCE/s3-gateway-secrets.json" ]; then
+    if [ ! -s "$SOURCE/s3-gateway-secrets.json" ]; then
+        fail "s3-gateway-secrets.json is empty: the backup is damaged, not old"
+    fi
+    jq -e --arg ns "$TALOS_CLOUD_NAMESPACE" '
+        .kind == "List" and (.items | type == "array") and (.items | length > 0)
+        and ([ .items[]
+            | select(
+                (.apiVersion == "v1")
+                and (.kind == "Secret")
+                and (((.metadata.name // "") | startswith("s3-gateway"))
+                  or ((.metadata.name // "") | startswith("s3-member-")))
+                and (.metadata.namespace == $ns)
+              ) ] | length) == (.items | length)
+        and ([ .items[].metadata.name ] | unique | length) == (.items | length)
+    ' "$SOURCE/s3-gateway-secrets.json" >/dev/null 2>&1 ||
+        fail "s3-gateway-secrets.json is not a valid list of S3 gateway Secrets for ${TALOS_CLOUD_NAMESPACE}"
+fi
 drive_fence_check_database
 suspend_seeder
 WRITERS_STOPPED=yes
 stopped_workloads=(deployment/keycloak deployment/forgejo deployment/sites \
     deployment/sites-sync deployment/sites-sessions)
+# The storage service administers the S3 gateway's state in every environment,
+# and the importer writes member objects through it, so both stop with the store
+# they talk to.
+for storage_client in deployment/sites-storage deployment/sites-importer; do
+    if ! storage_client_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "${storage_client}" 2>&1 >/dev/null)"; then
+        case "${storage_client_err}" in
+        *"not found"* | *NotFound*) ;;
+        *) fail "could not ask whether ${storage_client} is deployed: ${storage_client_err}" ;;
+        esac
+    else
+        stopped_workloads+=("${storage_client}")
+    fi
+done
 if [ "$garage_deployed" -eq 1 ]; then
     # Garage's clients stop before it and come back after it, so nothing talks
     # to a store whose metadata and credentials are being replaced.
-    for workload in deployment/sites-storage deployment/garage-webui; do
+    for workload in deployment/garage-webui; do
         if ! garage_client_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "$workload" 2>&1 >/dev/null)"; then
             case "${garage_client_err}" in
             *"not found"* | *NotFound*) ;;
@@ -478,6 +549,9 @@ if [ "$garage_deployed" -eq 1 ]; then
     done
     stopped_workloads+=(statefulset/garage)
 fi
+if [ "$gateway_deployed" -eq 1 ]; then
+    stopped_workloads+=(deployment/s3-gateway)
+fi
 for workload in "${stopped_workloads[@]}"; do
     # Its own scale is recorded first: a workload somebody had scaled down is put
     # back down, not started by this run's cleanup.
@@ -486,6 +560,16 @@ for workload in "${stopped_workloads[@]}"; do
         fail "could not read ${workload}'s scale; refusing to stop it blind"
     fi
     [ -n "${replicas}" ] || replicas=1
+    if [ "${workload}" = "deployment/s3-gateway" ] && [ "${replicas}" = "0" ]; then
+        # A backup interrupted after it stopped the gateway leaves it at 0 with
+        # the pre-stop scale recorded on the Deployment.
+        if ! recorded_gateway="$(s3_gateway_stop_record_get)"; then
+            fail "could not read the S3 gateway stop record; refusing to guess its scale"
+        fi
+        if [[ "${recorded_gateway}" =~ ^[1-9][0-9]*$ ]]; then
+            replicas="${recorded_gateway}"
+        fi
+    fi
     WRITER_REPLICAS="${WRITER_REPLICAS} ${workload}=${replicas}"
     if [ "${workload}" = "statefulset/garage" ]; then
         if [ "${replicas}" = 0 ]; then
@@ -515,8 +599,9 @@ done
 drive_fence_up --database --allow-stop
 # Every writer that was stopped is waited for: a Keycloak or sites pod still
 # committing while the dump is applied puts its rows back afterwards.
-for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage garage-webui garage; do
+for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway; do
     if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
+    if [ "${writer}" = "s3-gateway" ] && [ "$gateway_deployed" -eq 0 ]; then continue; fi
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
         -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
         fail "${writer} did not stop; refusing to restore under a writer"
@@ -655,6 +740,23 @@ if [ "$garage_deployed" -eq 1 ] && [ -s "$SOURCE/garage-data.tar" ]; then
         fail "restoring Garage's secrets failed"
 fi
 
+printf '==> S3 gateway state\n'
+# The gateway owns the member credentials, bucket records and usage counters;
+# its state claim goes back with the gateway stopped and the secrets reapplied.
+if [ "$gateway_deployed" -eq 1 ] && [ -s "$SOURCE/s3-gateway-state.tar" ]; then
+    gateway_restore_helper="s3-gateway-restore-${HELPER_SUFFIX}"
+    s3_gateway_volume_pod_start "${gateway_restore_helper}"
+    restore_written=1
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "${gateway_restore_helper}" -- \
+        sh -ec 'cd /state && find . -mindepth 1 -maxdepth 1 -exec rm -r -- {} + 2>/dev/null; tar xzf - -C /state && chown -R 1000:1000 /state' \
+        <"$SOURCE/s3-gateway-state.tar" ||
+        fail "extracting the S3 gateway state failed"
+    s3_gateway_volume_pod_delete "${gateway_restore_helper}" ||
+        fail "the S3 gateway restore helper pod did not go"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" apply -f "$SOURCE/s3-gateway-secrets.json" >/dev/null ||
+        fail "restoring the S3 gateway's secrets failed"
+fi
+
 # The extraction replaced the drive's config.php, and with it the maintenance
 # fence: taken again before the database is reopened, or the pod serves beside a
 # database about to be replaced.
@@ -686,10 +788,28 @@ if [ "$garage_deployed" -eq 1 ]; then
     if [ "${GARAGE_FOUND_REPLICAS:-0}" -gt 0 ]; then
         garage_start || fail "Garage did not come back on the restored volumes"
     fi
-    # Garage's clients were stopped for the restore: they come back on the
+fi
+# The gateway reconciles its usage counters against the backend before it
+# serves, so its restart waits for Garage to answer on the local/demo path.
+if [ "$gateway_deployed" -eq 1 ]; then
+    saved=""
+    for entry in ${WRITER_REPLICAS}; do
+        if [ "${entry%%=*}" = "deployment/s3-gateway" ]; then saved="${entry##*=}"; fi
+    done
+    if [ -n "${saved}" ] && [ "${saved}" != 0 ]; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/s3-gateway --replicas="${saved}" >/dev/null ||
+            fail "could not restart the S3 gateway on the restored state"
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/s3-gateway --timeout=300s >/dev/null ||
+            fail "the S3 gateway did not come back on the restored state"
+        s3_gateway_stop_record_clear ||
+            printf 'WARN: the S3 gateway is up but its stop record could not be cleared\n' >&2
+    fi
+fi
+if [ "$garage_deployed" -eq 1 ]; then
+    # Garage's console was stopped for the restore: it comes back on the
     # restored metadata and credentials before the rest of the platform serves,
-    # at the scale they had before. One that was already at 0 stays down.
-    for workload in deployment/sites-storage deployment/garage-webui; do
+    # at the scale it had before. One that was already at 0 stays down.
+    for workload in deployment/garage-webui; do
         saved=""
         for entry in ${WRITER_REPLICAS}; do
             if [ "${entry%%=*}" = "${workload}" ]; then saved="${entry##*=}"; fi
@@ -702,6 +822,18 @@ if [ "$garage_deployed" -eq 1 ]; then
             fail "${workload} did not come back on the restored Garage credentials"
     done
 fi
+for workload in deployment/sites-storage deployment/sites-importer; do
+    saved=""
+    for entry in ${WRITER_REPLICAS}; do
+        if [ "${entry%%=*}" = "${workload}" ]; then saved="${entry##*=}"; fi
+    done
+    [ -n "${saved}" ] || continue
+    [ "${saved}" != 0 ] || continue
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas="${saved}" >/dev/null ||
+        fail "could not restart ${workload} on the restored storage"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
+        fail "${workload} did not come back on the restored storage"
+done
 for workload in deployment/sites-sync deployment/sites-sessions \
     deployment/sites deployment/forgejo deployment/keycloak; do
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true

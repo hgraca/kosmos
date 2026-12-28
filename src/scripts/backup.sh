@@ -15,6 +15,8 @@
 #   sites-audit.tar    — the portal audit trail (/data/audit)
 #   garage-data.tar    — Garage's metadata and object data volumes
 #   garage-secrets.json — Garage's credentials and per-user S3 key Secrets
+#   s3-gateway-state.tar — the S3 gateway's bucket, key and usage state volume
+#   s3-gateway-secrets.json — the gateway and per-user S3 key Secrets
 #   MANIFEST           — what was taken, from where, and when
 #
 # One run at a time: a Lease is taken before the first cluster read, so a second
@@ -39,6 +41,8 @@ fail() {
 . src/scripts/drive-fence.sh
 # shellcheck source=src/scripts/garage-store.sh
 . src/scripts/garage-store.sh
+# shellcheck source=src/scripts/s3-gateway-store.sh
+. src/scripts/s3-gateway-store.sh
 
 HELPER_SUFFIX="$(date +%s)-$$"
 GARAGE_HELPER_POD=""
@@ -70,12 +74,22 @@ cleanup_backup() {
             helper_ok=no
         fi
     fi
+    if [ -n "${S3_GATEWAY_HELPER_POD}" ]; then
+        if s3_gateway_volume_pod_delete "${S3_GATEWAY_HELPER_POD}"; then
+            S3_GATEWAY_HELPER_POD=""
+        else
+            helper_ok=no
+        fi
+    fi
     if [ "${LEASE_LOST}" = yes ]; then
         # Another run holds the platform now, and may own the fence: this one
         # reports what it left rather than clearing somebody else's.
         printf 'The backup lease was lost to another run: the fence is left for its holder.\n' >&2
         if [ "${GARAGE_STOPPED}" = yes ]; then
             printf 'WARN: Garage was stopped by this run; the next run restores the scale recorded on its StatefulSet\n' >&2
+        fi
+        if [ "${S3_GATEWAY_STOPPED}" = yes ]; then
+            printf 'WARN: the S3 gateway was stopped by this run; the next run restores the scale recorded on its Deployment\n' >&2
         fi
         if [ "${helper_ok}" = no ]; then
             printf 'WARN: the Garage helper pod could not be removed; the next run cleans it up\n' >&2
@@ -103,6 +117,12 @@ cleanup_backup() {
         printf 'WARN: Garage did not come back; the drive stays fenced\n' >&2
         drive_fence_report best-effort
         lease_lock_cleanup hold "Garage did not start"
+        return 0
+    fi
+    if [ "${S3_GATEWAY_STOPPED}" = yes ] && ! s3_gateway_start; then
+        printf 'WARN: the S3 gateway did not come back\n' >&2
+        drive_fence_report best-effort
+        lease_lock_cleanup hold "the S3 gateway did not start"
         return 0
     fi
     drive_fence_down best-effort
@@ -149,6 +169,11 @@ printf '==> Quiescing Garage\n'
 # Member S3 clients are not fenced by Nextcloud's maintenance mode, so the store
 # is stopped before any snapshot is taken and stays stopped through the copy.
 garage_stop
+
+printf '==> Quiescing the S3 gateway\n'
+# The gateway holds the member credentials and bucket records; stopping it
+# frees its state claim for the copy.
+s3_gateway_stop
 
 printf '==> Postgres\n'
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
@@ -239,6 +264,39 @@ if [ "${GARAGE_STOPPED}" = yes ]; then
     garage_start || fail "Garage did not become ready after the backup"
 fi
 
+printf '==> S3 gateway state\n'
+s3_gateway_manifest_line=""
+s3_gateway_secrets_line=""
+if [ "${S3_GATEWAY_STOPPED}" = yes ]; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret -o json |
+        jq '{
+          apiVersion: "v1",
+          kind: "List",
+          items: [ .items[]
+            | select((.metadata.name | startswith("s3-gateway")) or (.metadata.name | startswith("s3-member-")))
+            | {apiVersion: "v1", kind: "Secret",
+               metadata: {name: .metadata.name, namespace: .metadata.namespace,
+                          labels: (.metadata.labels // {})},
+               type: .type, data: .data} ]
+        }' >"$DEST/s3-gateway-secrets.json" ||
+        fail "could not export the S3 gateway's secrets"
+    jq -e '.items | length > 0' "$DEST/s3-gateway-secrets.json" >/dev/null ||
+        fail "the S3 gateway secrets export is empty"
+    chmod 600 "$DEST/s3-gateway-secrets.json"
+    S3_GATEWAY_HELPER_POD="s3-gateway-backup-${HELPER_SUFFIX}"
+    s3_gateway_volume_pod_start "${S3_GATEWAY_HELPER_POD}"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "${S3_GATEWAY_HELPER_POD}" -- \
+        tar czf - -C /state . >"$DEST/s3-gateway-state.tar" ||
+        fail "tar of the S3 gateway state failed"
+    [ -s "$DEST/s3-gateway-state.tar" ] || fail "the S3 gateway state archive is empty"
+    s3_gateway_volume_pod_delete "${S3_GATEWAY_HELPER_POD}" ||
+        fail "the S3 gateway backup helper pod did not go"
+    S3_GATEWAY_HELPER_POD=""
+    s3_gateway_manifest_line="s3-gateway-state: the s3-gateway-state-pvc volume"
+    s3_gateway_secrets_line="s3-gateway-secrets: s3-gateway, s3-gateway-hetzner and s3-member-* Secrets"
+    s3_gateway_start || fail "the S3 gateway did not become ready after the backup"
+fi
+
 # The fence goes back before the backup is called successful, and it is checked:
 # a drive left answering 503, or a worker left fenced, is a failed backup.
 drive_fence_down fatal
@@ -246,6 +304,8 @@ drive_fence_down fatal
 manifest_files=(postgres.dump forgejo-data.tar nextcloud-data.tar sites-audit.tar)
 if [ -s "$DEST/garage-data.tar" ]; then manifest_files+=(garage-data.tar); fi
 if [ -s "$DEST/garage-secrets.json" ]; then manifest_files+=(garage-secrets.json); fi
+if [ -s "$DEST/s3-gateway-state.tar" ]; then manifest_files+=(s3-gateway-state.tar); fi
+if [ -s "$DEST/s3-gateway-secrets.json" ]; then manifest_files+=(s3-gateway-secrets.json); fi
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
 namespace: ${TALOS_CLOUD_NAMESPACE}
@@ -255,6 +315,8 @@ nextcloud: the nextcloud-data-pvc volume
 sites-audit: the portal audit trail (/data/audit) from sites-data-pvc
 ${garage_manifest_line}
 ${garage_secrets_line}
+${s3_gateway_manifest_line}
+${s3_gateway_secrets_line}
 sizes:
 $(cd "$DEST" && du -h "${manifest_files[@]}" | sed 's/^/  /')
 EOF
