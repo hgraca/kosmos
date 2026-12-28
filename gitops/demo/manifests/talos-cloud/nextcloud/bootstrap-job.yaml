@@ -49,9 +49,9 @@ spec:
             - name: TALOS_CLOUD_ENV
               value: demo
             - name: PLATFORM_DOMAIN
-              value: talos-cloud.eu
+              value: demo.talos-cloud.eu
             - name: TALOS_CLOUD_ISSUER
-              value: https://auth.talos-cloud.eu/realms/talos-cloud
+              value: https://auth.demo.talos-cloud.eu/realms/talos-cloud
             - name: NEXTCLOUD_OIDC_CLIENT_ID
               value: nextcloud
             - name: NEXTCLOUD_OIDC_CLIENT_SECRET

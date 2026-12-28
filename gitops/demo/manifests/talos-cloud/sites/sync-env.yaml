@@ -12,9 +12,9 @@ spec:
         - name: sync
           env:
             - name: FORGEJO_URL
-              value: https://git.talos-cloud.eu
+              value: https://git.demo.talos-cloud.eu
             - name: PLATFORM_DOMAIN
-              value: talos-cloud.eu
+              value: demo.talos-cloud.eu
             - name: PLATFORM_ORG
               value: talos-cloud
             - name: PUBLIC_CONTROLLER_CONTACT

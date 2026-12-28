@@ -7,7 +7,9 @@ demo_kubeconfig="${KUBECONFIG_PATH:-$demo_repo_root/.kube/demo.config}"
 # Traefik's ACME state (certificates) kept on the operator machine between
 # demo runs, beside the demo kubeconfig.
 demo_acme_file="${demo_kubeconfig%.config}.acme.json"
-demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-talos-cloud.eu}"
+demo_domain="${TALOS_CLOUD_PUBLIC_DOMAIN:-$(bash "$demo_repo_root/src/scripts/env-domain.sh" demo "${PLATFORM_NAME:-talos-cloud}")}"
+# The DNS zone every remote environment's records live in: the apex domain.
+demo_zone="talos-cloud.eu"
 
 # True when the file is absent/empty (Traefik treats size 0 as no data) or
 # holds valid JSON — a copy taken mid-write is truncated and must not be used.

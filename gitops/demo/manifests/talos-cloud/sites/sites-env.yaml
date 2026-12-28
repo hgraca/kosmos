@@ -18,23 +18,23 @@ spec:
         - name: sites
           env:
             - name: FORGEJO_URL
-              value: https://git.talos-cloud.eu
+              value: https://git.demo.talos-cloud.eu
             - name: TALOS_CLOUD_ENV
               value: demo
             - name: PLATFORM_DOMAIN
-              value: talos-cloud.eu
+              value: demo.talos-cloud.eu
             - name: KC_ISSUER
-              value: https://auth.talos-cloud.eu/realms/talos-cloud
+              value: https://auth.demo.talos-cloud.eu/realms/talos-cloud
             - name: PLATFORM_ADMIN_LOGIN
-              value: talos-cloud-admin@talos-cloud.eu
+              value: talos-cloud-admin@demo.talos-cloud.eu
             - name: ADMIN_GROUP
               value: talos-cloud-admins
             - name: PLATFORM_ORG
               value: talos-cloud
             - name: PLATFORM_HOSTS
-              value: talos-cloud.eu,www.talos-cloud.eu
+              value: demo.talos-cloud.eu,www.demo.talos-cloud.eu
             - name: MAIL_FROM
-              value: "Talos Cloud <no-reply@talos-cloud.eu>"
+              value: "Talos Cloud <no-reply@demo.talos-cloud.eu>"
             - name: PUBLIC_CONTROLLER_CONTACT
               value: hallo@talos-cloud.eu
             - name: PUBLIC_PRIVACY_CONTACT

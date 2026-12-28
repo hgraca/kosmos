@@ -23,7 +23,7 @@ spec:
           ingress:
             enabled: true
             ingressClassName: traefik
-            hostname: argocd.talos-cloud.eu
+            hostname: argocd.demo.talos-cloud.eu
         repoServer:
           env:
             - name: SOPS_AGE_KEY_FILE

@@ -36,7 +36,7 @@ patches:
     patch: |-
       - op: replace
         path: /spec/rules/0/host
-        value: auth.talos-cloud.eu
+        value: auth.demo.talos-cloud.eu
       - op: remove
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
       - op: remove

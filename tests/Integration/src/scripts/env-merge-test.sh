@@ -98,8 +98,9 @@ fi
 
 echo "      - checking the Makefile layers and keeps caller settings on top"
 make_probe="$probe/make"
-mkdir -p "$make_probe"
+mkdir -p "$make_probe/src/scripts"
 cp Makefile "$make_probe/Makefile"
+cp src/scripts/env-domain.sh "$make_probe/src/scripts/env-domain.sh"
 cat >"$make_probe/.env.dist" <<'DIST'
 TALOS_CLOUD_ENV=staging
 TALOS_CLOUD_ISSUER=https://auth.talos-cloud.local/realms/talos-cloud
@@ -117,11 +118,11 @@ got="$(env -i PATH="$PATH" make -s -C "$make_probe" --eval="$probe_target" probe
     fail "the Makefile must load .env.dist and .env together"
 [ "$got" = "https://auth.talos-cloud.local/realms/talos-cloud|local|dist|env" ] ||
     fail "the Makefile must let .env override .env.dist, got: $got"
-got="$(env -i PATH="$PATH" TALOS_CLOUD_ENV=preview \
-    TALOS_CLOUD_ISSUER=https://login.talos-cloud.local/realms/talos-cloud \
+got="$(env -i PATH="$PATH" TALOS_CLOUD_ENV=staging \
+    TALOS_CLOUD_ISSUER=https://login.stg.talos-cloud.eu/realms/talos-cloud \
     make -s -C "$make_probe" --eval="$probe_target" probe)" ||
     fail "the Makefile must accept caller-provided settings"
-[ "$got" = "https://login.talos-cloud.local/realms/talos-cloud|preview|dist|env" ] ||
+[ "$got" = "https://login.stg.talos-cloud.eu/realms/talos-cloud|staging|dist|env" ] ||
     fail "the caller's environment must win over the files, got: $got"
 leak="$probe/pwn"
 special='pa$$word${HOME} # tail $(shell touch '"$leak"')'

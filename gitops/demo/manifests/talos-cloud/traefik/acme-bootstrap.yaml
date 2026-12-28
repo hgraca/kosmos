@@ -1,6 +1,6 @@
 # The two routers that ask Let's Encrypt for the demo's certificates: the
 # wildcard via DNS-01 and the apex via TLS-ALPN-01. One SAN certificate for
-# talos-cloud.eu and *.talos-cloud.eu fails on Hetzner DNS: both identifiers
+# demo.talos-cloud.eu and *.demo.talos-cloud.eu fails on Hetzner DNS: both identifiers
 # answer the same _acme-challenge TXT name and the values collide. Every
 # other host the demo routes matches these in Traefik's certificate store, so
 # those routers carry no certResolver of their own.
@@ -31,7 +31,7 @@ spec:
   entryPoints:
     - websecure
   routes:
-    - match: Host(`talos-cloud.eu`) && Path(`/__acme-wildcard`)
+    - match: Host(`demo.talos-cloud.eu`) && Path(`/__acme-wildcard`)
       kind: Rule
       services:
         - name: acme-bootstrap
@@ -39,7 +39,7 @@ spec:
   tls:
     certResolver: hetzner
     domains:
-      - main: "*.talos-cloud.eu"
+      - main: "*.demo.talos-cloud.eu"
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -52,7 +52,7 @@ spec:
   entryPoints:
     - websecure
   routes:
-    - match: Host(`talos-cloud.eu`) && Path(`/__acme-apex`)
+    - match: Host(`demo.talos-cloud.eu`) && Path(`/__acme-apex`)
       kind: Rule
       services:
         - name: acme-bootstrap
@@ -60,4 +60,4 @@ spec:
   tls:
     certResolver: hetzner-tls
     domains:
-      - main: talos-cloud.eu
+      - main: demo.talos-cloud.eu
