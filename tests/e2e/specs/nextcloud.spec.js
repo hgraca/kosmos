@@ -382,8 +382,8 @@ test("the drive stores a member's files in their own Garage bucket", async ({ pa
   test.setTimeout(180_000);
   const member = credentials('user');
   const slug = slugFor(member.username);
-  const bucket = `user-${slug}`;
   const creds = s3Credentials(slug);
+  const bucket = creds.bucket;
   // Unique per run: the bucket is the member's real drive, so the probe must
   // never overwrite or delete a file the member already has.
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

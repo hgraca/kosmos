@@ -3,7 +3,7 @@
 // The object store is not a browser surface, but the permission matrix makes a
 // claim about it (a member reads and writes their own bucket and nothing else),
 // so it is asserted here rather than left to a manual curl. Requests are signed
-// with AWS SigV4 using node's crypto; Garage's region is `garage`.
+// with AWS SigV4 using node's crypto; the gateway's region is `talos-cloud`.
 
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -13,7 +13,7 @@ const { execFileSync } = require('node:child_process');
 const KUBECONFIG = path.resolve(__dirname, '../../../.kube/config');
 
 const S3_HOST = 's3.talos-cloud.local';
-const REGION = 'garage';
+const REGION = 'talos-cloud';
 const SERVICE = 's3';
 
 function sha256Hex(data) {
@@ -36,7 +36,7 @@ function s3Credentials(slug) {
         'talos-cloud',
         'get',
         'secret',
-        `garage-s3-${slug}`,
+        `s3-member-${slug}`,
         '-o',
         `jsonpath={.data.${key}}`,
       ],
@@ -47,6 +47,7 @@ function s3Credentials(slug) {
   return {
     accessKey: decode(read('access-key-id')),
     secretKey: decode(read('secret-access-key')),
+    bucket: decode(read('bucket')),
   };
 }
 
