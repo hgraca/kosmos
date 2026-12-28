@@ -1,7 +1,7 @@
 # Demo GitOps
 
 Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
-(`src/platform/tofu/demo/argocd/`) installs Argo CD once and applies the
+(`src/platform/tofu/env/argocd/`) installs Argo CD once and applies the
 `talos-cloud-demo-root` Application; everything below it lives here.
 
 ## Layout
@@ -96,14 +96,14 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
 
 ## How the pipeline fits together
 
-1. `make demo-up` runs OpenTofu: the `infra` root provisions the Hetzner server,
+1. `make up-demo` runs OpenTofu: the `infra` root provisions the Hetzner server,
    firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
    disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`.
 2. When a saved ACME state sits beside the demo kubeconfig (written by a
-   previous `make demo-down`), `demo-up` copies it over SSH to
+   previous `make purge-demo`), `up-demo` copies it over SSH to
    `/var/lib/talos-cloud/storage/traefik/acme.json` before Argo CD starts
    Traefik, so the certificates are reused instead of re-issued.
-3. `make demo-up` then runs `src/scripts/demo-images.sh`: it builds the Sites,
+3. `make up-demo` then runs `src/scripts/images-demo.sh`: it builds the Sites,
    seeder and Nextcloud images locally and streams each one over SSH into the
    server's containerd (`k3s ctr images import`) — the box has no registry, and
    the pods' `:local` tags are pulled from the node.
@@ -111,13 +111,13 @@ Argo CD reconciles the ephemeral demo cluster from this directory. OpenTofu
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-demo-root` Application and the `demo-manifests` ApplicationSet;
-   `demo-up` then writes the `sops-age` secret from the operator's age key file.
+   `up-demo` then writes the `sops-age` secret from the operator's age key file.
 5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
    `ApplicationSet` creates one Application per overlay directory. The
    bootstrap routers request the wildcard for `*.demo.talos-cloud.eu` through DNS-01
    (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
    `demo.talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
-6. `make demo-down` copies the ACME state back over SSH, then destroys the
+6. `make purge-demo` copies the ACME state back over SSH, then destroys the
    `argocd` root and the `infra` root, deleting the server and the DNS records.
 
 ## Secrets
@@ -126,7 +126,7 @@ App secrets are SOPS-encrypted Kubernetes Secrets committed as
 `*.sops.yaml` in the overlay (`src/scripts/demo-sops.sh` writes one). The
 `.sops.yaml` at the repo root encrypts only `data`/`stringData`, so the
 manifest structure stays readable. Argo CD's repo-server runs KSOPS with the
-age private key from the `sops-age` Secret, which `make demo-up` writes from
+age private key from the `sops-age` Secret, which `make up-demo` writes from
 `TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
 git and never in OpenTofu state.
 
@@ -182,7 +182,7 @@ The Keycloak realm is imported once, when the realm does not exist yet
 (`--import-realm`): a fresh cluster imports the rendered template with the
 demo values, while an existing realm keeps what it has — its policies and
 passwords included. A realm change reaches a running demo only when the box is
-re-provisioned (`make demo-down` then `make demo-up`), or by resetting the
+re-provisioned (`make purge-demo` then `make up-demo`), or by resetting the
 realm's attributes and declared users' passwords through the Keycloak admin
 API. The local pipeline's post-import `bootstrap.sh` steps (user-profile
 `unmanagedAttributePolicy` and disabling the direct-grant OTP step) are not

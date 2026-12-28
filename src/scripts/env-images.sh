@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Builds the images the demo manifests reference and imports them into the
-# Hetzner server's containerd. The demo has no registry: the images travel as
+# Builds the images the environment's manifests reference and imports them into
+# the Hetzner server's containerd. There is no registry: the images travel as
 # docker-saved tarballs streamed over SSH to `k3s ctr images import`.
 set -euo pipefail
 
-# shellcheck source=src/scripts/demo-common.sh
-. "$(dirname "${BASH_SOURCE[0]}")/demo-common.sh"
+# shellcheck source=src/scripts/env-common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/env-common.sh"
 
-demo_require_demo_env
+env_require_env
 
-: "${TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE:?TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE is required (see .env.dist)}"
-ssh_key="$(demo_expand_path "$TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE")"
+ssh_key_var="$(env_var_name SSH_PRIVATE_KEY_FILE)"
+: "${!ssh_key_var:?${ssh_key_var} is required (see .env.dist)}"
+ssh_key="$(env_expand_path "${!ssh_key_var}")"
 [ -r "$ssh_key" ] || {
   printf 'ERROR: cannot read the SSH private key at %s\n' "$ssh_key" >&2
   exit 1
@@ -23,17 +24,17 @@ for tool in tofu docker ssh kubectl; do
   }
 done
 
-server_ip="$(tofu -chdir="$demo_tofu_dir/infra" output -raw server_ipv4 2>/dev/null || true)"
+server_ip="$(env_tofu_output infra server_ipv4)"
 if [ -z "$server_ip" ]; then
-  printf 'ERROR: no demo server in the infra state; run make demo-up first\n' >&2
+  printf 'ERROR: no %s server in the infra state; run make up-%s first\n' "$env_name" "$env_name" >&2
   exit 1
 fi
 
 # The host-key record the infra root's kubeconfig fetch wrote: the upload
 # verifies against it and refuses rather than trusting a new key.
-known_hosts="${demo_kubeconfig}.known_hosts"
+known_hosts="${env_kubeconfig}.known_hosts"
 [ -s "$known_hosts" ] || {
-  printf 'ERROR: no recorded server host key at %s; run make demo-up first\n' "$known_hosts" >&2
+  printf 'ERROR: no recorded server host key at %s; run make up-%s first\n' "$known_hosts" "$env_name" >&2
   exit 1
 }
 ssh_opts=(
@@ -53,8 +54,8 @@ for override in "SITES_IMAGE:$sites_image" "SITES_IMPORTER_IMAGE:$importer_image
   name="${override%%:*}"
   expected="${override#*:}"
   if [ -n "${!name:-}" ] && [ "${!name}" != "$expected" ]; then
-    printf 'ERROR: %s=%s does not match the image the demo manifests reference: %s\n' \
-      "$name" "${!name}" "$expected" >&2
+    printf 'ERROR: %s=%s does not match the image the %s manifests reference: %s\n' \
+      "$name" "${!name}" "$env_name" "$expected" >&2
     exit 1
   fi
 done
@@ -62,23 +63,23 @@ export SITES_IMAGE="$sites_image" SITES_IMPORTER_IMAGE="$importer_image"
 export SEEDER_IMAGE="$seeder_image" NEXTCLOUD_IMAGE="$nextcloud_image"
 images=("$sites_image" "$importer_image" "$seeder_image" "$nextcloud_image")
 
-cd "$demo_repo_root"
+cd "$env_repo_root"
 
 # The server is amd64 and the images embed amd64 binaries; build for it
 # whatever the operator's host is.
 export DOCKER_DEFAULT_PLATFORM=linux/amd64
 
-printf '\n==> Building the demo images\n'
+printf '\n==> Building the %s images\n' "$env_name"
 src/apps/sites/scripts/build-image.sh --no-import
 src/apps/seeder/scripts/build-image.sh --no-import
 src/apps/nextcloud/scripts/build-image.sh --no-import
 
 for image in "${images[@]}"; do
-  printf '\n==> Importing %s into the demo server\n' "$image"
+  printf '\n==> Importing %s into the %s server\n' "$image" "$env_name"
   docker save "$image" | gzip | ssh "${ssh_opts[@]}" "root@${server_ip}" 'k3s ctr images import -'
 done
 
-printf '\n==> Verifying the demo server holds every image\n'
+printf '\n==> Verifying the %s server holds every image\n' "$env_name"
 remote_images="$(ssh "${ssh_opts[@]}" "root@${server_ip}" 'k3s ctr images ls -q')"
 for image in "${images[@]}"; do
   qualified="$image"
@@ -95,11 +96,11 @@ done
 
 # Re-importing a tag leaves running pods on the old bytes; roll the
 # deployments that use these images and let Argo re-run the bootstrap Job.
-[ -r "$demo_kubeconfig" ] || {
-  printf 'ERROR: no demo kubeconfig at %s; run make demo-up first\n' "$demo_kubeconfig" >&2
+[ -r "$env_kubeconfig" ] || {
+  printf 'ERROR: no %s kubeconfig at %s; run make up-%s first\n' "$env_name" "$env_kubeconfig" "$env_name" >&2
   exit 1
 }
-kube=(kubectl --kubeconfig "$demo_kubeconfig")
+kube=(kubectl --kubeconfig "$env_kubeconfig")
 namespace="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
 for deployment in sites sites-sessions sites-storage sites-sync sites-importer nextcloud; do
   if "${kube[@]}" -n "$namespace" get deployment "$deployment" >/dev/null 2>&1; then

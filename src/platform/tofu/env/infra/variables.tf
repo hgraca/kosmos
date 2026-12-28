@@ -1,30 +1,53 @@
+variable "environment" {
+  description = "The environment this root provisions: demo, staging or prod."
+  type        = string
+
+  validation {
+    condition     = contains(["demo", "staging", "prod"], var.environment)
+    error_message = "environment must be demo, staging or prod."
+  }
+}
+
 variable "domain" {
   description = "The Hetzner Cloud DNS zone holding the environment's records (talos-cloud.eu)."
   type        = string
   default     = "talos-cloud.eu"
 }
 
-variable "dns_record_names" {
-  description = "The A record set names this environment owns in the shared zone; the demo owns demo and *.demo, leaving @ and * to production."
-  type        = list(string)
-  default     = ["demo", "*.demo"]
+variable "platform_name" {
+  description = "The platform's name: the realm and the declared logins derive from it."
+  type        = string
+  default     = "talos-cloud"
+}
 
-  validation {
-    condition     = length(var.dns_record_names) > 0
-    error_message = "At least one DNS record name is required."
-  }
+variable "public_domain" {
+  description = "Domain the environment serves on (src/scripts/env-domain.sh)."
+  type        = string
+  default     = "talos-cloud.eu"
 }
 
 variable "cluster_name" {
-  description = "Name prefix for the server, firewall, SSH key and primary IP."
+  description = "Name prefix for the server, firewall, SSH key and primary IP; derived from the environment when empty."
   type        = string
-  default     = "talos-cloud-demo"
+  default     = ""
 }
 
 variable "server_type" {
-  description = "Hetzner Cloud server type; cpx32 (4 vCPU / 8 GB) is the box, because the CX line is out of stock."
+  description = "Hetzner Cloud server type; empty takes the environment's profile (demo cpx32, staging cpx32, prod cpx42)."
   type        = string
-  default     = "cpx32"
+  default     = ""
+}
+
+variable "volume_size" {
+  description = "Size in GB of the storage volume the environment keeps its data on."
+  type        = number
+  default     = 50
+}
+
+variable "delete_protection" {
+  description = "Keep the environment's delete protection on; a purge sets this false so the destroy can remove the server and its volume."
+  type        = bool
+  default     = true
 }
 
 variable "location" {

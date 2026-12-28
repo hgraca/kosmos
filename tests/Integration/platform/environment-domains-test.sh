@@ -99,10 +99,9 @@ if grep -Eq 'hostname: argocd\.talos-cloud\.eu|value: auth\.talos-cloud\.eu' \
   gitops/demo/apps/argocd.yaml gitops/demo/manifests/talos-cloud/keycloak/issuer-env.yaml; then
   fail "the demo still claims the production apex host"
 fi
-grep -Eq 'default[[:space:]]*=[[:space:]]*\["demo",[[:space:]]*"\*\.demo"\]' \
-  src/platform/tofu/demo/infra/variables.tf ||
+grep -Fq 'dns_records       = ["demo", "*.demo"]' src/platform/tofu/env/infra/main.tf ||
   fail "the demo must own the demo and *.demo records, leaving @ and * to production"
-grep -Eq 'default[[:space:]]*=[[:space:]]*"talos-cloud.eu"' src/platform/tofu/demo/infra/variables.tf ||
+grep -Eq 'default[[:space:]]*=[[:space:]]*"talos-cloud.eu"' src/platform/tofu/env/infra/variables.tf ||
   fail "the shared DNS zone stays talos-cloud.eu"
 
 echo "    environment domains are valid"

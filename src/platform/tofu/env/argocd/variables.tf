@@ -1,3 +1,13 @@
+variable "environment" {
+  description = "The environment this root bootstraps: demo, staging or prod."
+  type        = string
+
+  validation {
+    condition     = contains(["demo", "staging", "prod"], var.environment)
+    error_message = "environment must be demo, staging or prod."
+  }
+}
+
 variable "kubeconfig_path" {
   description = "Absolute path to the kubeconfig the infra root fetched."
   type        = string
@@ -10,7 +20,7 @@ variable "hetzner_dns_token" {
 }
 
 variable "repo_url" {
-  description = "Git repository Argo CD reconciles from; make demo-up passes the checkout's origin URL."
+  description = "Git repository Argo CD reconciles from; the env-up script passes the checkout's origin URL."
   type        = string
 }
 
@@ -27,9 +37,9 @@ variable "revision" {
 }
 
 variable "apps_path" {
-  description = "Path in the repository holding the app-of-apps Applications."
+  description = "Path in the repository holding the app-of-apps Applications; empty takes gitops/<environment>/apps."
   type        = string
-  default     = "gitops/demo/apps"
+  default     = ""
 }
 
 variable "argo_cd_chart_version" {

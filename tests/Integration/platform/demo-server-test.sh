@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The demo stack's contracts: OpenTofu provisions the Hetzner server and
 # bootstraps Argo CD; the GitOps path reconciles Argo CD and Traefik; the
-# Makefile exposes demo-up/demo-down and couples the issuer to the domain.
+# Makefile exposes up-demo/purge-demo and couples the issuer to the domain.
 
 set -euo pipefail
 
@@ -13,8 +13,8 @@ fail() {
 echo "    - validating the demo OpenTofu + Argo CD contracts"
 
 MAKEFILE="Makefile"
-INFRA="src/platform/tofu/demo/infra"
-ARGOCD="src/platform/tofu/demo/argocd"
+INFRA="src/platform/tofu/env/infra"
+ARGOCD="src/platform/tofu/env/argocd"
 GITOPS="gitops/demo/apps"
 DOMAIN="demo.talos-cloud.eu"
 
@@ -24,28 +24,40 @@ for f in \
   "$ARGOCD/versions.tf" "$ARGOCD/variables.tf" "$ARGOCD/main.tf" "$ARGOCD/outputs.tf" \
   "$GITOPS/argocd.yaml" "$GITOPS/traefik.yaml" \
   ".sops.yaml" \
-  "src/platform/tofu/demo/README.md" "gitops/demo/README.md"; do
+  "src/platform/tofu/env/README.md" "gitops/demo/README.md"; do
   [ -f "$f" ] || fail "missing $f"
 done
 
-for s in src/scripts/demo-up.sh src/scripts/demo-down.sh src/scripts/demo-sops.sh \
+for s in src/scripts/env-up.sh src/scripts/env-purge.sh src/scripts/demo-sops.sh \
   src/scripts/demo-keycloak-realm.sh src/scripts/demo-forgejo-config.sh \
-  src/scripts/demo-images.sh; do
+  src/scripts/env-images.sh; do
   [ -x "$s" ] || fail "$s must be executable"
 done
 
 if command -v tofu >/dev/null 2>&1; then
-  tofu fmt -check -recursive src/platform/tofu/demo >/dev/null ||
+  tofu fmt -check -recursive src/platform/tofu/env >/dev/null ||
     fail "OpenTofu configuration is not formatted"
 fi
 
 echo "      - checking the infra root provisions the agreed server and firewall"
-grep -Eq 'default[[:space:]]*=[[:space:]]*"cpx32"' "$INFRA/variables.tf" ||
-  fail "server_type must default to cpx32"
-grep -Eq 'backups[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
-  fail "the ephemeral demo server must not enable backups"
-grep -Eq 'delete_protection[[:space:]]*=[[:space:]]*false' "$INFRA/main.tf" ||
-  fail "the ephemeral demo server must not be delete-protected"
+# Each environment's shape lives in the profiles table: demo is the ephemeral
+# cpx32, staging a protected cpx32, prod a protected cpx42.
+python3 - "$INFRA/main.tf" <<'PY' || fail "the per-environment profiles must match the agreed shape"
+import re, sys
+text = open(sys.argv[1]).read()
+def block(name):
+    m = re.search(r'\b' + name + r'\s*=\s*\{(.*?)\n    \}', text, re.S)
+    assert m, f"missing profile {name}"
+    return m.group(1)
+demo, staging, prod = block('demo'), block('staging'), block('prod')
+assert 'cpx32' in demo and 'cpx32' in staging and 'cpx42' in prod
+assert 'backups           = false' in demo and 'delete_protection = false' in demo
+assert 'backups           = true' in staging and 'delete_protection = true' in staging
+assert 'backups           = true' in prod and 'delete_protection = true' in prod
+assert 'mail              = false' in demo and 'mail              = true' in staging and 'mail              = true' in prod
+assert 'volume            = false' in demo and 'volume            = true' in staging and 'volume            = true' in prod
+assert '["demo", "*.demo"]' in demo and '["stg", "*.stg"]' in staging and '["@", "*"]' in prod
+PY
 grep -Eq 'k3s_channel must be' "$INFRA/variables.tf" ||
   fail "k3s_channel must be validated before it enters cloud-init"
 
@@ -67,6 +79,8 @@ for port in 22 6443 80 443; do
   grep -Eq "port[[:space:]]*=[[:space:]]*\"$port\"" "$INFRA/main.tf" ||
     fail "firewall rule for port $port is missing"
 done
+grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993"])' "$INFRA/main.tf" ||
+  fail "the mail ports must open only in the environments with mail"
 
 grep -Fq -- '- traefik' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must disable the bundled Traefik"
@@ -74,22 +88,46 @@ grep -Fq 'get.k3s.io' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must install k3s"
 grep -Fq 'node-ip: 10.200.0.12' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must pin the node address policies name"
-grep -Fq 'demo-node-address.service' "$INFRA/cloud-init.yaml.tftpl" ||
+grep -Fq 'talos-node-address.service' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must keep the stable node address across reboots"
-grep -Fq 'ip addr replace 10.200.0.12/32 dev demo0' "$INFRA/cloud-init.yaml.tftpl" ||
+grep -Fq 'ip addr replace 10.200.0.12/32 dev talos0' "$INFRA/cloud-init.yaml.tftpl" ||
   fail "cloud-init must assign the stable node address to its own interface"
+grep -Fq 'scsi-0HC_Volume_' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must mount the data volume when one exists"
+grep -Fq "blkid \"\$dev\"" "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must format the volume only when it is blank (rebuild keeps data)"
+# The volume is attached by a separate resource after the server exists: the
+# mount is a systemd unit that k3s requires and that waits long enough for the
+# attachment, not a bounded wait inside runcmd whose failure skips k3s.
+grep -Fq 'talos-storage-volume.service' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must mount the data volume through a systemd unit"
+grep -Fq 'Requires=talos-storage-volume.service' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "k3s must require the storage volume mount"
+grep -Fq 'systemctl enable --now talos-storage-volume.service' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "cloud-init must start the storage volume unit before k3s"
+grep -Fq 'i" -lt 900' "$INFRA/cloud-init.yaml.tftpl" ||
+  fail "the volume wait must outlast a slow Hetzner attachment"
+# Every hostPath the overlays mount must be created, volume or not.
+for path in $(grep -rhoE '/var/lib/talos-cloud/storage/[a-z0-9/-]+' gitops/demo/manifests | sort -u); do
+  rel="${path#/var/lib/talos-cloud/storage/}"
+  [ "$(grep -c "/var/lib/talos-cloud/storage/${rel}" "$INFRA/cloud-init.yaml.tftpl")" -ge 2 ] ||
+    fail "cloud-init must create ${path} for both the volume and the demo"
+done
 if grep -Fq 'ignore_changes = [user_data]' "$INFRA/main.tf"; then
   fail "a cloud-init change must replace the ephemeral server"
 fi
 if grep -Fq 'set -o pipefail' "$INFRA/cloud-init.yaml.tftpl"; then
   fail "cloud-init runcmd runs under /bin/sh (dash): pipefail is rejected"
 fi
+# The kubeconfig fetch must outlast the volume wait and depend on the attach.
+grep -Fq 'seq 1 420' "$INFRA/main.tf" ||
+  fail "the kubeconfig fetch must wait longer than the cloud-init volume wait"
+grep -Fq 'depends_on = [hcloud_server.this, hcloud_volume_attachment.storage]' "$INFRA/main.tf" ||
+  fail "the kubeconfig fetch must depend on the volume attachment"
 
 grep -Fq 'data "hcloud_zone" "this"' "$INFRA/main.tf" ||
   fail "the DNS zone must be looked up in Hetzner Cloud DNS"
-grep -Eq 'default[[:space:]]*=[[:space:]]*\["demo",[[:space:]]*"\*\.demo"\]' "$INFRA/variables.tf" ||
-  fail "the demo must own the demo and *.demo records in the shared zone"
-grep -Fq 'for_each = toset(var.dns_record_names)' "$INFRA/main.tf" ||
+grep -Fq 'for_each = toset(local.profile.dns_records)' "$INFRA/main.tf" ||
   fail "the DNS records must follow the environment's record names"
 [ "$(grep -c 'hcloud_primary_ip.this.ip_address' "$INFRA/main.tf")" -ge 3 ] ||
   fail "server, DNS and kubeconfig must share the reserved primary IP"
@@ -118,8 +156,8 @@ if grep -Fq 'HCLOUD_TOKEN' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
 fi
 grep -Eq '"argocd\.argoproj\.io/secret-type"[[:space:]]*=[[:space:]]*"repository"' "$ARGOCD/main.tf" ||
   fail "the repository read secret is missing"
-grep -Eq 'name[[:space:]]*=[[:space:]]*"talos-cloud-demo-root"' "$ARGOCD/main.tf" ||
-  fail "the root Application must be named talos-cloud-demo-root"
+grep -Eq 'name[[:space:]]*=[[:space:]]*"talos-cloud-\$\{var\.environment\}-root"' "$ARGOCD/main.tf" ||
+  fail "the root Application must be named per environment"
 grep -Eq 'path[[:space:]]*=[[:space:]]*var\.apps_path' "$ARGOCD/main.tf" ||
   fail "the root Application must read the app-of-apps path variable"
 
@@ -162,8 +200,8 @@ grep -Fq "targetRevision: $argo_version" "$GITOPS/argocd.yaml" ||
 echo "      - checking the SOPS secret plumbing and the PostgreSQL overlay"
 grep -Fq 'ApplicationSet' "$ARGOCD/main.tf" ||
   fail "the argocd root must create the manifests ApplicationSet"
-grep -Fq 'gitops/demo/manifests/*/*' "$ARGOCD/main.tf" ||
-  fail "the ApplicationSet must discover gitops/demo/manifests/<namespace>/<app>"
+grep -Fq 'gitops/${var.environment}/manifests/*/*' "$ARGOCD/main.tf" ||
+  fail "the ApplicationSet must discover gitops/<env>/manifests/<namespace>/<app>"
 grep -Fq '{{index .path.segments 3}}-{{index .path.segments 4}}' "$ARGOCD/main.tf" ||
   fail "the generated Application name must carry the namespace prefix"
 grep -Fq 'src/platform/k8s/namespace.yaml' "$ARGOCD/main.tf" ||
@@ -192,10 +230,10 @@ grep -Fq 'SOPS_AGE_KEY_FILE' "$GITOPS/argocd.yaml" ||
 grep -Fq 'name: sops-age' "$GITOPS/argocd.yaml" ||
   fail "the repo-server must mount the sops-age secret"
 if grep -Fq '"sops_age"' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
-  fail "the age key must stay out of OpenTofu state (it is written by demo-up)"
+  fail "the age key must stay out of OpenTofu state (it is written by up-demo)"
 fi
-grep -Fq 'create secret generic sops-age' src/scripts/demo-up.sh ||
-  fail "demo-up must write the sops-age secret itself"
+grep -Fq 'create secret generic sops-age' src/scripts/env-up.sh ||
+  fail "up-demo must write the sops-age secret itself"
 grep -Fq 'TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE' .env.dist ||
   fail ".env.dist must document TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE"
 grep -Fq "  %s: '%s'" src/scripts/demo-sops.sh ||
@@ -220,14 +258,14 @@ long_label="$(printf 'a%.0s' $(seq 1 64))"
 if printf 'k=v\n' | src/scripts/demo-sops.sh "$PG" "$long_label" >/dev/null 2>&1; then
   fail "demo-sops.sh must refuse a secret name label longer than 63 characters"
 fi
-grep -Fq 'get applications' src/scripts/demo-up.sh ||
-  fail "demo-up must wait for every generated Application, not only the root"
-grep -Fq 'ls-tree' src/scripts/demo-up.sh ||
-  fail "demo-up must derive the expected Applications from the tracked revision"
-grep -Fq 'FETCH_HEAD' src/scripts/demo-up.sh ||
-  fail "demo-up must resolve the revision from the fetched remote commit"
-grep -Fq 'cannot resolve the tracked revision' src/scripts/demo-up.sh ||
-  fail "demo-up must refuse an unresolvable tracked revision"
+grep -Fq 'get applications' src/scripts/env-up.sh ||
+  fail "up-demo must wait for every generated Application, not only the root"
+grep -Fq 'ls-tree' src/scripts/env-up.sh ||
+  fail "up-demo must derive the expected Applications from the tracked revision"
+grep -Fq 'FETCH_HEAD' src/scripts/env-up.sh ||
+  fail "up-demo must resolve the revision from the fetched remote commit"
+grep -Fq 'cannot resolve the tracked revision' src/scripts/env-up.sh ||
+  fail "up-demo must refuse an unresolvable tracked revision"
 grep -Fq 'src/apps/postgresql/k8s/' "$PG/kustomization.yaml" ||
   fail "the PostgreSQL overlay must build from the src/apps base"
 grep -Fq 'postgresql-credentials.sops.yaml' "$PG/secret-generator.yaml" ||
@@ -289,17 +327,17 @@ grep -Fq 'allow-reconcile.yaml' "$PG/kustomization.yaml" ||
   fail "the PostgreSQL overlay must admit the reconciliation Job"
 grep -Fq "s/'/''/g" "$PG/consumer-init.sh" ||
   fail "the consumer init must escape apostrophes in passwords"
-grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh' \
+grep -Fq 'TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$domain" src/apps/keycloak/scripts/render-realm.sh' \
   src/scripts/demo-keycloak-realm.sh ||
-  fail "the realm render must pass the demo domain to render-realm.sh"
+  fail "the realm render must pass the environment's domain to render-realm.sh"
 grep -Fq '  realm.json: |' src/scripts/demo-keycloak-realm.sh ||
   fail "the demo realm ConfigMap must use the realm.json key the seeder reads"
 if grep -Fq 'gsub(' src/scripts/demo-keycloak-realm.sh; then
   fail "the realm render must not rewrite the domain after rendering"
 fi
-grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
+grep -Fq 'TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
   src/scripts/demo-forgejo-config.sh ||
-  fail "the forgejo render must pass the demo domain to render-config.sh"
+  fail "the forgejo render must pass the environment's domain to render-config.sh"
 for app in postgresql keycloak forgejo garage; do
   grep -Fq 'namespace: talos-cloud' "gitops/demo/manifests/talos-cloud/${app}/kustomization.yaml" ||
     fail "the ${app} overlay must set the namespace for the templated base manifests"
@@ -313,19 +351,15 @@ for sops_file in gitops/demo/manifests/*/*/*.sops.yaml; do
 done
 grep -Fq 'load-env.sh' src/scripts/demo-keycloak-realm.sh ||
   fail "the realm render must load the operator environment itself"
-load_line="$(grep -n 'load-env.sh' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
-domain_line="$(grep -n 'domain="\${TALOS_CLOUD_PUBLIC_DOMAIN' src/scripts/demo-keycloak-realm.sh | head -1 | cut -d: -f1)"
-[ "${load_line:-0}" -lt "${domain_line:-0}" ] ||
-  fail "the realm render must load .env before deriving the domain"
-if TALOS_CLOUD_PUBLIC_DOMAIN='demo..example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
-  fail "demo-keycloak-realm.sh must refuse a malformed public domain"
-fi
-if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
-  fail "demo-keycloak-realm.sh must refuse a domain the overlay does not serve"
-fi
-grep -Fq 'export TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN=demo.talos-cloud.eu' \
+grep -Fq 'expected_domain="$(bash src/scripts/env-domain.sh "$env_name" "${PLATFORM_NAME:-talos-cloud}")"' \
   src/scripts/demo-keycloak-realm.sh ||
-  fail "the realm render must derive the demo logins under the demo domain"
+  fail "the realm render must derive the environment's domain from env-domain.sh"
+grep -Fq 'export TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$expected_domain"' \
+  src/scripts/demo-keycloak-realm.sh ||
+  fail "the realm render must derive the logins under the environment's domain"
+if TALOS_CLOUD_ENV=preview src/scripts/demo-keycloak-realm.sh "$KC_OVERLAY" >/dev/null 2>&1; then
+  fail "demo-keycloak-realm.sh must refuse an unknown TALOS_CLOUD_ENV"
+fi
 if grep -Fq 'require_policy_password' src/scripts/demo-keycloak-realm.sh; then
   fail "demo-keycloak-realm.sh must not precheck a password policy the demo realm does not carry"
 fi
@@ -359,8 +393,8 @@ grep -Fq 'namespace: talos-cloud' "$FJ/login-redirect.yaml" ||
   fail "the demo middleware must live in talos-cloud"
 grep -Fq 'permanent: false' "$FJ/login-redirect.yaml" ||
   fail "the demo sign-in redirect must not be cached permanently"
-grep -Fq 'git\.talos-cloud\.eu/user/login' "$FJ/login-redirect.yaml" ||
-  fail "the demo redirect regex must match the forge's sign-in route"
+grep -Fq 'git\.demo\.talos-cloud\.eu/user/login' "$FJ/login-redirect.yaml" ||
+  fail "the demo redirect regex must match the forge's demo sign-in route"
 grep -Fq '(\?.*)?$' "$FJ/login-redirect.yaml" ||
   fail "the demo redirect regex must capture the query so redirect_to survives"
 grep -Fq 'https://git.demo.talos-cloud.eu/user/oauth2/TalosCloud$1' "$FJ/login-redirect.yaml" ||
@@ -386,17 +420,61 @@ grep -Fq 'auto-discover-url' "$FJ/register-oidc-job.yaml" ||
   fail "the registration Job must point at the issuer discovery"
 grep -Fq 'update-oauth' "$FJ/register-oidc-job.yaml" ||
   fail "the registration Job must converge an existing OAuth source"
-grep -Fq 'TALOS_CLOUD_ENV=demo PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
+grep -Fq 'TALOS_CLOUD_ENV="$env_name" PLATFORM_DOMAIN="$domain" src/apps/forgejo/scripts/render-config.sh' \
   src/scripts/demo-forgejo-config.sh ||
-  fail "the Forgejo config render must pass the demo domain to render-config"
+  fail "the Forgejo config render must pass the environment's domain to render-config"
 if grep -Fq "s/talos-cloud" src/scripts/demo-forgejo-config.sh; then
   fail "the Forgejo config render must not rewrite the domain after rendering"
 fi
 grep -Fq 'load-env.sh' src/scripts/demo-forgejo-config.sh ||
   fail "the Forgejo config render must load the operator environment"
-if TALOS_CLOUD_PUBLIC_DOMAIN='demo.example.com' src/scripts/demo-forgejo-config.sh "$FJ" >/dev/null 2>&1; then
-  fail "demo-forgejo-config.sh must refuse a domain the overlay does not serve"
+if TALOS_CLOUD_ENV=preview src/scripts/demo-forgejo-config.sh "$FJ" >/dev/null 2>&1; then
+  fail "demo-forgejo-config.sh must refuse an unknown TALOS_CLOUD_ENV"
 fi
+
+echo "      - checking the realm and forgejo renders succeed for demo and staging"
+# A stub sops writes the plaintext through, so the success path runs without the
+# operator key; the .env.dist placeholders are replaced with real-looking
+# values because both renders refuse CHANGE_ME outside local.
+stub_bin="$(mktemp -d)"
+cat > "$stub_bin/sops" <<'SH'
+#!/usr/bin/env bash
+for last; do :; done
+cat "$last"
+SH
+chmod +x "$stub_bin/sops"
+run_render() { # <env> <script> <out-dir>
+  local env="$1" script="$2" out_dir="$3"
+  (
+    set -a
+    # shellcheck disable=SC1091  # the checkout's own template
+    . ./.env.dist
+    set +a
+    local v
+    for v in $(env | sed -n 's/^\([A-Z0-9_]*\)=CHANGE_ME.*/\1/p'); do
+      export "$v=test-$v"
+    done
+    unset TALOS_CLOUD_PUBLIC_DOMAIN PLATFORM_DOMAIN TALOS_CLOUD_ISSUER TALOS_CLOUD_NAMESPACE \
+      KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_USER_USERNAME KEYCLOAK_USER2_USERNAME K3D_CLUSTER
+    export TALOS_CLOUD_ENV="$env" PATH="$stub_bin:$PATH"
+    bash "src/scripts/$script" "$out_dir"
+  ) >/dev/null 2>&1
+}
+for env in demo staging; do
+  render_domain="$(bash src/scripts/env-domain.sh "$env")"
+  realm_dir="$(mktemp -d)"
+  run_render "$env" demo-keycloak-realm.sh "$realm_dir" ||
+    fail "demo-keycloak-realm.sh must render the $env realm"
+  grep -Fq "@$render_domain" "$realm_dir/keycloak-realm.sops.yaml" ||
+    fail "the $env realm logins must carry @$render_domain"
+  grep -Fq "https://git.$render_domain/user/oauth2/*" "$realm_dir/keycloak-realm.sops.yaml" ||
+    fail "the $env realm redirect URIs must use git.$render_domain"
+  forgejo_dir="$(mktemp -d)"
+  run_render "$env" demo-forgejo-config.sh "$forgejo_dir" ||
+    fail "demo-forgejo-config.sh must render the $env forgejo config"
+  grep -Fq "git.$render_domain" "$forgejo_dir/forgejo-config.sops.yaml" ||
+    fail "the $env forgejo config must carry git.$render_domain"
+done
 
 echo "      - checking the Garage overlay"
 GA="gitops/demo/manifests/talos-cloud/garage"
@@ -659,76 +737,76 @@ grep -Fq 'chown 65532:65532 /var/lib/talos-cloud/storage/traefik' "$INFRA/cloud-
   fail "cloud-init must hand the traefik data dir to the Traefik user"
 
 echo "      - checking the ACME state save and restore"
-grep -Fq 'acme.json' src/scripts/demo-up.sh ||
-  fail "demo-up must restore the saved ACME state"
-grep -Fq 'demo_acme_valid' src/scripts/demo-common.sh src/scripts/demo-up.sh src/scripts/demo-down.sh ||
+grep -Fq 'acme.json' src/scripts/env-up.sh ||
+  fail "up-demo must restore the saved ACME state"
+grep -Fq 'env_acme_valid' src/scripts/env-common.sh src/scripts/env-up.sh src/scripts/env-purge.sh ||
   fail "the ACME state must be JSON-validated on save and restore"
-grep -Fq 'StrictHostKeyChecking=yes' src/scripts/demo-up.sh ||
-  fail "demo-up must verify the server host key when restoring the ACME state"
-up_acme_line="$(grep -n 'Restoring the saved ACME state' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
-up_argocd_line="$(grep -n 'tofu -chdir="\$demo_tofu_dir/argocd" apply' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
-[ "${up_acme_line:-0}" -gt 0 ] || fail "demo-up must restore the ACME state"
+grep -Fq 'StrictHostKeyChecking=yes' src/scripts/env-up.sh ||
+  fail "up-demo must verify the server host key when restoring the ACME state"
+up_acme_line="$(grep -n 'Restoring the saved ACME state' src/scripts/env-up.sh | head -1 | cut -d: -f1)"
+up_argocd_line="$(grep -n 'env_tofu argocd apply' src/scripts/env-up.sh | head -1 | cut -d: -f1)"
+[ "${up_acme_line:-0}" -gt 0 ] || fail "up-demo must restore the ACME state"
 [ "$up_acme_line" -lt "${up_argocd_line:-0}" ] ||
-  fail "demo-up must restore the ACME state before Argo CD starts Traefik"
-grep -Fq 'acme.json' src/scripts/demo-down.sh ||
-  fail "demo-down must save the ACME state before teardown"
-grep -Fq '/var/lib/talos-cloud/storage/traefik/acme.json' src/scripts/demo-down.sh ||
-  fail "demo-down must read the ACME state from the Traefik data dir"
-down_acme_line="$(grep -n 'Saving the ACME state' src/scripts/demo-down.sh | head -1 | cut -d: -f1)"
-down_destroy_line="$(grep -n 'argocd" destroy' src/scripts/demo-down.sh | head -1 | cut -d: -f1)"
-[ "${down_acme_line:-0}" -gt 0 ] || fail "demo-down must save the ACME state"
+  fail "up-demo must restore the ACME state before Argo CD starts Traefik"
+grep -Fq 'acme.json' src/scripts/env-purge.sh ||
+  fail "purge-demo must save the ACME state before teardown"
+grep -Fq '/var/lib/talos-cloud/storage/traefik/acme.json' src/scripts/env-purge.sh ||
+  fail "purge-demo must read the ACME state from the Traefik data dir"
+down_acme_line="$(grep -n 'Saving the ACME state' src/scripts/env-purge.sh | head -1 | cut -d: -f1)"
+down_destroy_line="$(grep -n 'env_tofu argocd destroy' src/scripts/env-purge.sh | head -1 | cut -d: -f1)"
+[ "${down_acme_line:-0}" -gt 0 ] || fail "purge-demo must save the ACME state"
 [ "$down_acme_line" -lt "${down_destroy_line:-0}" ] ||
-  fail "demo-down must save the ACME state before destroying the stack"
+  fail "purge-demo must save the ACME state before destroying the stack"
 
 echo "      - checking the demo images path"
-grep -Fq 'k3s ctr images import -' src/scripts/demo-images.sh ||
-  fail "demo-images must import into the server's containerd over SSH"
-grep -Fq 'StrictHostKeyChecking=yes' src/scripts/demo-images.sh ||
-  fail "demo-images must verify the recorded server host key"
-grep -Fq 'DOCKER_DEFAULT_PLATFORM=linux/amd64' src/scripts/demo-images.sh ||
-  fail "demo-images must build for the server's amd64 architecture"
-grep -Fq 'rollout restart' src/scripts/demo-images.sh ||
-  fail "demo-images must roll the deployments after re-importing"
-grep -Fq 'does not match the image the demo manifests reference' src/scripts/demo-images.sh ||
-  fail "demo-images must refuse image tag overrides the manifests ignore"
-grep -Fq 'check out that revision first' src/scripts/demo-up.sh ||
-  fail "demo-up must refuse a checkout that differs from the tracked revision"
-grep -Fq 'status --porcelain' src/scripts/demo-up.sh ||
-  fail "demo-up must refuse a dirty checkout before building images"
-grep -Fq '${demo_kubeconfig}.known_hosts' src/scripts/demo-images.sh ||
-  fail "demo-images must pin the host key the kubeconfig fetch recorded"
-grep -Fq 'output -raw server_ipv4' src/scripts/demo-images.sh ||
-  fail "demo-images must read the server address from the infra state"
-grep -Fq 'build-image.sh --no-import' src/scripts/demo-images.sh ||
-  fail "demo-images must build through each app's build-image script"
+grep -Fq 'k3s ctr images import -' src/scripts/env-images.sh ||
+  fail "images-demo must import into the server's containerd over SSH"
+grep -Fq 'StrictHostKeyChecking=yes' src/scripts/env-images.sh ||
+  fail "images-demo must verify the recorded server host key"
+grep -Fq 'DOCKER_DEFAULT_PLATFORM=linux/amd64' src/scripts/env-images.sh ||
+  fail "images-demo must build for the server's amd64 architecture"
+grep -Fq 'rollout restart' src/scripts/env-images.sh ||
+  fail "images-demo must roll the deployments after re-importing"
+grep -Fq 'does not match the image the %s manifests reference' src/scripts/env-images.sh ||
+  fail "images-demo must refuse image tag overrides the manifests ignore"
+grep -Fq 'check out that revision first' src/scripts/env-up.sh ||
+  fail "up-demo must refuse a checkout that differs from the tracked revision"
+grep -Fq 'status --porcelain' src/scripts/env-up.sh ||
+  fail "up-demo must refuse a dirty checkout before building images"
+grep -Fq '${env_kubeconfig}.known_hosts' src/scripts/env-images.sh ||
+  fail "images-demo must pin the host key the kubeconfig fetch recorded"
+grep -Fq 'env_tofu_output infra server_ipv4' src/scripts/env-images.sh ||
+  fail "images-demo must read the server address from the infra state"
+grep -Fq 'build-image.sh --no-import' src/scripts/env-images.sh ||
+  fail "images-demo must build through each app's build-image script"
 for image in 'talos-cloud-sites:local' 'talos-cloud-seeder:local' \
   'docker.io/library/talos-cloud-nextcloud:35-apache'; do
-  grep -Fq "$image" src/scripts/demo-images.sh ||
-    fail "demo-images must build and import ${image}"
+  grep -Fq "$image" src/scripts/env-images.sh ||
+    fail "images-demo must build and import ${image}"
 done
-if grep -Fq 'k3d image import' src/scripts/demo-images.sh; then
-  fail "demo-images must not import into the local k3d cluster"
+if grep -Fq 'k3d image import' src/scripts/env-images.sh; then
+  fail "images-demo must not import into the local k3d cluster"
 fi
 for app in sites seeder nextcloud; do
   grep -Fq -- '--no-import)' "src/apps/${app}/scripts/build-image.sh" ||
     fail "${app}'s build-image.sh must accept --no-import"
 done
 grep -Fq 'talos-cloud-sites:local' src/apps/sites/k8s/sites.yaml ||
-  fail "the sites manifest must reference the image demo-images builds"
+  fail "the sites manifest must reference the image images-demo builds"
 grep -Fq 'talos-cloud-seeder:local' src/apps/seeder/k8s/cronjob.yaml ||
-  fail "the seeder CronJob must reference the image demo-images builds"
+  fail "the seeder CronJob must reference the image images-demo builds"
 grep -Fq 'repository: library/talos-cloud-nextcloud' src/apps/nextcloud/k8s/helmchart.yaml ||
-  fail "the Nextcloud chart must reference the image demo-images builds"
+  fail "the Nextcloud chart must reference the image images-demo builds"
 grep -Fq 'if [ -s /tmp/platform-build/talos-cloud-rootCA.crt ]' src/apps/nextcloud/Dockerfile ||
   fail "the Nextcloud image must install a CA only when the build supplied one"
 grep -Fq 'rm -f "${BUILD_DIR}/talos-cloud-rootCA.crt"' src/apps/nextcloud/scripts/build-image.sh ||
   fail "the Nextcloud no-import build must drop a stale local CA"
-images_line="$(grep -n 'src/scripts/demo-images.sh' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
-argocd_line="$(grep -n 'tofu -chdir="\$demo_tofu_dir/argocd" apply' src/scripts/demo-up.sh | head -1 | cut -d: -f1)"
-[ "${images_line:-0}" -gt 0 ] || fail "demo-up must build and import the demo images"
-[ "${argocd_line:-0}" -gt 0 ] || fail "demo-up must still bootstrap Argo CD"
+images_line="$(grep -n 'src/scripts/env-images.sh' src/scripts/env-up.sh | head -1 | cut -d: -f1)"
+argocd_line="$(grep -n 'env_tofu argocd apply' src/scripts/env-up.sh | head -1 | cut -d: -f1)"
+[ "${images_line:-0}" -gt 0 ] || fail "up-demo must build and import the demo images"
+[ "${argocd_line:-0}" -gt 0 ] || fail "up-demo must still bootstrap Argo CD"
 [ "$images_line" -lt "$argocd_line" ] ||
-  fail "demo-up must import the images before Argo CD starts syncing"
+  fail "up-demo must import the images before Argo CD starts syncing"
 
 echo "      - checking the Makefile entrypoints and issuer domain coupling"
 target_body() {
@@ -741,25 +819,30 @@ target_body() {
   ' "$MAKEFILE"
 }
 
-grep -Fq 'demo-up demo-down' "$MAKEFILE" ||
-  fail "PROJECT_TARGETS must list demo-up and demo-down"
-grep -Fq 'demo-images' "$MAKEFILE" ||
-  fail "PROJECT_TARGETS must list demo-images"
-images_body="$(target_body demo-images)"
-grep -Fq 'src/scripts/demo-images.sh' <<<"$images_body" ||
-  fail "demo-images must call src/scripts/demo-images.sh"
-up_body="$(target_body demo-up)"
-down_body="$(target_body demo-down)"
-grep -Fq 'src/scripts/demo-up.sh' <<<"$up_body" ||
-  fail "demo-up must call src/scripts/demo-up.sh"
-grep -Fq 'src/scripts/demo-down.sh' <<<"$down_body" ||
-  fail "demo-down must call src/scripts/demo-down.sh"
-grep -Fq 'demo_require_token HCLOUD_TOKEN' src/scripts/demo-up.sh ||
-  fail "demo-up must refuse a placeholder Hetzner token"
-grep -Fq 'demo_require_token TALOS_CLOUD_DEMO_DNS_TOKEN' src/scripts/demo-up.sh ||
-  fail "demo-up must require a dedicated Traefik DNS token"
-grep -Fq 'seq 1 180' src/scripts/demo-up.sh ||
-  fail "demo-up must give a cold cluster longer than five minutes to sync"
+grep -Fq 'REMOTE_ENVS := demo staging prod' "$MAKEFILE" ||
+  fail "the Makefile must declare demo, staging and prod as the remote environments"
+grep -Fq 'REMOTE_TARGETS := $(foreach env,$(REMOTE_ENVS),up-$(env) down-$(env) purge-$(env) reset-$(env) rebuild-$(env) images-$(env))' "$MAKEFILE" ||
+  fail "PROJECT_TARGETS must list every remote lifecycle target"
+# The recipes are generated from one table; ask make for the exact command
+# each target would run, so a swap between verbs fails here.
+for pair in up:env-up down:env-down purge:env-purge rebuild:env-rebuild images:env-images; do
+  verb="${pair%%:*}" script="${pair#*:}"
+  for env in demo staging prod; do
+    printed="$(make -n "$verb-$env" 2>/dev/null | head -1)"
+    [ "$printed" = "TALOS_CLOUD_ENV=$env src/scripts/$script.sh" ] ||
+      fail "$verb-$env must call src/scripts/$script.sh with TALOS_CLOUD_ENV=$env (got: $printed)"
+  done
+done
+grep -Fq 'reset-$(1): ; $(MAKE) purge-$(1) && $(MAKE) up-$(1)' "$MAKEFILE" ||
+  fail "reset-<env> must be purge followed by up"
+grep -Fq 'rebuild: down' "$MAKEFILE" ||
+  fail "the local rebuild must keep the storage data (stop, delete, up)"
+grep -Fq 'env_require_token HCLOUD_TOKEN' src/scripts/env-up.sh ||
+  fail "up-<env> must refuse a placeholder Hetzner token"
+grep -Fq 'env_var_name DNS_TOKEN' src/scripts/env-up.sh ||
+  fail "up-<env> must require the environment's dedicated Traefik DNS token"
+grep -Fq 'seq 1 180' src/scripts/env-up.sh ||
+  fail "up-<env> must give a cold cluster longer than five minutes to sync"
 
 if ! make -s TALOS_CLOUD_ENV=demo \
     TALOS_CLOUD_ISSUER="https://auth.$DOMAIN/realms/talos-cloud" \
@@ -787,12 +870,16 @@ if make -s TALOS_CLOUD_ENV=local \
   fail "the local environment must reject the public demo domain"
 fi
 
-for bad in 'qa' 'unknown' ''; do
+for bad in 'qa' 'unknown'; do
   if make -s TALOS_CLOUD_ENV="$bad" \
       --eval='p: ; @:' p >/dev/null 2>&1; then
-    fail "the Makefile must reject an unknown TALOS_CLOUD_ENV: ${bad:-<empty>}"
+    fail "the Makefile must reject an unknown TALOS_CLOUD_ENV: ${bad}"
   fi
 done
+# An empty value is the default environment, as it is in the scripts.
+empty_env="$(make -s TALOS_CLOUD_ENV= --eval='p: ; @printf "%s" "$(PLATFORM_DOMAIN)"' p)"
+[ "$empty_env" = "talos-cloud.local" ] ||
+  fail "an empty TALOS_CLOUD_ENV must default to local (got: $empty_env)"
 
 # The environment reaches a shell lookup: a quote or a Make function in it must
 # be refused, never executed.
@@ -815,30 +902,30 @@ if [ -e "$pwn" ]; then
 fi
 
 echo "      - checking the demo script guards"
-valid_hcl="$(TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32 2001:db8::1/128' \
-  bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl')" || exit 1
+valid_hcl="$(TALOS_CLOUD_ENV=demo TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32 2001:db8::1/128' \
+  bash -c '. src/scripts/env-common.sh; env_operator_cidrs_hcl')" || exit 1
 [ "$valid_hcl" = '"203.0.113.4/32","2001:db8::1/128"' ] ||
   fail "valid operator CIDRs must render as an HCL string list: $valid_hcl"
-if TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32","0.0.0.0/0' \
-    bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
+if TALOS_CLOUD_ENV=demo TALOS_CLOUD_DEMO_OPERATOR_CIDRS='203.0.113.4/32","0.0.0.0/0' \
+    bash -c '. src/scripts/env-common.sh; env_operator_cidrs_hcl' >/dev/null 2>&1; then
   fail "a crafted operator CIDR must be rejected before building HCL"
 fi
 for bad_cidr in '999.999.999.999/32' '10.0.0.1/99' '2001:db8::1/999' '1.2.3.4/' '2001:db8::1/' '1:2:3:4:5:6:7:8:9'; do
-  if TALOS_CLOUD_DEMO_OPERATOR_CIDRS="$bad_cidr" \
-      bash -c '. src/scripts/demo-common.sh; demo_operator_cidrs_hcl' >/dev/null 2>&1; then
+  if TALOS_CLOUD_ENV=demo TALOS_CLOUD_DEMO_OPERATOR_CIDRS="$bad_cidr" \
+      bash -c '. src/scripts/env-common.sh; env_operator_cidrs_hcl' >/dev/null 2>&1; then
     fail "an out-of-range operator CIDR must be rejected: $bad_cidr"
   fi
 done
-grep -Fq '"${demo_kubeconfig}.known_hosts"' src/scripts/demo-down.sh ||
+grep -Fq '"${env_kubeconfig}.known_hosts"' src/scripts/env-purge.sh ||
   fail "teardown must remove the kubeconfig known_hosts companion"
-if grep -Fq 'destroyed_any' src/scripts/demo-down.sh; then
+if grep -Fq 'destroyed_any' src/scripts/env-purge.sh; then
   fail "teardown must not report success from argocd destruction alone"
 fi
-grep -Fq 'infra_destroyed' src/scripts/demo-down.sh ||
+grep -Fq 'infra_destroyed' src/scripts/env-purge.sh ||
   fail "teardown must track infrastructure destruction separately"
-grep -Fq 'plan -input=false' src/scripts/demo-down.sh ||
+grep -Fq 'plan -input=false' src/scripts/env-purge.sh ||
   fail "teardown must verify the DNS records before destroying them"
-grep -Fq 'refusing to delete records' src/scripts/demo-down.sh ||
+grep -Fq 'refusing to delete records' src/scripts/env-purge.sh ||
   fail "teardown must refuse to delete DNS records it does not own"
 argocd_required="$(awk '
   /^variable "/ { name=$2; gsub(/"/, "", name); block=name; has_default=0; next }
@@ -852,8 +939,8 @@ argocd_required="$(awk '
 [ -n "$argocd_required" ] ||
   fail "cannot read the argocd root's required variables"
 for var in $argocd_required; do
-  grep -Fq "TF_VAR_$var" src/scripts/demo-down.sh ||
-    fail "demo-down must set TF_VAR_$var for the argocd destroy"
+  grep -Fq "TF_VAR_$var" src/scripts/env-purge.sh ||
+    fail "purge-demo must set TF_VAR_$var for the argocd destroy"
 done
 
 echo "      - checking the environment template and ignore rules"

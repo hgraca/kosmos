@@ -1,10 +1,13 @@
 # Mute all `make` specific output. Comment this out to get some debug information.
 # The list is a variable so `qa` can tell a branch name from a target it would
 # otherwise shadow.
-PROJECT_TARGETS := reset up bootstrap wait-ready test unit integration e2e ci-unit ci-integration down purge apply seed info creds \
+# Remote environments: the lifecycle verbs with the environment appended.
+REMOTE_ENVS := demo staging prod
+REMOTE_TARGETS := $(foreach env,$(REMOTE_ENVS),up-$(env) down-$(env) purge-$(env) reset-$(env) rebuild-$(env) images-$(env))
+PROJECT_TARGETS := reset up rebuild bootstrap wait-ready test unit integration e2e ci-unit ci-integration down purge apply seed info creds \
 	host-dns host-dns-check sites-publish sites-rebuild qa qa-down qa-list qa-website qa-website-stop \
 	sites-dev sites-dev-stop sites-dev-logs sites-dev-status \
-	reset-credentials certificates set-certificates-secret set-secrets set-configs demo-up demo-down demo-images
+	reset-credentials certificates set-certificates-secret set-secrets set-configs $(REMOTE_TARGETS)
 
 .PHONY: $(PROJECT_TARGETS) \
 	seed .wait-traefik .apply .delete .cluster-health-check .ensure-talos-cloud-namespace \
@@ -40,6 +43,11 @@ ifneq (,$(wildcard .env))
 endif
 export
 $(foreach key,$(ENV_FILE_KEYS),$(if $(_ENV_PRESENT_$(key)),$(eval override $(key) := $$(_ENV_SAVED_$(key)))))
+# A nested make inherits its parent's exported derived values; recompute them
+# for this invocation's own TALOS_CLOUD_ENV instead of taking them as overrides.
+ifneq ($(MAKELEVEL),0)
+$(foreach v,PLATFORM_DOMAIN TALOS_CLOUD_PUBLIC_DOMAIN TALOS_CLOUD_ISSUER TALOS_CLOUD_NAMESPACE KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_USER_USERNAME KEYCLOAK_USER2_USERNAME K3D_CLUSTER,$(if $(filter environment,$(origin $(v))),$(eval undefine $(v))))
+endif
 # local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 TALOS_CLOUD_ENV ?= local
 # An empty value means the default, as it does in the scripts; override so a
@@ -354,23 +362,27 @@ purge:
 	@printf "Cluster local artifacts has been purged\n"
 	@printf "Done! Run 'make up' to start with a clean cluster\n"
 
-# The demo server runs on the public domain, so its environment and issuer are
-# derived once here and handed to the scripts and the secret guard.
-DEMO_ENV_VARS := TALOS_CLOUD_ENV=demo TALOS_CLOUD_PUBLIC_DOMAIN="$(TALOS_CLOUD_PUBLIC_DOMAIN)" TALOS_CLOUD_ISSUER="https://auth.$(TALOS_CLOUD_PUBLIC_DOMAIN)/realms/$(PLATFORM_NAME)"
+# Local rebuild: wipe the cluster but keep the storage/ data, then bring it up.
+rebuild: down
+	@printf "\n==> Rebuilding the cluster (keeping storage data)\n"
+	if k3d cluster list --no-headers "$(K3D_CLUSTER)" 2>/dev/null | grep -q "$(K3D_CLUSTER)"; then k3d cluster delete "$(K3D_CLUSTER)"; fi
+	rm -rf .kube
+	@printf "Cluster wiped; storage/ is kept for the next 'make up'\n"
+	$(MAKE) up
 
-# Provisions the ephemeral Hetzner demo server with OpenTofu (k3s + Argo CD) and
-# waits for the GitOps root application; see src/platform/tofu/demo/README.md.
-demo-up:
-	$(DEMO_ENV_VARS) src/scripts/demo-up.sh
-
-# Removes the demo server and its DNS records.
-demo-down:
-	$(DEMO_ENV_VARS) src/scripts/demo-down.sh
-
-# Builds the images the demo manifests reference and imports them into the
-# demo server (no registry); demo-up runs this before Argo CD syncs.
-demo-images:
-	$(DEMO_ENV_VARS) src/scripts/demo-images.sh
+# Remote environments: one recipe per verb, each handed the environment as
+# TALOS_CLOUD_ENV. up provisions or starts, down stops keeping state, rebuild
+# replaces the server keeping its volume and data, purge destroys everything
+# including data, reset is purge + up. See src/platform/tofu/env/README.md.
+define REMOTE_ENV_RULES
+up-$(1): ; TALOS_CLOUD_ENV=$(1) src/scripts/env-up.sh
+down-$(1): ; TALOS_CLOUD_ENV=$(1) src/scripts/env-down.sh
+purge-$(1): ; TALOS_CLOUD_ENV=$(1) src/scripts/env-purge.sh
+reset-$(1): ; $(MAKE) purge-$(1) && $(MAKE) up-$(1)
+rebuild-$(1): ; TALOS_CLOUD_ENV=$(1) src/scripts/env-rebuild.sh
+images-$(1): ; TALOS_CLOUD_ENV=$(1) src/scripts/env-images.sh
+endef
+$(foreach env,$(REMOTE_ENVS),$(eval $(call REMOTE_ENV_RULES,$(env))))
 
 # Watched before any hook runs: a credential still holding its .env.dist
 # placeholder is refused, whatever script would have written it. The "generate

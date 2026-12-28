@@ -84,7 +84,7 @@ grep -Fq 'Domains=~example.local' <<<"$out" ||
 echo "      - checking the namespace and host manifests read the derived values"
 grep -Fq 'name: ${TALOS_CLOUD_NAMESPACE}' src/platform/k8s/namespace.yaml ||
   fail "the namespace manifest must take its name from TALOS_CLOUD_NAMESPACE"
-grep -Fq 'templatefile(' src/platform/tofu/demo/argocd/main.tf ||
+grep -Fq 'templatefile(' src/platform/tofu/env/argocd/main.tf ||
   fail "the demo baseline must render the templated namespace manifest"
 grep -Fq ".${declared}.svc.cluster.local" src/apps/traefik/k8s/security-middlewares.yaml ||
   fail "service DNS names must carry the declared namespace"
