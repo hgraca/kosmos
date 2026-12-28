@@ -27,6 +27,19 @@ if smtp4dev_available; then
     PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
     REALM_SMTP_JSON="{\"host\":\"smtp4dev\",\"port\":\"1025\",\"from\":\"no-reply@${PLATFORM_DOMAIN}\",\"fromDisplayName\":\"Talos Cloud\",\"ssl\":\"false\",\"starttls\":\"false\",\"auth\":\"false\"}"
     REALM_RESET_PASSWORD="true"
+elif inbuxa_available; then
+    PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
+    if [ -z "${INBUXA_SMTP_PASSWORD:-}" ] || [[ "${INBUXA_SMTP_PASSWORD}" == CHANGE_ME* ]]; then
+        echo "ERROR: INBUXA_SMTP_PASSWORD must be set in .env" >&2
+        exit 1
+    fi
+    REALM_SMTP_JSON="$(jq -nc \
+        --arg host "mail.${PLATFORM_DOMAIN}" \
+        --arg from "no-reply@${PLATFORM_DOMAIN}" \
+        --arg password "${INBUXA_SMTP_PASSWORD}" \
+        '{host: $host, port: "465", from: $from, fromDisplayName: "Talos Cloud",
+          ssl: "true", starttls: "false", auth: "true", user: $from, password: $password}')"
+    REALM_RESET_PASSWORD="true"
 else
     # An empty object is a value, not the absence of one: it is what clears a
     # transport a realm already had, so a moved environment stops sending.

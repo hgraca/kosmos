@@ -55,20 +55,30 @@ grep -Fq -- "--email-template='%USERID%'" "$SEED" ||
   fail "the provisioned email must be the member's issued Talos Cloud address"
 grep -Fq -- "--imap-user='%USERID%'" "$SEED" ||
   fail "the provisioned IMAP login must be the issued Talos Cloud address"
-grep -Fq -- '--imap-host=smtp4dev' "$SEED" ||
-  fail "the provisioned account must read smtp4dev's IMAP host"
-grep -Fq -- '--imap-port=1143' "$SEED" ||
-  fail "the provisioned account must read smtp4dev's IMAP port"
-grep -Fq -- '--imap-ssl-mode=none' "$SEED" ||
-  fail "the provisioned account must read smtp4dev's IMAP without TLS"
+grep -Fq 'mail_provisioning_host="smtp4dev"' "$SEED" ||
+  fail "the local provisioned account must read smtp4dev's IMAP host"
+grep -Fq 'mail_provisioning_imap_port=1143' "$SEED" ||
+  fail "the local provisioned account must read smtp4dev's IMAP port"
+grep -Fq 'mail_provisioning_ssl_mode="none"' "$SEED" ||
+  fail "the local provisioned account must read smtp4dev's IMAP without TLS"
 grep -Fq -- "--smtp-user='%USERID%'" "$SEED" ||
   fail "the provisioned SMTP login must be the issued Talos Cloud address"
-grep -Fq -- '--smtp-host=smtp4dev' "$SEED" ||
-  fail "the provisioned account must send through smtp4dev's SMTP host"
-grep -Fq -- '--smtp-port=1025' "$SEED" ||
-  fail "the provisioned account must send through smtp4dev's SMTP port"
-grep -Fq -- '--smtp-ssl-mode=none' "$SEED" ||
-  fail "the provisioned account must send through smtp4dev's SMTP without TLS"
+grep -Fq 'mail_provisioning_smtp_port=1025' "$SEED" ||
+  fail "the local provisioned account must send through smtp4dev's SMTP port"
+grep -Fq 'mail_provisioning_host="mail.${PLATFORM_DOMAIN}"' "$SEED" ||
+  fail "the shared provisioned account must read Inbuxa's mail host"
+grep -Fq 'mail_provisioning_imap_port=993' "$SEED" ||
+  fail "the shared provisioned account must read Inbuxa's IMAPS port"
+grep -Fq 'mail_provisioning_smtp_port=465' "$SEED" ||
+  fail "the shared provisioned account must submit through Inbuxa's submissions port"
+grep -Fq 'mail_provisioning_ssl_mode="ssl"' "$SEED" ||
+  fail "the shared provisioned account must use implicit TLS"
+grep -Fq 'INBUXA_MAIL_PASSWORD' "$SEED" ||
+  fail "the shared provisioning must take its master password from Inbuxa's secret"
+grep -Fq 'rollout restart deployment/nextcloud' src/apps/nextcloud/scripts/set-secrets.sh ||
+  fail "a changed SMTP transport or credential must restart the Nextcloud pod"
+grep -Fq 'mail-master-password' src/apps/nextcloud/scripts/set-secrets.sh ||
+  fail "the credentials secret must carry the shared mailbox password"
 grep -Fq -- '--master-password' "$SEED" ||
   fail "the provisioned account needs a master password: OIDC users have no login password"
 grep -Fq -- "--master-user=''" "$SEED" ||

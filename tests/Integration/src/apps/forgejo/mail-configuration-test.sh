@@ -35,6 +35,7 @@ render_for() { # <env> <out>
     FORGEJO_INTERNAL_TOKEN=internal-token \
     FORGEJO_JWT_SECRET=jwt-secret \
     FORGEJO_LFS_JWT_SECRET=lfs-jwt-secret \
+    INBUXA_SMTP_PASSWORD=smtp-secret \
     bash src/apps/forgejo/scripts/render-config.sh "$2")
 }
 
@@ -43,13 +44,14 @@ render_for() { # <env> <out>
 probe="$(mktemp -d)"
 trap 'rm -rf "$probe"' EXIT
 mkdir -p "$probe/src/apps/forgejo/config" "$probe/src/apps/forgejo/scripts" \
-  "$probe/src/apps/smtp4dev" "$probe/src/scripts"
+  "$probe/src/apps/smtp4dev" "$probe/src/apps/inbuxa" "$probe/src/scripts"
 cp src/apps/forgejo/config/app.ini.template src/apps/forgejo/config/mailer.ini \
-  "$probe/src/apps/forgejo/config/"
+  src/apps/forgejo/config/mailer-inbuxa.ini "$probe/src/apps/forgejo/config/"
 cp src/apps/forgejo/scripts/render-config.sh "$probe/src/apps/forgejo/scripts/"
 cp src/scripts/app-applies.sh "$probe/src/scripts/"
 cp src/scripts/template-secrets.sh "$probe/src/scripts/"
 printf 'local\n' >"$probe/src/apps/smtp4dev/ENVIRONMENTS"
+printf 'staging\nprod\n' >"$probe/src/apps/inbuxa/ENVIRONMENTS"
 
 local_ini="$(mktemp)"
 staging_ini="$(mktemp)"
@@ -84,19 +86,29 @@ if mailer_section "$local_ini" | grep -Eq '^(USER|PASSWD|SEND_AS_PLAIN_TEXT) '; 
   fail "the dev mailer must not authenticate"
 fi
 
-echo "      - checking no shared environment sends mail"
+echo "      - checking shared environments submit through Inbuxa"
 for env in staging prod; do
   case "$env" in
     staging) realm="$staging_ini" ;;
     prod) realm="$prod_ini" ;;
   esac
-  [ -z "$(mailer_section "$realm")" ] || fail "$env must carry no mailer: there is no mail server to catch it"
-  if grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$realm"; then
-    fail "$env must not ask for notification mail without a transport"
+  [ -n "$(mailer_section "$realm")" ] || fail "$env must carry the Inbuxa mailer"
+  for setting in \
+    'ENABLED = true' \
+    'PROTOCOL = smtps' \
+    'SMTP_ADDR = mail.talos-cloud.local' \
+    'SMTP_PORT = 465' \
+    'FROM = no-reply@talos-cloud.local' \
+    'USER = no-reply@talos-cloud.local' \
+    'PASSWD = smtp-secret'; do
+    mailer_section "$realm" | grep -Fq "$setting" || fail "$env mailer must set: $setting"
+  done
+  if ! grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$realm"; then
+    fail "$env must mail notifications through Inbuxa"
   fi
 done
 
-echo "      - checking a parked inbox renders no transport"
+echo "      - checking a parked inbox renders no transport in local"
 : >"$probe/src/apps/smtp4dev/DISABLED"
 render_for local "$parked_ini" || fail "app.ini does not render with the inbox parked"
 [ -z "$(mailer_section "$parked_ini")" ] || fail "a parked inbox must not be mailed"
@@ -105,11 +117,19 @@ if grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$parked_ini"; then
 fi
 rm -f "$probe/src/apps/smtp4dev/DISABLED"
 
-echo "      - checking no mail host other than the dev inbox is named"
-for file in "$local_ini" "$staging_ini" "$prod_ini"; do
-  for host in $(grep -rhoE 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' "$file" | sed -E 's/.*=[[:space:]]*//'); do
-    [ "$host" = "smtp4dev" ] || fail "a rendered transport points at $host, not smtp4dev"
+echo "      - checking no mail host other than the environment's server is named"
+for host in $(grep -hoE 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' "$local_ini" | sed -E 's/.*=[[:space:]]*//'); do
+  [ "$host" = "smtp4dev" ] || fail "the local transport points at $host, not smtp4dev"
+done
+for file in "$staging_ini" "$prod_ini"; do
+  for host in $(grep -hoE 'SMTP_ADDR[[:space:]]*=[[:space:]]*[^[:space:]]+' "$file" | sed -E 's/.*=[[:space:]]*//'); do
+    [ "$host" = "mail.talos-cloud.local" ] || fail "a shared transport points at $host, not Inbuxa's mail host"
   done
 done
+# The demo runs no mail server and carries no mailer.
+demo_ini="$(mktemp)"
+trap 'rm -rf "$probe"; rm -f "$local_ini" "$staging_ini" "$prod_ini" "$parked_ini" "$demo_ini"' EXIT
+render_for demo "$demo_ini" || fail "app.ini does not render for demo"
+[ -z "$(mailer_section "$demo_ini")" ] || fail "the demo must carry no mailer: no mail server runs there"
 
 echo "    - forgejo mail transport is valid"

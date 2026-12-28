@@ -352,6 +352,9 @@ const CORE_DB_USER = process.env.CORE_DB_USER || '';
 const CORE_DB_PASSWORD = process.env.CORE_DB_PASSWORD || '';
 const MAIL_HOST = process.env.MAIL_HOST || '';
 const MAIL_PORT = Number(process.env.MAIL_PORT || 1025);
+const MAIL_SECURE = process.env.MAIL_SECURE === 'true';
+const MAIL_USER = process.env.MAIL_USER || '';
+const MAIL_PASSWORD = process.env.MAIL_PASSWORD || '';
 const MAIL_FROM = process.env.MAIL_FROM || `Talos Cloud <no-reply@${DEFAULT_DOMAIN}>`;
 // A preview writes nothing to the shared database.
 const CORE_DB_ON =
@@ -605,6 +608,9 @@ function startUsageIngest() {
 const sendMail = createMailer({
   host: MAIL_HOST,
   port: MAIL_PORT,
+  secure: MAIL_SECURE,
+  user: MAIL_USER,
+  password: MAIL_PASSWORD,
   from: MAIL_FROM,
 });
 

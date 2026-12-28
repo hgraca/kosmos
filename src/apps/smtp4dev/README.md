@@ -30,11 +30,13 @@ not offer.
 
 The senders render the transport only where the apply loop deploys this app —
 its `ENVIRONMENTS`/`DISABLED` rule, which `make apply APP=<app>` enforces too.
-Outside `local` there is no transport at all, so nothing can leave the machine.
-The relay options stay off for the same reason — they would turn the dev inbox
-into a path that really delivers. `tests/Integration/platform/mail-routing-test.sh`
-holds the contract: every configured mail host is `smtp4dev`, and every app that
-configures a transport is admitted by this app's policy.
+In `local` every host is `smtp4dev`; staging and prod submit through Inbuxa's
+mail host instead, and the demo has no transport. The relay options stay off
+for the same reason — they would turn the dev inbox into a path that really
+delivers. `tests/Integration/platform/mail-routing-test.sh` holds the
+contract: every configured mail host is `smtp4dev` (local) or Inbuxa's mail
+host (staging/prod), and every app that configures a transport is admitted by
+the matching mail server's policy.
 
 ## Branding
 
@@ -43,10 +45,10 @@ static files in the image, so a derived image adds three files to it and links
 them from `index.html` (a compiled Go binary such as Mailpit's offered nowhere
 to put them):
 
-| File                | What it is                                                                   |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes               |
-| `talos-cloud-theme.css`  | Element Plus's `--el-…` variables repointed at the tokens                    |
+| File                     | What it is                                                                        |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes                    |
+| `talos-cloud-theme.css`  | Element Plus's `--el-…` variables repointed at the tokens                         |
 | `talos-cloud-theme.js`   | the shared reader from `src/design-system/js/` → `data-talos-cloud` / `data-mode` |
 
 smtp4dev's own light/dark switch is not consulted: one product means one place
@@ -60,7 +62,7 @@ exists, so a rebuild under the same tag reaches the pod.
 | ------ | -------------------------------------------------- |
 | `1025` | SMTP, in-cluster only (`smtp4dev:1025`)            |
 | `1143` | IMAP, admitted to Nextcloud only (`smtp4dev:1143`) |
-| `8080` | web UI at `https://smtp4dev.talos-cloud.local`          |
+| `8080` | web UI at `https://smtp4dev.talos-cloud.local`     |
 
 Apps that send mail point at `smtp4dev:1025` with no TLS and no authentication.
 The network policy admits SMTP from any pod in the namespace, IMAP only from the

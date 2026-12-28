@@ -216,6 +216,7 @@ render_for() { # <env> <out>
     FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
     OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
     NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+    INBUXA_SMTP_PASSWORD=smtp-secret \
     "$RENDER" "$2"
 }
 
@@ -292,32 +293,39 @@ if [ "$(grep -E '^KEYCLOAK_ADMIN_EMAIL=' .env.dist | cut -d= -f2)" = \
   fail ".env.dist must not give the master administrator and the platform administrator one address"
 fi
 
-# Production has no MTA, so the link is not offered and no transport is set.
-if [ "$(jq -r '.resetPasswordAllowed' "$prod_realm")" != "false" ]; then
-  fail "prod must not offer a reset link without a mail transport"
-fi
-# An empty object is what clears a transport the realm already had, so it is set
-# deliberately rather than left absent.
-if [ "$(jq -r '.smtpServer | length' "$prod_realm")" != "0" ]; then
-  fail "prod must carry no mail transport"
-fi
+# Production and staging run Inbuxa, so the reset link is offered and the realm
+# submits through its mail host as the no-reply sender, with TLS and auth.
+for env_realm in "$prod_realm" "$staging_realm"; do
+  if [ "$(jq -r '.resetPasswordAllowed' "$env_realm")" != "true" ]; then
+    fail "staging and prod must offer the password reset: Inbuxa is their transport"
+  fi
+  if [ "$(jq -r '.smtpServer.host' "$env_realm")" != "mail.talos-cloud.local" ]; then
+    fail "staging and prod must send through Inbuxa's mail host"
+  fi
+  if [ "$(jq -r '.smtpServer.port' "$env_realm")" != "465" ] ||
+    [ "$(jq -r '.smtpServer.ssl' "$env_realm")" != "true" ] ||
+    [ "$(jq -r '.smtpServer.starttls' "$env_realm")" != "false" ] ||
+    [ "$(jq -r '.smtpServer.auth' "$env_realm")" != "true" ]; then
+    fail "staging and prod must submit over implicit TLS on 465 with authentication"
+  fi
+  if [ "$(jq -r '.smtpServer.user' "$env_realm")" != "no-reply@talos-cloud.local" ] ||
+    [ "$(jq -r '.smtpServer.password' "$env_realm")" != "smtp-secret" ]; then
+    fail "the realm's mail transport must use the no-reply sender's credentials"
+  fi
+done
 if [ "$(jq -r '.passwordPolicy' "$prod_realm")" != "length(12) and notUsername and notEmail" ]; then
   fail "prod must carry the password policy"
 fi
 if [ "$(jq -r '.users[0].credentials[0].value' "$prod_realm")" != "realm-secret" ]; then
   fail "outside local the realm must take the passwords from the environment"
 fi
-
-# Staging is not a development cluster: smtp4dev runs on a developer's machine, so
-# a reset link there would send mail into an inbox nobody expects to hold it.
-if [ "$(jq -r '.resetPasswordAllowed' "$staging_realm")" != "false" ]; then
-  fail "staging must not offer a reset link: smtp4dev runs on a developer's machine"
-fi
-if [ "$(jq -r '.smtpServer | length' "$staging_realm")" != "0" ]; then
-  fail "staging must carry no mail transport"
-fi
 if [ "$(jq -r '.passwordPolicy' "$staging_realm")" != "length(12) and notUsername and notEmail" ]; then
   fail "staging must carry the password policy, unlike dev"
+fi
+# The demo runs no mail server, so it keeps the cleared transport and no reset link.
+if [ "$(jq -r '.resetPasswordAllowed' "$demo_realm")" != "false" ] ||
+  [ "$(jq -r '.smtpServer | length' "$demo_realm")" != "0" ]; then
+  fail "the demo must carry no mail transport and no reset link"
 fi
 
 # Throttling is not environment-dependent: guessing is throttled everywhere.

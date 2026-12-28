@@ -52,6 +52,9 @@ function configFromEnv(env = process.env) {
     mail: {
       host: env.MAIL_HOST || '',
       port: Number(env.MAIL_PORT || 1025),
+      secure: env.MAIL_SECURE === 'true',
+      user: env.MAIL_USER || '',
+      password: env.MAIL_PASSWORD || '',
       from: env.MAIL_FROM || 'Talos Cloud <no-reply@talos-cloud.local>',
     },
   };
@@ -62,7 +65,14 @@ function messageOf(error) {
 }
 
 function defaultDeps(config, request = null) {
-  const mailer = createMailer({ host: config.mail.host, port: config.mail.port, from: config.mail.from });
+  const mailer = createMailer({
+    host: config.mail.host,
+    port: config.mail.port,
+    secure: config.mail.secure,
+    user: config.mail.user,
+    password: config.mail.password,
+    from: config.mail.from,
+  });
   return {
     now: () => Date.now(),
     fetchImpl: fetch,

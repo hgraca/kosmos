@@ -86,9 +86,9 @@ in light and dark where Forgejo ships two hand-tuned ladders.
 
 The files:
 
-| Path                              | Owns                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `theme/header.tmpl`               | the `custom/header` hook Forgejo renders at the end of `<head>`          |
+| Path                                   | Owns                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------ |
+| `theme/header.tmpl`                    | the `custom/header` hook Forgejo renders at the end of `<head>`          |
 | `theme/talos-cloud.css`                | the mapping from Forgejo's variables to the tokens, plus component fixes |
 | _(generated)_ `talos-cloud-tokens.css` | every variant, built from `src/design-system/tokens` at apply time       |
 
@@ -126,7 +126,7 @@ otherwise, the same behaviour as the login theme.
 | `FORGEJO_SECRET_KEY`                                      | instance secret key                           |
 | `FORGEJO_INTERNAL_TOKEN`                                  | internal API token                            |
 | `FORGEJO_OIDC_CLIENT_ID` / `_CLIENT_SECRET`               | the Keycloak client                           |
-| `FORGEJO_IDENTITY_NAME`                                   | the OIDC source name (default `TalosCloud`)       |
+| `FORGEJO_IDENTITY_NAME`                                   | the OIDC source name (default `TalosCloud`)   |
 
 `scripts/set-config.sh` applies `scripts/render-config.sh`, which renders
 `config/app.ini.template` into the `forgejo-config` ConfigMap: the template is
@@ -134,14 +134,15 @@ committed, the rendered file (which carries the database password) is not.
 
 ## Mail
 
-Forgejo can send notification mail, and under `local` every message it sends is
-caught by smtp4dev instead of being delivered. `config/mailer.ini` holds that
-transport — `smtp4dev:1025`, no TLS, no credentials, subject prefix `[Talos Cloud]` —
-and `render-config.sh` appends it, with `ENABLE_NOTIFY_MAIL = true`, only when
-smtp4dev runs in the environment (`src/scripts/app-applies.sh`, the apply
-loop's own rule). Anywhere else the rendered `app.ini` carries no `[mailer]` at
-all, so Forgejo has nowhere to send. smtp4dev's policy admits the egress; the
-forge's own policy opens nothing else.
+Forgejo can send notification mail. Under `local` every message is caught by
+smtp4dev (`config/mailer.ini`, `smtp4dev:1025`, no TLS or credentials); in
+staging and prod `config/mailer-inbuxa.ini` submits through Inbuxa
+(`PROTOCOL = smtps` to `mail.<domain>:465` as the `no-reply` sender with
+`INBUXA_SMTP_PASSWORD`). `render-config.sh` appends the matching transport —
+with `ENABLE_NOTIFY_MAIL = true` — only where that mail server runs
+(`src/scripts/app-applies.sh`, the apply loop's own rule). The demo runs no
+mail server and the rendered `app.ini` carries no `[mailer]`. Each mail
+server's policy admits the egress; the forge's own policy opens nothing else.
 
 ## Storage
 

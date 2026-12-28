@@ -1,7 +1,9 @@
-// The smallest SMTP client the portal needs: one multipart message, plain TCP,
-// no authentication — the transport is smtp4dev in local and nothing else.
+// The smallest SMTP client the portal needs: one multipart message, with an
+// optional authenticated TLS submission for a real server (Inbuxa). Local keeps
+// the plain, unauthenticated dev inbox.
 const crypto = require('node:crypto');
 const net = require('node:net');
+const tls = require('node:tls');
 const { DEFAULT_DOMAIN } = require('./hosts');
 
 const TIMEOUT_MS = 10_000;
@@ -77,27 +79,46 @@ function dotStuff(message) {
     .join('\r\n');
 }
 
+function connectSmtp({ host, port, secure, socketFactory }) {
+  if (socketFactory) return socketFactory({ host, port, secure });
+  if (!secure) return net.createConnection({ host, port });
+  const options = { host, port };
+  if (host && !net.isIP(host)) options.servername = host;
+  return tls.connect(options);
+}
+
 function deliver({
   host,
   port = 1025,
+  secure = false,
+  user = '',
+  password = '',
   from,
   to,
   subject,
   text,
   html,
   timeoutMs = TIMEOUT_MS,
+  socketFactory,
 }) {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection({ host, port });
-    const steps = [
-      { expect: [220], send: `EHLO ${DEFAULT_DOMAIN}` },
-      { expect: [250], send: `MAIL FROM:<${addressOf(from)}>` },
+    const socket = connectSmtp({ host, port, secure, socketFactory });
+    // expect is the previous reply; send is the next command.
+    const steps = [{ expect: [220], send: `EHLO ${DEFAULT_DOMAIN}` }];
+    if (user) {
+      const token = Buffer.from(`\0${user}\0${password}`, 'utf8').toString('base64');
+      steps.push({ expect: [250], send: `AUTH PLAIN ${token}` });
+      steps.push({ expect: [235], send: `MAIL FROM:<${addressOf(from)}>` });
+    } else {
+      steps.push({ expect: [250], send: `MAIL FROM:<${addressOf(from)}>` });
+    }
+    steps.push(
       { expect: [250], send: `RCPT TO:<${to}>` },
       { expect: [250, 251], send: 'DATA' },
       { expect: [354], send: `${dotStuff(buildMessage({ from, to, subject, text, html }))}.` },
       { expect: [250], send: 'QUIT' },
       { expect: [221] },
-    ];
+    );
 
     let index = 0;
     let buffer = '';
@@ -148,13 +169,21 @@ function deliver({
   });
 }
 
-function createMailer({ host, port = 1025, from, timeoutMs } = {}) {
+function createMailer({
+  host,
+  port = 1025,
+  secure = false,
+  user = '',
+  password = '',
+  from,
+  timeoutMs,
+} = {}) {
   return async function send(to, message) {
     if (!host) {
       console.warn('[mail] no SMTP host configured; message not sent');
       return false;
     }
-    await deliver({ host, port, from, to, ...message, timeoutMs });
+    await deliver({ host, port, secure, user, password, from, to, ...message, timeoutMs });
     return true;
   };
 }

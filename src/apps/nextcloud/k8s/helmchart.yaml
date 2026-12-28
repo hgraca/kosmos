@@ -81,6 +81,14 @@ spec:
           value: C.UTF-8
         - name: LC_ALL
           value: C.UTF-8
+        # The shared password Inbuxa mailboxes are provisioned with; the Mail
+        # app uses it as its master password where Inbuxa runs.
+        - name: INBUXA_MAIL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: nextcloud-credentials
+              key: mail-master-password
+              optional: true
         - name: REDIS_HOST
           value: valkey
         - name: REDIS_HOST_PORT

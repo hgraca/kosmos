@@ -75,15 +75,15 @@ runs, and both consumers source it — so a fresh cluster and an existing one
 cannot disagree. Two different axes decide them, which a single "dev and staging"
 column used to hide:
 
-| Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                        |
-| ---------------------- | ------------------------------------- | -------------------------------------- | ----------------------------------------- |
-| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | unset — there is no MTA                   |
-| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `false`, so no link that cannot send      |
-| `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail` |
-| `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                    |
+| Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                                  |
+| ---------------------- | ------------------------------------- | -------------------------------------- | --------------------------------------------------- |
+| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | `mail.<domain>:465`, SSL + auth (`no-reply` sender) |
+| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `true`, Inbuxa can send                             |
+| `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail`           |
+| `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                              |
 
-The mail pair follows _whether a transport exists_ — only the developer's cluster
-runs smtp4dev — while the policy follows _whether the credentials are disposable_,
+The mail pair follows _whether a transport exists_ — the developer's cluster
+runs smtp4dev, staging and prod run Inbuxa — while the policy follows _whether the credentials are disposable_,
 which `local` and the ephemeral demo are and a shared instance is not.
 
 Two paths write them, and both are needed: `scripts/render-realm.sh` renders the

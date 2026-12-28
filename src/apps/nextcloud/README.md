@@ -10,16 +10,16 @@ platform's hostname, and the platform's design tokens.
 A `HelmChart` on the upstream `nextcloud` chart, configured to reuse what is
 already running rather than deploy its own stack:
 
-| Setting                      | Value                                    | Why                                                         |
-| ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
-| `internalDatabase`           | disabled                                 | the shared PostgreSQL instance                              |
-| `externalDatabase`           | `postgresql`, `nextcloud-db-credentials` | one database + role per consumer                            |
-| `mariadb`, `redis` subcharts | disabled                                 | nothing is deployed twice                                   |
-| `redis` (cache)              | the Valkey app                           | distributed cache, transactional locking and PHP sessions   |
-| `ingress`                    | disabled                                 | `k8s/ingress.yaml` carries Traefik and the security headers |
-| `persistence`                | `existingClaim: nextcloud-data-pvc`      | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud` |
-| `image`                      | `library/talos-cloud-nextcloud:35-apache`     | built by `scripts/build-image.sh`                           |
-| `cronjob`                    | sidecar                                  | background jobs, without a second PVC mount                 |
+| Setting                      | Value                                     | Why                                                         |
+| ---------------------------- | ----------------------------------------- | ----------------------------------------------------------- |
+| `internalDatabase`           | disabled                                  | the shared PostgreSQL instance                              |
+| `externalDatabase`           | `postgresql`, `nextcloud-db-credentials`  | one database + role per consumer                            |
+| `mariadb`, `redis` subcharts | disabled                                  | nothing is deployed twice                                   |
+| `redis` (cache)              | the Valkey app                            | distributed cache, transactional locking and PHP sessions   |
+| `ingress`                    | disabled                                  | `k8s/ingress.yaml` carries Traefik and the security headers |
+| `persistence`                | `existingClaim: nextcloud-data-pvc`       | `k8s/storage.yaml`, a hostPath PV under `storage/nextcloud` |
+| `image`                      | `library/talos-cloud-nextcloud:35-apache` | built by `scripts/build-image.sh`                           |
+| `cronjob`                    | sidecar                                   | background jobs, without a second PVC mount                 |
 
 `k8s/helmchart.yaml` is applied **as-is** — the Makefile does not run `envsubst`
 over chart files — so no value in it may carry a `${…}` placeholder.
@@ -168,12 +168,12 @@ Five more extension candidates need binaries or separate services besides the
 pin and the enable. They ride in the image like the tiers above; their
 configuration and services are here:
 
-| App                    | Version | Release source                            | Needs                                                                  |
-| ---------------------- | ------- | ----------------------------------------- | ---------------------------------------------------------------------- |
-| `memories`             | 11.1.5  | `pulsejet/memories`                       | `ffmpeg` and `exiftool` in the image; cron-sidecar indexing            |
-| `fulltextsearch`       | 35.0.1  | `nextcloud-releases/fulltextsearch`       | core framework; cron-sidecar indexing                                  |
-| `files_fulltextsearch` | 35.0.2  | `nextcloud-releases/files_fulltextsearch` | Files provider: the external drive and group folders are indexed       |
-| `fulltextsearch_pgsql` | 1.8.1   | `surfcu/fulltextsearch_pgsql`             | PostgreSQL platform; `poppler-utils` and `catdoc` extract text         |
+| App                    | Version | Release source                            | Needs                                                                       |
+| ---------------------- | ------- | ----------------------------------------- | --------------------------------------------------------------------------- |
+| `memories`             | 11.1.5  | `pulsejet/memories`                       | `ffmpeg` and `exiftool` in the image; cron-sidecar indexing                 |
+| `fulltextsearch`       | 35.0.1  | `nextcloud-releases/fulltextsearch`       | core framework; cron-sidecar indexing                                       |
+| `files_fulltextsearch` | 35.0.2  | `nextcloud-releases/files_fulltextsearch` | Files provider: the external drive and group folders are indexed            |
+| `fulltextsearch_pgsql` | 1.8.1   | `surfcu/fulltextsearch_pgsql`             | PostgreSQL platform; `poppler-utils` and `catdoc` extract text              |
 | `libresign`            | 15.0.12 | `LibreSign/libresign`                     | pinned helper binaries under `/usr/share/talos-cloud/libresign`; signing CA |
 | `whiteboard`           | 2.1.3   | `nextcloud-releases/whiteboard`           | collaboration server at `whiteboard.talos-cloud.local`                      |
 | `spreed`               | 25.0.9  | `nextcloud-releases/spreed`               | Talk HPB and TURN/STUN at `signaling.talos-cloud.local`                     |
@@ -257,11 +257,11 @@ account it is, and change its password outside `local`.
 `talos_cloud_theme` is a small Nextcloud app — the only supported way to add assets
 to the instance's own chrome. Its boot class adds, in order:
 
-| File                | What it is                                                     |
-| ------------------- | -------------------------------------------------------------- |
-| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes |
-| `talos-cloud-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`     |
-| `talos-cloud.css`        | Nextcloud's `--color-…` variables repointed at the tokens      |
+| File                     | What it is                                                               |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `talos-cloud-tokens.css` | generated from `src/design-system` — every variant, both modes           |
+| `talos-cloud-rgb.css`    | the channel triplets, computed by `app/tools/rgb-vars.mjs`               |
+| `talos-cloud.css`        | Nextcloud's `--color-…` variables repointed at the tokens                |
 | `talos-cloud-theme.js`   | the shared `talos-cloud-theme` cookie → `data-talos-cloud` / `data-mode` |
 
 Nextcloud's light/dark switch is deliberately not consulted: one product means
@@ -305,11 +305,11 @@ the `euro-office` app beside this one (`src/apps/euro-office/`).
 
 Three addresses, and none of them is the others:
 
-| Key                         | Value                          | Who uses it                                                      |
-| --------------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Key                         | Value                               | Who uses it                                                      |
+| --------------------------- | ----------------------------------- | ---------------------------------------------------------------- |
 | `DocumentServerUrl`         | `https://office.talos-cloud.local/` | the browser, to load the editor                                  |
-| `DocumentServerInternalUrl` | `http://euro-office/`          | this app, for its connection check and fonts                     |
-| `StorageUrl`                | `http://nextcloud:8080/`       | the document server, to fetch and save files through the Service |
+| `DocumentServerInternalUrl` | `http://euro-office/`               | this app, for its connection check and fonts                     |
+| `StorageUrl`                | `http://nextcloud:8080/`            | the document server, to fetch and save files through the Service |
 
 `trusted_domains` therefore carries `nextcloud` beside `cloud.talos-cloud.local`:
 the document server fetches documents with the Service name as its Host header,
@@ -420,15 +420,16 @@ notifications.
 
 The Mail app (`mail` v5.13.7) is baked into the image like the other apps the
 release does not ship and enabled by `scripts/seed.sh`. Its server is the
-development inbox: share notices go to smtp4dev where one runs —
-`scripts/set-secrets.sh` writes `smtp-host=smtp4dev` in an environment the
-smtp4dev app's `ENVIRONMENTS` names, and an empty host elsewhere, which is what
-makes the image's `smtp.config.php` write no transport at all. Development never
-delivers mail; a shared instance has no mail server yet (see the roadmap).
+development inbox in local: share notices go to smtp4dev where it runs — or to
+Inbuxa in staging and prod, as the `no-reply` sender over implicit TLS on 465.
+`scripts/set-secrets.sh` writes the host and credentials for whichever runs
+(and an empty host in the demo, which makes `smtp.config.php` write no
+transport at all).
 
-Where smtp4dev runs, `scripts/seed.sh` configures Nextcloud Mail's account
-provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev's
-IMAP (`smtp4dev:1143`, no TLS) and SMTP (`smtp4dev:1025`, no TLS), with the
+Where a mail server runs, `scripts/seed.sh` configures Nextcloud Mail's account
+provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev
+(`smtp4dev:1143`/`1025`, no TLS) in local or Inbuxa (`mail.<domain>:993`/`465`,
+SSL, master password `INBUXA_MAIL_PASSWORD`) in staging and prod, with the
 issued Talos Cloud address as the account email and login. It uses the provisioning
 master-password option because `user_oidc` members have no Nextcloud login
 password. A provisioned account hides its server settings and delete action in

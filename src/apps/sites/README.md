@@ -280,8 +280,10 @@ The row is inserted once (`ON CONFLICT (email) DO NOTHING`): a repeat answers as
 joined and sends no second mail. A request claims the row (`claimed_at`) before
 sending, so concurrent submissions send one mail; a pending row stays claimable
 after a crash (the claim lease is five minutes). When the SMTP send fails the new
-row is removed so a retry can try again. The mail is sent over the plain TCP
-transport `smtp4dev:1025` where smtp4dev runs (`sites-mail` secret).
+row is removed so a retry can try again. The mail goes over the plain TCP
+transport `smtp4dev:1025` in local, or through Inbuxa's authenticated TLS
+submission (`mail.<domain>:465`) in staging and prod — `sites-mail` carries the
+transport and `mail.js` speaks both.
 
 A changed database password rotates the role through
 `src/apps/postgresql/scripts/set-role-password.sh` before the new `sites-core-db`
@@ -736,11 +738,11 @@ rather than pretending it is there.
 
 **Out of scope on a development cluster:** email verification, captcha and rate
 limiting. Every account is created with `emailVerified: true`, and nothing
-throttles the route itself. Keycloak's transport points at smtp4dev in development
-— that is what makes the password-reset link work there — but smtp4dev runs only on
-a developer's own machine, so no other environment has a transport and the realm
-offers no reset link rather than one that cannot send. All of it is required
-before this route serves anything but a development cluster.
+throttles the route itself. Keycloak's transport points at smtp4dev in local
+and at Inbuxa in staging and prod, which makes the password-reset link work in
+both; the demo has no transport and offers no reset link rather than one that
+cannot send. Verification and a captcha are still required before this route
+serves anything but a development cluster.
 
 ## The storage page
 
