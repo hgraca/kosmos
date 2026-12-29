@@ -40,9 +40,14 @@ for env in staging prod; do
   if grep -rln "demo-manifests\|talos-cloud-demo-root\|TALOS_CLOUD_DEMO_REVISION\|images-demo" "gitops/$env" >/dev/null; then
     fail "gitops/$env still names demo objects or the retired revision variable"
   fi
-  found="$(find "gitops/$env" -name '*.sops.yaml' | head -1)"
-  [ -z "$found" ] ||
-    fail "gitops/$env must not carry SOPS secrets (found $found): each environment has its own key"
+  # Operator-created secrets are committed encrypted to the environment's own
+  # age key (SECRETS.md says so; Argo CD renders from the remote repository),
+  # so any that exist here must be SOPS-encrypted — never plaintext.
+  while IFS= read -r found; do
+    [ -n "$found" ] || continue
+    grep -q '^sops:' "$found" && grep -Fq 'ENC[AES256_GCM,' "$found" ||
+      fail "gitops/$env carries $found, which is not SOPS-encrypted"
+  done <<<"$(find "gitops/$env" -name '*.sops.yaml')"
   [ -f "gitops/$env/SECRETS.md" ] || fail "gitops/$env/SECRETS.md must list the secrets to create"
   grep -Fq 'demo-sops.sh' "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must say how to create the secrets"
