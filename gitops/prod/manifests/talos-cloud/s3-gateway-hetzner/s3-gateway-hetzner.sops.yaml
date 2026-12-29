@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: s3-gateway-hetzner
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    access-key: ENC[AES256_GCM,data:GoWXSFSUa5KYOTNLacNaocERHH8=,iv:yzdAKse+xQq3iuIkIzT51wAIzf6SFSwtiiI2+VI5juA=,tag:VE2LqAED3kZgldPrDNc7dQ==,type:str]
+    secret-key: ENC[AES256_GCM,data:RGhTg8b5IsYgV3Sg0NOsj10ClGydjPAvzECnmgHc7Dmnhzh2EbEGIA==,iv:9NVTuxvC8MXwylNVyFQR0JBQxAPT50C8haYFIzfWJr8=,tag:NF48I/SZ7uS5QsCZqI3cJg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAyVVFhaXFSbVU0U21oOUYv
+            eE5MQ21hUDBSODlFWUdkT1phT2UxVnNuSTMwCjNsRTFFY0Q1MXVJaWZoYU1GQ2Js
+            a3pXZ2hGeWhoNWtZYzllSUdSTVp0QmMKLS0tIHkvbVoyZWNZWk5ZRVBRUjc1bDE5
+            YTZyN0xDQjU1amNydHBtQzVFNFJla1UK7mISubJSxg0/ib7BSsEZ5d5YHwSCOcX8
+            qXmCPw/ieZjupa8uT3EMh3J5t6hk9Ate53ECV7eQsUi35O5QqP/XEg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T15:05:49Z"
+    mac: ENC[AES256_GCM,data:818DlKb9JJJXfwoAzMl5azkMf7S4KJZG+6dYfkxUe5HwGVIb1Zd7olrt4lYQZpNn9LAk/wgcWLuSODlTnKLGi+7Wpws/FxVH6OLf52rk8Ya4TMAJatZZUK87YlnjBaoG2ZXU5AToVP4BIWj9BXA/Md4txTmE1YoT/FNnS93xRdk=,iv:XBpU889UwoRrfi/Sx4CIwdfSJBx16VBTCYrrdFueohw=,tag:gZiVvX3oG/R+j1OjQPdFPA==,type:str]
+    version: 3.13.3

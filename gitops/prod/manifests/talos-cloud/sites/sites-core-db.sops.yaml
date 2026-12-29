@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-core-db
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    host: ENC[AES256_GCM,data:psGJHxOiQH/akg==,iv:EHn/gMkZnf/DXMzl0vaGVkE+PDrREP06crqkZV9WHmI=,tag:UFjpqjMX1AjCqaP73W2Dew==,type:str]
+    database: ENC[AES256_GCM,data:smkvs+UXB7wkMspKHq7KEA==,iv:DXS8CvHrSd03u1Q7oCVHNqnqxl3IM3ml6rYmLae/JRU=,tag:CJkA+eFNMuneBB0wuKVvyw==,type:str]
+    username: ENC[AES256_GCM,data:d0x65XEWEkYpOTHYbatSBg==,iv:esuSJpKFTwso5AsTUopf3D+/F7pxPPmgjr0wqyQu5dc=,tag:IPKeasAP+s6ojb9i2OI6Sg==,type:str]
+    password: ENC[AES256_GCM,data:lEX5EwZMSvHRo26xixVSwSlC4KyZAdj2jzP8Jq2C3dY=,iv:0XDihs3y1F0BQgDfmEG2JTN9CtUeDEefXcZZYU/nAsQ=,tag:ZBlk9Jhd3sVu0QI2A+tZUw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLZkI3UmM5Q2FWRlU2bjVr
+            ci9WNW14anRmdkdiLzJ6U1pPZVF2cHdzRWxvCndmNFVGRFMzNUFpbFRaU1d1TTlN
+            bFpIaWdXQW5RREIwNEZOaUhWT29NdTAKLS0tIEI0MGNGRmk3VFNhb2h5ZHJwSEZj
+            M1lMWGpUcjM3OUEwL3k1QVhHWE1JT2cKAxPUEmILiXAVOZzNeSc7cimKqtIylffO
+            saZZelnB+RcfvWfqHZjMvgylrrXzOx5+BbbTsghSoxHhdbC1s3RIig==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T15:05:49Z"
+    mac: ENC[AES256_GCM,data:QxE9fsexePYcIYGIs2PsymsW3nugGZm9HIvBbNDaZYDnt4swKlQeOLrEr/V9skf7oAoG9FxQz7zkUX5nipE8Qm3qcdCDQfK9jRfiK6h/EPVP+jSVcaLmxlrWmf2DwRgVcKbTLRxx5jayGqcCZyb0UKCiEtaHBTyBVdNnFzry6jM=,iv:jZ01s4zCRC4zMuDQVWX60QKHE3J8inKdnAaGxtO0mNg=,tag:SnsQ0f2Wtg/henzadQ5yWQ==,type:str]
+    version: 3.13.3
