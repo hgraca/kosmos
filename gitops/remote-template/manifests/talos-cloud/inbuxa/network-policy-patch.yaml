@@ -6,7 +6,8 @@ metadata:
 spec:
   ingress:
     # Only the node's hostNetwork mail proxy reaches the PROXY-aware listener
-    # copies, and only from the node's pinned address (cloud-init).
+    # copies, over the headless Service's pod IP, and only from the node's
+    # pinned address (cloud-init) that Inbuxa trusts for PROXY headers.
     - from:
         - ipBlock:
             cidr: 10.200.0.12/32

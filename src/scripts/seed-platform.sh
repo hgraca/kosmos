@@ -154,7 +154,14 @@ api() {
 # and nothing per-member is stored. The seeder also reconciles the domain's
 # publishRecords on already-seeded stores, and signs in at /api/auth because
 # JMAP and the admin API take bearer tokens, not HTTP Basic.
-INBUXA_URL="${INBUXA_URL:-http://inbuxa:8080}"
+# The seed talks to the admin API through the pod-publishing admin Service, not
+# the readiness-gated public one: a banned readiness probe would hide the pod
+# from http://inbuxa:8080 and the seeder could never add the allowed IP. Map
+# the legacy URL already written into older seeder-env secrets.
+INBUXA_URL="${INBUXA_URL:-http://inbuxa-admin:8080}"
+case "${INBUXA_URL%/}" in
+http://inbuxa:8080 | http://inbuxa) INBUXA_URL="http://inbuxa-admin:8080" ;;
+esac
 INBUXA_ACCESS_TOKEN="${INBUXA_ACCESS_TOKEN:-}"
 
 inbuxa_sign_in() {
@@ -274,8 +281,9 @@ inbuxa_publish_records() {
     }'
 }
 
-# Existing stores were seeded once and `--seed` never reapplies, so a new
-# record type is reconciled over the admin API on every pass.
+# Existing stores were seeded once and `--seed` never reapplies, so new
+# records and front-proxy settings are reconciled over the admin API on every
+# pass.
 inbuxa_reconcile_domain_records() { # <domainId>
     local domain_id="$1" records resp
     records="$(inbuxa_publish_records)" || return 1
@@ -285,6 +293,52 @@ inbuxa_reconcile_domain_records() { # <domainId>
     jq -e --arg id "${domain_id}" '
         [.[] | select(.[0] == "x:Domain/set")][0][1]
         | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
+}
+
+# A front proxy hides the real visitor's address from the ban logic: a small
+# number of failed requests looked like the proxy itself and got the shared
+# front door banned. Telling HTTP to read the Forwarded header fixes the
+# visitor's address, and allowing the shared front-door source
+# (10.42.0.1: kubelet probes, Traefik and host traffic) is the safety net.
+inbuxa_reconcile_http_forwarded() {
+    local resp
+    resp="$(inbuxa_jmap "$(jq -nc '[
+        ["x:Http/set", {update: {singleton: {useXForwarded: true}}}, "hf"]
+    ]')")" || return 1
+    jq -e '
+        [.[] | select(.[0] == "x:Http/set")][0][1]
+        | ((.updated // {}) | has("singleton")) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
+}
+
+inbuxa_allowed_ip_id() { # <address>; existing AllowedIp id or empty
+    local address="$1" resp
+    resp="$(inbuxa_jmap "$(jq -nc --arg address "${address}" '[
+        ["x:AllowedIp/query", {filter: {address: $address}}, "aq"],
+        ["x:AllowedIp/get", {"#ids": {resultOf: "aq", name: "x:AllowedIp/query", path: "/ids"}, properties: ["address"]}, "ag"]
+    ]')")" || return 1
+    inbuxa_response_ok x:AllowedIp/get <<<"${resp}" || return 1
+    jq -r --arg address "${address}" '
+        [.[] | select(.[0] == "x:AllowedIp/get")][0][1].list[]?
+        | select(.address == $address) | .id' <<<"${resp}" | head -n1
+}
+
+inbuxa_reconcile_allowed_ip() { # <address>
+    local address="$1" id resp
+    id="$(inbuxa_allowed_ip_id "${address}")" || return 1
+    if [ -n "${id}" ]; then
+        return 0
+    fi
+    resp="$(inbuxa_jmap "$(jq -nc --arg address "${address}" '[
+        ["x:AllowedIp/set", {create: {allow: {
+            address: $address,
+            reason: "Talos Cloud shared front door (kubelet probes, Traefik, host traffic)"
+        }}}, "ac"]
+    ]')")" || return 1
+    jq -e '
+        [.[] | select(.[0] == "x:AllowedIp/set")][0][1]
+        | ((.created // {}) | has("allow")) and ((.notCreated // {}) | length) == 0' \
         <<<"${resp}" >/dev/null 2>&1
 }
 
@@ -302,6 +356,14 @@ inbuxa_reconcile_domain() {
     fi
     if ! inbuxa_reconcile_domain_records "${domain_id}"; then
         echo "WARN: Inbuxa could not reconcile the domain's published DNS records" >&2
+        return 1
+    fi
+    if ! inbuxa_reconcile_http_forwarded; then
+        echo "WARN: Inbuxa could not enable the Forwarded header for HTTP" >&2
+        return 1
+    fi
+    if ! inbuxa_reconcile_allowed_ip "10.42.0.1"; then
+        echo "WARN: Inbuxa could not allow the shared front-door address 10.42.0.1" >&2
         return 1
     fi
 }

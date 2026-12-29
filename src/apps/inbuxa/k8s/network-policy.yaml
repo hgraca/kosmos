@@ -32,15 +32,8 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # The PROXY-aware listener copies the edge proxy dials. The remote overlay
-    # narrows the source to the node address the hostNetwork proxy uses.
-    - ports:
-        - port: 10025
-          protocol: TCP
-        - port: 10465
-          protocol: TCP
-        - port: 10993
-          protocol: TCP
+    # The PROXY-aware listener copies are admitted only by the remote overlay's
+    # patch, which restricts them to the node address the hostNetwork proxy uses.
     # The admin API: the seeder's JMAP calls. The overlay adds the node's
     # pinned address for the kubelet's probes on this port.
     - from:

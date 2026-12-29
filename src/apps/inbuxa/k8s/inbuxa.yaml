@@ -106,6 +106,15 @@ spec:
             - name: imaps
               containerPort: 993
               protocol: TCP
+            - name: smtp-proxy
+              containerPort: 10025
+              protocol: TCP
+            - name: subs-proxy
+              containerPort: 10465
+              protocol: TCP
+            - name: imaps-proxy
+              containerPort: 10993
+              protocol: TCP
             - name: http
               containerPort: 8080
               protocol: TCP
@@ -222,7 +231,7 @@ spec:
           emptyDir: {}
 ---
 # JMAP, the admin API and the health probes. The remote overlay routes the
-# five mail web names here over HTTPS.
+# five mail web names here over HTTPS, so the Service stays readiness-gated.
 apiVersion: v1
 kind: Service
 metadata:
@@ -239,31 +248,59 @@ spec:
       targetPort: http
       protocol: TCP
 ---
-# Mail from the internet and from the platform's own senders. The hostNetwork
-# PROXY protocol edge proxy (kube-system) dials these standard service ports,
-# which land on the PROXY-aware copies of the listeners; local delivery is what
-# SPF, bans and rate limits are judged on.
+# The seeder's admin path. It publishes the pod regardless of readiness so a
+# banned front door's failed readiness probe cannot hide the admin API that
+# adds the allowed IP and recovers the pod. The public `inbuxa` Service stays
+# readiness-gated for Traefik.
 apiVersion: v1
 kind: Service
 metadata:
-  name: inbuxa-mail
+  name: inbuxa-admin
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+    app.kubernetes.io/component: inbuxa-admin
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: inbuxa
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+---
+# Mail from the internet and from the platform's own senders. The hostNetwork
+# PROXY protocol edge proxy (kube-system) dials this headless Service, which
+# resolves straight to the pod IP and the PROXY-aware listener copies: a normal
+# ClusterIP would DNAT the connection and SNAT the proxy's pinned source
+# address, so Inbuxa would distrust the PROXY header. A new name is required
+# because a Service's clusterIP is immutable: changing the old inbuxa-mail
+# ClusterIP to None is rejected by Kubernetes. Local delivery is what SPF, bans
+# and rate limits are judged on.
+apiVersion: v1
+kind: Service
+metadata:
+  name: inbuxa-mail-headless
   namespace: talos-cloud
   labels:
     app.kubernetes.io/name: inbuxa
 spec:
   type: ClusterIP
+  clusterIP: None
   selector:
     app.kubernetes.io/name: inbuxa
   ports:
     - name: smtp
-      port: 25
+      port: 10025
       targetPort: 10025
       protocol: TCP
     - name: submissions
-      port: 465
+      port: 10465
       targetPort: 10465
       protocol: TCP
     - name: imaps
-      port: 993
+      port: 10993
       targetPort: 10993
       protocol: TCP

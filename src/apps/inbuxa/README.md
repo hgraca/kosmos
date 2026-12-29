@@ -42,20 +42,27 @@ store is seeded once before the server starts, and probes use
   seed in an `initContainer`: `inbuxa --seed /etc/inbuxa/seed/seed.json` writes
   the defaults and the seed to a new store, exits 0 when the store was seeded
   before, and steps the store layout before the server starts.
-- `inbuxa-mail` — a ClusterIP on **25** (SMTP), **465** (submissions, implicit
-  TLS) and **993** (IMAPS), targeting the PROXY-aware listener copies on
-  10025/10465/10993. The hostNetwork edge proxy in `kube-system` owns the
-  public ports; the remote firewall profiles already open them for staging and
-  prod.
-- `inbuxa` — a ClusterIP on **8080**: JMAP, the admin API and the probes. The
-  remote overlay puts an Ingress in front of it for the five mail web names —
-  `mail`, `mta-sts`, `autoconfig`, `autodiscover` and `ua-auto-config` under
-  the domain — routed through Traefik with the platform security headers. It
-  leaves entrypoints and TLS unpinned so Traefik serves its wildcard
-  `*.<domain>` certificate, which covers all five. HTTP Basic stays on DAV
-  only: JMAP and the admin API take bearer tokens. No webmail or console is
-  deployed: the HTTPS front serves only the server's own endpoints (JMAP, the
-  admin API, and the anonymous discovery and MTA-STS endpoints).
+- `inbuxa-mail-headless` — a headless Service (`clusterIP: None`) exposing the
+  PROXY-aware listener ports **10025** (SMTP), **10465** (submissions, implicit
+  TLS) and **10993** (IMAPS) directly on the pod IP. It has its own name because
+  a Service's `clusterIP` is immutable, so the old `inbuxa-mail` ClusterIP
+  cannot be converted in place. The hostNetwork edge proxy in `kube-system` owns
+  the public ports **25**, **465** and **993**; the remote firewall profiles
+  already open them for staging and prod.
+- `inbuxa` — a readiness-gated ClusterIP on **8080**: JMAP, the admin API and
+  the probes. The remote overlay puts an Ingress in front of it for the five
+  mail web names — `mail`, `mta-sts`, `autoconfig`, `autodiscover` and
+  `ua-auto-config` under the domain — routed through Traefik with the platform
+  security headers. It leaves entrypoints and TLS unpinned so Traefik serves
+  its wildcard `*.<domain>` certificate, which covers all five. HTTP Basic
+  stays on DAV only: JMAP and the admin API take bearer tokens. No webmail or
+  console is deployed: the HTTPS front serves only the server's own endpoints
+  (JMAP, the admin API, and the anonymous discovery and MTA-STS endpoints).
+- `inbuxa-admin` — a headless Service on **8080** with
+  `publishNotReadyAddresses: true`, used by the seeder. A banned front door
+  fails the readiness probe, so publishing unready addresses lets the seed pass
+  still reach the admin API and add the allowed IP; the public `inbuxa` Service
+  stays readiness-gated for Traefik.
 - `config.json` (ConfigMap `inbuxa-config`): PostgreSQL on the shared
   `postgresql` Service, database/role `inbuxa`, password as a `File` reference.
 - `seed.json` (ConfigMap `inbuxa-seed`): the rendered seed — the environment's
@@ -71,8 +78,10 @@ store is seeded once before the server starts, and probes use
   (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and the
   `seeder` need to reach this app.
 - `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465** and
-  **993** forwarding to `inbuxa-mail` with a PROXY v2 header, so Inbuxa sees
-  each client's real IP.
+  **993** forwarding to the headless `inbuxa-mail-headless` Service with a PROXY
+  v2 header, so Inbuxa sees each client's real IP. HAProxy re-resolves the
+  headless name through kube-dns (`resolvers kube`, parsed from the pod's
+  `/etc/resolv.conf`) so a pod roll does not leave it dialing a stale IP.
 
 ## Keeping the client's address
 
@@ -98,11 +107,20 @@ it to the node or pod range. HostNetwork pods bypass NetworkPolicies, so the
 proxy is not covered by one; the Inbuxa pod stays on the CNI, and its
 NetworkPolicy admits the PROXY ports only from that node address.
 
+The proxy dials the **headless** `inbuxa-mail-headless` Service
+(`clusterIP: None`) on 10025/10465/10993, so DNS returns the pod IP directly:
+there is no ClusterIP DNAT and therefore no SNAT of the proxy's bound
+`10.200.0.12` source address, which Inbuxa must see to accept the PROXY v2
+header. A normal ClusterIP would turn that source into the service gateway
+(`10.42.0.1`), and Inbuxa would distrust the header. HAProxy declares
+`resolvers kube` with
+`parse-resolv-conf` (kube-dns from the pod's /etc/resolv.conf) and
+`init-addr last,libc,none` on each server line, so the headless name is
+re-resolved when the Inbuxa pod rolls instead of keeping a stale IP.
+
 The proxy uses `Recreate` and binds its node ports at startup. Its ConfigMap is
 generated with Kustomize's content-hash suffix, so changing `haproxy.cfg` alters
-the pod template and rolls the proxy with the new configuration. When rolling
-from the old `inbuxa-mail` ServiceLB pod, the `svclb-inbuxa-mail-*` pod must
-release 25/465/993 first; the proxy pod restarts until the ports are free.
+the pod template and rolls the proxy with the new configuration.
 
 ## Data layer
 
@@ -133,6 +151,32 @@ matching `customEndpoint`/`customRegion` in the rendered `seed.json`.
   reconciles these `publishRecords` flags on an existing store through the
   admin API on every pass. DMARC and TLS reports go to the `no-reply` sender's
   mailbox.
+
+## Bans and the shared front door
+
+Inbuxa bans addresses that fail a scan/auth probe threshold, and the platform
+shares one front-door source **`10.42.0.1`** for kubelet probes, Traefik (the
+HTTPS front) and host-initiated traffic. Without help, the automatic scan ban
+catches that shared source: the readiness probe fails, the pod goes NotReady,
+the Service loses its endpoints and every mail port is refused.
+
+Two settings prevent it, recommended by Inbuxa for a front proxy, and both are
+in `seed.json` for new stores and reconciled by the seeder on already-seeded
+stores:
+
+- HTTP `useXForwarded: true` (Obtain remote IP from Forwarded header), so HTTP
+  bans act on the real client address Traefik forwards rather than on the
+  proxy.
+- an Allowed IP entry for `10.42.0.1` (the shared front-door source), so that
+  address is never blocked automatically and anything already recorded as a ban
+  on it stops applying.
+
+Because `--seed` only runs once, `src/scripts/seed-platform.sh` converges both
+through the admin API on every pass, beside `publishRecords`. The seeder uses
+the `inbuxa-admin` Service, which publishes the pod even when it is not ready,
+so it can create the Allowed IP even after a ban has already failed the
+readiness probe.
+
 - **Hetzner blocks outbound port 25 by default.** Before the environment's
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the server. Inbound mail and in-cluster submission work
@@ -151,7 +195,8 @@ The remote overlays are rendered from `gitops/remote-template/` (see
 | `inbuxa-seed`        | `admin-password` (`INBUXA_ADMIN_PASSWORD`), `sender-password` (`INBUXA_SMTP_PASSWORD`), `s3-access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`)    |
 
 The environment's `seeder-env` gains `INBUXA_URL` (default
-`http://inbuxa:8080`), `INBUXA_ADMIN_PASSWORD` and
+`http://inbuxa-admin:8080`; the legacy `http://inbuxa:8080` is mapped to it),
+`INBUXA_ADMIN_PASSWORD` and
 `INBUXA_MAIL_DERIVATION_KEY` (the platform key member mailbox passwords are
 derived from); its `postgresql-consumers` secret gains
 `INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`; `nextcloud-credentials` gains
@@ -188,7 +233,7 @@ Local keeps `smtp4dev`; the demo has no transport and no mail server.
 ## Mailboxes and the seeder
 
 `src/scripts/seed-platform.sh` reconciles one Inbuxa `User` account per realm
-member through the admin API (`http://inbuxa:8080/jmap`), signing in at
+member through the admin API (`http://inbuxa-admin:8080/jmap`), signing in at
 `/api/auth` as `admin@<domain>` with PKCE for a bearer token (the
 `inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`), creating
 missing accounts and converging existing ones (password and description marker)
