@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The mail edge proxy runs in kube-system: the workload namespace enforces
+# PodSecurity baseline, which forbids the hostNetwork and hostPort listeners
+# the firewall needs on 25/465/993.
+namespace: kube-system
+resources:
+  - ../../../../../src/apps/inbuxa/k8s/mail-proxy.yaml
+# Kustomize suffixes the name with the config hash, so a config change alters
+# the pod template and rolls the Recreate proxy with the new configuration.
+configMapGenerator:
+  - name: inbuxa-mail-proxy
+    files:
+      - haproxy.cfg=../../../../../src/apps/inbuxa/config/haproxy.cfg

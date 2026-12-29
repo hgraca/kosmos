@@ -1,6 +1,6 @@
 # Inbuxa mail server: one Deployment, the seed run in an init container before
 # the server starts on a new store, and two Services (HTTP inside the cluster
-# and the mail LoadBalancer the firewall publishes).
+# and the mail Service behind the PROXY protocol edge proxy).
 #
 # At most one pod runs against the store: the coordinator is disabled (the
 # server's Coordinator setting in the seed), so two pods would keep separate
@@ -116,6 +116,10 @@ spec:
                   fieldPath: metadata.name
             - name: INBUXA_LISTENER_PORTS
               value: smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080
+            # Copies of the mail listeners for PROXY v2 headers: the hostNetwork
+            # edge proxy dials these ports with each client's original address.
+            - name: INBUXA_MAIL_PROXY_LISTENERS
+              value: smtp=10025,submissions=10465,imaps=10993
             # The seeder reconciles mailboxes over the admin API with the
             # administrator's password. The HTTP Service is ClusterIP only; no
             # route publishes it.
@@ -236,9 +240,10 @@ spec:
       targetPort: http
       protocol: TCP
 ---
-# Mail from the internet and from the platform's own senders. The LoadBalancer
-# keeps the client's real address: local delivery is what SPF, bans and rate
-# limits are judged on.
+# Mail from the internet and from the platform's own senders. The hostNetwork
+# PROXY protocol edge proxy (kube-system) dials these standard service ports,
+# which land on the PROXY-aware copies of the listeners; local delivery is what
+# SPF, bans and rate limits are judged on.
 apiVersion: v1
 kind: Service
 metadata:
@@ -247,20 +252,19 @@ metadata:
   labels:
     app.kubernetes.io/name: inbuxa
 spec:
-  type: LoadBalancer
-  externalTrafficPolicy: Local
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: inbuxa
   ports:
     - name: smtp
       port: 25
-      targetPort: smtp
+      targetPort: 10025
       protocol: TCP
     - name: submissions
       port: 465
-      targetPort: submissions
+      targetPort: 10465
       protocol: TCP
     - name: imaps
       port: 993
-      targetPort: imaps
+      targetPort: 10993
       protocol: TCP

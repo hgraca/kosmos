@@ -42,9 +42,11 @@ store is seeded once before the server starts, and probes use
   seed in an `initContainer`: `inbuxa --seed /etc/inbuxa/seed/seed.json` writes
   the defaults and the seed to a new store, exits 0 when the store was seeded
   before, and steps the store layout before the server starts.
-- `inbuxa-mail` — a `LoadBalancer` with `externalTrafficPolicy: Local` on
-  **25** (SMTP), **465** (submissions, implicit TLS) and **993** (IMAPS). The
-  remote firewall profiles already open these ports for staging and prod.
+- `inbuxa-mail` — a ClusterIP on **25** (SMTP), **465** (submissions, implicit
+  TLS) and **993** (IMAPS), targeting the PROXY-aware listener copies on
+  10025/10465/10993. The hostNetwork edge proxy in `kube-system` owns the
+  public ports; the remote firewall profiles already open them for staging and
+  prod.
 - `inbuxa` — a ClusterIP on **8080**: JMAP, the admin API and the probes. It
   has no Ingress: nothing consumes public JMAP yet, and the admin API uses the
   administrator's password (kept inside the cluster).
@@ -56,10 +58,44 @@ store is seeded once before the server starts, and probes use
   DNS server (publishing MX, SPF, DKIM, DMARC, SRV, MTA-STS, TLS-RPT and
   autoconfig records), the `talos-cloud-<env>-inbuxa-blobs` S3 bucket, the
   system administrator and the `no-reply@<domain>` sender account.
-- `NetworkPolicy`: mail ports from anywhere; 8080 from the seeder only; egress
-  to PostgreSQL, DNS, port 25 for delivery and 443 for S3/ACME/DNS; and the
-  egress allowances the senders (`keycloak`, `forgejo`, `nextcloud`, `sites`,
-  `sites-importer`) and the `seeder` need to reach this app.
+- `NetworkPolicy`: the PROXY-aware listener copies from the node address only
+  (remote overlay); 8080 from the seeder only; egress to PostgreSQL, DNS, port
+  25 for delivery and 443 for S3/ACME/DNS; and the egress allowances the
+  senders (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and
+  the `seeder` need to reach this app.
+- `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465** and
+  **993** forwarding to `inbuxa-mail` with a PROXY v2 header, so Inbuxa sees
+  each client's real IP.
+
+## Keeping the client's address
+
+SPF, bans and rate limits are judged on the client address, so the mail ports
+must not be SNATed. k3s ServiceLB (`klipper-lb`) is not an option: its pods
+MASQUERADE every forwarded connection, so `externalTrafficPolicy: Local` does
+not preserve the source address. NodePorts cannot use the privileged ports
+25/465/993 (the default range is 30000–32767) and an external load balancer
+is not part of the server's provisioning. A hostNetwork Inbuxa pod is also out:
+the `talos-cloud` namespace enforces PodSecurity `baseline`, which rejects
+`hostNetwork` and `hostPort`, and putting it in a privileged namespace or on
+the node would bypass its NetworkPolicies and break its in-cluster Service
+names.
+
+The edge proxy therefore runs hostNetwork in `kube-system` (which has no
+PodSecurity baseline). It is the only component that binds 25/465/993, and it
+sends each connection to Inbuxa's PROXY-aware listener copies
+(`INBUXA_MAIL_PROXY_LISTENERS=smtp=10025,submissions=10465,imaps=10993`) with a
+PROXY v2 header from the node's pinned address `10.200.0.12`. Inbuxa trusts a
+PROXY header only from `10.200.0.12/32`
+(`INBUXA_MAIL_PROXY_TRUSTED_NETWORKS`), set by the remote overlay; never widen
+it to the node or pod range. HostNetwork pods bypass NetworkPolicies, so the
+proxy is not covered by one; the Inbuxa pod stays on the CNI, and its
+NetworkPolicy admits the PROXY ports only from that node address.
+
+The proxy uses `Recreate` and binds its node ports at startup. Its ConfigMap is
+generated with Kustomize's content-hash suffix, so changing `haproxy.cfg` alters
+the pod template and rolls the proxy with the new configuration. When rolling
+from the old `inbuxa-mail` ServiceLB pod, the `svclb-inbuxa-mail-*` pod must
+release 25/465/993 first; the proxy pod restarts until the ports are free.
 
 ## Data layer
 

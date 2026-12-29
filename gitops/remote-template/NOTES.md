@@ -6,7 +6,9 @@ environments run the ones in `gitops/remote-template`:
 - `manifests/talos-cloud/inbuxa/` — the Inbuxa mail server: the environment's
   domain, the Hetzner Object Storage bucket
   `talos-cloud-<env>-inbuxa-blobs`, the Hetzner DNS/ACME configuration, and
-  the mail LoadBalancer the firewall already opens for `staging` and `prod`.
+  the mail Service behind the PROXY protocol edge proxy. The hostNetwork
+  HAProxy edge proxy lives in `manifests/kube-system/inbuxa-mail-proxy/` and
+  binds the mail ports the firewall already opens for `staging` and `prod`.
   It needs:
 
   | Secret               | Keys                                                                                                                                           |
