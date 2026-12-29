@@ -472,6 +472,9 @@ grep -Fq 'for workload in deployment/garage-webui; do' "$RESTORE" ||
 echo "      - checking the portal audit trail travels with the backup"
 grep -Fq 'sites-audit.tar' "$BACKUP" ||
   fail "the backup must archive the portal audit trail"
+if grep -Fq -- '-T /dev/null' "$BACKUP"; then
+  fail "the audit fallback must not tar /dev/null: BusyBox tar fails on an empty archive"
+fi
 grep -Fq 'sites-audit: the portal audit trail (/data/audit) from sites-data-pvc' "$BACKUP" ||
   fail "the MANIFEST must name the audit trail it took"
 grep -Fq 'sites-audit.tar' "$RESTORE" ||
@@ -498,15 +501,75 @@ grep -Fq 'chmod 700 /data/audit' "$RESTORE" ||
   fail "the restored audit directory must be 0700"
 grep -Fq 'sites-data-pvc' "$RESTORE" ||
   fail "the audit restore must mount the sites volume"
+audit_stop_line="$(grep -n '^sites_stop_writer$' "$BACKUP" | head -1 | cut -d: -f1)"
+audit_snapshot_line="$(grep -n 'exec -i "${SITES_HELPER_POD}"' "$BACKUP" | head -1 | cut -d: -f1)"
+audit_start_line="$(grep -n '^sites_start_writer ||$' "$BACKUP" | head -1 | cut -d: -f1)"
+[ -n "$audit_stop_line" ] && [ -n "$audit_snapshot_line" ] && [ -n "$audit_start_line" ] &&
+  [ "$audit_stop_line" -lt "$audit_snapshot_line" ] &&
+  [ "$audit_snapshot_line" -lt "$audit_start_line" ] ||
+  fail "the backup must stop the sites writer before the audit snapshot and start it after"
+grep -Fq 'talos-cloud.local/sites-stopped-scale' "$BACKUP" ||
+  fail "a sites stop must record the pre-stop scale on its Deployment"
+audit_record_line="$(grep -n 'sites_stop_record_set "${replicas}"' "$BACKUP" | head -1 | cut -d: -f1)"
+audit_scale_line="$(grep -n 'scale deployment/sites' "$BACKUP" | head -1 | cut -d: -f1)"
+[ -n "$audit_record_line" ] && [ -n "$audit_scale_line" ] &&
+  [ "$audit_record_line" -lt "$audit_scale_line" ] ||
+  fail "the sites stop must record its scale before it is scaled down"
 
 echo "      - checking a real backup round trips"
 # Slow and worth it: this is the only assertion in the suite that proves the two
 # volumes can be taken and read back.
 scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
-
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 NS="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+audit_aside=no
+audit_cleanup_pod="sites-audit-test-$$"
+restore_audit_trail() {
+  if [ "$audit_aside" != yes ]; then
+    return 0
+  fi
+  if "${KUBECTL[@]}" -n "$NS" exec deployment/sites -- sh -ec \
+    '[ -d /data/audit.backup-test-aside ] || { echo "the audit aside is missing" >&2; exit 1; }
+     rm -rf /data/audit
+     mv /data/audit.backup-test-aside /data/audit' \
+    >/dev/null 2>&1; then
+    audit_aside=no
+    return 0
+  fi
+  # A failed restore leaves the writers scaled to zero, so sites cannot be
+  # exec'd into; mount the same claim through a helper pod instead.
+  busybox="$(grep -oE 'busybox:1\.37@sha256:[0-9a-f]{64}' src/apps/sites/k8s/sites.yaml | head -1 || true)"
+  if [ -n "$busybox" ] &&
+    "${KUBECTL[@]}" -n "$NS" run "$audit_cleanup_pod" --restart=Never \
+      --image="$busybox" \
+      --overrides="{\"spec\":{\"containers\":[{\"name\":\"audit-restore\",\"image\":\"$busybox\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"sites-data-pvc\"}}]}}" \
+      >/dev/null 2>&1 &&
+    "${KUBECTL[@]}" -n "$NS" wait --for=condition=Ready "pod/${audit_cleanup_pod}" --timeout=120s >/dev/null 2>&1 &&
+    "${KUBECTL[@]}" -n "$NS" exec "$audit_cleanup_pod" -- sh -ec \
+      '[ -d /data/audit.backup-test-aside ] || { echo "the audit aside is missing" >&2; exit 1; }
+       rm -rf /data/audit
+       mv /data/audit.backup-test-aside /data/audit' \
+      >/dev/null 2>&1; then
+    audit_aside=no
+  fi
+  "${KUBECTL[@]}" -n "$NS" delete pod "$audit_cleanup_pod" --ignore-not-found >/dev/null 2>&1 || true
+  if [ "$audit_aside" != no ]; then
+    printf 'WARN: could not restore /data/audit from /data/audit.backup-test-aside\n' >&2
+    return 1
+  fi
+  return 0
+}
+cleanup() {
+  local status="$?" failed=no
+  restore_audit_trail || failed=yes
+  rm -rf "$scratch"
+  if [ "$failed" = yes ]; then
+    printf 'BACKUP/RESTORE TEST CLEANUP FAILED: original audit trail remains in /data/audit.backup-test-aside\n' >&2
+    [ "$status" -ne 0 ] || status=1
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
 pod="$("${KUBECTL[@]}" -n "$NS" get pod -l app.kubernetes.io/name=nextcloud \
   -o jsonpath='{.items[0].metadata.name}')"
 [ -n "$pod" ] || fail "the drive is not running: the fence properties need a live drive"
@@ -663,5 +726,30 @@ esac
 if grep -q ' 0 tables' <<<"$(grep -E '^    (forgejo|keycloak) ' <<<"$out")"; then
   fail "a database restored no tables — the dump is not carrying data"
 fi
+
+echo "      - checking a backup taken before the audit trail exists"
+# Move the trail aside (its data stays recoverable), run a backup with no
+# /data/audit at all — the branch where BusyBox tar must still produce a valid
+# archive — and check both the archive and that a real restore recreates the
+# dir. The EXIT trap returns the original trail after the restore's empty dir.
+"${KUBECTL[@]}" -n "$NS" exec deployment/sites -- sh -ec \
+  'mv /data/audit /data/audit.backup-test-aside' >/dev/null ||
+  fail "could not move the audit trail aside"
+audit_aside=yes
+if ! make backup DEST="$scratch/noaudit" >"$scratch/noaudit.log" 2>&1; then
+  fail "a backup with no audit trail yet must succeed: $(tail -5 "$scratch/noaudit.log")"
+fi
+[ -s "$scratch/noaudit/sites-audit.tar" ] ||
+  fail "the no-trail backup must still carry sites-audit.tar"
+entries="$(tar tzf "$scratch/noaudit/sites-audit.tar")"
+[ "$entries" = "audit/" ] ||
+  fail "the no-trail archive must hold only the empty audit/ directory, got: ${entries}"
+out="$(make restore BACKUP="$scratch/noaudit" 2>&1)" ||
+  fail "the no-trail backup does not restore"
+"${KUBECTL[@]}" -n "$NS" rollout status deployment/sites --timeout=300s >/dev/null ||
+  fail "the sites deployment did not come back after the restore"
+"${KUBECTL[@]}" -n "$NS" exec deployment/sites -- sh -ec \
+  'test -d /data/audit && [ "$(stat -c %a /data/audit)" = 700 ] && [ -z "$(ls -A /data/audit)" ]' >/dev/null ||
+  fail "the restore must recreate the empty /data/audit directory as 0700"
 
 echo "    - the backup round trips"

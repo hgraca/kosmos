@@ -58,6 +58,115 @@ fi
 
 HELPER_SUFFIX="$(date +%s)-$$"
 GARAGE_HELPER_POD=""
+SITES_HELPER_POD=""
+SITES_STOPPED=no
+SITES_FOUND_REPLICAS=""
+SITES_STOP_ANNOTATION="talos-cloud.local/sites-stopped-scale"
+
+sites_stop_record_get() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites \
+        -o jsonpath="{.metadata.annotations.${SITES_STOP_ANNOTATION//./\\.}}" 2>/dev/null ||
+        return 1
+}
+
+sites_stop_record_set() { # <scale>
+    local payload
+    payload="$(jq -nc --arg k "${SITES_STOP_ANNOTATION}" --arg v "$1" \
+        '{metadata:{annotations:{($k):$v}}}')"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites \
+        --type merge -p "${payload}" >/dev/null 2>&1
+}
+
+sites_stop_record_clear() {
+    local payload
+    payload="$(jq -nc --arg k "${SITES_STOP_ANNOTATION}" \
+        '{metadata:{annotations:{($k):null}}}')"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment sites \
+        --type merge -p "${payload}" >/dev/null 2>&1
+}
+
+sites_stop_writer() {
+    local replicas recorded pods
+    if ! replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites \
+        -o jsonpath='{.spec.replicas}' 2>/dev/null)"; then
+        fail "could not read the sites deployment; refusing to snapshot its audit trail blind"
+    fi
+    [ -n "${replicas}" ] || replicas=1
+    if [[ ! "${replicas}" =~ ^[0-9]+$ ]]; then
+        fail "the sites deployment's scale '${replicas}' is not a number; refusing to stop it blind"
+    fi
+    if ! recorded="$(sites_stop_record_get)"; then
+        fail "could not read the sites stop record; refusing to stop it blind"
+    fi
+    if [ "${replicas}" = 0 ]; then
+        if [ -n "${recorded}" ]; then
+            if [[ ! "${recorded}" =~ ^[1-9][0-9]*$ ]]; then
+                fail "the sites stop record '${recorded}' is not a positive scale; refusing to guess"
+            fi
+            printf 'WARN: sites was left stopped by an interrupted run; restoring scale %s after the snapshot\n' "${recorded}" >&2
+            SITES_FOUND_REPLICAS="${recorded}"
+            SITES_STOPPED=yes
+            if ! pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
+                -l app.kubernetes.io/name=sites -o name 2>/dev/null)"; then
+                fail "could not ask whether sites stopped; its volume is still in use"
+            fi
+            if [ -n "${pods}" ]; then
+                "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
+                    -l app.kubernetes.io/name=sites --timeout=120s >/dev/null ||
+                    fail "the sites writer did not finish stopping; its volume is not free to snapshot"
+            fi
+            return 0
+        fi
+        # Already stopped by someone else: leave that scale as found.
+        SITES_FOUND_REPLICAS=0
+        return 0
+    fi
+    if [ -n "${recorded}" ]; then
+        sites_stop_record_clear ||
+            printf 'WARN: could not clear a stale sites stop record\n' >&2
+    fi
+    if ! sites_stop_record_set "${replicas}"; then
+        fail "could not record the sites stop scale; refusing to stop it"
+    fi
+    SITES_FOUND_REPLICAS="${replicas}"
+    SITES_STOPPED=yes
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/sites \
+        --replicas=0 >/dev/null ||
+        fail "could not stop the sites writer before snapshotting the audit trail"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
+        -l app.kubernetes.io/name=sites --timeout=120s >/dev/null ||
+        fail "the sites writer did not stop; refusing to snapshot the audit trail under it"
+}
+
+sites_start_writer() {
+    [ "${SITES_STOPPED}" = yes ] || return 0
+    [ -n "${SITES_FOUND_REPLICAS}" ] || SITES_FOUND_REPLICAS=1
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/sites \
+        --replicas="${SITES_FOUND_REPLICAS}" >/dev/null || return 1
+    if [ "${SITES_FOUND_REPLICAS}" != 0 ]; then
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/sites \
+            --timeout=300s >/dev/null || return 1
+    fi
+    sites_stop_record_clear || return 1
+    SITES_STOPPED=no
+    return 0
+}
+
+sites_volume_helper_cleanup() {
+    local pods
+    if ! pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
+        -l app.kubernetes.io/name=sites-audit-backup-helper -o name 2>/dev/null)"; then
+        fail "could not ask whether a stale sites audit helper pod exists"
+    fi
+    [ -n "${pods}" ] || return 0
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod \
+        -l app.kubernetes.io/name=sites-audit-backup-helper \
+        --ignore-not-found >/dev/null ||
+        fail "could not remove a stale sites audit helper pod"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
+        -l app.kubernetes.io/name=sites-audit-backup-helper --timeout=120s >/dev/null ||
+        fail "a stale sites audit helper pod did not go"
+}
 
 printf '==> Taking the backup lock\n'
 LEASE_NAME=platform-lock
@@ -76,9 +185,9 @@ lease_lock_init
 # state it was found in. A drive a failed restore deliberately left fenced stays
 # fenced: this only undoes a fence this run took.
 cleanup_backup() {
-    local held helper_ok=yes
-    # The helper holds both ReadWriteOnce claims: it goes even when the lease was
-    # lost, so the next holder is not blocked by this run's pod.
+    local held helper_ok=yes sites_helper_gone=yes
+    # The helpers hold ReadWriteOnce claims: they go even when the lease was
+    # lost, so the next holder is not blocked by this run's pods.
     if [ -n "${GARAGE_HELPER_POD}" ]; then
         if garage_volume_pod_delete "${GARAGE_HELPER_POD}"; then
             GARAGE_HELPER_POD=""
@@ -93,6 +202,15 @@ cleanup_backup() {
             helper_ok=no
         fi
     fi
+    if [ -n "${SITES_HELPER_POD}" ]; then
+        if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${SITES_HELPER_POD}" \
+            --ignore-not-found >/dev/null 2>&1; then
+            SITES_HELPER_POD=""
+        else
+            helper_ok=no
+            sites_helper_gone=no
+        fi
+    fi
     if [ "${LEASE_LOST}" = yes ]; then
         # Another run holds the platform now, and may own the fence: this one
         # reports what it left rather than clearing somebody else's.
@@ -103,8 +221,11 @@ cleanup_backup() {
         if [ "${S3_GATEWAY_STOPPED}" = yes ]; then
             printf 'WARN: the S3 gateway was stopped by this run; the next run restores the scale recorded on its Deployment\n' >&2
         fi
+        if [ "${SITES_STOPPED}" = yes ]; then
+            printf 'WARN: the sites writer was stopped by this run; it stays stopped for the next holder\n' >&2
+        fi
         if [ "${helper_ok}" = no ]; then
-            printf 'WARN: the Garage helper pod could not be removed; the next run cleans it up\n' >&2
+            printf 'WARN: a helper pod could not be removed; the next run cleans it up\n' >&2
         fi
         drive_fence_report best-effort
         held="$(drive_fence_held)"
@@ -115,12 +236,17 @@ cleanup_backup() {
         fi
         return 0
     fi
+    if [ "${SITES_STOPPED}" = yes ] && [ "${sites_helper_gone}" = yes ]; then
+        if ! sites_start_writer; then
+            printf 'WARN: the sites writer did not come back; it stays stopped\n' >&2
+        fi
+    fi
     if [ "${helper_ok}" = no ]; then
-        # Garage cannot start beside a helper still holding its claims: it stays
+        # A helper still holding its claim keeps its store stopped: it stays
         # stopped and the drive stays fenced until the pod is confirmed gone.
-        printf 'WARN: the Garage helper pod could not be removed; Garage stays stopped and fenced\n' >&2
+        printf 'WARN: a helper pod could not be removed; Garage and sites stay stopped and fenced\n' >&2
         drive_fence_report best-effort
-        lease_lock_cleanup hold "Garage helper pod remains"
+        lease_lock_cleanup hold "helper pod remains"
         return 0
     fi
     if [ "${GARAGE_STOPPED}" = yes ] && ! garage_start; then
@@ -144,6 +270,11 @@ cleanup_backup() {
         # run would start beside it. The lease is left to expire instead.
         printf 'A fence could not be cleared (%s): the lock is left to expire.\n' "${held}" >&2
         lease_lock_cleanup hold "${held}"
+        return 0
+    fi
+    if [ "${SITES_STOPPED}" = yes ]; then
+        printf 'The sites writer could not be started: the lock is left to expire.\n' >&2
+        lease_lock_cleanup hold "sites did not start"
         return 0
     fi
     lease_lock_cleanup
@@ -220,11 +351,38 @@ printf '==> Nextcloud data\n'
 
 printf '==> Portal audit trail\n'
 # The accountability evidence lives on the sites volume and nowhere else, so it
-# travels with the backup. A live append can leave a partial last line, so the
-# snapshot keeps the complete lines only before the archive is built from it.
-"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/sites -- \
+# travels with the backup. Stop the sites writer first: server.js creates and
+# appends /data/audit, and a trail created mid-snapshot must not read as
+# absent. A live append can leave a partial last line, so the snapshot keeps
+# the complete lines only before the archive is built from it.
+sites_stop_writer
+sites_volume_helper_cleanup
+sites_image="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites \
+    -o jsonpath='{.spec.template.spec.containers[?(@.name=="sites")].image}' 2>/dev/null)" ||
+    fail "could not read the sites image for the audit snapshot helper"
+[ -n "${sites_image}" ] ||
+    fail "the sites deployment names no sites container to take the audit snapshot with"
+SITES_HELPER_POD="sites-audit-backup-${HELPER_SUFFIX}"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" run "${SITES_HELPER_POD}" --restart=Never \
+    --image="${sites_image}" \
+    --labels="app.kubernetes.io/name=sites-audit-backup-helper" \
+    --overrides="{\"spec\":{\"containers\":[{\"name\":\"sites-audit-backup\",\"image\":\"${sites_image}\",\"command\":[\"sh\",\"-c\",\"sleep 3600\"],\"volumeMounts\":[{\"name\":\"data\",\"mountPath\":\"/data\"}],\"securityContext\":{\"runAsUser\":0}}],\"volumes\":[{\"name\":\"data\",\"persistentVolumeClaim\":{\"claimName\":\"sites-data-pvc\"}}]}}" \
+    >/dev/null || fail "could not start the sites audit backup helper"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=condition=Ready "pod/${SITES_HELPER_POD}" \
+    --timeout=120s >/dev/null ||
+    fail "the sites audit backup helper never became ready"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i "${SITES_HELPER_POD}" -- \
     sh -ec 'umask 077
-        if [ ! -d /data/audit ]; then tar czf - -T /dev/null; exit 0; fi
+        # BusyBox tar refuses an empty archive (it fails on an empty file
+        # list), so the no-trail case archives an empty audit directory.
+        if [ ! -d /data/audit ]; then
+            snap="$(mktemp -d)"
+            mkdir -p "$snap/audit"
+            chmod 700 "$snap" "$snap/audit"
+            tar czf - -C "$snap" audit
+            rm -rf "$snap"
+            exit 0
+        fi
         snap="$(mktemp -d)"
         mkdir -p "$snap/audit"
         chmod 700 "$snap" "$snap/audit"
@@ -237,6 +395,12 @@ printf '==> Portal audit trail\n'
     >"$DEST/sites-audit.tar" ||
     fail "tar of the portal audit trail failed"
 [ -s "$DEST/sites-audit.tar" ] || fail "the portal audit archive is empty"
+"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${SITES_HELPER_POD}" \
+    --ignore-not-found >/dev/null ||
+    fail "the sites audit backup helper pod did not go"
+SITES_HELPER_POD=""
+sites_start_writer ||
+    fail "the sites writer did not come back after the audit snapshot"
 
 printf '==> Garage data\n'
 # The drive's files live in Garage now, and its claims are ReadWriteOnce: both
