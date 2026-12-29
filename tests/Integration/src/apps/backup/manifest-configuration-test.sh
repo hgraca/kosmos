@@ -52,6 +52,8 @@ for check in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' 'readOnlyRoo
 done
 grep -Fq 'sizeLimit: 50Gi' "$CRONJOB" ||
   fail "the staged snapshot must fit the claims of every store it dumps"
+grep -A1 'name: BACKUP_LOCK_WAIT_SECONDS' "$CRONJOB" | grep -Fq 'value: "900"' ||
+  fail "the CronJob must wait 900s for the seeder's lock, not fail on a collision"
 grep -Fq 'name: backup-s3' "$CRONJOB" || fail "it reads the backup-s3 Secret"
 for key in 'key: bucket' 'key: access-key' 'key: secret-key'; do
   grep -Fq "$key" "$CRONJOB" || fail "the backup-s3 Secret key is missing: $key"

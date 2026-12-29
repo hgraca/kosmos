@@ -52,6 +52,11 @@ spec:
               env:
                 - name: TALOS_CLOUD_NAMESPACE
                   value: talos-cloud
+                # The seeder holds the shared platform-lock for seconds every
+                # minute; an in-cluster caller defaults to no wait, so this
+                # backup waits instead of failing the night's run on a collision.
+                - name: BACKUP_LOCK_WAIT_SECONDS
+                  value: "900"
                 - name: HOME
                   value: /tmp
                 - name: BACKUP_S3_BUCKET
