@@ -206,14 +206,16 @@ captcha are still owed before a public deployment.
 
 In the environments that run Inbuxa (staging and prod), the seed reconciles one
 Inbuxa mailbox per realm member through its admin API as `admin@<domain>`,
-creating missing accounts with a per-member password derived as
+signing in at `/api/auth` for a bearer token (JMAP and `/api` never take HTTP
+Basic), creating missing accounts with a per-member password derived as
 base64url(HMAC-SHA256(`INBUXA_MAIL_DERIVATION_KEY`, Keycloak user id)). There is
 no shared mailbox password and no per-member secret kept as platform
 configuration; an existing mailbox carrying a stale fingerprint of its derived
 password has its password converged. The same derived value is stored, encrypted
-by Nextcloud Mail, on the member's provisioned account so every member
-reads and sends mail without a second password. Account removal deletes the
-mailbox before the Keycloak user.
+by Nextcloud Mail, on the member's provisioned account so every member reads
+and sends mail without a second password. It also reconciles the domain's
+`publishRecords` on every pass, because `--seed` only runs against a new store.
+Account removal deletes the mailbox before the Keycloak user.
 
 ## Operator deletion for protected accounts
 
