@@ -85,6 +85,9 @@ grep -Fq 'KUBECTL=(kubectl)' "$SCRIPT" || fail "an in-cluster run uses the Servi
 grep -Fq 'BACKUP_S3_BUCKET' "$SCRIPT" || fail "backup.sh must upload when a bucket is configured"
 grep -Fq 'BACKUP_RETENTION_COUNT' "$SCRIPT" || fail "backup.sh must bound the bucket's retention"
 grep -Fq 's3 cp --recursive' "$SCRIPT" || fail "backup.sh must copy the snapshot to the bucket"
+if grep -Fq -- '-T /dev/null' "$SCRIPT"; then
+  fail "the audit fallback must not pass an empty file list: BusyBox tar fails on it"
+fi
 
 echo "      - checking the seeder image carries what the backup script reads"
 for copied in 'src/scripts/backup.sh' 'src/scripts/lease-lock.sh' 'src/scripts/drive-fence.sh' \
