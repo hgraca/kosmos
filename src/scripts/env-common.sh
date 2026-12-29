@@ -269,7 +269,9 @@ env_refuse_legacy_state() { # <root: infra|argocd|s3>
 env_tofu_init() { # <root: infra|argocd|s3>
   env_refuse_legacy_state "$1" || return 1
   tofu -chdir="$env_tofu_dir/$1" init -input=false >/dev/null
-  TF_WORKSPACE="$env_name" tofu -chdir="$env_tofu_dir/$1" workspace select -or-create "$env_name" >/dev/null
+  # `workspace select` refuses while TF_WORKSPACE overrides the selection, and
+  # an inherited TF_WORKSPACE would pick the wrong state directory.
+  env -u TF_WORKSPACE tofu -chdir="$env_tofu_dir/$1" workspace select -or-create "$env_name" >/dev/null
 }
 
 # Runs tofu in the environment's workspace, never the persisted selection.
