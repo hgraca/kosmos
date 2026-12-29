@@ -317,7 +317,7 @@ env_hcloud_server_action() { # <server-id> <action>
 
 env_hcloud_server_status() { # <server-id>
   env_curl_hcloud GET "/servers/${1}" |
-    sed -n 's/.*"status":"\([a-z]*\)".*/\1/p' | head -1
+    sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([a-z_]*\)".*/\1/p' | head -1
 }
 
 # Waits for the server to reach a status; exits 1 on timeout.
