@@ -59,10 +59,12 @@ write_files:
       fi
       mkdir -p /var/lib/talos-cloud/storage
       if ! blkid "$dev" >/dev/null 2>&1; then
-        mkfs.ext4 -F -L talos-cloud-storage "$dev"
+        # ext4 keeps 15 characters of a label; a longer one is truncated and
+        # the LABEL= mount then fails.
+        mkfs.ext4 -F -L talos-cloud-vol "$dev"
       fi
       grep -q '/var/lib/talos-cloud/storage' /etc/fstab ||
-        echo 'LABEL=talos-cloud-storage /var/lib/talos-cloud/storage ext4 defaults,noatime 0 2' >> /etc/fstab
+        echo 'LABEL=talos-cloud-vol /var/lib/talos-cloud/storage ext4 defaults,noatime 0 2' >> /etc/fstab
       if ! mountpoint -q /var/lib/talos-cloud/storage; then
         mount /var/lib/talos-cloud/storage
       fi
