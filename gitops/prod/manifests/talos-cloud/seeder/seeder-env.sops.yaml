@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: seeder-env
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    TALOS_CLOUD_ENV: ENC[AES256_GCM,data:FQBrOA==,iv:Bww6cvQ0ZouuTQp5qPrJvbgkXR/BLdbfTY9NsJg8Kjk=,tag:iAGAkshQzwrYiq8ClcdQzQ==,type:str]
+    FORGEJO_URL: ENC[AES256_GCM,data:otzOGQZ+1+qB7VAHzQiwmGlWHZChooYutbA=,iv:VrWWmmXcwIzEU+u8ODzy04mYBUzVvnTPhsHR9u6qv18=,tag:C4a/k5VYXe5lLqG4qYDyRg==,type:str]
+    TALOS_CLOUD_ISSUER: ENC[AES256_GCM,data:G69Z8LuCZkpUxfstJ7+mLlGUuMXI3lgAi38LMxUQQyGX1ur0vsteKBI0q+kmkA==,iv:9fTdR7J8RPSRh2FuuwEiEx1AxTQgL7+6+djhagDJouw=,tag:lcfhkmsagAvV2cke9VkS3A==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:4y6dhZq48hLQ5n8ALTm7ig==,iv:7eYTjUE5AIGGGeKu2Gdxg5ecGVSG4JbtAbHtQPrzEHg=,tag:LKiKMp3razCJbfp3KzcAgg==,type:str]
+    KEYCLOAK_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:zcQHsO8rkhI=,iv:JsSRBtq5WZtpdv0xf6aKxto7BFPDNMbUNaAKBGhfSAw=,tag:b/fzgyTxRW5mfG07sLF0mw==,type:str]
+    KEYCLOAK_ADMIN_USERNAME: ENC[AES256_GCM,data:+xAT4rc=,iv:nwQqq0N9UjFcTTI6wpVRBzyYlFqsluj/7uHnKRRo/cc=,tag:7SzD8IkyVnxgtH4F9i+sEA==,type:str]
+    KEYCLOAK_ADMIN_PASSWORD: ENC[AES256_GCM,data:7qP50Cs=,iv:t/VDlsY+CCeJuZUv+tq5wmZQGI/UswwQA+B+XfaTczw=,tag:Z7Ys07ozKpyVD+GCT9UBaw==,type:str]
+    KEYCLOAK_REALM_ADMIN_USERNAME: ENC[AES256_GCM,data:Ls8Nfmarjf85OnnRG43M/dHYf/dSssCY2ETNtM6OLSM=,iv:7WrmNYKRDdSs3fob3zQn98hjFslPNZDpdFKi4cB3DRE=,tag:heSrCL7r/p0MGFqmlNa0cQ==,type:str]
+    OAUTH2_PROXY_CLIENT_SECRET: ENC[AES256_GCM,data:xj0OBFajdyYxM7GZzbhsa5eFiA2m5jUB8bzviSi8xhI=,iv:bfRA/M0wS0+bfUXVl1rSLBJqE8q4HKlXh8rpjSUvvBM=,tag:cdLl/5661K1D1Ye0LTslgw==,type:str]
+    INBUXA_URL: ENC[AES256_GCM,data:y94ZS5+FVEs68Rz7Gf0NEH1x,iv:f9n40Uo09hbUGZP5s62uCGTEbgLXApajp6B8HhaEaSc=,tag:zm5RqggV3gFy/fZVFp8iGw==,type:str]
+    INBUXA_ADMIN_PASSWORD: ENC[AES256_GCM,data:p3c+6xyWlLbY/eAGj9VEE3xONsEZ7xkG,iv:2rH5RD9MwijQtUDStojqRG75n/6dVgjZPLrp1AbmGaY=,tag:5sQj3Wk4ez2xfWVEVrMjZA==,type:str]
+    INBUXA_MAIL_PASSWORD: ENC[AES256_GCM,data:00yt0GE0T5ntRlpOcEr1AzuOnjzgkExA,iv:XQzm05tb/pHd/WYDr/tbPOuBnNSwMnOqqNWzQkG6Tqc=,tag:5ZPaZIlTm/2qh2fvZnWuuA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBvL0Q5d050L0wyMTBLejVI
+            VUEwV1EzR2IrVTZwNWpPY05OV1pleW5ZSTFzCktVa1B6MWgyWnpXRUFLbGNSZFRR
+            VVFkejJTdG5PbmZibzJNY3l2bnplc1UKLS0tIE9KS25RVmJPOHBxYjJHVzNkRXkv
+            ZEJnMGlydDJ6Qzd4MGkzU2Y0OEpQZUUKcj4+AgPpgWxJkti8bgJhK2ywQU2RBH09
+            FQpHbIJYlNOIfcdBdPvXJBREEjvMYO60ttYsE0SBrEe2Tu6HcETmQg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T15:05:49Z"
+    mac: ENC[AES256_GCM,data:G3QYZ3xBPirCIt24wuJAZfdB/mP5JZXK1q8N1wh1NtDbge1NTkUGwtOmj3kGrBTcDS34rAetLvzsOxCD+UEkKBG4R0JEiAQc3qDB+NpGn7Pa9E7hTRUsjJQfpqa0LZ1Xd0goLNyebjF60GSYDQM7GhuA6fAKSl92NGFvUBpnhgA=,iv:lDcdh1rMh/xOQFXtJlkqf9a90iWweIdwurV8KYfKuIQ=,tag:czDLiIURXHz2fkECzb3p+g==,type:str]
+    version: 3.13.3

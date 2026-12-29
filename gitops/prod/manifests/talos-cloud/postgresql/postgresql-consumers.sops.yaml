@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: postgresql-consumers
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    KEYCLOAK_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:NuF0N8kOvak=,iv:Gn5CD5zgse82nPh2wnFySyJzgK9HGEU+cdLpVQ5yL0o=,tag:R+G9KVfpx7ySbRraRNh2VQ==,type:str]
+    KEYCLOAK_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:7rak5GH6iqJDOdu50/skKelebYgYmhtL9bZ/v8Qlpag=,iv:AWYd9v5ul56W8oYn52Te5W4GdHRnN6GC236TCFVTr88=,tag:q49wi7VqPnp002nkqfkeMw==,type:str]
+    KEYCLOAK_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:u0VauEZ9vzU=,iv:OjRrkQcB+0CqUUF82FGSafwWMOHnRs6glO1eC3jjhT0=,tag:ohKJeZcDNT/2nuICLyDAcg==,type:str]
+    FORGEJO_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:oBhtB3roWg==,iv:3p9OFJhpX8IzwayOvnBjCBZqE9VDpp1To5UrpdOsOdk=,tag:OTqpl4zK8p+iwWrdni7X/w==,type:str]
+    FORGEJO_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:N3CeYgMTw8zmjOQNrgLcDUPshhnuXIJSntXyfDyrH/I=,iv:n+lx9VlMsgIkxamGTla3DP+wajWi5wrvFK2JEw2/nKQ=,tag:fOJe3nauVNtnH//RdPVJMQ==,type:str]
+    FORGEJO_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:DoVx9IgaiA==,iv:oxNP9dVTIKiXrl2l6qa/8uhQEbQaCOczFSyzpa5SrBY=,tag:quowDqqORcS8GD80C7ZsGw==,type:str]
+    NEXTCLOUD_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:NUCrHjUIZsr6,iv:iJzkmEc8ACs4Ov6vBBtJdJdNsq7zQvwP7eFqe/ZLlIc=,tag:UVE0UI4nI/1E2sn8gw57JA==,type:str]
+    NEXTCLOUD_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:JbrOHVsEZt2DgSIxwaj+tnHQ75K/aA==,iv:juE5meyNbU+Ctu+8lUK9d5SoE6JglrJdf8Qjetrk3bY=,tag:f72H8frOvLYa7zWem9amfQ==,type:str]
+    NEXTCLOUD_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:Nb4uTmGabwV/,iv:UuD88o+jYD6OQ+XKbINoTYgxWVf3Cn3TG6lzQe6xdoc=,tag:pGeb1jWY740vGnqcNJ2h8g==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:8Or5Ec5CEJgw+FLh24uUPg==,iv:LmCd3qH7zgcUoVfLBLDbRoIe/+f5qfsYLR3zJwWU2fs=,tag:aL3eAVDFlBDFLZDCtG6PZA==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:JhKHlkTLel7jiiH/NcNLJZ1E+JJj5XWsb+Z6Yh6l3bI=,iv:zrr7WOZAlQn7dDTa5mDRqnvXaLa4giNKIxqcdMnuNqs=,tag:Yag+IY1IalWmtHGrOTMV0A==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:y96Mzz7ddVFTOw2JScyIrQ==,iv:yquExS0SRNqowRuq+nfAe9Rh9PmLdkgShCp02LAXXSo=,tag:AD9W06jM9W+O61W3JEkleQ==,type:str]
+    INBUXA_POSTGRESQL_USERNAME: ENC[AES256_GCM,data:FSHBuY4z,iv:Wgy511oPkxuEz6xTh4wJEdO/FUI7BovA5qhNdI6m+X4=,tag:BrBaIz3pE3fyiTw7nQxuQA==,type:str]
+    INBUXA_POSTGRESQL_PASSWORD: ENC[AES256_GCM,data:PB3iscN7X3f67HxF9ufppB4zBXd4W0N7,iv:yCYqyLj2S5xZF7wH4ThacSpTwqqdc8B91dwFArOWluk=,tag:Dy3NfXU7BWshQTnQMO/19g==,type:str]
+    INBUXA_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:2U7ASSkK,iv:4YVD6lItJQZ41XnbGn8iym0xMHeY1CDdM/HQtIeq7jQ=,tag:oOIfPHE7YnbVCmN7pcCz4A==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBha2l6WHN6MXlENGxudjR4
+            Vldjb1hCbHVVbUpOcUtMNERmRUNGREhCaFFVCjBiMFVGQmdGTk4xSUtIU0pHTkRI
+            RkF3SFRoT3Z6eDV0TzZpY05jcnkwUEEKLS0tIFhoZ2dNSHFBeXI0S01kWlVjTngw
+            UU1Pa043YnVhd3JqNTY1VHU0bFNCTWcKcg6GSP1V+do/MMwz1Rurz17RDXZyyUqX
+            apfdJuIfSGL09rw+0JJmVmhHXViKRMmKit4N9mWe3v2+PkTuppo6oA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T15:05:49Z"
+    mac: ENC[AES256_GCM,data:2a0dIpArZo7kY/m6x7EGOWIrrqYGA75OWhlLiV+wNOMvGJ3zmRntQEDiMaInz3+M4mxfGdNhpjZNVTFDOjconBhw1IvJKZnuAU7I1TT2IbydwiR4U+3IDHqgVIPZEyMOB+ojI3s12s3HOV+GhEEUA80+Am9syqsXuid+FmfU9do=,iv:fI4AaezQUmcp1Yy3uJ2YsBHeIRD6XRu1y0AuZkuDJm8=,tag:M3UnZvmhG49V9ts9GvgWxA==,type:str]
+    version: 3.13.3

@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-import
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    key: ENC[AES256_GCM,data:se+XxTkYuj0vx+Zl+vrRSt3sQJR/CoNXXtw/QFjU9K8o7WDaSUiSC7i7BZ4=,iv:Mfu/k8qfKmU4TgKLJ9pBDnAROaNbiNKtY0p/Jt9zv3Y=,tag:ZZoI62k2nINj5JiqzMLogw==,type:str]
+    capability-key: ENC[AES256_GCM,data:JxvUjJ8BjwzawTUGU04UqcRxUkXlPYoOnikMRbDHbscWp4mAiLVGtBMZUfw=,iv:HsWP8jjY5MlupC2N3lmuZwHU4Z5+GVjVJLpKZ13KNPk=,tag:boDmfVya3HBosDFZP+VP2g==,type:str]
+    clients: ENC[AES256_GCM,data:0B0=,iv:/66F1RKu8/43QdX336G9UfyjvwNt+tU7ZTEvA5uhRVc=,tag:s1taHE0scxKYGPlU8Sf6gQ==,type:str]
+    imap-host: ENC[AES256_GCM,data:gx8=,iv:jHwZ+aD6L/L1vsVl3r2Bm+UZNv2n8E7fhMZ2+0bnohg=,tag:voGYKmzPm3s8yPg1dNyRhg==,type:str]
+    imap-port: ENC[AES256_GCM,data:OwcnpFtR,iv:GVu5MXTF7CvtLAvsCUqafb9lMSjUI9zk7HyOnnbI7aU=,tag:NWeNaH2qlndS/GZUJR/2fA==,type:str]
+    imap-secure: ENC[AES256_GCM,data:W8C+jwSoFg==,iv:ypYAZUdG6LcOyX4TNc7BvQtr0RJWFF9DY9idTwD3PmU=,tag:U94Lkqq72Z78N/z4fRIHlA==,type:str]
+    imap-user: ENC[AES256_GCM,data:urM=,iv:oaeCEM8CsJDVBQJQBa+j/BHk+9lyTtjshzH/cQzTzes=,tag:3igHzLO5hrwIXwhG1g7NIg==,type:str]
+    imap-password: ENC[AES256_GCM,data:a0g=,iv:+wkZAB+hlmK2xMLjZjgvXzgMrTdwlLJDpgxWpn4aU6U=,tag:l5MxtE3DFVf5XuHZETSOtw==,type:str]
+    imap-shared: ENC[AES256_GCM,data:/rcQQgLw8g==,iv:hANzzn43JucG2ZvheTA/jY5zw0ZbpklNKkH3CoGBnj8=,tag:9TNScJU2DnTOcAgUXhw6RA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAzZ2RvaEMxYWJFcHhOcDh5
+            dDlCdEdxK2J6OHFOWnErcjdLMndSRWdMMUhzClRwMjFwVW50WTI2eGwxcTdyYmZu
+            SkYzOU9JTUUvK085WWdIbjNSTk9KSUUKLS0tIExJc0poVDZ4djN2RTU3ZnhaS2Fn
+            RGdvNS9VZzJGbEJvVTdnUWVVVE5vLzgKiBD+ZMv3i6G5jzJp6MzIlE2n9BqnTobu
+            tv0ZU3iU8S8ZpVbD1NdD1VHqVNVjeUnPoLSFB4oL4iVQyWGzGiv5gA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T15:05:49Z"
+    mac: ENC[AES256_GCM,data:y4K+OWJDoBJZusc9cQMzs0KKdaDY3027jsd7bcYqJHnb/B4zBMsvT3mq6Z+qHvvfNVrXXBq4MXdrrTBGjmfg6f6hzG2iGbXb+aWbafy6TCuYUpXUK1gdymn+nOiEykjUkjYQcM/p2FtbJ5iu1jMTErELhFN+eBceepMHcgIihfM=,iv:z48IBR7cXMWAUTr/Gt3gjETp8rBaiZYUVexGNPvcjTU=,tag:i9CYm1eF/LTv/Vq4Q8wtVQ==,type:str]
+    version: 3.13.3
