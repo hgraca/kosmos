@@ -105,11 +105,13 @@ The remote overlays are rendered from `gitops/remote-template/` (see
 | `inbuxa-seed`        | `admin-password` (`INBUXA_ADMIN_PASSWORD`), `sender-password` (`INBUXA_SMTP_PASSWORD`), `s3-access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`)    |
 
 The environment's `seeder-env` gains `INBUXA_URL` (default
-`http://inbuxa:8080`), `INBUXA_ADMIN_PASSWORD` and `INBUXA_MAIL_PASSWORD`; its
-`postgresql-consumers` secret gains `INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`;
-`nextcloud-credentials` gains `mail-master-password` (`INBUXA_MAIL_PASSWORD`);
-`sites-mail` carries `host`/`port`/`secure`/`user`/`password` (the no-reply
-sender); and `keycloak-realm`/`forgejo-config` are rendered with
+`http://inbuxa:8080`), `INBUXA_ADMIN_PASSWORD` and
+`INBUXA_MAIL_DERIVATION_KEY` (the platform key member mailbox passwords are
+derived from); its `postgresql-consumers` secret gains
+`INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`; `nextcloud-credentials` gains
+`mail-derivation-key` (`INBUXA_MAIL_DERIVATION_KEY`, read by the Nextcloud-side
+password sync); `sites-mail` carries `host`/`port`/`secure`/`user`/`password`
+(the no-reply sender); and `keycloak-realm`/`forgejo-config` are rendered with
 `TALOS_CLOUD_ENV=<env>` and `INBUXA_SMTP_PASSWORD` set.
 
 **Password policy and first-seed recovery.** Inbuxa requires account passwords
@@ -141,27 +143,43 @@ Local keeps `smtp4dev`; the demo has no transport and no mail server.
 
 `src/scripts/seed-platform.sh` reconciles one Inbuxa `User` account per realm
 member through the admin API (`http://inbuxa:8080/jmap`, HTTP Basic as
-`admin@<domain>`), creating only missing accounts and matching by name and
-domain. Account removal deletes the Inbuxa mailbox before the realm user (the
-last step), keeping erasure complete; realm logins whose local part is `admin`
-or `no-reply` are skipped because those are the seed's own accounts.
+`admin@<domain>`), creating missing accounts and converging existing ones
+(password and description marker) while matching by name and domain. Account
+removal deletes the Inbuxa mailbox before the realm user (the last step),
+keeping erasure complete; realm logins whose local part is `admin` or
+`no-reply` are skipped because those are the seed's own accounts.
 
-**Shared mailbox password.** Every member's mailbox is created with the same
-`INBUXA_MAIL_PASSWORD`, which is also Nextcloud Mail's provisioning master
-password. That is inherent to Nextcloud Mail's single `--master-password`
-provisioning, and it is a real trade-off: any one member who obtains that
-password (admin API read, Nextcloud admin/database read, leaked secret) can
-authenticate as any member over IMAP/SMTP/JMAP, and rotation is all-or-nothing.
-Per-member mailbox passwords with app passwords for clients are a follow-up (see
-"Not here yet"). Mailbox passwords are not rotated on re-seed, like a
-PostgreSQL role password: changing `INBUXA_MAIL_PASSWORD` is an operator action
-through the admin API.
+**Per-member mailbox passwords.** Every member's mailbox is created with a
+password derived from the Keycloak user id and the platform key
+`INBUXA_MAIL_DERIVATION_KEY`:
+
+```
+base64url(HMAC-SHA256(key = INBUXA_MAIL_DERIVATION_KEY, message = keycloak user id))
+```
+
+The 43-character base64url value is safe in IMAP, SMTP and Nextcloud, meets
+Inbuxa's password policy, and is deterministic: no per-member secret is
+provisioned or kept as platform configuration. The derived value is stored only
+encrypted by Nextcloud Mail on the member's provisioned account through Mail's
+provisioning manager; both sides derive it from the Keycloak user id, so there
+is no shared master password. The derivation key is a platform secret: anyone
+who can read it can derive every mailbox password, by design; one member's
+password no longer authenticates another member's mailbox, and there is no
+shared member-facing password to leak. (As before, anyone who can read
+Nextcloud's database together with its app secret can decrypt the stored Mail
+credentials.) Existing mailboxes created under an older key or user id (including the old
+shared password) are converged by the next seed pass, recorded on the mailbox's
+description as a fingerprint of the derived password. The seeder checks that
+`seeder-env` and `nextcloud-credentials` carry the same key and rolls the
+Nextcloud pod when it changes. Changing the key is an operator action: update
+both secrets with the same value and run the seed, which updates every mailbox
+and Nextcloud account.
 
 ## Not here yet
 
-- SSO sign-in to Inbuxa's webmail/console, per-member mailbox passwords and app
-  passwords (which would replace the shared `INBUXA_MAIL_PASSWORD`); Inbuxa's
-  own web UI is not deployed and its JMAP listener is live in-cluster only.
+- SSO sign-in to Inbuxa's webmail/console and member-owned app passwords;
+  Inbuxa's own web UI is not deployed and its JMAP listener is live in-cluster
+  only.
 - An HTTPS route for `mail.<domain>` (JMAP and the admin API publicly), after
   which SRV, MTA-STS and autoconfig records can be published.
 - DANE and a logger/monitoring integration.

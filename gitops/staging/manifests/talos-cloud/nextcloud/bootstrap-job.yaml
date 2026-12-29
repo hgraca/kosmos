@@ -74,14 +74,6 @@ spec:
                 secretKeyRef:
                   name: nextcloud-db-credentials
                   key: password
-            # The shared mailbox password for the Mail app's provisioning where
-            # Inbuxa runs (staging and prod); absent in the demo.
-            - name: INBUXA_MAIL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: nextcloud-credentials
-                  key: mail-master-password
-                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

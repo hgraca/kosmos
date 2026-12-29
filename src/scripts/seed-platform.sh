@@ -149,10 +149,37 @@ api() {
 #
 # Inbuxa runs in the environments its ENVIRONMENTS lists (staging and prod).
 # The seeded administrator reconciles one mailbox per realm member over the
-# admin API; every member account gets the shared master password Nextcloud's
-# Mail app is provisioned with, so members read and send without a second
-# password.
+# admin API; each mailbox gets a per-member password derived from the platform
+# key and the member's Keycloak user id, so no shared mailbox password exists
+# and nothing per-member is stored.
 INBUXA_URL="${INBUXA_URL:-http://inbuxa:8080}"
+
+# Local development accepts template credentials, and smtp4dev accepts any
+# password, so local falls back to a fixed derivation key when .env.dist's
+# placeholder is still in place.
+inbuxa_mail_derivation_key() {
+    local key="${INBUXA_MAIL_DERIVATION_KEY:-}"
+    if [ -n "${key}" ] && [[ "${key}" != CHANGE_ME* ]]; then
+        printf '%s' "${key}"
+        return 0
+    fi
+    if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
+        printf '%s' "${PLATFORM_NAME:-talos-cloud}-local-mail-derivation"
+        return 0
+    fi
+    return 1
+}
+
+# Deterministic per-member mailbox password: HMAC-SHA256 of the Keycloak user
+# id under INBUXA_MAIL_DERIVATION_KEY, base64url without padding (43 chars,
+# safe in IMAP, SMTP and Nextcloud). The same function the Nextcloud Mail
+# password sync mirrors in PHP.
+inbuxa_mail_password() { # <keycloak user id>
+    local key
+    key="$(inbuxa_mail_derivation_key)" || return 1
+    printf '%s' "$1" | openssl dgst -sha256 -hmac "${key}" -binary |
+        openssl base64 -A | tr '+/' '-_' | tr -d '='
+}
 
 inbuxa_jmap() { # <methodCalls json array>
     local calls="$1" request cfg body
@@ -187,18 +214,41 @@ inbuxa_domain_id() {
         | select(.name == $domain) | .id' <<<"${resp}" | head -n1
 }
 
-inbuxa_account_id() { # <login> <domainId>
+inbuxa_account() { # <login> <domainId>; JSON account object or empty
     local login="$1" domain_id="$2" name calls resp
     name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
     calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" '[
         ["x:Account/query", {filter: {name: $name, domainId: $domain_id}, limit: 2}, "aq"],
-        ["x:Account/get", {"#ids": {resultOf: "aq", name: "x:Account/query", path: "/ids"}, properties: ["name", "domainId"]}, "ag"]
+        ["x:Account/get", {"#ids": {resultOf: "aq", name: "x:Account/query", path: "/ids"}, properties: ["name", "domainId", "description", "credentials"]}, "ag"]
     ]')" || return 1
     resp="$(inbuxa_jmap "${calls}")" || return 1
     inbuxa_response_ok x:Account/get <<<"${resp}" || return 1
-    jq -r --arg name "${name}" --arg domain_id "${domain_id}" '
-        [.[] | select(.[0] == "x:Account/get")][0][1].list[]?
-        | select(.name == $name and .domainId == $domain_id) | .id' <<<"${resp}" | head -n1
+    jq -c --arg name "${name}" --arg domain_id "${domain_id}" '
+        ([[.[] | select(.[0] == "x:Account/get")][0][1].list[]?
+          | select(.name == $name and .domainId == $domain_id)
+         ] | .[0]) // empty' <<<"${resp}"
+}
+
+inbuxa_account_id() { # <login> <domainId>
+    local account
+    account="$(inbuxa_account "$1" "$2")" || return 1
+    [ -n "${account}" ] || return 0
+    jq -r '.id // empty' <<<"${account}"
+}
+
+inbuxa_password_patch() { # <password file> <marker>; account JSON on stdin
+    jq -c --rawfile pw "$1" --arg marker "$2" '
+        . as $acct
+        | (($acct.credentials // {}) | to_entries
+           | map(select((.value["@type"] // "") == "Password"))) as $passwords
+        | (if ($passwords | length) > 0 then
+               {"credentials/\($passwords[0].key)/secret": $pw}
+           else
+               (($acct.credentials // {}) | to_entries
+                | map((.key | tonumber?) // -1) | max // -1) as $max
+               | {"credentials/\($max + 1)": {"@type": "Password", secret: $pw}}
+           end)
+        + {description: $marker}'
 }
 
 # The seed creates these two accounts itself; a realm member with the same
@@ -211,32 +261,62 @@ inbuxa_reserved_login() { # <name>
 }
 
 inbuxa_ensure_accounts() {
-    local password domain_id resp calls login name pwfile account_id
-    password="${INBUXA_MAIL_PASSWORD:-}"
-    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]] ||
-        [ -z "${password}" ] || [[ "${password}" == CHANGE_ME* ]]; then
+    local key marker domain_id resp calls login user_id name password pwfile account_json account_id patch
+    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
         echo "WARN: Inbuxa credentials are missing; mailboxes not provisioned yet" >&2
         return 1
     fi
+    key="$(inbuxa_mail_derivation_key)" || {
+        echo "WARN: INBUXA_MAIL_DERIVATION_KEY is missing; mailboxes not provisioned yet" >&2
+        return 1
+    }
     domain_id="$(inbuxa_domain_id)" || return 1
     if [ -z "${domain_id}" ]; then
         echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; mailboxes not provisioned" >&2
         return 1
     fi
     pwfile="$(mktemp)"
-    (umask 077 && printf '%s' "${password}" > "${pwfile}")
-    while IFS= read -r login; do
+    while IFS=$'\t' read -r login user_id; do
         [ -n "${login}" ] || continue
+        [ -n "${user_id}" ] || { echo "WARN: ${login} has no Keycloak user id; mailbox skipped" >&2; rm -f "${pwfile}"; return 1; }
         name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
         [ -n "${name}" ] || continue
         if inbuxa_reserved_login "${name}"; then
             echo "WARN: ${name}@${TALOS_CLOUD_DOMAIN} collides with the server's own account; skipped" >&2
             continue
         fi
-        account_id="$(inbuxa_account_id "${login}" "${domain_id}")" || { rm -f "${pwfile}"; return 1; }
-        [ -z "${account_id}" ] || continue
-        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --rawfile pw "${pwfile}" '[
+        password="$(inbuxa_mail_password "${user_id}")" || { rm -f "${pwfile}"; return 1; }
+        marker="Talos Cloud member mailbox $(printf '%s' "${password}" | sha256sum | cut -c1-12)"
+        (umask 077 && printf '%s' "${password}" > "${pwfile}")
+        account_json="$(inbuxa_account "${login}" "${domain_id}")" || { rm -f "${pwfile}"; return 1; }
+        if [ -n "${account_json}" ]; then
+            if [ "$(jq -r '.description // ""' <<<"${account_json}")" = "${marker}" ]; then
+                continue
+            fi
+            account_id="$(jq -r '.id // empty' <<<"${account_json}")"
+            [ -n "${account_id}" ] || { rm -f "${pwfile}"; return 1; }
+            patch="$(inbuxa_password_patch "${pwfile}" "${marker}" <<<"${account_json}")" ||
+                { rm -f "${pwfile}"; return 1; }
+            calls="$(jq -nc --arg id "${account_id}" --argjson patch "${patch}" '[
+                ["x:Account/set", {update: {($id): $patch}}, "u"]
+            ]')" || { rm -f "${pwfile}"; return 1; }
+            if ! resp="$(inbuxa_jmap "${calls}")"; then
+                rm -f "${pwfile}"
+                return 1
+            fi
+            if ! jq -e --arg id "${account_id}" '[.[] | select(.[0] == "x:Account/set")][0][1] |
+                ((.notUpdated // {}) | length) == 0 and ((.updated // {}) | has($id))' \
+                <<<"${resp}" >/dev/null 2>&1; then
+                echo "WARN: Inbuxa did not update ${name}@${TALOS_CLOUD_DOMAIN}: $(jq -c '[.[] | select(.[0] == "x:Account/set")][0][1].notUpdated // empty' <<<"${resp}" 2>/dev/null | head -c 300)" >&2
+                rm -f "${pwfile}"
+                return 1
+            fi
+            echo "    mailbox ${name}@${TALOS_CLOUD_DOMAIN} (password converged)"
+            continue
+        fi
+        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --arg marker "${marker}" --rawfile pw "${pwfile}" '[
             ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
+                description: $marker,
                 credentials: {"0": {"@type": "Password", secret: $pw}}, roles: {"@type": "User"}}}}, "c"]
         ]')" || { rm -f "${pwfile}"; return 1; }
         if ! resp="$(inbuxa_jmap "${calls}")"; then
@@ -250,7 +330,7 @@ inbuxa_ensure_accounts() {
             return 1
         fi
         echo "    mailbox ${name}@${TALOS_CLOUD_DOMAIN}"
-    done < <(jq -r '.[]?.username // empty' <<<"${users_json:-[]}")
+    done < <(jq -r '.[]? | [.username // empty, .id // empty] | @tsv' <<<"${users_json:-[]}")
     rm -f "${pwfile}"
 }
 
@@ -3629,8 +3709,33 @@ for workload in sites sites-storage sites-importer; do
     fi
 done
 
+# The seeder derives with seeder-env's key and the Nextcloud pod derives with
+# nextcloud-credentials'; both must agree, and a rotated key rolls the pod so it
+# never keeps deriving with the old one.
+mail_key_ready=yes
+if inbuxa_available || smtp4dev_available; then
+    seeder_mail_key="$(inbuxa_mail_derivation_key || true)"
+    nc_mail_key="$(secret_value nextcloud-credentials mail-derivation-key)"
+    if [ -z "${seeder_mail_key}" ] || [ -z "${nc_mail_key}" ] || [ "${nc_mail_key}" != "${seeder_mail_key}" ]; then
+        echo "WARN: nextcloud-credentials mail-derivation-key does not match the seeder's derivation key; mail passwords not reconciled yet" >&2
+        mail_key_ready=no
+    elif "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud >/dev/null 2>&1; then
+        mail_key_hash="$(printf '%s' "${nc_mail_key}" | sha256sum | cut -c1-16)"
+        running_mail_key_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
+            -o jsonpath='{.spec.template.metadata.annotations.talos-cloud-mail-key-hash}' 2>/dev/null || true)"
+        if [ "${mail_key_hash}" != "${running_mail_key_hash}" ]; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment nextcloud --type merge -p \
+                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-mail-key-hash\":\"${mail_key_hash}\"}}}}}" >/dev/null
+        fi
+        if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=300s >/dev/null; then
+            echo "WARN: Nextcloud did not roll out the mailbox derivation key; mail passwords not reconciled yet" >&2
+            mail_key_ready=no
+        fi
+    fi
+fi
+
 echo "==> Inbuxa mailboxes"
-if inbuxa_available; then
+if inbuxa_available && [ "${mail_key_ready}" = yes ]; then
     if ! inbuxa_ensure_accounts; then
         echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
     fi
@@ -3650,35 +3755,89 @@ echo "==> Nextcloud accounts and drive mounts"
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
 
-# OIDC logins store no password; set the master
-# one so provisioned accounts can sync and send.
-nextcloud_apply_mail_passwords() {
+# Validate the provisioning configs before applying them, so a stale master
+# password can never overwrite accounts before the guard rejects it.
+nextcloud_check_mail_provisioning() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r '
 require "/var/www/html/lib/base.php";
 $manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
 $configs = $manager->getConfigs();
 $wildcards = 0;
-$usable = false;
 foreach ($configs as $config) {
+    if ($config->getMasterPasswordEnabled() === true) {
+        fwrite(STDERR, "the mail provisioning still uses a master password\n");
+        exit(1);
+    }
     if ($config->getProvisioningDomain() === "*") {
         $wildcards++;
-    }
-    if ($config->getMasterPasswordEnabled() === true && ($config->getMasterPassword() ?? "") !== "") {
-        $usable = true;
     }
 }
 if ($wildcards > 1) {
     fwrite(STDERR, "multiple wildcard mail provisioning configurations\n");
     exit(1);
 }
-if (!$usable) {
-    fwrite(STDERR, "no usable master password configured\n");
+if ($wildcards === 0) {
+    fwrite(STDERR, "no wildcard mail provisioning configuration\n");
+    exit(1);
+}'
+}
+
+# OIDC logins store no password, so the seeder derives each member's mailbox
+# password from the platform key and the Keycloak user id and stores it on the
+# provisioned account. stdin carries "<nextcloud uid>\t<keycloak user id>".
+nextcloud_apply_mail_passwords() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r '
+require "/var/www/html/lib/base.php";
+$key = (string)getenv("INBUXA_MAIL_DERIVATION_KEY");
+if ($key === "" || str_starts_with($key, "CHANGE_ME")) {
+    fwrite(STDERR, "INBUXA_MAIL_DERIVATION_KEY is not configured\n");
     exit(1);
 }
-\OCP\Server::get(\OCP\IUserManager::class)->callForAllUsers(function (\OCP\IUser $user) use ($manager, $configs) {
-    $manager->updatePassword($user, null, $configs);
-});'
+$manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
+$configs = $manager->getConfigs();
+$wildcards = 0;
+foreach ($configs as $config) {
+    if ($config->getMasterPasswordEnabled() === true) {
+        fwrite(STDERR, "the mail provisioning still uses a master password\n");
+        exit(1);
+    }
+    if ($config->getProvisioningDomain() === "*") {
+        $wildcards++;
+    }
+}
+if ($wildcards > 1) {
+    fwrite(STDERR, "multiple wildcard mail provisioning configurations\n");
+    exit(1);
+}
+if ($wildcards === 0) {
+    fwrite(STDERR, "no wildcard mail provisioning configuration\n");
+    exit(1);
+}
+$users = \OCP\Server::get(\OCP\IUserManager::class);
+$missing = 0;
+while (($line = fgets(STDIN)) !== false) {
+    $line = rtrim($line, "\r\n");
+    if ($line === "") {
+        continue;
+    }
+    $parts = explode("\t", $line, 2);
+    if (count($parts) !== 2 || $parts[0] === "" || $parts[1] === "") {
+        continue;
+    }
+    $user = $users->get($parts[0]);
+    if ($user === null) {
+        fwrite(STDERR, "no Nextcloud user for " . $parts[0] . "\n");
+        $missing++;
+        continue;
+    }
+    $password = rtrim(strtr(base64_encode(hash_hmac("sha256", $parts[1], $key, true)), "+/", "-_"), "=");
+    $manager->updatePassword($user, $password, $configs);
+}
+if ($missing > 0) {
+    exit(1);
+}'
 }
 
 # Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
@@ -3995,10 +4154,15 @@ else
             echo "    drive   ${nc_user} -> ${bucket}"
         done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" ")), .id] | @tsv' <<<"${users_json}")
         if smtp4dev_available || inbuxa_available; then
-            if ! nextcloud_occ mail:provisioning:apply >/dev/null; then
+            if ! nextcloud_check_mail_provisioning; then
+                echo "WARN: Nextcloud mail provisioning is invalid; will retry next run" >&2
+            elif ! nextcloud_occ mail:provisioning:apply >/dev/null; then
                 echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2
-            elif ! nextcloud_apply_mail_passwords; then
-                echo "WARN: Nextcloud could not store the mail master password; will retry next run" >&2
+            elif [ "${mail_key_ready}" = yes ]; then
+                if ! jq -r '.[] | [.username // empty, .id // empty] | @tsv' <<<"${users_json}" |
+                    nextcloud_apply_mail_passwords; then
+                    echo "WARN: Nextcloud could not store the member mail passwords; will retry next run" >&2
+                fi
             fi
         fi
     fi

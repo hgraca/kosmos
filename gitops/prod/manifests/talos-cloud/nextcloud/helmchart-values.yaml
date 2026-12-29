@@ -41,8 +41,7 @@ spec:
           port: 465
           authtype: "LOGIN"
       # The demo runs no cache, so no Redis extraEnv is set: sessions stay
-      # on this single pod's files. The master password is the shared one
-      # Inbuxa mailboxes are provisioned with where Inbuxa runs.
+      # on this single pod's files.
       #
       # The hook re-copies the apps out of the built image, because the
       # entrypoint syncs them into the instance on install or upgrade alone — a
@@ -66,11 +65,11 @@ spec:
           value: C.UTF-8
         - name: LC_ALL
           value: C.UTF-8
-        - name: INBUXA_MAIL_PASSWORD
+        - name: INBUXA_MAIL_DERIVATION_KEY
           valueFrom:
             secretKeyRef:
               name: nextcloud-credentials
-              key: mail-master-password
+              key: mail-derivation-key
               optional: true
       extraVolumes:
         - name: export-tmp
