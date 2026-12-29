@@ -224,10 +224,15 @@ fi
 if grep -Fq 'subPath:' "$PROXY"; then
   fail "the proxy config must mount as a directory, never a subPath"
 fi
-for check in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' \
+for check in 'allowPrivilegeEscalation: false' \
   'readOnlyRootFilesystem: true' 'seccompProfile:' 'drop:' 'NET_BIND_SERVICE'; do
   grep -Fq "$check" "$PROXY" || fail "the mail proxy is missing $check"
 done
+grep -Fq 'runAsUser: 0' "$PROXY" ||
+  fail "the proxy must run as root for NET_BIND_SERVICE to take effect"
+if grep -Fq 'sysctls:' "$PROXY"; then
+  fail "a hostNetwork pod gets no net.* sysctls: the port floor cannot come from one"
+fi
 grep -Fq 'automountServiceAccountToken: false' "$PROXY" ||
   fail "the mail proxy never needs a Kubernetes API token"
 for port in 25 465 993; do
