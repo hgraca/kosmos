@@ -155,6 +155,29 @@
         }
       },
       "accounts"
+    ],
+
+    [
+      "x:Http/set",
+      {
+        "update": {
+          "singleton": { "useXForwarded": true }
+        }
+      },
+      "http"
+    ],
+
+    [
+      "x:AllowedIp/set",
+      {
+        "create": {
+          "frontDoor": {
+            "address": "10.42.0.1",
+            "reason": "Talos Cloud shared front door (kubelet probes, Traefik, host traffic)"
+          }
+        }
+      },
+      "allowedIp"
     ]
   ]
 }

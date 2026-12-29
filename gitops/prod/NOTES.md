@@ -6,10 +6,17 @@ environments run the ones in `gitops/remote-template`:
 - `manifests/talos-cloud/inbuxa/` — the Inbuxa mail server: the environment's
   domain, the Hetzner Object Storage bucket
   `talos-cloud-<env>-inbuxa-blobs`, the Hetzner DNS/ACME configuration, and
-  the mail Service behind the PROXY protocol edge proxy. The hostNetwork
-  HAProxy edge proxy lives in `manifests/kube-system/inbuxa-mail-proxy/` and
-  binds the mail ports the firewall already opens for `staging` and `prod`.
-  It needs:
+  the headless mail Service behind the PROXY protocol edge proxy. The
+  hostNetwork HAProxy edge proxy lives in
+  `manifests/kube-system/inbuxa-mail-proxy/` and binds the mail ports the
+  firewall already opens for `staging` and `prod`; it re-resolves the headless
+  Service through kube-dns so a pod roll cannot leave a stale IP. The seed and
+  the seeder's per-pass reconciliation also allow the shared front-door source
+  `10.42.0.1` and turn on HTTP `useXForwarded`, so automatic bans never catch
+  kubelet probes or Traefik and judge HTTP requests by the real client. The
+  seeder reaches that reconciliation through the pod-publishing `inbuxa-admin`
+  Service, which stays reachable when a failed readiness probe hides the pod
+  from the public `inbuxa` Service. It needs:
 
   | Secret               | Keys                                                                                                                                           |
   | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +33,8 @@ environments run the ones in `gitops/remote-template`:
   Garage and does not get this overlay.
 
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
-  `http://inbuxa:8080` when unset), `INBUXA_ADMIN_PASSWORD` and
+  `http://inbuxa-admin:8080` when unset; the legacy `http://inbuxa:8080` is
+  mapped to it), `INBUXA_ADMIN_PASSWORD` and
   `INBUXA_MAIL_DERIVATION_KEY` (`INBUXA_MAIL_DERIVATION_KEY`), and its
   `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
   `nextcloud-credentials` gains `mail-derivation-key`

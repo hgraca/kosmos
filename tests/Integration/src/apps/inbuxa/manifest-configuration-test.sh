@@ -142,6 +142,13 @@ jq -e '.methodCalls[6][1].create
      .noreply.credentials["0"].secret["$file"] == "/etc/inbuxa/seed-secrets/sender-password")' \
   "$SEED_OVERLAY" >/dev/null ||
   fail "the seed must create the administrator and the no-reply sender"
+jq -e '
+  (.methodCalls | any(.[]; .[0] == "x:Http/set" and
+    .[1].update.singleton.useXForwarded == true))
+  and ([.methodCalls[] | select(.[0] == "x:AllowedIp/set")
+        | .[1].create[] | .address] | index("10.42.0.1") != null)
+' "$SEED_OVERLAY" >/dev/null ||
+  fail "the seed must enable HTTP useXForwarded and allow the shared front-door 10.42.0.1"
 grep -Fq 'seed.json=seed.json' "$KUSTOMIZATION" || fail "the overlay must render the seed ConfigMap"
 grep -Fq 'secret-generator.yaml' "$KUSTOMIZATION" || fail "the overlay must generate its SOPS secrets"
 
@@ -158,6 +165,13 @@ for env in staging prod; do
   bucket="$(jq -r '.methodCalls[4][1].update.singleton.bucket' "$rendered")"
   [ "$bucket" = "talos-cloud-${env}-inbuxa-blobs" ] ||
     fail "$env must write blobs to talos-cloud-${env}-inbuxa-blobs (got $bucket)"
+  jq -e '
+    (.methodCalls | any(.[]; .[0] == "x:Http/set" and
+      .[1].update.singleton.useXForwarded == true))
+    and ([.methodCalls[] | select(.[0] == "x:AllowedIp/set")
+          | .[1].create[] | .address] | index("10.42.0.1") != null)
+  ' "$rendered" >/dev/null ||
+    fail "$env's rendered seed must enable HTTP useXForwarded and allow the shared front-door 10.42.0.1"
   grep -Fq "value: https://mail.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must publish mail.$domain as the server's public URL"
   grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
@@ -185,24 +199,47 @@ for env in staging prod; do
     grep -Fq "port: $port" "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
       fail "$env must admit proxy listener port $port"
   done
+  grep -Fq 'src/apps/inbuxa/k8s/network-policy.yaml' \
+    "gitops/$env/manifests/talos-cloud/inbuxa/kustomization.yaml" ||
+    fail "$env must include the base NetworkPolicy that carries the seeder egress allowance"
 done
 
 echo "      - checking the services, edge proxy and firewall ports"
 grep -Fq 'kind: Service' "$DEPLOY" || fail "missing Services"
-grep -Fq 'name: inbuxa-mail' "$DEPLOY" || fail "the mail Service must exist"
+grep -Fq 'name: inbuxa-mail-headless' "$DEPLOY" || fail "the headless mail Service must exist"
+if grep -Eq '^  name: inbuxa-mail$' "$DEPLOY"; then
+  fail "the old inbuxa-mail ClusterIP must be replaced, not mutated to headless in place"
+fi
 grep -Fq 'type: ClusterIP' "$DEPLOY" || fail "the mail Service must be an internal ClusterIP"
 if grep -Fq 'type: LoadBalancer' "$DEPLOY" || grep -Fq 'externalTrafficPolicy:' "$DEPLOY"; then
   fail "the mail Service must not use k3s ServiceLB, which SNATs mail clients"
 fi
+mail_service="$(awk '/name: inbuxa-mail-headless/,/^---/' "$DEPLOY")"
+grep -Fq 'clusterIP: None' <<<"$mail_service" ||
+  fail "the mail Service must be headless so HAProxy dials the pod IP directly"
 for mapping in "25:10025" "465:10465" "993:10993"; do
-  port="${mapping%%:*}"
+  container_port="${mapping%%:*}"
   target="${mapping##*:}"
-  grep -Eq "containerPort: $port([^0-9]|$)" "$DEPLOY" || fail "the server must expose container port $port"
-  grep -Eq "^      port: $port$" "$DEPLOY" || fail "the mail Service must expose port $port"
-  grep -Eq "^      targetPort: $target$" "$DEPLOY" ||
-    fail "mail port $port must map to its PROXY-aware listener port $target"
+  grep -Eq "containerPort: $container_port([^0-9]|$)" "$DEPLOY" ||
+    fail "the server must expose container port $container_port"
+  grep -Eq "containerPort: $target([^0-9]|$)" "$DEPLOY" ||
+    fail "the server must expose its PROXY-aware container port $target"
+  grep -Eq "^      port: $target$" <<<"$mail_service" ||
+    fail "the headless mail Service must expose proxy listener port $target"
+  grep -Eq "^      targetPort: $target$" <<<"$mail_service" ||
+    fail "mail Service port $target must target the same PROXY-aware listener port"
 done
 grep -Fq 'containerPort: 8080' "$DEPLOY" || fail "the server must expose its JMAP/admin HTTP port"
+inbuxa_http_service="$(awk '/^# JMAP, the admin API and the health probes/,/^---/' "$DEPLOY")"
+if grep -Fq 'publishNotReadyAddresses' <<<"$inbuxa_http_service"; then
+  fail "the public inbuxa Service must stay readiness-gated for Traefik"
+fi
+admin_service="$(awk '/name: inbuxa-admin/,/^---/' "$DEPLOY")"
+grep -Fq 'clusterIP: None' <<<"$admin_service" &&
+  grep -Fq 'publishNotReadyAddresses: true' <<<"$admin_service" ||
+  fail "the seeder's inbuxa-admin Service must publish the pod before readiness"
+grep -Eq '^      port: 8080$' <<<"$admin_service" ||
+  fail "the inbuxa-admin Service must expose the admin HTTP port"
 
 echo "      - checking the hostNetwork PROXY protocol edge proxy"
 grep -Eq 'image: docker\.io/library/haproxy:[^ ]+@sha256:[0-9a-f]{64}' "$PROXY" ||
@@ -235,14 +272,17 @@ if grep -Fq 'sysctls:' "$PROXY"; then
 fi
 grep -Fq 'automountServiceAccountToken: false' "$PROXY" ||
   fail "the mail proxy never needs a Kubernetes API token"
-for port in 25 465 993; do
+for mapping in "25:10025" "465:10465" "993:10993"; do
+  port="${mapping%%:*}"
+  target="${mapping##*:}"
   grep -Fq "bind 0.0.0.0:$port" "$PROXY_CFG" ||
     fail "the mail proxy must bind port $port on the node"
-  grep -Fq "inbuxa-mail.talos-cloud.svc.cluster.local:$port" "$PROXY_CFG" ||
-    fail "the mail proxy must forward port $port to the inbuxa-mail Service"
+  grep -Fq "inbuxa-mail-headless.talos-cloud.svc.cluster.local:$target source 10.200.0.12 send-proxy-v2 resolvers kube init-addr last,libc,none" "$PROXY_CFG" ||
+    fail "the mail proxy must forward port $port to the headless inbuxa-mail-headless proxy listener $target with PROXY v2, source 10.200.0.12 and DNS re-resolution"
 done
-grep -Fq 'source 10.200.0.12 send-proxy-v2' "$PROXY_CFG" ||
-  fail "the proxy must send PROXY v2 from the node's trusted address"
+grep -Fq 'resolvers kube' "$PROXY_CFG" &&
+  grep -Fq 'parse-resolv-conf' "$PROXY_CFG" ||
+  fail "the mail proxy must resolve the headless Service through kube-dns from /etc/resolv.conf"
 if grep -Eq 'kind: Ingress' "$APP"/k8s/*.yaml; then
   fail "the HTTPS front lives in the remote overlay, not the base manifests"
 fi
@@ -297,9 +337,12 @@ for policy in inbuxa-default-deny inbuxa-allow-ingress inbuxa-allow-egress \
   grep -Fq "name: $policy" "$POLICY" || fail "missing $policy"
 done
 ingress_block="$(awk '/name: inbuxa-allow-ingress/,/^---/' "$POLICY")"
-for port in 10025 10465 10993 8080; do
-  grep -Eq "port: $port$" <<<"$ingress_block" || fail "inbuxa ingress must open port $port"
+for port in 10025 10465 10993; do
+  if grep -Eq "port: $port$" <<<"$ingress_block"; then
+    fail "the base ingress must not open PROXY listener port $port without the overlay's node restriction"
+  fi
 done
+grep -Eq "port: 8080$" <<<"$ingress_block" || fail "inbuxa ingress must open port 8080"
 for port in 25 465 993; do
   if grep -Eq "port: $port$" <<<"$ingress_block"; then
     fail "inbuxa ingress must not open the pre-proxy port $port directly"
@@ -313,6 +356,8 @@ for port in 10025 10465 10993; do
 done
 grep -Fq 'cidr: 10.200.0.12/32' <<<"$overlay_ingress" ||
   fail "the remote overlay must restrict the PROXY listeners to the node address"
+grep -Fq 'src/apps/inbuxa/k8s/network-policy.yaml' "$KUSTOMIZATION" ||
+  fail "the overlay must render the base NetworkPolicy so the environment patch narrows it"
 grep -Fq 'app.kubernetes.io/name: seeder' <<<"$ingress_block" ||
   fail "the admin API must be reachable by the seeder"
 grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$ingress_block" &&
@@ -369,6 +414,17 @@ grep -Fq 'inbuxa_reconcile_domain_records' src/scripts/seed-platform.sh ||
 reconcile_domain_block="$(awk '/^inbuxa_reconcile_domain\(\)/,/^}/' src/scripts/seed-platform.sh)"
 grep -Fq 'inbuxa_reconcile_domain_records "${domain_id}"' <<<"$reconcile_domain_block" ||
   fail "the seeder must reconcile the domain records on every pass"
+grep -Fq 'inbuxa_reconcile_http_forwarded' src/scripts/seed-platform.sh &&
+  grep -Fq 'x:Http/set' src/scripts/seed-platform.sh &&
+  grep -Fq 'useXForwarded: true' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile HTTP useXForwarded on already-seeded stores"
+grep -Fq 'inbuxa_reconcile_allowed_ip' src/scripts/seed-platform.sh &&
+  grep -Fq 'x:AllowedIp/set' src/scripts/seed-platform.sh &&
+  grep -Fq '10.42.0.1' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile the allowed shared front-door IP on already-seeded stores"
+grep -Fq 'inbuxa_reconcile_http_forwarded;' <<<"$reconcile_domain_block" &&
+  grep -Fq 'inbuxa_reconcile_allowed_ip "10.42.0.1"' <<<"$reconcile_domain_block" ||
+  fail "the seeder reconcile pass must apply the HTTP header and front-door allowlist"
 mailboxes_block="$(awk '/^echo "==> Inbuxa mailboxes"/,/^# --- 14\\./' src/scripts/seed-platform.sh)"
 reconcile_line="$(grep -n 'if ! inbuxa_reconcile_domain;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
 key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
@@ -393,6 +449,11 @@ grep -Fq 'inbuxa_sign_in' src/scripts/seed-platform.sh &&
   grep -Fq 'INBUXA_URL}/auth/token' src/scripts/seed-platform.sh &&
   grep -Fq 'Authorization: Bearer %s' src/scripts/seed-platform.sh ||
   fail "the seeder must sign in for a bearer token instead of using HTTP Basic"
+grep -Fq 'http://inbuxa-admin:8080' src/scripts/seed-platform.sh ||
+  fail "the seeder must reach the admin API through the pod-publishing inbuxa-admin Service"
+grep -Fq 'http://inbuxa:8080' src/scripts/seed-platform.sh &&
+  grep -Fq 'INBUXA_URL="http://inbuxa-admin:8080"' src/scripts/seed-platform.sh ||
+  fail "the seeder must map legacy http://inbuxa:8080 to the admin Service"
 if grep -Fq 'Authorization: Basic %s' src/scripts/seed-platform.sh; then
   fail "the seeder must not send the administrator password as HTTP Basic"
 fi
