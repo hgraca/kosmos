@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: backup-s3
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    access-key: ENC[AES256_GCM,data:k2Mc22BKU2YXLPUF9jsc6472644=,iv:66qHq4/IcSFeav8rsixz9FP+296R3cE6oDHUlu8CiJI=,tag:wmUwTv78Mj0pkKmdhftvhw==,type:str]
+    secret-key: ENC[AES256_GCM,data:r5MKIdxfh2o/2KusCTl3Joayol2mQMkLmfdBrJ+f2MvRk525ja1/xQ==,iv:hQhekRBTTaZzT4+3mRU+ujJCGwRepA65YKuoLZ14mdc=,tag:tiq+ITJqil3XR/1aNqG0iw==,type:str]
+    bucket: ENC[AES256_GCM,data:EcC+6RancuywVNQXEawah0fHR4J/m1zb,iv:Qm8cFLH+mHkB2dxN1jK6POb7uR5dgpvys5axFHYca5Q=,tag:vCZ1BpQ/g812olvKpahQUg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBJenF1QUt2NFJ4THBaU1o3
+            UWhMNWY3eC9TWU1ZdTIxbVdTNXJZMlNVVFJzCmE3VE9XZGYxQjhCODhNa2h2RS9u
+            bjMvVnRKUUZTRTZoZm00UmZ1Qi8xMFUKLS0tIGx6NWFIM1lLWlptazBkWEFmTVU1
+            ckE1L1hOYW5iOUxNUTVvSldBUEV4cFUK5Ef2E0A9rtEbmkCCWc46jfeicXn0khBH
+            4mftTOVrg8U4+PX2nOuSH6d7wUBgR+DxGkLVVIiH2Edp0Ei3huts0g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-29T20:06:05Z"
+    mac: ENC[AES256_GCM,data:echPAMg2Pi6khICJgHC3lWyjPM+c4nL2bLwHdJ5EfsCo85e3n1055xwTdtRhhxjs5lEgezmyr/izjG1ekrFas4pVwNpSh0rN2NwgaLzzmVrqUlCudE3Nohd+u/dqGcYjpzelSyvm0Tdq2GSSMyJU+O3tQ6W6g4hqibaQscuAZHA=,iv:MtXIWLq+3YNNTbCCRXAA40o0pxAweTFxRQ/wyytylsc=,tag:pAOm1l2A1F2KuHaNXku+kA==,type:str]
+    version: 3.13.3

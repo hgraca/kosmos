@@ -15,6 +15,15 @@ COPY src/scripts/seed-platform.sh /app/seed-platform.sh
 # The seed takes its Lease through the shared lock, which backup and restore use
 # too: one implementation of an expiring lock, not one per job.
 COPY src/scripts/lease-lock.sh /app/lease-lock.sh
+# The backup CronJob runs the same script `make backup` does, from this image:
+# it is copied with the helpers it sources, and with the gateway manifest the
+# volume helper reads its pinned busybox image from.
+COPY src/scripts/backup.sh /app/src/scripts/backup.sh
+COPY src/scripts/lease-lock.sh /app/src/scripts/lease-lock.sh
+COPY src/scripts/drive-fence.sh /app/src/scripts/drive-fence.sh
+COPY src/scripts/garage-store.sh /app/src/scripts/garage-store.sh
+COPY src/scripts/s3-gateway-store.sh /app/src/scripts/s3-gateway-store.sh
+COPY src/apps/s3-gateway/k8s/deployment.yaml /app/src/apps/s3-gateway/k8s/deployment.yaml
 COPY src/scripts/template-secrets.sh /app/template-secrets.sh
 COPY src/scripts/template-secrets.sh /app/src/scripts/template-secrets.sh
 COPY src/scripts/app-applies.sh /app/app-applies.sh

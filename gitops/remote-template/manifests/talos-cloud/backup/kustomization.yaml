@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: talos-cloud
+# Remote-only: staging and prod take their snapshot off the server into the
+# environment's Object Storage backups bucket; local and demo keep `make backup`.
+resources:
+  - ../../../../../src/apps/backup/k8s/cronjob.yaml
+  - ../../../../../src/apps/backup/k8s/rbac.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - path: env-patch.yaml

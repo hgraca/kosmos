@@ -1,0 +1,18 @@
+# The environment's name becomes the backup's prefix in its bucket
+# (talos-cloud-<env>-backups/<env>/<stamp>/): gitops-env-render.sh replaces the
+# value with the target environment's name.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: talos-cloud
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: backup
+              env:
+                - name: TALOS_CLOUD_ENV
+                  value: prod

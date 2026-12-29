@@ -38,3 +38,15 @@ environments run the ones in `gitops/remote-template`:
   again until the `inbuxa` database is cleared. `INBUXA_MAIL_PASSWORD` is the
   shared password every member mailbox (and Nextcloud Mail's master password)
   uses; see the trade-off in the same README.
+
+- `manifests/talos-cloud/backup/` — the daily off-site backup CronJob: it runs
+  the same `src/scripts/backup.sh` as `make backup` inside the cluster and
+  uploads the snapshot to `talos-cloud-<env>-backups/<env>/<UTC stamp>/`,
+  keeping the newest 30. It reads one secret:
+
+  | Secret      | Keys                                                           |
+  | ----------- | -------------------------------------------------------------- |
+  | `backup-s3` | `access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`), `secret-key` (`TALOS_CLOUD_<ENV>_S3_SECRET_KEY`), `bucket` (`talos-cloud-<env>-backups`) |
+
+  The bucket comes from the `s3` OpenTofu root's `backups_bucket` output. See
+  `src/apps/backup/README.md`.
