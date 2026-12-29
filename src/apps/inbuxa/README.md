@@ -47,9 +47,15 @@ store is seeded once before the server starts, and probes use
   10025/10465/10993. The hostNetwork edge proxy in `kube-system` owns the
   public ports; the remote firewall profiles already open them for staging and
   prod.
-- `inbuxa` — a ClusterIP on **8080**: JMAP, the admin API and the probes. It
-  has no Ingress: nothing consumes public JMAP yet, and the admin API uses the
-  administrator's password (kept inside the cluster).
+- `inbuxa` — a ClusterIP on **8080**: JMAP, the admin API and the probes. The
+  remote overlay puts an Ingress in front of it for the five mail web names —
+  `mail`, `mta-sts`, `autoconfig`, `autodiscover` and `ua-auto-config` under
+  the domain — routed through Traefik with the platform security headers. It
+  leaves entrypoints and TLS unpinned so Traefik serves its wildcard
+  `*.<domain>` certificate, which covers all five. HTTP Basic stays on DAV
+  only: JMAP and the admin API take bearer tokens. No webmail or console is
+  deployed: the HTTPS front serves only the server's own endpoints (JMAP, the
+  admin API, and the anonymous discovery and MTA-STS endpoints).
 - `config.json` (ConfigMap `inbuxa-config`): PostgreSQL on the shared
   `postgresql` Service, database/role `inbuxa`, password as a `File` reference.
 - `seed.json` (ConfigMap `inbuxa-seed`): the rendered seed — the environment's
@@ -59,10 +65,11 @@ store is seeded once before the server starts, and probes use
   autoconfig records), the `talos-cloud-<env>-inbuxa-blobs` S3 bucket, the
   system administrator and the `no-reply@<domain>` sender account.
 - `NetworkPolicy`: the PROXY-aware listener copies from the node address only
-  (remote overlay); 8080 from the seeder only; egress to PostgreSQL, DNS, port
-  25 for delivery and 443 for S3/ACME/DNS; and the egress allowances the
-  senders (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and
-  the `seeder` need to reach this app.
+  (remote overlay); 8080 from the seeder and Traefik pods (plus the kubelet's
+  probe address in the remote overlay); egress to PostgreSQL, DNS, port 25 for
+  delivery and 443 for S3/ACME/DNS; and the egress allowances the senders
+  (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and the
+  `seeder` need to reach this app.
 - `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465** and
   **993** forwarding to `inbuxa-mail` with a PROXY v2 header, so Inbuxa sees
   each client's real IP.
@@ -118,11 +125,14 @@ matching `customEndpoint`/`customRegion` in the rendered `seed.json`.
 - Inbuxa publishes the records inside the domain itself through the
   environment's Hetzner Cloud DNS credential (`TALOS_CLOUD_<ENV>_DNS_TOKEN`,
   the same token Traefik's ACME challenge uses), and keeps the DKIM keys
-  rotated. Today it publishes **MX, SPF, DKIM, DMARC and TLS-RPT** only: the
-  SRV, MTA-STS and autoconfig/autodiscover records point at an HTTPS front on
-  `mail.<domain>` that does not exist yet (the JMAP/admin Service has no
-  Ingress), so they stay off until one is added. DMARC and TLS reports go to
-  the `no-reply` sender's mailbox.
+  rotated. It publishes **MX, SPF, DKIM, DMARC, TLS-RPT, SRV, MTA-STS and the
+  autoconfig/autodiscover records** (including legacy autoconfig and Microsoft
+  Autodiscover), which point at the HTTPS front on the mail and discovery
+  hosts the overlay routes through Traefik. MTA-STS stays at its default
+  **testing** mode. Because `--seed` runs only against a new store, the seeder
+  reconciles these `publishRecords` flags on an existing store through the
+  admin API on every pass. DMARC and TLS reports go to the `no-reply` sender's
+  mailbox.
 - **Hetzner blocks outbound port 25 by default.** Before the environment's
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the server. Inbound mail and in-cluster submission work
@@ -178,12 +188,14 @@ Local keeps `smtp4dev`; the demo has no transport and no mail server.
 ## Mailboxes and the seeder
 
 `src/scripts/seed-platform.sh` reconciles one Inbuxa `User` account per realm
-member through the admin API (`http://inbuxa:8080/jmap`, HTTP Basic as
-`admin@<domain>`), creating missing accounts and converging existing ones
-(password and description marker) while matching by name and domain. Account
-removal deletes the Inbuxa mailbox before the realm user (the last step),
-keeping erasure complete; realm logins whose local part is `admin` or
-`no-reply` are skipped because those are the seed's own accounts.
+member through the admin API (`http://inbuxa:8080/jmap`), signing in at
+`/api/auth` as `admin@<domain>` with PKCE for a bearer token (the
+`inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`), creating
+missing accounts and converging existing ones (password and description marker)
+while matching by name and domain. Account removal deletes the Inbuxa mailbox
+before the realm user (the last step), keeping erasure complete; realm logins
+whose local part is `admin` or `no-reply` are skipped because those are the
+seed's own accounts.
 
 **Per-member mailbox passwords.** Every member's mailbox is created with a
 password derived from the Keycloak user id and the platform key
@@ -214,8 +226,7 @@ and Nextcloud account.
 ## Not here yet
 
 - SSO sign-in to Inbuxa's webmail/console and member-owned app passwords;
-  Inbuxa's own web UI is not deployed and its JMAP listener is live in-cluster
-  only.
-- An HTTPS route for `mail.<domain>` (JMAP and the admin API publicly), after
-  which SRV, MTA-STS and autoconfig records can be published.
+  Inbuxa's own web UI is not deployed and the HTTPS front serves only the
+  server's own endpoints.
+- MTA-STS enforced delivery; the policy stays in testing mode by default.
 - DANE and a logger/monitoring integration.

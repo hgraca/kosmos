@@ -1,0 +1,67 @@
+# The mail web names inbuxa serves on its HTTP listener: JMAP, the admin API,
+# and the anonymous MTA-STS, autoconfig and autodiscover endpoints clients
+# fetch. Traefik's wildcard certificate already covers all five names.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: inbuxa
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa
+  annotations:
+    # No entrypoints/TLS pinning: the websecure entrypoint already has TLS
+    # on, so Traefik serves the wildcard certificate the bootstrap got.
+    traefik.ingress.kubernetes.io/router.middlewares: talos-cloud-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: mail.demo.talos-cloud.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inbuxa
+                port:
+                  number: 8080
+    - host: mta-sts.demo.talos-cloud.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inbuxa
+                port:
+                  number: 8080
+    - host: autoconfig.demo.talos-cloud.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inbuxa
+                port:
+                  number: 8080
+    - host: autodiscover.demo.talos-cloud.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inbuxa
+                port:
+                  number: 8080
+    - host: ua-auto-config.demo.talos-cloud.eu
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: inbuxa
+                port:
+                  number: 8080

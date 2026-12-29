@@ -18,12 +18,16 @@ PROXY="$APP/k8s/mail-proxy.yaml"
 PROXY_CFG="$APP/config/haproxy.cfg"
 CONFIG="$APP/k8s/config.yaml"
 POLICY="$APP/k8s/network-policy.yaml"
-SEED_OVERLAY="gitops/remote-template/manifests/talos-cloud/inbuxa/seed.json"
-KUSTOMIZATION="gitops/remote-template/manifests/talos-cloud/inbuxa/kustomization.yaml"
+OVERLAY="gitops/remote-template/manifests/talos-cloud/inbuxa"
+SEED_OVERLAY="$OVERLAY/seed.json"
+KUSTOMIZATION="$OVERLAY/kustomization.yaml"
+INGRESS="$OVERLAY/ingress.yaml"
+NETWORK_PATCH="$OVERLAY/network-policy-patch.yaml"
 PROXY_OVERLAY="gitops/remote-template/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml"
 
 for f in "$APP/ENVIRONMENTS" "$DEPLOY" "$PROXY" "$PROXY_CFG" "$CONFIG" "$POLICY" "$SEED_OVERLAY" \
-  "$KUSTOMIZATION" "$PROXY_OVERLAY" "$APP/README.md" gitops/remote-template/NOTES.md; do
+  "$KUSTOMIZATION" "$INGRESS" "$NETWORK_PATCH" "$PROXY_OVERLAY" "$APP/README.md" \
+  gitops/remote-template/NOTES.md; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -58,8 +62,11 @@ for probe in 'path: /healthz/live' 'path: /healthz/ready' 'startupProbe:' 'readi
   grep -Fq "$probe" "$DEPLOY" || fail "the deployment must carry $probe"
 done
 grep -Fq 'INBUXA_HTTP_BASIC_AUTH' "$DEPLOY" &&
-  grep -Fq 'value: all' "$DEPLOY" ||
-  fail "the seeder authenticates to the admin API with the administrator's password"
+  grep -Fq 'value: dav' "$DEPLOY" ||
+  fail "HTTP Basic must stay on DAV only; JMAP and /api take bearer tokens"
+if grep -Fq 'value: all' "$DEPLOY"; then
+  fail "INBUXA_HTTP_BASIC_AUTH=all would put the admin password on public HTTP"
+fi
 grep -Fq 'INBUXA_LISTENER_PORTS' "$DEPLOY" ||
   fail "the listeners must be declared for a new store"
 grep -Fq 'smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080' "$DEPLOY" ||
@@ -105,13 +112,14 @@ jq -e '.methodCalls[2][1].create.d.dnsManagement."@type" == "Automatic" and
     | (.mx == true and .spf == true and .dkim == true and .dmarc == true))' \
   "$SEED_OVERLAY" >/dev/null ||
   fail "the domain must publish MX, SPF, DKIM and DMARC through its DNS server"
-# Nothing serves HTTPS on mail.<domain> yet (no Ingress/443), so the records
-# that advertise web endpoints stay unpublished.
 jq -e '.methodCalls[2][1].create.d.dnsManagement.publishRecords
-  | ((.srv // false) == false and (.mtaSts // false) == false and
-     (.autoConfig // false) == false and (.autoConfigLegacy // false) == false and
-     (.autoDiscover // false) == false)' "$SEED_OVERLAY" >/dev/null ||
-  fail "records for an HTTPS front that does not exist must not be published"
+  | (.tlsRpt == true and .srv == true and .mtaSts == true and
+     .autoConfig == true and .autoConfigLegacy == true and .autoDiscover == true)' \
+  "$SEED_OVERLAY" >/dev/null ||
+  fail "the HTTPS front must publish TLS-RPT, SRV, MTA-STS, autoconfig and autodiscover records"
+if grep -Fq '"enforce"' "$SEED_OVERLAY"; then
+  fail "MTA-STS must stay at its default testing mode"
+fi
 jq -e '.methodCalls[2][1].create.d.reportAddressUri == "mailto:no-reply@demo.talos-cloud.eu"' \
   "$SEED_OVERLAY" >/dev/null ||
   fail "DMARC/TLS reports must go to a mailbox that exists"
@@ -155,6 +163,15 @@ for env in staging prod; do
   grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
     grep -Fq '10.200.0.12/32' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must trust only the node's pinned address for PROXY headers"
+  grep -Fq "name: INBUXA_ADMIN_URL" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
+    fail "$env must register the inbuxa-admin client the seeder signs in with"
+  for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
+    grep -Fq "host: $host.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/ingress.yaml" ||
+      fail "$env must route $host.$domain to the inbuxa HTTPS front"
+  done
+  if grep -Fq 'traefik.ingress.kubernetes.io/router.tls' "gitops/$env/manifests/talos-cloud/inbuxa/ingress.yaml"; then
+    fail "$env must not pin router.tls, so Traefik uses the wildcard certificate"
+  fi
   [ -f "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" ] ||
     fail "$env must carry the hostNetwork mail proxy overlay"
   grep -Fq 'src/apps/inbuxa/k8s/mail-proxy.yaml' \
@@ -222,8 +239,24 @@ done
 grep -Fq 'source 10.200.0.12 send-proxy-v2' "$PROXY_CFG" ||
   fail "the proxy must send PROXY v2 from the node's trusted address"
 if grep -Eq 'kind: Ingress' "$APP"/k8s/*.yaml; then
-  fail "the JMAP/admin HTTP listener has no public consumer yet: no Ingress route"
+  fail "the HTTPS front lives in the remote overlay, not the base manifests"
 fi
+echo "      - checking the HTTPS front serves the five mail web names"
+grep -Fq 'ingress.yaml' "$KUSTOMIZATION" || fail "the overlay must render the Ingress"
+grep -Fq 'kind: Ingress' "$INGRESS" || fail "the overlay must declare an Ingress"
+grep -Fq 'ingressClassName: traefik' "$INGRESS" || fail "the Ingress must use the Traefik controller"
+if grep -Fq 'traefik.ingress.kubernetes.io/router.entrypoints' "$INGRESS" ||
+  grep -Fq 'traefik.ingress.kubernetes.io/router.tls' "$INGRESS"; then
+  fail "the Ingress must not pin entrypoints/TLS, so it uses the wildcard certificate"
+fi
+grep -Fq 'traefik.ingress.kubernetes.io/router.middlewares: talos-cloud-security-headers@kubernetescrd' "$INGRESS" ||
+  fail "the Ingress must apply the platform security headers"
+grep -Fq 'name: inbuxa' "$INGRESS" && grep -Fq 'number: 8080' "$INGRESS" ||
+  fail "the Ingress must route to the inbuxa Service on 8080"
+for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
+  grep -Fq "host: $host.demo.talos-cloud.eu" "$INGRESS" ||
+    fail "the overlay must route $host.<domain> to the inbuxa Service"
+done
 grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993"])' src/platform/tofu/env/infra/main.tf ||
   fail "the firewall must already open the mail ports"
 grep -Fq 'hcloud_rdns" "mail"' src/platform/tofu/env/infra/main.tf ||
@@ -277,6 +310,9 @@ grep -Fq 'cidr: 10.200.0.12/32' <<<"$overlay_ingress" ||
   fail "the remote overlay must restrict the PROXY listeners to the node address"
 grep -Fq 'app.kubernetes.io/name: seeder' <<<"$ingress_block" ||
   fail "the admin API must be reachable by the seeder"
+grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$ingress_block" &&
+  grep -Fq 'app.kubernetes.io/name: traefik' <<<"$ingress_block" ||
+  fail "the HTTPS front must admit Traefik pods on 8080"
 seeder_egress="$(awk '/name: inbuxa-allow-seeder-egress/,/^---/' "$POLICY")"
 grep -Fq 'app.kubernetes.io/name: seeder' <<<"$seeder_egress" &&
   grep -Fq 'app.kubernetes.io/name: inbuxa' <<<"$seeder_egress" &&
@@ -287,8 +323,11 @@ grep -Fq 'app.kubernetes.io/name: seeder' <<<"$seeder_egress" &&
 if grep -rn '\${' "$APP/k8s" >/dev/null 2>&1; then
   fail "the inbuxa base manifests must carry no envsubst placeholders"
 fi
-grep -Fq '10.200.0.12/32' "gitops/remote-template/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
+grep -Fq '10.200.0.12/32' "$NETWORK_PATCH" ||
   fail "the remote overlay must add the node address for the proxy and kubelet"
+grep -Fq 'kubernetes.io/metadata.name: traefik' "$NETWORK_PATCH" &&
+  grep -Fq 'app.kubernetes.io/name: traefik' "$NETWORK_PATCH" ||
+  fail "the remote overlay must admit Traefik pods on 8080"
 grep -Fq 'INBUXA_PUBLIC_URL' "gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
   fail "the remote overlay must set the environment's public URL"
 grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
@@ -309,6 +348,10 @@ grep -Fq 'ipBlock:' <<<"$egress_block" && grep -Fq 'except:' <<<"$egress_block" 
 for env in staging prod; do
   grep -Fq '10.200.0.12/32' "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
     fail "$env must patch the probe source to the pinned node address"
+  grep -Fq 'kubernetes.io/metadata.name: traefik' "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
+    fail "$env must admit Traefik pods to the inbuxa HTTPS front on 8080"
+  grep -Fq 'namespace: traefik' "gitops/$env/apps/traefik.yaml" ||
+    fail "$env must deploy Traefik in the traefik namespace the policy selects"
 done
 
 echo "      - checking the seeder provisions and removes the mailboxes"
@@ -316,12 +359,38 @@ grep -Fq 'COPY src/apps/inbuxa' src/apps/seeder/Dockerfile ||
   fail "the seeder image must carry the inbuxa ENVIRONMENTS marker"
 grep -Fq 'inbuxa_ensure_accounts' src/scripts/seed-platform.sh ||
   fail "the seeder must create member mailboxes"
+grep -Fq 'inbuxa_reconcile_domain_records' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile publishRecords on already-seeded stores"
+reconcile_domain_block="$(awk '/^inbuxa_reconcile_domain\(\)/,/^}/' src/scripts/seed-platform.sh)"
+grep -Fq 'inbuxa_reconcile_domain_records "${domain_id}"' <<<"$reconcile_domain_block" ||
+  fail "the seeder must reconcile the domain records on every pass"
+mailboxes_block="$(awk '/^echo "==> Inbuxa mailboxes"/,/^# --- 14\\./' src/scripts/seed-platform.sh)"
+reconcile_line="$(grep -n 'if ! inbuxa_reconcile_domain;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
+key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
+[ -n "${reconcile_line:-}" ] && [ -n "${key_gate_line:-}" ] && [ "$reconcile_line" -lt "$key_gate_line" ] ||
+  fail "domain reconciliation must run before the mailbox key readiness gate"
+grep -Fq '"dnsManagement/publishRecords": $records' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile the domain's publishRecords over the admin API"
+reconcile_block="$(awk '/^inbuxa_publish_records\(\)/,/^}/' src/scripts/seed-platform.sh)"
+for record in dkim spf mx dmarc tlsRpt srv mtaSts autoConfig autoConfigLegacy autoDiscover; do
+  grep -Fq "${record}: true" <<<"$reconcile_block" ||
+    fail "the seeder must reconcile the $record record flag"
+done
 grep -Fq 'inbuxa_delete_account' src/scripts/seed-platform.sh ||
   fail "the seeder must delete a member's mailbox with their account"
 delete_line="$(grep -n 'inbuxa_delete_account "\${deletion_login}"' src/scripts/seed-platform.sh | head -1 | cut -d: -f1)"
 keycloak_line="$(grep -n 'keycloak_delete_user "\${deletion_login}"' src/scripts/seed-platform.sh | head -1 | cut -d: -f1)"
 [ "${delete_line:-0}" -gt 0 ] && [ "$delete_line" -lt "${keycloak_line:-0}" ] ||
   fail "the mailbox must go before the Keycloak user (the last deletion step)"
+grep -Fq 'inbuxa_sign_in' src/scripts/seed-platform.sh &&
+  grep -Fq 'INBUXA_URL}/api/auth' src/scripts/seed-platform.sh &&
+  grep -Fq '.client_code' src/scripts/seed-platform.sh &&
+  grep -Fq 'INBUXA_URL}/auth/token' src/scripts/seed-platform.sh &&
+  grep -Fq 'Authorization: Bearer %s' src/scripts/seed-platform.sh ||
+  fail "the seeder must sign in for a bearer token instead of using HTTP Basic"
+if grep -Fq 'Authorization: Basic %s' src/scripts/seed-platform.sh; then
+  fail "the seeder must not send the administrator password as HTTP Basic"
+fi
 grep -Fq 'INBUXA_ADMIN_PASSWORD' src/apps/seeder/scripts/set-secrets.sh ||
   fail "the seeder's secret must carry the Inbuxa admin credential"
 grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' src/apps/seeder/scripts/set-secrets.sh ||

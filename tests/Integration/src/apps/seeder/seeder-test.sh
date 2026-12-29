@@ -108,10 +108,20 @@ grep -Fq 'inbuxa_response_ok' "$SEED" ||
   fail "a failed or error JMAP lookup must not read as an absent account"
 grep -Fq 'inbuxa_delete_account' "$SEED" ||
   fail "the seed must remove the mailbox when the account is removed"
+grep -Fq 'inbuxa_reconcile_domain_records' "$SEED" &&
+  grep -Fq 'dnsManagement/publishRecords' "$SEED" ||
+  fail "the seed must reconcile publishRecords on already-seeded stores"
 grep -Fq 'inbuxa_available' "$SEED" ||
   fail "mailbox provisioning belongs to the environments that run inbuxa"
 grep -Fq 'TALOS_CLOUD_DOMAIN="${issuer_host#*.}"' "$SEED" ||
   fail "the seeder must read the environment domain from auth.<domain>, not the last two labels"
+grep -Fq 'inbuxa_sign_in' "$SEED" &&
+  grep -Fq '/api/auth' "$SEED" &&
+  grep -Fq '.client_code' "$SEED" &&
+  grep -Fq '/auth/token' "$SEED" &&
+  grep -Fq 'code_verifier' "$SEED" &&
+  grep -Fq 'Authorization: Bearer %s' "$SEED" ||
+  fail "the seed must sign in for a bearer token, not use HTTP Basic"
 grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' "$SECRETS" ||
   fail "the seeder secret must carry the mailbox password derivation key"
 if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS"; then

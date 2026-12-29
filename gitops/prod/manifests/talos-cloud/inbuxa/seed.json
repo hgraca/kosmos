@@ -55,7 +55,12 @@
                 "spf": true,
                 "mx": true,
                 "dmarc": true,
-                "tlsRpt": true
+                "tlsRpt": true,
+                "srv": true,
+                "mtaSts": true,
+                "autoConfig": true,
+                "autoConfigLegacy": true,
+                "autoDiscover": true
               }
             }
           }

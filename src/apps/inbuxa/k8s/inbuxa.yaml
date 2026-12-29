@@ -120,11 +120,9 @@ spec:
             # edge proxy dials these ports with each client's original address.
             - name: INBUXA_MAIL_PROXY_LISTENERS
               value: smtp=10025,submissions=10465,imaps=10993
-            # The seeder reconciles mailboxes over the admin API with the
-            # administrator's password. The HTTP Service is ClusterIP only; no
-            # route publishes it.
+            # JMAP and the management API take bearer tokens; Basic stays on DAV.
             - name: INBUXA_HTTP_BASIC_AUTH
-              value: all
+              value: dav
             - name: INBUXA_LOG_STDOUT
               value: info
           startupProbe:
@@ -223,7 +221,8 @@ spec:
         - name: tmp
           emptyDir: {}
 ---
-# JMAP, the admin API and the health probes, inside the cluster only.
+# JMAP, the admin API and the health probes. The remote overlay routes the
+# five mail web names here over HTTPS.
 apiVersion: v1
 kind: Service
 metadata:

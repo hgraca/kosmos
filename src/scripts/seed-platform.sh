@@ -151,8 +151,54 @@ api() {
 # The seeded administrator reconciles one mailbox per realm member over the
 # admin API; each mailbox gets a per-member password derived from the platform
 # key and the member's Keycloak user id, so no shared mailbox password exists
-# and nothing per-member is stored.
+# and nothing per-member is stored. The seeder also reconciles the domain's
+# publishRecords on already-seeded stores, and signs in at /api/auth because
+# JMAP and the admin API take bearer tokens, not HTTP Basic.
 INBUXA_URL="${INBUXA_URL:-http://inbuxa:8080}"
+INBUXA_ACCESS_TOKEN="${INBUXA_ACCESS_TOKEN:-}"
+
+inbuxa_sign_in() {
+    local redirect verifier challenge pw_file body_file code
+    redirect="https://mail.${TALOS_CLOUD_DOMAIN}/oauth/callback"
+    verifier="$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')" || return 1
+    challenge="$(printf '%s' "${verifier}" | openssl dgst -sha256 -binary |
+        openssl base64 -A | tr '+/' '-_' | tr -d '=')" || return 1
+    pw_file="$(mktemp)"
+    body_file="$(mktemp)"
+    (umask 077 && printf '%s' "${INBUXA_ADMIN_PASSWORD:-}" > "${pw_file}") || {
+        rm -f "${pw_file}" "${body_file}"
+        return 1
+    }
+    if ! (umask 077 && jq -nc \
+        --arg account "admin@${TALOS_CLOUD_DOMAIN}" \
+        --rawfile secret "${pw_file}" \
+        --arg redirect "${redirect}" \
+        --arg challenge "${challenge}" \
+        '{
+            type: "authCode", accountName: $account, accountSecret: $secret,
+            clientId: "inbuxa-admin", redirectUri: $redirect,
+            codeChallenge: $challenge, codeChallengeMethod: "S256"
+        }' > "${body_file}"); then
+        rm -f "${pw_file}" "${body_file}"
+        return 1
+    fi
+    rm -f "${pw_file}"
+    code="$(curl -fsS --max-time 20 -H 'Content-Type: application/json' \
+        --data-binary "@${body_file}" "${INBUXA_URL}/api/auth" 2>/dev/null |
+        jq -re 'select(.type == "authenticated") | .client_code')" || {
+        rm -f "${body_file}"
+        return 1
+    }
+    rm -f "${body_file}"
+    curl -fsS --max-time 20 \
+        --data-urlencode 'grant_type=authorization_code' \
+        --data-urlencode 'client_id=inbuxa-admin' \
+        --data-urlencode "code=${code}" \
+        --data-urlencode "redirect_uri=${redirect}" \
+        --data-urlencode "code_verifier=${verifier}" \
+        "${INBUXA_URL}/auth/token" 2>/dev/null |
+        jq -re '.access_token // empty'
+}
 
 # Local development accepts template credentials, and smtp4dev accepts any
 # password, so local falls back to a fixed derivation key when .env.dist's
@@ -182,12 +228,18 @@ inbuxa_mail_password() { # <keycloak user id>
 }
 
 inbuxa_jmap() { # <methodCalls json array>
-    local calls="$1" request cfg body
+    local calls="$1" request cfg body token
+    token="${INBUXA_ACCESS_TOKEN:-}"
+    if [ -z "${token}" ]; then
+        token="$(inbuxa_sign_in)" || return 1
+    fi
     request="$(printf '%s' "${calls}" |
         jq -nc '{using: ["urn:ietf:params:jmap:core", "urn:inbuxa:jmap:registry"], methodCalls: input}')" || return 1
     cfg="$(mktemp)"
-    (umask 077 && printf 'header = "Authorization: Basic %s"\n' \
-        "$(printf '%s:%s' "admin@${TALOS_CLOUD_DOMAIN}" "${INBUXA_ADMIN_PASSWORD:-}" | base64 | tr -d '\n')" > "${cfg}")
+    (umask 077 && printf 'header = "Authorization: Bearer %s"\n' "${token}" > "${cfg}") || {
+        rm -f "${cfg}"
+        return 1
+    }
     if ! body="$(printf '%s' "${request}" | curl -fsS --max-time 20 -K "${cfg}" \
         -H 'Content-Type: application/json' --data-binary @- "${INBUXA_URL}/jmap" 2>/dev/null |
         jq -ce '.methodResponses')"; then
@@ -212,6 +264,46 @@ inbuxa_domain_id() {
     jq -r --arg domain "${TALOS_CLOUD_DOMAIN}" '
         [.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
         | select(.name == $domain) | .id' <<<"${resp}" | head -n1
+}
+
+inbuxa_publish_records() {
+    jq -nc '{
+        dkim: true, spf: true, mx: true, dmarc: true, tlsRpt: true,
+        srv: true, mtaSts: true, autoConfig: true,
+        autoConfigLegacy: true, autoDiscover: true
+    }'
+}
+
+# Existing stores were seeded once and `--seed` never reapplies, so a new
+# record type is reconciled over the admin API on every pass.
+inbuxa_reconcile_domain_records() { # <domainId>
+    local domain_id="$1" records resp
+    records="$(inbuxa_publish_records)" || return 1
+    resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" --argjson records "${records}" '[
+        ["x:Domain/set", {update: {($id): {"dnsManagement/publishRecords": $records}}}, "ds"]
+    ]')")" || return 1
+    jq -e --arg id "${domain_id}" '
+        [.[] | select(.[0] == "x:Domain/set")][0][1]
+        | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
+}
+
+inbuxa_reconcile_domain() {
+    local domain_id
+    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
+        echo "WARN: Inbuxa credentials are missing; DNS records not reconciled yet" >&2
+        return 1
+    fi
+    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    domain_id="$(inbuxa_domain_id)" || return 1
+    if [ -z "${domain_id}" ]; then
+        echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; DNS records not reconciled" >&2
+        return 1
+    fi
+    if ! inbuxa_reconcile_domain_records "${domain_id}"; then
+        echo "WARN: Inbuxa could not reconcile the domain's published DNS records" >&2
+        return 1
+    fi
 }
 
 inbuxa_account() { # <login> <domainId>; JSON account object or empty
@@ -270,6 +362,7 @@ inbuxa_ensure_accounts() {
         echo "WARN: INBUXA_MAIL_DERIVATION_KEY is missing; mailboxes not provisioned yet" >&2
         return 1
     }
+    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     if [ -z "${domain_id}" ]; then
         echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; mailboxes not provisioned" >&2
@@ -342,6 +435,7 @@ inbuxa_delete_account() { # <login>
         echo "WARN: refusing to delete the server's own ${name} account" >&2
         return 0
     fi
+    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     [ -n "${domain_id}" ] || return 0
     account_id="$(inbuxa_account_id "${login}" "${domain_id}")" || return 1
@@ -3735,9 +3829,14 @@ if inbuxa_available || smtp4dev_available; then
 fi
 
 echo "==> Inbuxa mailboxes"
-if inbuxa_available && [ "${mail_key_ready}" = yes ]; then
-    if ! inbuxa_ensure_accounts; then
-        echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
+if inbuxa_available; then
+    if ! inbuxa_reconcile_domain; then
+        echo "WARN: Inbuxa DNS records could not be reconciled; will retry next run" >&2
+    fi
+    if [ "${mail_key_ready}" = yes ]; then
+        if ! inbuxa_ensure_accounts; then
+            echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
+        fi
     fi
 fi
 
