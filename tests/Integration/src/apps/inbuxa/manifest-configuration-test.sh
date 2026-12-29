@@ -14,13 +14,16 @@ fail() {
 
 APP="src/apps/inbuxa"
 DEPLOY="$APP/k8s/inbuxa.yaml"
+PROXY="$APP/k8s/mail-proxy.yaml"
+PROXY_CFG="$APP/config/haproxy.cfg"
 CONFIG="$APP/k8s/config.yaml"
 POLICY="$APP/k8s/network-policy.yaml"
 SEED_OVERLAY="gitops/remote-template/manifests/talos-cloud/inbuxa/seed.json"
 KUSTOMIZATION="gitops/remote-template/manifests/talos-cloud/inbuxa/kustomization.yaml"
+PROXY_OVERLAY="gitops/remote-template/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml"
 
-for f in "$APP/ENVIRONMENTS" "$DEPLOY" "$CONFIG" "$POLICY" "$SEED_OVERLAY" "$KUSTOMIZATION" \
-  "$APP/README.md" gitops/remote-template/NOTES.md; do
+for f in "$APP/ENVIRONMENTS" "$DEPLOY" "$PROXY" "$PROXY_CFG" "$CONFIG" "$POLICY" "$SEED_OVERLAY" \
+  "$KUSTOMIZATION" "$PROXY_OVERLAY" "$APP/README.md" gitops/remote-template/NOTES.md; do
   [ -f "$f" ] || fail "missing $f"
 done
 
@@ -61,6 +64,9 @@ grep -Fq 'INBUXA_LISTENER_PORTS' "$DEPLOY" ||
   fail "the listeners must be declared for a new store"
 grep -Fq 'smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080' "$DEPLOY" ||
   fail "the listeners must be the mail ports the firewall opens plus the in-cluster HTTP API"
+grep -Fq 'INBUXA_MAIL_PROXY_LISTENERS' "$DEPLOY" &&
+  grep -Fq 'smtp=10025,submissions=10465,imaps=10993' "$DEPLOY" ||
+  fail "the server must open PROXY-aware copies of the mail listeners"
 
 echo "      - checking the seed runs before the server on a new store"
 grep -Fq 'initContainers:' "$DEPLOY" || fail "the seed runs as an init container"
@@ -146,19 +152,75 @@ for env in staging prod; do
     fail "$env must write blobs to talos-cloud-${env}-inbuxa-blobs (got $bucket)"
   grep -Fq "value: https://mail.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must publish mail.$domain as the server's public URL"
+  grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
+    grep -Fq '10.200.0.12/32' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
+    fail "$env must trust only the node's pinned address for PROXY headers"
+  [ -f "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" ] ||
+    fail "$env must carry the hostNetwork mail proxy overlay"
+  grep -Fq 'src/apps/inbuxa/k8s/mail-proxy.yaml' \
+    "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" ||
+    fail "$env's proxy overlay must build from the app manifest"
+  grep -Fq 'configMapGenerator:' "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" &&
+    grep -Fq 'src/apps/inbuxa/config/haproxy.cfg' \
+      "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" ||
+    fail "$env's proxy overlay must hash-generate the HAProxy config"
+  for port in 10025 10465 10993; do
+    grep -Fq "port: $port" "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
+      fail "$env must admit proxy listener port $port"
+  done
 done
 
-echo "      - checking the services and firewall ports"
+echo "      - checking the services, edge proxy and firewall ports"
 grep -Fq 'kind: Service' "$DEPLOY" || fail "missing Services"
-grep -Fq 'name: inbuxa-mail' "$DEPLOY" || fail "the mail LoadBalancer service must exist"
-grep -Fq 'type: LoadBalancer' "$DEPLOY" || fail "the mail service must be a LoadBalancer"
-grep -Fq 'externalTrafficPolicy: Local' "$DEPLOY" ||
-  fail "the mail service must keep each client's address"
-for port in 25 465 993; do
+grep -Fq 'name: inbuxa-mail' "$DEPLOY" || fail "the mail Service must exist"
+grep -Fq 'type: ClusterIP' "$DEPLOY" || fail "the mail Service must be an internal ClusterIP"
+if grep -Fq 'type: LoadBalancer' "$DEPLOY" || grep -Fq 'externalTrafficPolicy:' "$DEPLOY"; then
+  fail "the mail Service must not use k3s ServiceLB, which SNATs mail clients"
+fi
+for mapping in "25:10025" "465:10465" "993:10993"; do
+  port="${mapping%%:*}"
+  target="${mapping##*:}"
   grep -Eq "containerPort: $port([^0-9]|$)" "$DEPLOY" || fail "the server must expose container port $port"
-  grep -Eq "^      port: $port$" "$DEPLOY" || fail "the mail service must expose port $port"
+  grep -Eq "^      port: $port$" "$DEPLOY" || fail "the mail Service must expose port $port"
+  grep -Eq "^      targetPort: $target$" "$DEPLOY" ||
+    fail "mail port $port must map to its PROXY-aware listener port $target"
 done
 grep -Fq 'containerPort: 8080' "$DEPLOY" || fail "the server must expose its JMAP/admin HTTP port"
+
+echo "      - checking the hostNetwork PROXY protocol edge proxy"
+grep -Eq 'image: docker\.io/library/haproxy:[^ ]+@sha256:[0-9a-f]{64}' "$PROXY" ||
+  fail "the mail proxy image must be pinned by digest"
+grep -Fq 'hostNetwork: true' "$PROXY" || fail "the mail proxy must bind the node's ports"
+grep -Fq 'dnsPolicy: ClusterFirstWithHostNet' "$PROXY" ||
+  fail "the hostNetwork proxy must resolve cluster Service names"
+grep -Fq 'namespace: kube-system' "$PROXY" &&
+  grep -Fq 'namespace: kube-system' "$PROXY_OVERLAY" ||
+  fail "the hostNetwork proxy belongs in kube-system, outside PodSecurity baseline"
+grep -Fq 'src/apps/inbuxa/k8s/mail-proxy.yaml' "$PROXY_OVERLAY" ||
+  fail "the proxy overlay must build from the app manifest"
+grep -Fq 'configMapGenerator:' "$PROXY_OVERLAY" &&
+  grep -Fq 'haproxy.cfg=../../../../../src/apps/inbuxa/config/haproxy.cfg' "$PROXY_OVERLAY" ||
+  fail "the proxy overlay must hash-generate its HAProxy config"
+if grep -Fq 'disableNameSuffixHash: true' "$PROXY_OVERLAY"; then
+  fail "the proxy ConfigMap must keep its content-hash suffix so changes roll"
+fi
+if grep -Fq 'subPath:' "$PROXY"; then
+  fail "the proxy config must mount as a directory, never a subPath"
+fi
+for check in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' \
+  'readOnlyRootFilesystem: true' 'seccompProfile:' 'drop:' 'NET_BIND_SERVICE'; do
+  grep -Fq "$check" "$PROXY" || fail "the mail proxy is missing $check"
+done
+grep -Fq 'automountServiceAccountToken: false' "$PROXY" ||
+  fail "the mail proxy never needs a Kubernetes API token"
+for port in 25 465 993; do
+  grep -Fq "bind 0.0.0.0:$port" "$PROXY_CFG" ||
+    fail "the mail proxy must bind port $port on the node"
+  grep -Fq "inbuxa-mail.talos-cloud.svc.cluster.local:$port" "$PROXY_CFG" ||
+    fail "the mail proxy must forward port $port to the inbuxa-mail Service"
+done
+grep -Fq 'source 10.200.0.12 send-proxy-v2' "$PROXY_CFG" ||
+  fail "the proxy must send PROXY v2 from the node's trusted address"
 if grep -Eq 'kind: Ingress' "$APP"/k8s/*.yaml; then
   fail "the JMAP/admin HTTP listener has no public consumer yet: no Ingress route"
 fi
@@ -197,9 +259,22 @@ for policy in inbuxa-default-deny inbuxa-allow-ingress inbuxa-allow-egress \
   grep -Fq "name: $policy" "$POLICY" || fail "missing $policy"
 done
 ingress_block="$(awk '/name: inbuxa-allow-ingress/,/^---/' "$POLICY")"
-for port in 25 465 993 8080; do
+for port in 10025 10465 10993 8080; do
   grep -Eq "port: $port$" <<<"$ingress_block" || fail "inbuxa ingress must open port $port"
 done
+for port in 25 465 993; do
+  if grep -Eq "port: $port$" <<<"$ingress_block"; then
+    fail "inbuxa ingress must not open the pre-proxy port $port directly"
+  fi
+done
+overlay_ingress="$(awk '/name: inbuxa-allow-ingress/,/^---/' \
+  gitops/remote-template/manifests/talos-cloud/inbuxa/network-policy-patch.yaml)"
+for port in 10025 10465 10993; do
+  grep -Eq "port: $port$" <<<"$overlay_ingress" ||
+    fail "the remote overlay must allow proxy port $port"
+done
+grep -Fq 'cidr: 10.200.0.12/32' <<<"$overlay_ingress" ||
+  fail "the remote overlay must restrict the PROXY listeners to the node address"
 grep -Fq 'app.kubernetes.io/name: seeder' <<<"$ingress_block" ||
   fail "the admin API must be reachable by the seeder"
 seeder_egress="$(awk '/name: inbuxa-allow-seeder-egress/,/^---/' "$POLICY")"
@@ -213,9 +288,12 @@ if grep -rn '\${' "$APP/k8s" >/dev/null 2>&1; then
   fail "the inbuxa base manifests must carry no envsubst placeholders"
 fi
 grep -Fq '10.200.0.12/32' "gitops/remote-template/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
-  fail "the remote overlay must add the kubelet's node address on 8080"
+  fail "the remote overlay must add the node address for the proxy and kubelet"
 grep -Fq 'INBUXA_PUBLIC_URL' "gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
   fail "the remote overlay must set the environment's public URL"
+grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
+  grep -Fq '10.200.0.12/32' "gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
+  fail "the remote overlay must trust only the node address for PROXY headers"
 grep -Fq 'port: 5432' "$POLICY" || fail "inbuxa must reach PostgreSQL"
 grep -Fq 'port: 25' "$POLICY" || fail "inbuxa must reach other servers on 25 for outbound mail"
 grep -Fq 'port: 443' "$POLICY" || fail "inbuxa must reach its object store and ACME/DNS APIs"

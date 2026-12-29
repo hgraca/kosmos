@@ -5,12 +5,17 @@ metadata:
   namespace: talos-cloud
 spec:
   ingress:
-    - ports:
-        - port: 25
+    # Only the node's hostNetwork mail proxy reaches the PROXY-aware listener
+    # copies, and only from the node's pinned address (cloud-init).
+    - from:
+        - ipBlock:
+            cidr: 10.200.0.12/32
+      ports:
+        - port: 10025
           protocol: TCP
-        - port: 465
+        - port: 10465
           protocol: TCP
-        - port: 993
+        - port: 10993
           protocol: TCP
     # The seeder's admin API, and the kubelet's probes from the node's pinned
     # address (cloud-init's talos-node-address).

@@ -91,11 +91,13 @@ tree by `src/scripts/gitops-env-render.sh`.
     seeder image that runs `bootstrap.sh` and `seed.sh` in-cluster with its own
     ServiceAccount — the GitOps counterpart of the local bootstrap and seed
     steps, skipping the servers the demo does not run.
-  - `manifests/talos-cloud/inbuxa/` — remote-only (rendered from
+  - `manifests/talos-cloud/inbuxa/` and
+    `manifests/kube-system/inbuxa-mail-proxy/` — remote-only (rendered from
     `gitops/remote-template/`, not part of the demo): the mail server for
-    staging and prod, with its mail LoadBalancer, PostgreSQL data store,
-    Hetzner S3 bucket, DNS/ACME configuration and seeded accounts. See
-    `NOTES.md` in the rendered tree and `src/apps/inbuxa/README.md`.
+    staging and prod, with its hostNetwork PROXY protocol edge proxy,
+    PostgreSQL data store, Hetzner S3 bucket, DNS/ACME configuration and seeded
+    accounts. See `NOTES.md` in the rendered tree and
+    `src/apps/inbuxa/README.md`.
   - `manifests/talos-cloud/traefik/` — the certificates every demo host shares
     and the volume their ACME state lives on: a wildcard router asking Let's
     Encrypt for `*.demo.talos-cloud.eu` over DNS-01 and an apex router for

@@ -11,3 +11,8 @@ spec:
           env:
             - name: INBUXA_PUBLIC_URL
               value: https://mail.demo.talos-cloud.eu
+            # The hostNetwork mail proxy dials in from the node's pinned address
+            # (cloud-init's talos-node-address); Inbuxa believes a PROXY header
+            # only from this address.
+            - name: INBUXA_MAIL_PROXY_TRUSTED_NETWORKS
+              value: "10.200.0.12/32"

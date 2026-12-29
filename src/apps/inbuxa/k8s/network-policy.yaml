@@ -2,7 +2,7 @@
 # need to reach it. The allowances live here because inbuxa is the app that only
 # exists in staging and prod: no mail server there, no edge to open.
 # The sender rules admit 465 to both the inbuxa pods and 0.0.0.0/0 because they
-# dial mail.<domain>, whose address is the node's public IP after k3s DNAT.
+# dial mail.<domain>, whose address is the node's public IP the edge proxy binds.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -32,14 +32,14 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Mail from anywhere: the firewall publishes 25, 465 and 993 on the mail
-    # LoadBalancer, and in-cluster senders reach it by its public mail host.
+    # The PROXY-aware listener copies the edge proxy dials. The remote overlay
+    # narrows the source to the node address the hostNetwork proxy uses.
     - ports:
-        - port: 25
+        - port: 10025
           protocol: TCP
-        - port: 465
+        - port: 10465
           protocol: TCP
-        - port: 993
+        - port: 10993
           protocol: TCP
     # The admin API: the seeder's JMAP calls. The overlay adds the node's
     # pinned address for the kubelet's probes on this port.
