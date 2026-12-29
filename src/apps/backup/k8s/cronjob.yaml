@@ -1,0 +1,100 @@
+# The data a manifest cannot bring back, taken on a timer and uploaded to the
+# environment's Object Storage backups bucket: the same script `make backup`
+# runs, its off-site mode (BACKUP_S3_BUCKET) adding the upload and the remote
+# retention. One run a day at 02:00 UTC.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: backup
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  # A missed night runs when the controller answers again; beyond an hour it
+  # waits for the next one instead of colliding with it.
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # A hung backup must not hold the lock into the next night; the Lease it
+      # took expires on its own, and Forbid already refuses a second run.
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup
+        spec:
+          serviceAccountName: backup
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: talos-cloud-seeder:local
+              imagePullPolicy: Never
+              # The snapshot directory is the UTC timestamp: the script refuses a
+              # destination that already holds files, so the stamp is taken here.
+              command: ["bash", "-ec"]
+              args:
+                - |
+                  exec /app/src/scripts/backup.sh "/backup/$(date -u +'%Y%m%dT%H%M%SZ')"
+              env:
+                - name: TALOS_CLOUD_NAMESPACE
+                  value: talos-cloud
+                - name: HOME
+                  value: /tmp
+                - name: BACKUP_S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: bucket
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: access-key
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: secret-key
+                - name: AWS_DEFAULT_REGION
+                  value: nbg1
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+          volumes:
+            - name: backup
+              # The staged snapshot, uncompressed worst case: 20Gi Nextcloud +
+              # 5Gi Forgejo + 5Gi sites + 10Gi PostgreSQL, plus the gateway
+              # state. A smaller cap evicts a valid backup before its upload.
+              emptyDir:
+                sizeLimit: 50Gi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 1Gi

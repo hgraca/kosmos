@@ -1,0 +1,67 @@
+# What the backup takes and where it reaches: the same cluster reads and the
+# same lock a workstation run takes, scoped to the namespace it backs up.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backup
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: backup
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: backup
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: backup
+rules:
+  # The dump and the archives run inside the pods that own the volumes, and the
+  # S3 gateway's state is copied through a helper pod that mounts its claim.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  # The gateway and per-user S3 key Secrets travel with the backup: a fresh
+  # cluster cannot recreate the access keys without them.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+  # One run at a time: backup and restore share the platform-lock Lease.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update", "patch"]
+  # The S3 gateway (and the drive, on the fence's failure path) is scaled to 0
+  # while its volume is copied and started again afterwards; the stop record is
+  # an annotation on its Deployment.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "update", "patch"]
+  # `rollout status statefulset/postgresql` waits on the Set and its pods.
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: backup
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: backup
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: backup
+subjects:
+  - kind: ServiceAccount
+    name: backup
+    namespace: talos-cloud

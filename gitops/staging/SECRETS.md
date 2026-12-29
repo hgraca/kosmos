@@ -28,6 +28,7 @@ The remote-only overlays (and the keys their secrets need) are described in
 
 | Secret |
 | ------ |
+| `backup-s3` (`backup`) |
 | `forgejo-config` (`forgejo`) |
 | `forgejo-db-credentials` (`forgejo`) |
 | `forgejo-oidc-client` (`forgejo`) |

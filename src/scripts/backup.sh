@@ -19,13 +19,18 @@
 #   s3-gateway-secrets.json — the gateway and per-user S3 key Secrets
 #   MANIFEST           — what was taken, from where, and when
 #
+# With BACKUP_S3_BUCKET set (the in-cluster CronJob in remote environments) the
+# snapshot is also uploaded to s3://<bucket>/<prefix>/<stamp>/ — the prefix is
+# BACKUP_S3_PREFIX or TALOS_CLOUD_ENV — and snapshots beyond
+# BACKUP_RETENTION_COUNT (default 30) are pruned from the bucket. Inside the
+# cluster the ServiceAccount replaces the checkout's kubeconfig.
+#
 # One run at a time: a Lease is taken before the first cluster read, so a second
 # backup (or a restore) waits for this one instead of trampling its fence.
 set -euo pipefail
 umask 077
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
 DEST_ARG="${1:-}"
 
 fail() {
@@ -33,7 +38,14 @@ fail() {
     exit 1
 }
 
-[ -f .kube/config ] || fail "no .kube/config — run this from a checkout, not a worktree without one"
+# In-cluster (the backup CronJob) the ServiceAccount's token is the credential
+# and there is no kubeconfig file; on a workstation it is the checkout's.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    KUBECTL=(kubectl)
+else
+    [ -f .kube/config ] || fail "no .kube/config — run this from a checkout, not a worktree without one"
+    KUBECTL=(kubectl --kubeconfig ".kube/config")
+fi
 
 # shellcheck source=src/scripts/lease-lock.sh
 . src/scripts/lease-lock.sh
@@ -334,6 +346,43 @@ if [ "$(basename "$(dirname "$DEST")")" = "backups" ]; then
         ! -path "$DEST" \
         -mmin +"$((backup_retention_days * 1440))" -exec rm -r -- {} + 2>/dev/null ||
         echo "WARN: could not prune old backups in $(dirname "$DEST")" >&2
+fi
+
+# Off-site copy: the environment's Object Storage backups bucket, when one is
+# configured (BACKUP_S3_BUCKET, set by the in-cluster CronJob). The snapshot
+# keeps its timestamp directory under the environment's prefix, and the bucket
+# keeps the newest BACKUP_RETENTION_COUNT snapshots (default 30): the stamps
+# sort chronologically, so a lexicographic sort is the age order. The local
+# retention above pruned by age; pruning happens after a successful upload, so
+# a failed copy never removes the previous one.
+if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
+    s3_endpoint="${BACKUP_S3_ENDPOINT:-nbg1.your-objectstorage.com}"
+    s3_region="${BACKUP_S3_REGION:-nbg1}"
+    s3_prefix="${BACKUP_S3_PREFIX:-${TALOS_CLOUD_ENV:-}}"
+    s3_root="s3://${BACKUP_S3_BUCKET}${s3_prefix:+/${s3_prefix}}"
+    stamp="$(basename "${DEST}")"
+    s3=(aws --endpoint-url "https://${s3_endpoint}" --region "${s3_region}")
+
+    printf '==> Uploading to %s/%s\n' "${s3_root}" "${stamp}"
+    "${s3[@]}" s3 cp --recursive --only-show-errors "${DEST}" "${s3_root}/${stamp}" >/dev/null ||
+        fail "uploading the backup to ${s3_root}/${stamp} failed"
+
+    keep="${BACKUP_RETENTION_COUNT:-30}"
+    listing="$("${s3[@]}" s3api list-objects-v2 --bucket "${BACKUP_S3_BUCKET}" \
+        --prefix "${s3_prefix:+${s3_prefix}/}" --delimiter / \
+        --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null | tr '\t' '\n')" ||
+        fail "could not list the backups in s3://${BACKUP_S3_BUCKET}"
+    stamps="$(printf '%s\n' "${listing}" |
+        sed -n 's#.*/\([0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\)/$#\1#p' | sort)"
+    total="$(printf '%s\n' "${stamps}" | grep -c . || true)"
+    if [ "${total}" -gt "${keep}" ]; then
+        while IFS= read -r old; do
+            [ -n "${old}" ] || continue
+            printf '==> Pruning %s/%s\n' "${s3_root}" "${old}"
+            "${s3[@]}" s3 rm --recursive --only-show-errors "${s3_root}/${old}" >/dev/null ||
+                fail "could not prune the old backup ${s3_root}/${old}"
+        done <<<"$(printf '%s\n' "${stamps}" | head -n "$((total - keep))")"
+    fi
 fi
 
 # The lock is held until the last file is written and the old runs are pruned:
