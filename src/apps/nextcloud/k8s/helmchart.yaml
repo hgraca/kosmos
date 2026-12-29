@@ -81,13 +81,15 @@ spec:
           value: C.UTF-8
         - name: LC_ALL
           value: C.UTF-8
-        # The shared password Inbuxa mailboxes are provisioned with; the Mail
-        # app uses it as its master password where Inbuxa runs.
-        - name: INBUXA_MAIL_PASSWORD
+        # The platform key the seeder derives each member's mailbox password
+        # from (HMAC-SHA256 with this key over the Keycloak user id). The
+        # seeder runs its per-member Mail password sync inside this pod and
+        # rolls it when the key changes.
+        - name: INBUXA_MAIL_DERIVATION_KEY
           valueFrom:
             secretKeyRef:
               name: nextcloud-credentials
-              key: mail-master-password
+              key: mail-derivation-key
               optional: true
         - name: REDIS_HOST
           value: valkey

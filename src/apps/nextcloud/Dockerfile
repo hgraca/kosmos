@@ -5,6 +5,10 @@
 # platform — the same objection that rejects Decap's unpkg bundle.
 FROM nextcloud:35-apache
 
+# Mail v5.13.7 stores an empty login password when it sees one (OIDC clients
+# complete login with ''), overwriting the per-member password the seeder set.
+COPY app/patches/mail-provisioning-empty-password.sed /tmp/mail-provisioning-empty-password.sed
+
 # The apps the release does not ship and the platform needs: the OIDC backend,
 # the calendar and contacts the drive is meant to come with, the mail client
 # whose inbox is the dev server, the connector for the office suite, and the
@@ -80,6 +84,11 @@ RUN set -eux; \
     tar -xzf "/tmp/${app}.tar.gz" -C /usr/src/nextcloud/apps/; \
     rm -f "/tmp/${app}.tar.gz"; \
     done; \
+    sed -i -f /tmp/mail-provisioning-empty-password.sed \
+      /usr/src/nextcloud/apps/mail/lib/Service/Provisioning/Manager.php; \
+    grep -Fq "elseif (\$password === null || \$password === '') {" \
+      /usr/src/nextcloud/apps/mail/lib/Service/Provisioning/Manager.php; \
+    rm -f /tmp/mail-provisioning-empty-password.sed; \
     lr="/usr/share/talos-cloud/libresign/x86_64"; \
     mkdir -p "$lr/linux/java" "$lr/pdftk" "$lr/jsignpdf"; \
     curl -fsSL --retry 3 --retry-delay 2 -o /tmp/java.tar.gz \

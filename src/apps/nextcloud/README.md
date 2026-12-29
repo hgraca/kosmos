@@ -430,21 +430,28 @@ transport at all).
 Where a mail server runs, `scripts/seed.sh` configures Nextcloud Mail's account
 provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev
 (`smtp4dev:1143`/`1025`, no TLS) in local or Inbuxa (`mail.<domain>:993`/`465`,
-SSL, master password `INBUXA_MAIL_PASSWORD`) in staging and prod, with the
-issued Talos Cloud address as the account email and login. It uses the provisioning
-master-password option because `user_oidc` members have no Nextcloud login
-password. A provisioned account hides its server settings and delete action in
-Mail and is recreated on the next Mail request if removed, while
-`allow_new_mail_accounts` stays true so a member can add their own IMAP
-accounts. The seeder (`src/scripts/seed-platform.sh` §14) applies the
-configuration to every member; it never edits or deletes an existing account,
-so member-added accounts are untouched. A local cluster upgraded from the
-earlier direct seeding keeps that account beside the provisioned one; a fresh
-cluster has only the provisioned one. Because an OIDC login stores no password,
-Mail's own middleware never stores one for an account it creates, so the seeder
-also sets the master password on every provisioned account through Mail's
-provisioning manager, letting every account sync and send. The dev inbox serves
-one shared mailbox, which is what a development catch-all is for.
+SSL) in staging and prod, with the issued Talos Cloud address as the account
+email and login. Provisioning uses `--no-master-password` because `user_oidc`
+members have no Nextcloud login password and no shared mailbox password exists.
+The seeder (`src/scripts/seed-platform.sh` §14) applies the configuration to
+every member, then derives each member's mailbox password from the Keycloak user
+id and `INBUXA_MAIL_DERIVATION_KEY` (the same value the seeder sets on the
+Inbuxa mailbox) and stores it encrypted on the provisioned account through
+Mail's provisioning manager; it never edits or deletes an existing account, so
+member-added accounts are untouched. The image patches Mail v5.13.7's
+provisioning password sync so the empty login password `user_oidc` supplies
+leaves the seeder-derived password untouched instead of overwriting it. The
+seeder also verifies the seeder and Nextcloud derivation keys agree and rolls
+this deployment when the key changes. The derivation key is a platform secret —
+its readers can derive every member's mailbox password — but no member holds a
+shared password and one member's password cannot authenticate another's mailbox. A provisioned account hides its server
+settings and delete action in Mail and is recreated on the next Mail request if
+removed, while `allow_new_mail_accounts` stays true so a member can add their
+own IMAP accounts. A local cluster upgraded from the earlier direct seeding
+keeps that account beside the provisioned one; a fresh cluster has only the
+provisioned one. The dev inbox serves one shared mailbox, which is what a
+development catch-all is for, and accepts the derived credentials like any
+other.
 
 The dashboard's system layout is pinned to `calendar,mail`: Upcoming events on
 the left, Important mail on the right, in two columns. A member who reorders

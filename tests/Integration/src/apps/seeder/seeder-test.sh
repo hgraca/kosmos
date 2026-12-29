@@ -112,8 +112,11 @@ grep -Fq 'inbuxa_available' "$SEED" ||
   fail "mailbox provisioning belongs to the environments that run inbuxa"
 grep -Fq 'TALOS_CLOUD_DOMAIN="${issuer_host#*.}"' "$SEED" ||
   fail "the seeder must read the environment domain from auth.<domain>, not the last two labels"
-grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS" ||
-  fail "the seeder secret must carry the mailbox master password"
+grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' "$SECRETS" ||
+  fail "the seeder secret must carry the mailbox password derivation key"
+if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS"; then
+  fail "the seeder secret must not carry a shared mailbox password"
+fi
 
 echo "      - checking the privilege stays in the namespace and stays small"
 for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do

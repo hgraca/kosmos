@@ -37,7 +37,8 @@ jq -e '
     .emailTemplate == "%USERID%" and .imapUser == "%USERID%" and .smtpUser == "%USERID%" and
     .imapHost == "smtp4dev" and .imapPort == 1143 and .imapSslMode == "none" and
     .smtpHost == "smtp4dev" and .smtpPort == 1025 and .smtpSslMode == "none" and
-    .masterPasswordEnabled == true and (.masterUser // "") == "" and
+    .masterPasswordEnabled == false and (.masterPassword // null) == null and
+    (.masterUser // "") == "" and
     .sieveEnabled == false and .ldapAliasesProvisioning == false)' <<<"$provisionings" >/dev/null ||
   fail "the Talos Cloud mail provisioning configuration must match the seed's contract"
 

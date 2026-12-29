@@ -171,7 +171,6 @@ mail_provisioning_host=""
 mail_provisioning_imap_port=""
 mail_provisioning_smtp_port=""
 mail_provisioning_ssl_mode=""
-mail_master_password="talos-cloud"
 provision_mail=no
 if smtp4dev_available; then
     provision_mail=yes
@@ -185,10 +184,6 @@ elif inbuxa_available; then
     mail_provisioning_imap_port=993
     mail_provisioning_smtp_port=465
     mail_provisioning_ssl_mode="ssl"
-    mail_master_password="${INBUXA_MAIL_PASSWORD:-}"
-    if [ -z "${mail_master_password}" ] || [[ "${mail_master_password}" == CHANGE_ME* ]]; then
-        fail "INBUXA_MAIL_PASSWORD must be set for the Talos Cloud mail provisioning"
-    fi
 fi
 if [ "${provision_mail}" = yes ]; then
     provisioning_args=(
@@ -203,8 +198,7 @@ if [ "${provision_mail}" = yes ]; then
         --smtp-port="${mail_provisioning_smtp_port}"
         --smtp-ssl-mode="${mail_provisioning_ssl_mode}"
         --no-sieve
-        --master-password
-        --master-user=''
+        --no-master-password
         --no-ldap-aliases
     )
     provisionings="$(occ_json mail:provisioning:list --json)"
@@ -215,7 +209,7 @@ if [ "${provision_mail}" = yes ]; then
     fi
     provisioning_id="$(jq -r 'map(select(.provisioningDomain == "*")) | .[0].id // empty' <<<"$provisionings")"
     if [ -z "$provisioning_id" ]; then
-        printf '%s\n' "${mail_master_password}" | occ mail:provisioning:create "${provisioning_args[@]}" >/dev/null ||
+        occ mail:provisioning:create "${provisioning_args[@]}" >/dev/null ||
             fail "could not create the Talos Cloud mail provisioning configuration"
         echo "    configured the Talos Cloud mail provisioning"
     elif ! jq -e \
@@ -227,11 +221,11 @@ if [ "${provision_mail}" = yes ]; then
         .emailTemplate == "%USERID%" and .imapUser == "%USERID%" and .smtpUser == "%USERID%" and
         .imapHost == $host and .imapPort == $imap_port and .imapSslMode == $ssl_mode and
         .smtpHost == $host and .smtpPort == $smtp_port and .smtpSslMode == $ssl_mode and
-        .masterPasswordEnabled == true and .masterPassword != null and
+        .masterPasswordEnabled == false and (.masterPassword // null) == null and
         .sieveEnabled == false and (.masterUser // "") == "" and
         .ldapAliasesProvisioning == false' \
         <<<"$provisionings" >/dev/null 2>&1; then
-        printf '%s\n' "${mail_master_password}" | occ mail:provisioning:update "$provisioning_id" "${provisioning_args[@]}" >/dev/null ||
+        occ mail:provisioning:update "$provisioning_id" "${provisioning_args[@]}" >/dev/null ||
             fail "could not update the Talos Cloud mail provisioning configuration"
         echo "    updated the Talos Cloud mail provisioning"
     fi

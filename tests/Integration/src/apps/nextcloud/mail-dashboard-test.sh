@@ -25,6 +25,27 @@ if grep -rEq 'app:install' src/apps/nextcloud; then
   fail "no app may be installed at run time: the image carries them"
 fi
 
+echo "      - checking Mail keeps the seeder password through an OIDC login"
+PATCH="src/apps/nextcloud/app/patches/mail-provisioning-empty-password.sed"
+[ -f "$PATCH" ] || fail "missing the Mail empty-password patch: $PATCH"
+grep -Fq 'mail-provisioning-empty-password.sed' src/apps/nextcloud/Dockerfile ||
+  fail "the Nextcloud image must apply the Mail empty-password patch"
+grep -Fq 'apps/mail/lib/Service/Provisioning/Manager.php' src/apps/nextcloud/Dockerfile ||
+  fail "the patch must target Mail's provisioning password sync"
+fixture="$(mktemp -d)"
+printf '\t\t} elseif ($password === null) {\n' > "$fixture/Manager.php"
+sed -i -f "$PATCH" "$fixture/Manager.php" ||
+  fail "the Mail empty-password patch did not run"
+grep -Fq "} elseif (\$password === null || \$password === '') {" "$fixture/Manager.php" ||
+  fail "the patch must ignore an empty login password in Mail's provisioning sync"
+cp "$fixture/Manager.php" "$fixture/first"
+sed -i -f "$PATCH" "$fixture/Manager.php" ||
+  fail "the Mail empty-password patch must be idempotent"
+cmp -s "$fixture/first" "$fixture/Manager.php" ||
+  fail "applying the Mail empty-password patch twice must not change it again"
+rm -f "$fixture/Manager.php" "$fixture/first"
+rmdir "$fixture"
+
 echo "      - checking the app arrives on an existing instance"
 hook="$(awk '/before-starting:/,/extraEnv:/' "$CHART")"
 grep -Eq 'for app in .*mail' <<<"$hook" ||
@@ -73,20 +94,24 @@ grep -Fq 'mail_provisioning_smtp_port=465' "$SEED" ||
   fail "the shared provisioned account must submit through Inbuxa's submissions port"
 grep -Fq 'mail_provisioning_ssl_mode="ssl"' "$SEED" ||
   fail "the shared provisioned account must use implicit TLS"
-grep -Fq 'INBUXA_MAIL_PASSWORD' "$SEED" ||
-  fail "the shared provisioning must take its master password from Inbuxa's secret"
+if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SEED"; then
+  fail "the Nextcloud seed must not take a shared mailbox master password"
+fi
 grep -Fq 'rollout restart deployment/nextcloud' src/apps/nextcloud/scripts/set-secrets.sh ||
   fail "a changed SMTP transport or credential must restart the Nextcloud pod"
-grep -Fq 'mail-master-password' src/apps/nextcloud/scripts/set-secrets.sh ||
-  fail "the credentials secret must carry the shared mailbox password"
-grep -Fq -- '--master-password' "$SEED" ||
-  fail "the provisioned account needs a master password: OIDC users have no login password"
-grep -Fq -- "--master-user=''" "$SEED" ||
-  fail "the provisioning config must pin the empty master user"
+grep -Fq 'mail-derivation-key' src/apps/nextcloud/scripts/set-secrets.sh ||
+  fail "the credentials secret must carry the mailbox password derivation key"
+grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' src/apps/nextcloud/scripts/set-secrets.sh ||
+  fail "the credentials secret must take the derivation key from .env"
+if grep -Fq -- '--master-password' "$SEED"; then
+  fail "the provisioned account must not use a shared master password"
+fi
+grep -Fq -- '--no-master-password' "$SEED" ||
+  fail "the provisioning config must declare that it uses no master password"
 grep -Fq -- '--no-ldap-aliases' "$SEED" ||
   fail "the provisioning config must keep LDAP alias provisioning off"
-grep -Fq '.masterPasswordEnabled == true and .masterPassword != null' "$SEED" ||
-  fail "the seed must not treat an empty master password as converged"
+grep -Fq '.masterPasswordEnabled == false and (.masterPassword // null) == null' "$SEED" ||
+  fail "the seed must require the provisioning config to have no master password"
 grep -Fq 'multiple wildcard mail provisioning configurations exist; refusing to pick one' "$SEED" ||
   fail "the seed must refuse an ambiguous wildcard provisioning config"
 
@@ -98,13 +123,17 @@ grep -Fq 'smtp4dev_available' "$PLATFORM_SEED" ||
 grep -Fq 'mail:provisioning:apply' "$PLATFORM_SEED" ||
   fail "the seeder must provision every member's Mail account"
 grep -Fq 'nextcloud_apply_mail_passwords' "$PLATFORM_SEED" ||
-  fail "the seeder must store the master password on provisioned accounts"
+  fail "the seeder must store the member's derived password on provisioned accounts"
 grep -Fq 'Provisioning\Manager::class' "$PLATFORM_SEED" ||
   fail "the seeder must set the password through Mail's provisioning manager"
-grep -Fq 'updatePassword($user, null, $configs)' "$PLATFORM_SEED" ||
-  fail "the seeder must apply the master password without login input"
-grep -Fq 'no usable master password configured' "$PLATFORM_SEED" ||
-  fail "the seeder must refuse to apply passwords with no master password"
+grep -Fq 'updatePassword($user, $password, $configs)' "$PLATFORM_SEED" ||
+  fail "the seeder must apply each member's derived password without login input"
+grep -Fq 'hash_hmac("sha256"' "$PLATFORM_SEED" ||
+  fail "the seeder's Nextcloud sync must derive the password with HMAC-SHA256"
+grep -Fq 'INBUXA_MAIL_DERIVATION_KEY is not configured' "$PLATFORM_SEED" ||
+  fail "the seeder must refuse to derive mail passwords without the platform key"
+grep -Fq 'the mail provisioning still uses a master password' "$PLATFORM_SEED" ||
+  fail "the seeder must refuse a provisioning config that still has a master password"
 grep -Fq 'multiple wildcard mail provisioning configurations' "$PLATFORM_SEED" ||
   fail "the seeder must refuse an ambiguous wildcard provisioning config"
 if grep -Fq 'mail:account:delete' "$PLATFORM_SEED"; then

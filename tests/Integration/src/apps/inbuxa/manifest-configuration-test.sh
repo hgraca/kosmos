@@ -246,7 +246,10 @@ keycloak_line="$(grep -n 'keycloak_delete_user "\${deletion_login}"' src/scripts
   fail "the mailbox must go before the Keycloak user (the last deletion step)"
 grep -Fq 'INBUXA_ADMIN_PASSWORD' src/apps/seeder/scripts/set-secrets.sh ||
   fail "the seeder's secret must carry the Inbuxa admin credential"
-grep -Fq 'INBUXA_MAIL_PASSWORD' src/apps/seeder/scripts/set-secrets.sh ||
-  fail "the seeder's secret must carry the mailbox master password"
+grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' src/apps/seeder/scripts/set-secrets.sh ||
+  fail "the seeder's secret must carry the mailbox password derivation key"
+if grep -Fq 'INBUXA_MAIL_PASSWORD' src/apps/seeder/scripts/set-secrets.sh; then
+  fail "the seeder's secret must not carry a shared mailbox password"
+fi
 
 echo "    - Inbuxa manifests are valid"

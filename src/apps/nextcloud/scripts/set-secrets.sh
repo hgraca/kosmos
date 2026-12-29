@@ -57,21 +57,27 @@ refuse_template_secret NEXTCLOUD_VALKEY_PASSWORD || exit 1
 smtp_host=""
 smtp_username=""
 smtp_password=""
-mail_master_password=""
+mail_derivation_key=""
 if smtp4dev_available; then
     smtp_host="smtp4dev"
 elif inbuxa_available; then
     smtp_host="mail.${PLATFORM_DOMAIN}"
     smtp_username="no-reply@${PLATFORM_DOMAIN}"
     smtp_password="${INBUXA_SMTP_PASSWORD:-}"
-    mail_master_password="${INBUXA_MAIL_PASSWORD:-}"
     if [ -z "${smtp_password}" ] || [[ "${smtp_password}" == CHANGE_ME* ]]; then
         echo "ERROR: INBUXA_SMTP_PASSWORD must be set in .env" >&2
         exit 1
     fi
-    if [ -z "${mail_master_password}" ] || [[ "${mail_master_password}" == CHANGE_ME* ]]; then
-        echo "ERROR: INBUXA_MAIL_PASSWORD must be set in .env" >&2
-        exit 1
+fi
+if smtp4dev_available || inbuxa_available; then
+    mail_derivation_key="${INBUXA_MAIL_DERIVATION_KEY:-}"
+    if [ -z "${mail_derivation_key}" ] || [[ "${mail_derivation_key}" == CHANGE_ME* ]]; then
+        if [ "${TALOS_CLOUD_ENV}" = "local" ]; then
+            mail_derivation_key="${PLATFORM_NAME:-talos-cloud}-local-mail-derivation"
+        else
+            echo "ERROR: INBUXA_MAIL_DERIVATION_KEY must be set in .env" >&2
+            exit 1
+        fi
     fi
 fi
 
@@ -88,9 +94,9 @@ if "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials 
         "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials -o jsonpath='{.data.smtp-host}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
         "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials -o jsonpath='{.data.smtp-username}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
         "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials -o jsonpath='{.data.smtp-password}' 2>/dev/null | base64 -d 2>/dev/null || true)" \
-        "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials -o jsonpath='{.data.mail-master-password}' 2>/dev/null | base64 -d 2>/dev/null || true)")"
+        "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret nextcloud-credentials -o jsonpath='{.data.mail-derivation-key}' 2>/dev/null | base64 -d 2>/dev/null || true)")"
 fi
-now_mail="$(join_credential_values "${smtp_host}" "${smtp_username}" "${smtp_password}" "${mail_master_password}")"
+now_mail="$(join_credential_values "${smtp_host}" "${smtp_username}" "${smtp_password}" "${mail_derivation_key}")"
 
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic nextcloud-credentials \
     --from-literal=nextcloud-username="${NEXTCLOUD_ADMIN_USERNAME}" \
@@ -98,7 +104,7 @@ now_mail="$(join_credential_values "${smtp_host}" "${smtp_username}" "${smtp_pas
     --from-literal=smtp-host="${smtp_host}" \
     --from-literal=smtp-username="${smtp_username}" \
     --from-literal=smtp-password="${smtp_password}" \
-    --from-literal=mail-master-password="${mail_master_password}" \
+    --from-literal=mail-derivation-key="${mail_derivation_key}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 
 # smtp.config.php is read at pod start: a changed transport or credential
