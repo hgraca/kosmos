@@ -160,12 +160,32 @@ spec:
       destination:
         server: https://kubernetes.default.svc
         namespace: '{{index .path.segments 3}}'
+      # Runtime rollers annotate Deployment templates (keycloak theme hash,
+      # sites secret hashes, maps-routing graph version, seeder hashes).
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jsonPointers:
+            - /spec/template/metadata/annotations/talos-cloud-theme-hash
+            - /spec/template/metadata/annotations/talos-cloud-sites-core-db-hash
+            - /spec/template/metadata/annotations/talos-cloud-sites-mail-hash
+            - /spec/template/metadata/annotations/talos-cloud-graph-version
+            - /spec/template/metadata/annotations/talos-cloud-gateway-token-hash
+            - /spec/template/metadata/annotations/talos-cloud-sessions-hash
+            - /spec/template/metadata/annotations/talos-cloud-signup-hash
+            - /spec/template/metadata/annotations/talos-cloud-storage-hash
+        - group: apps
+          kind: Deployment
+          name: nextcloud
+          jsonPointers:
+            - /spec/template/metadata/annotations/talos-cloud-config-hash
       syncPolicy:
         automated:
           prune: true
           selfHeal: true
         syncOptions:
           - CreateNamespace=false
+          - RespectIgnoreDifferences=true
 EOF
 
 printf 'Argo CD is bootstrapped and reconciles %s at revision %s\n' "$repo_url" "$REVISION"

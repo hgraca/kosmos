@@ -10,6 +10,8 @@ resources:
   - ../../../../../src/apps/sites/k8s/sync.yaml
   - ../../../../../src/apps/sites/k8s/storage.yaml
   - ../../../../../src/apps/sites/k8s/network-policy.yaml
+  - secrets-roll-rbac.yaml
+  - secrets-roll-job.yaml
 generators:
   - secret-generator.yaml
 patches:

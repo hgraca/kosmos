@@ -150,6 +150,11 @@ if { [ "$db_changed" -eq 1 ] || [ "$mail_changed" -eq 1 ]; } &&
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites >/dev/null 2>&1; then
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites >/dev/null
 fi
+# The importer reads sites-mail as env vars too; a transport change rolls it.
+if [ "$mail_changed" -eq 1 ] &&
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-importer >/dev/null 2>&1; then
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites-importer >/dev/null
+fi
 
 echo "Added the Talos Cloud Core database and mail transport secrets"
 
