@@ -56,4 +56,5 @@ The technical mechanisms cited here live in this repository: Keycloak
 (`src/apps/nextcloud`), Forgejo (`src/apps/forgejo`), Garage
 (`src/apps/garage`), the portal and sites service (`src/apps/sites`), the seeder
 (`src/apps/seeder`, `src/scripts/seed-platform.sh`), backups
-(`src/scripts/backup.sh`), and smtp4dev (`src/apps/smtp4dev`, local only).
+(`src/scripts/backup.sh`), smtp4dev (`src/apps/smtp4dev`, local only) and
+Inbuxa (`src/apps/inbuxa`, staging and prod).
