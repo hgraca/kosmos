@@ -99,10 +99,12 @@ if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SEED"; then
 fi
 grep -Fq 'rollout restart deployment/nextcloud' src/apps/nextcloud/scripts/set-secrets.sh ||
   fail "a changed SMTP transport or credential must restart the Nextcloud pod"
-grep -Fq 'mail-derivation-key' src/apps/nextcloud/scripts/set-secrets.sh ||
-  fail "the credentials secret must carry the mailbox password derivation key"
-grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' src/apps/nextcloud/scripts/set-secrets.sh ||
-  fail "the credentials secret must take the derivation key from .env"
+if grep -Eq 'mail-derivation-key|INBUXA_MAIL_DERIVATION_KEY' src/apps/nextcloud/scripts/set-secrets.sh; then
+  fail "the credentials secret must not carry the retired derivation key"
+fi
+grep -Fq 'SMTP_PASSWORD_FILE' src/apps/nextcloud/k8s/helmchart.yaml &&
+  grep -Fq 'secretName: sites-mail' src/apps/nextcloud/k8s/helmchart.yaml ||
+  fail "Nextcloud must take the sender app password from the seeder-owned sites-mail Secret"
 if grep -Fq -- '--master-password' "$SEED"; then
   fail "the provisioned account must not use a shared master password"
 fi
@@ -122,16 +124,21 @@ grep -Fq 'smtp4dev_available' "$PLATFORM_SEED" ||
   fail "mail provisioning belongs to the environments that run smtp4dev"
 grep -Fq 'mail:provisioning:apply' "$PLATFORM_SEED" ||
   fail "the seeder must provision every member's Mail account"
-grep -Fq 'nextcloud_apply_mail_passwords' "$PLATFORM_SEED" ||
-  fail "the seeder must store the member's derived password on provisioned accounts"
+grep -Fq 'nextcloud_reconcile_member_mail_passwords' "$PLATFORM_SEED" ||
+  fail "the seeder must reconcile member Mail app passwords"
+grep -Fq 'nextcloud_read_mail_passwords' "$PLATFORM_SEED" ||
+  fail "the seeder must read the stored Mail password before rotating"
+grep -Fq 'nextcloud_set_mail_passwords' "$PLATFORM_SEED" ||
+  fail "the seeder must store the app password on provisioned accounts"
 grep -Fq 'Provisioning\Manager::class' "$PLATFORM_SEED" ||
   fail "the seeder must set the password through Mail's provisioning manager"
-grep -Fq 'updatePassword($user, $password, $configs)' "$PLATFORM_SEED" ||
-  fail "the seeder must apply each member's derived password without login input"
-grep -Fq 'hash_hmac("sha256"' "$PLATFORM_SEED" ||
-  fail "the seeder's Nextcloud sync must derive the password with HMAC-SHA256"
-grep -Fq 'INBUXA_MAIL_DERIVATION_KEY is not configured' "$PLATFORM_SEED" ||
-  fail "the seeder must refuse to derive mail passwords without the platform key"
+grep -Fq 'updatePassword($user, $parts[1], $configs)' "$PLATFORM_SEED" ||
+  fail "the seeder must apply each member's app password without login input"
+grep -Fq 'provisioning_id IS NOT NULL' "$PLATFORM_SEED" ||
+  fail "the seeder must only touch the provisioned Mail account"
+if grep -Eq 'hash_hmac|nextcloud_apply_mail_passwords|INBUXA_MAIL_DERIVATION_KEY' "$PLATFORM_SEED"; then
+  fail "the seeder must not keep the retired derivation-key Mail sync"
+fi
 grep -Fq 'the mail provisioning still uses a master password' "$PLATFORM_SEED" ||
   fail "the seeder must refuse a provisioning config that still has a master password"
 grep -Fq 'multiple wildcard mail provisioning configurations' "$PLATFORM_SEED" ||

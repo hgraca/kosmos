@@ -151,9 +151,12 @@ gitops/<env>/manifests/talos-cloud/forgejo`, which also updates the config hash.
 Forgejo can send notification mail. Under `local` every message is caught by
 smtp4dev (`config/mailer.ini`, `smtp4dev:1025`, no TLS or credentials); in
 staging and prod `config/mailer-inbuxa.ini` submits through Inbuxa
-(`PROTOCOL = smtps` to `mail.<domain>:465` as the `no-reply` sender with
-`INBUXA_SMTP_PASSWORD`). `render-config.sh` appends the matching transport —
-with `ENABLE_NOTIFY_MAIL = true` — only where that mail server runs
+(`PROTOCOL = smtps` to `mail.<domain>:465` as the `no-reply` sender). The
+sender password is a dynamic Inbuxa app password the seeder owns in the
+`sites-mail` Secret and wires into the Deployment as `GITEA__mailer__PASSWD`,
+so no credential is rendered into `app.ini` and Argo CD cannot revert a
+rotation. `render-config.sh` appends the matching transport — with
+`ENABLE_NOTIFY_MAIL = true` — only where that mail server runs
 (`src/scripts/app-applies.sh`, the apply loop's own rule). The demo runs no
 mail server and the rendered `app.ini` carries no `[mailer]`. Each mail
 server's policy admits the egress; the forge's own policy opens nothing else.

@@ -439,9 +439,9 @@ grep -Fq 'inbuxa_reconcile_pop3s_listener;' <<<"$reconcile_domain_block" ||
   fail "the seeder reconcile pass must apply the pop3s listener"
 mailboxes_block="$(awk '/^echo "==> Inbuxa mailboxes"/,/^# --- 14\\./' src/scripts/seed-platform.sh)"
 reconcile_line="$(grep -n 'if ! inbuxa_reconcile_domain;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
-key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
-[ -n "${reconcile_line:-}" ] && [ -n "${key_gate_line:-}" ] && [ "$reconcile_line" -lt "$key_gate_line" ] ||
-  fail "domain reconciliation must run before the mailbox key readiness gate"
+accounts_line="$(grep -n 'if ! inbuxa_ensure_accounts;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
+[ -n "${reconcile_line:-}" ] && [ -n "${accounts_line:-}" ] && [ "$reconcile_line" -lt "$accounts_line" ] ||
+  fail "domain reconciliation must run before the mailbox reconcile"
 grep -Fq '"dnsManagement/publishRecords": $records' src/scripts/seed-platform.sh ||
   fail "the seeder must reconcile the domain's publishRecords over the admin API"
 reconcile_block="$(awk '/^inbuxa_publish_records\(\)/,/^}/' src/scripts/seed-platform.sh)"
@@ -474,10 +474,11 @@ if grep -Fq 'Authorization: Basic %s' src/scripts/seed-platform.sh; then
 fi
 grep -Fq 'INBUXA_ADMIN_PASSWORD' src/apps/seeder/scripts/set-secrets.sh ||
   fail "the seeder's secret must carry the Inbuxa admin credential"
-grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' src/apps/seeder/scripts/set-secrets.sh ||
-  fail "the seeder's secret must carry the mailbox password derivation key"
-if grep -Fq 'INBUXA_MAIL_PASSWORD' src/apps/seeder/scripts/set-secrets.sh; then
-  fail "the seeder's secret must not carry a shared mailbox password"
+if grep -Eq 'INBUXA_MAIL_DERIVATION_KEY|INBUXA_MAIL_PASSWORD' src/apps/seeder/scripts/set-secrets.sh; then
+  fail "the seeder's secret must not carry a mailbox password or derivation key"
 fi
+grep -Fq 'inbuxa_app_password_id' src/scripts/seed-platform.sh &&
+  grep -Fq 'x:AppPassword/set' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile Inbuxa app passwords"
 
 echo "    - Inbuxa manifests are valid"

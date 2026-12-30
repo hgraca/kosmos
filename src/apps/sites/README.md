@@ -284,7 +284,10 @@ after a crash (the claim lease is five minutes). When the SMTP send fails the ne
 row is removed so a retry can try again. The mail goes over the plain TCP
 transport `smtp4dev:1025` in local, or through Inbuxa's authenticated TLS
 submission (`mail.<domain>:465`) in staging and prod — `sites-mail` carries the
-transport and `mail.js` speaks both.
+transport and `mail.js` speaks both. In the Inbuxa environments the seeder owns
+`sites-mail` and writes the no-reply app password there (and rolls this
+Deployment when it rotates); local `set-secrets.sh` keeps the static smtp4dev
+and empty demo values.
 
 A changed database password rotates the role through
 `src/apps/postgresql/scripts/set-role-password.sh` before the new `sites-core-db`

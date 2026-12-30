@@ -105,6 +105,14 @@ spec:
             # honest if the default ever moves.
             - name: GITEA_CUSTOM
               value: /data/gitea
+            # The sender password is a dynamic Inbuxa app password the seeder
+            # owns in sites-mail: the env override wins over any app.ini value.
+            - name: GITEA__mailer__PASSWD
+              valueFrom:
+                secretKeyRef:
+                  name: sites-mail
+                  key: password
+                  optional: true
           startupProbe:
             httpGet:
               path: /api/healthz

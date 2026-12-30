@@ -35,7 +35,6 @@ render_for() { # <env> <out>
     FORGEJO_INTERNAL_TOKEN=internal-token \
     FORGEJO_JWT_SECRET=jwt-secret \
     FORGEJO_LFS_JWT_SECRET=lfs-jwt-secret \
-    INBUXA_SMTP_PASSWORD=smtp-secret \
     bash src/apps/forgejo/scripts/render-config.sh "$2")
 }
 
@@ -99,14 +98,20 @@ for env in staging prod; do
     'SMTP_ADDR = mail.talos-cloud.local' \
     'SMTP_PORT = 465' \
     'FROM = no-reply@talos-cloud.local' \
-    'USER = no-reply@talos-cloud.local' \
-    'PASSWD = smtp-secret'; do
+    'USER = no-reply@talos-cloud.local'; do
     mailer_section "$realm" | grep -Fq "$setting" || fail "$env mailer must set: $setting"
   done
+  if mailer_section "$realm" | grep -Eq '^PASSWD[[:space:]]*='; then
+    fail "$env mailer must not embed an operator password; the seeder supplies GITEA__mailer__PASSWD"
+  fi
   if ! grep -Fq 'ENABLE_NOTIFY_MAIL = true' "$realm"; then
     fail "$env must mail notifications through Inbuxa"
   fi
 done
+grep -Fq 'GITEA__mailer__PASSWD' src/apps/forgejo/k8s/forgejo.yaml &&
+  grep -Fq 'name: sites-mail' src/apps/forgejo/k8s/forgejo.yaml &&
+  grep -Fq 'key: password' src/apps/forgejo/k8s/forgejo.yaml ||
+  fail "the forgejo Deployment must take GITEA__mailer__PASSWD from the seeder-owned sites-mail Secret"
 
 echo "      - checking a parked inbox renders no transport in local"
 : >"$probe/src/apps/smtp4dev/DISABLED"

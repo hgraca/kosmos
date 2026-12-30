@@ -7,6 +7,8 @@
 #   REALM_RESET_PASSWORD   whether the sign-in page offers "Forgot password"
 #   REALM_PASSWORD_POLICY  the password rule, or empty for none
 #   REALM_SMTP_JSON        the smtpServer object, or empty when no mail transport
+#   REALM_SMTP_UPDATE      whether the apply pass may write smtpServer itself;
+#                          the seeder owns it where Inbuxa runs
 #
 # Both consumers source it — the template render for a fresh cluster and the
 # admin-API update for an existing one — so the two cannot disagree.
@@ -26,24 +28,24 @@ REALM_BRUTE_FORCE="true"
 if smtp4dev_available; then
     PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
     REALM_SMTP_JSON="{\"host\":\"smtp4dev\",\"port\":\"1025\",\"from\":\"no-reply@${PLATFORM_DOMAIN}\",\"fromDisplayName\":\"Talos Cloud\",\"ssl\":\"false\",\"starttls\":\"false\",\"auth\":\"false\"}"
+    REALM_SMTP_UPDATE="yes"
     REALM_RESET_PASSWORD="true"
 elif inbuxa_available; then
     PLATFORM_DOMAIN="${PLATFORM_DOMAIN:-${PLATFORM_NAME:-talos-cloud}.local}"
-    if [ -z "${INBUXA_SMTP_PASSWORD:-}" ] || [[ "${INBUXA_SMTP_PASSWORD}" == CHANGE_ME* ]]; then
-        echo "ERROR: INBUXA_SMTP_PASSWORD must be set in .env" >&2
-        exit 1
-    fi
+    # The password is the seeder's no-reply app password; the realm template
+    # carries an empty value until the seeder updates the live realm.
     REALM_SMTP_JSON="$(jq -nc \
         --arg host "mail.${PLATFORM_DOMAIN}" \
         --arg from "no-reply@${PLATFORM_DOMAIN}" \
-        --arg password "${INBUXA_SMTP_PASSWORD}" \
         '{host: $host, port: "465", from: $from, fromDisplayName: "Talos Cloud",
-          ssl: "true", starttls: "false", auth: "true", user: $from, password: $password}')"
+          ssl: "true", starttls: "false", auth: "true", user: $from, password: ""}')"
+    REALM_SMTP_UPDATE="no"
     REALM_RESET_PASSWORD="true"
 else
     # An empty object is a value, not the absence of one: it is what clears a
     # transport a realm already had, so a moved environment stops sending.
     REALM_SMTP_JSON="{}"
+    REALM_SMTP_UPDATE="yes"
     REALM_RESET_PASSWORD="false"
 fi
 

@@ -18,6 +18,10 @@ spec:
     nextcloud:
       strategy:
         type: Recreate
+      # Secret-volume files are root:root unless kubelet applies a group; the
+      # PHP worker runs as www-data (33) and must read sites-mail's password.
+      podSecurityContext:
+        fsGroup: 33
       host: cloud.demo.talos-cloud.eu
       trustedDomains:
         - cloud.demo.talos-cloud.eu
@@ -65,19 +69,26 @@ spec:
           value: C.UTF-8
         - name: LC_ALL
           value: C.UTF-8
-        - name: INBUXA_MAIL_DERIVATION_KEY
-          valueFrom:
-            secretKeyRef:
-              name: nextcloud-credentials
-              key: mail-derivation-key
-              optional: true
+        # The platform sender app password lives in the seeder-owned sites-mail
+        # Secret; the talos-cloud smtp config applies it when readable and leaves
+        # the chart's SMTP_PASSWORD fallback for the first boot before the Secret.
+        - name: TALOS_CLOUD_SMTP_PASSWORD_FILE
+          value: /etc/talos-cloud/mail/password
       extraVolumes:
         - name: export-tmp
           emptyDir:
             sizeLimit: 3Gi
+        - name: mail-sender
+          secret:
+            secretName: sites-mail
+            defaultMode: 0440
+            optional: true
       extraVolumeMounts:
         - name: export-tmp
           mountPath: /tmp
+        - name: mail-sender
+          mountPath: /etc/talos-cloud/mail
+          readOnly: true
       extraInitContainers:
         # The claim is a hostPath PV, so kubelet applies no fsGroup to it and the
         # directories it creates for the subPath mounts belong to root. The
@@ -106,6 +117,19 @@ spec:
       # prefix is parsed as. The rest is what a new account starts from, which
       # the seeder sets.
       configs:
+        # Runs after the chart's smtp.config.php, replacing its password with the
+        # seeder-owned app password when the Secret's file is readable. Before the
+        # seeder has created sites-mail the chart's static SMTP_PASSWORD stands.
+        zz-talos-cloud-smtp.config.php: |-
+          <?php
+          $passwordFile = getenv('TALOS_CLOUD_SMTP_PASSWORD_FILE');
+          if (is_string($passwordFile) && $passwordFile !== '' && is_readable($passwordFile)) {
+              $password = trim((string)file_get_contents($passwordFile));
+              if ($password !== '') {
+                  $CONFIG = is_array($CONFIG ?? null) ? $CONFIG : array();
+                  $CONFIG['mail_smtppassword'] = $password;
+              }
+          }
         talos-cloud.config.php: |-
           <?php
           $CONFIG = array (

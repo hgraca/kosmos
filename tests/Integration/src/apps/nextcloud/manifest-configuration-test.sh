@@ -85,5 +85,12 @@ grep -Fq "memcache_customprefix' => 'nextcloud'" <<<"$chart" ||
 echo "      - checking the mail transport is decided by the environment"
 grep -A1 'mail:' <<<"$chart" | grep -Fq 'enabled: true' || fail "the transport is wired, its host comes from the Secret"
 grep -Fq 'secretName: nextcloud-credentials' <<<"$chart" || fail "the admin account and the mail host live in one Secret"
+grep -Fq 'TALOS_CLOUD_SMTP_PASSWORD_FILE' <<<"$chart" || fail "the sender app password must come from the seeder-owned file"
+grep -Fq 'secretName: sites-mail' <<<"$chart" || fail "the sender app password lives in sites-mail"
+grep -Fq 'fsGroup: 33' <<<"$chart" || fail "the secret file must be group-readable by www-data"
+grep -Fq 'zz-talos-cloud-smtp.config.php' <<<"$chart" || fail "the smtp override must read the file only when readable"
+if grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' <<<"$chart"; then
+  fail "the chart values must not carry the retired derivation key"
+fi
 
 echo "    - nextcloud chart values are valid"

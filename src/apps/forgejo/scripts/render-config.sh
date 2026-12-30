@@ -66,11 +66,6 @@ if smtp4dev_available; then
     mailer_file="$MAILER"
 elif inbuxa_available; then
     mailer_file="$MAILER_INBUXA"
-    if [ -z "${INBUXA_SMTP_PASSWORD:-}" ]; then
-        echo "INBUXA_SMTP_PASSWORD must be set in .env" >&2
-        exit 1
-    fi
-    refuse_template_secret INBUXA_SMTP_PASSWORD || exit 1
 fi
 if [ -n "$mailer_file" ]; then
     if [ ! -f "$mailer_file" ]; then
@@ -102,12 +97,5 @@ sed \
 
 if [ "$mail_transport" -eq 1 ]; then
     printf '\n' >> "$OUT"
-    if [ "$mailer_file" = "$MAILER" ]; then
-        sed -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" "$MAILER" >> "$OUT"
-    else
-        sed \
-            -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" \
-            -e "s|__SMTP_PASSWORD__|$(escape_sed "$INBUXA_SMTP_PASSWORD")|g" \
-            "$mailer_file" >> "$OUT"
-    fi
+    sed -e "s|__DOMAIN__|$(escape_sed "$PLATFORM_DOMAIN")|g" "$mailer_file" >> "$OUT"
 fi

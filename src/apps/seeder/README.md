@@ -225,15 +225,25 @@ Inbuxa mailbox per realm member through its admin API as `admin@<domain>`,
 signing in at `/api/auth` for a bearer token (JMAP and `/api` never take HTTP
 Basic; this is Inbuxa's own auth server, whose `inbuxa-admin` client it
 registers from `INBUXA_ADMIN_URL`, not the Keycloak `inbuxa-admin` client),
-creating missing accounts with a per-member password derived as
-base64url(HMAC-SHA256(`INBUXA_MAIL_DERIVATION_KEY`, Keycloak user id)). There is
-no shared mailbox password and no per-member secret kept as platform
-configuration; an existing mailbox carrying a stale fingerprint of its derived
-password has its password converged. The same derived value is stored, encrypted
-by Nextcloud Mail, on the member's provisioned account so every member reads
-and sends mail without a second password. It also reconciles the domain's
-`publishRecords` on every pass, because `--seed` only runs against a new store.
-Account removal deletes the mailbox before the Keycloak user.
+creating missing accounts with a random primary password nobody holds. Each
+member's provisioned Nextcloud Mail account authenticates with an Inbuxa app
+password (`x:AppPassword`): the server generates the secret once, the seeder
+tags the credential with a description fingerprint of the stored value, and
+stores the secret encrypted in the member's provisioned Mail account. A rerun
+converges on the matching credential or rotates when the stored value cannot be
+verified, then destroys stale credentials with the same label. The old
+derivation-key scheme (`INBUXA_MAIL_DERIVATION_KEY`) is retired; existing
+mailboxes keep their primary password and converge to an app password on the
+next pass. It also reconciles the domain's `publishRecords` on every pass,
+because `--seed` only runs against a new store. Account removal deletes the
+mailbox before the Keycloak user.
+
+The same app-password helper creates the no-reply sender credential and
+distributes it: the seeder writes the `sites-mail` Secret (host, port, secure,
+user, password), updates the Keycloak realm's `smtpServer` password through the
+Keycloak Admin API, and rolls Sites, Forgejo and Nextcloud when the Secret
+changes. Forgejo reads `GITEA__mailer__PASSWD` from `sites-mail`; Nextcloud
+reads `TALOS_CLOUD_SMTP_PASSWORD_FILE` from it; Keycloak gets the realm value live.
 
 ## Operator deletion for protected accounts
 

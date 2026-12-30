@@ -527,7 +527,7 @@ echo "      - checking the Sites overlay"
 SI="gitops/demo/manifests/talos-cloud/sites"
 for f in "$SI/kustomization.yaml" "$SI/secret-generator.yaml" "$SI/sites-env.yaml" \
   "$SI/sync-env.yaml" "$SI/sessions-env.yaml" \
-  "$SI/sites-core-db.sops.yaml" "$SI/sites-mail.sops.yaml" \
+  "$SI/sites-core-db.sops.yaml" \
   "$SI/sites-usage.sops.yaml" "$SI/sites-social.sops.yaml" \
   "$SI/sites-import.sops.yaml"; do
   [ -f "$f" ] || fail "missing $f"
@@ -587,12 +587,15 @@ grep -Fq '10.200.0.12/32' "$SI/kustomization.yaml" ||
   fail "the Sites sync API egress must admit only the stable node address"
 grep -Fq 'NODE_EXTRA_CA_CERTS' src/apps/sites/sync.js ||
   fail "the builder Job must mount the mkcert CA only where it exists"
-for s in sites-core-db sites-mail sites-usage sites-social sites-import; do
+for s in sites-core-db sites-usage sites-social sites-import; do
   grep -Fq "${s}.sops.yaml" "$SI/secret-generator.yaml" ||
     fail "the Sites overlay must generate the ${s} secret"
   grep -Fq 'ENC[AES256_GCM' "$SI/${s}.sops.yaml" ||
     fail "${s} must be SOPS-encrypted"
 done
+if grep -Fq 'sites-mail' "$SI/secret-generator.yaml" || [ -f "$SI/sites-mail.sops.yaml" ]; then
+  fail "sites-mail is seeder-owned; Argo must not revert it from SOPS"
+fi
 
 echo "      - checking the seeder overlay"
 SD="gitops/demo/manifests/talos-cloud/seeder"

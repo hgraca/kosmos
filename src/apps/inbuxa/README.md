@@ -211,15 +211,17 @@ The remote overlays are rendered from `gitops/remote-template/` (see
 
 The environment's `seeder-env` gains `INBUXA_URL` (default
 `http://inbuxa-admin-api:8080`; the legacy `http://inbuxa:8080` and
-`http://inbuxa-admin:8080` are mapped to it),
-`INBUXA_ADMIN_PASSWORD` and
-`INBUXA_MAIL_DERIVATION_KEY` (the platform key member mailbox passwords are
-derived from); its `postgresql-consumers` secret gains
-`INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`; `nextcloud-credentials` gains
-`mail-derivation-key` (`INBUXA_MAIL_DERIVATION_KEY`, read by the Nextcloud-side
-password sync); `sites-mail` carries `host`/`port`/`secure`/`user`/`password`
-(the no-reply sender); and `keycloak-realm`/`forgejo-config` are rendered with
-`TALOS_CLOUD_ENV=<env>` and `INBUXA_SMTP_PASSWORD` set.
+`http://inbuxa-admin:8080` are mapped to it) and `INBUXA_ADMIN_PASSWORD`; its
+`postgresql-consumers` secret gains
+`INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`. `sites-mail` is no longer an
+operator SOPS secret: the seeder owns it and writes `host`/`port`/`secure`/
+`user`/`password`, where the password is the no-reply sender's app password.
+`keycloak-realm` and `forgejo-config` are rendered with `TALOS_CLOUD_ENV=<env>`
+but no sender password; the seeder reconciles the realm's `smtpServer` through
+the Keycloak Admin API, Forgejo reads `GITEA__mailer__PASSWD` from `sites-mail`,
+and Nextcloud reads `sites-mail`'s `password` through `TALOS_CLOUD_SMTP_PASSWORD_FILE`.
+`INBUXA_SMTP_PASSWORD` now only seeds the `no-reply` account's initial password
+(`inbuxa-seed`'s `sender-password`) and is not a sender credential.
 
 **Password policy and first-seed recovery.** Inbuxa requires account passwords
 to be 8–128 characters with strength score ≥ 3 (zxcvbn), and it checks this
@@ -238,9 +240,9 @@ Staging and prod point every app's mail transport at Inbuxa's mail host
 
 | App            | Transport                                                                                    |
 | -------------- | -------------------------------------------------------------------------------------------- |
-| Keycloak       | realm `smtpServer` → `mail.<domain>:465`, SSL, auth, no-reply credentials                    |
-| Forgejo        | `[mailer]` → `PROTOCOL = smtps`, `mail.<domain>:465`, no-reply credentials                   |
-| Nextcloud      | `smtp.config.php` through the `nextcloud-credentials` secret (chart values: SSL, 465, LOGIN) |
+| Keycloak       | realm `smtpServer` → `mail.<domain>:465`, SSL, auth, no-reply app password (Admin API)       |
+| Forgejo        | `[mailer]` → `PROTOCOL = smtps`, `mail.<domain>:465`, `GITEA__mailer__PASSWD` from `sites-mail` |
+| Nextcloud      | `zz-talos-cloud-smtp.config.php` reads `TALOS_CLOUD_SMTP_PASSWORD_FILE` from the seeder-owned `sites-mail` secret         |
 | Sites          | `sites-mail` secret → `mail.<domain>:465`, TLS + AUTH PLAIN in `mail.js`                     |
 | Nextcloud Mail | every member's mailbox provisioned with IMAPS 993 / submissions 465 (SSL)                    |
 
@@ -254,41 +256,47 @@ member through the admin API (`http://inbuxa-admin-api:8080/jmap`), signing in a
 `inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`, now
 `https://mail-admin.<domain>`, with the seeder's redirect
 `https://mail-admin.<domain>/oauth/callback`), creating
-missing accounts and converging existing ones (password and description marker)
-while matching by name and domain. Account removal deletes the Inbuxa mailbox
-before the realm user (the last step), keeping erasure complete; realm logins
-whose local part is `admin` or `no-reply` are skipped because those are the
-seed's own accounts.
+missing accounts while matching by name and domain. Account removal deletes the
+Inbuxa mailbox before the realm user (the last step), keeping erasure complete;
+realm logins whose local part is `admin` or `no-reply` are skipped because those
+are the seed's own accounts.
 
-**Per-member mailbox passwords.** Every member's mailbox is created with a
-password derived from the Keycloak user id and the platform key
-`INBUXA_MAIL_DERIVATION_KEY`:
+**App passwords, not a derivation key.** Every member and the `no-reply` sender
+authenticate with an Inbuxa app password (`x:AppPassword`). The server generates
+the secret and returns it only at creation. The seeder tags each credential's
+description with a 12-hex fingerprint of the secret a consumer holds
+(`Talos Cloud Nextcloud Mail <fingerprint>` for members, `Talos Cloud platform
+sender <fingerprint>` for `no-reply`), so a run that reads the same stored value
+converges on the existing credential; when the stored value is missing, cannot
+be decrypted or does not match, the seeder creates a new credential, stores it,
+and only then destroys the stale ones. A fingerprint is not the secret.
 
-```
-base64url(HMAC-SHA256(key = INBUXA_MAIL_DERIVATION_KEY, message = keycloak user id))
-```
+Members' app passwords are stored encrypted in their provisioned Nextcloud Mail
+account through Mail's provisioning manager; the seeder reads the stored value
+back before deciding. New Inbuxa member accounts get a random, never-published
+primary password because app passwords are the authentication path. **Existing
+mailboxes keep working**: their primary password is left untouched, and the next
+seeder run creates a member app password, replaces the stored Nextcloud Mail
+password, and records the credential marker; there is no manual migration. The
+old derivation key (`INBUXA_MAIL_DERIVATION_KEY`) and `mail-derivation-key` in
+`nextcloud-credentials` are retired and ignored — remove them at leisure; no
+code reads them. Local smtp4dev accepts any credential, so local members get the
+fixed development value `smtp4dev` instead of an Inbuxa app password. (Anyone who
+can read Nextcloud's database together with its app secret can decrypt the
+stored Mail credentials.)
 
-The 43-character base64url value is safe in IMAP, SMTP and Nextcloud, meets
-Inbuxa's password policy, and is deterministic: no per-member secret is
-provisioned or kept as platform configuration. The derived value is stored only
-encrypted by Nextcloud Mail on the member's provisioned account through Mail's
-provisioning manager; both sides derive it from the Keycloak user id, so there
-is no shared master password. The derivation key is a platform secret: anyone
-who can read it can derive every mailbox password, by design; one member's
-password no longer authenticates another member's mailbox, and there is no
-shared member-facing password to leak. (As before, anyone who can read
-Nextcloud's database together with its app secret can decrypt the stored Mail
-credentials.) Existing mailboxes created under an older key or user id (including the old
-shared password) are converged by the next seed pass, recorded on the mailbox's
-description as a fingerprint of the derived password. The seeder checks that
-`seeder-env` and `nextcloud-credentials` carry the same key and rolls the
-Nextcloud pod when it changes. Changing the key is an operator action: update
-both secrets with the same value and run the seed, which updates every mailbox
-and Nextcloud account.
+The `no-reply` app password is distributed to every sender: the seeder writes
+it into the `sites-mail` Secret, updates the Keycloak realm's `smtpServer`
+through the Admin API, and rolls Sites, Forgejo and Nextcloud when that Secret
+changes. Forgejo consumes it as `GITEA__mailer__PASSWD` (overriding `app.ini`),
+Nextcloud through `TALOS_CLOUD_SMTP_PASSWORD_FILE`, Sites through `sites-mail`, and Keycloak
+reads the realm setting live. A stale sender app password is removed only after
+all four consumers have the new value.
 
 ## Not here yet
 
-- SSO sign-in to Inbuxa's webmail/console and member-owned app passwords.
+- SSO sign-in to Inbuxa's webmail/console and a member-facing app-password UI
+  (the seeder provisions members' app passwords onto Nextcloud Mail).
   The administration console is deployed at `mail-admin.<domain>`
   (`src/apps/inbuxa-admin/`) but until the cutover it signs in with the seeded
   Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth; webmail is
