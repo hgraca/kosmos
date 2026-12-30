@@ -171,9 +171,9 @@
       "x:AllowedIp/set",
       {
         "create": {
-          "frontDoor": {
-            "address": "10.42.0.1",
-            "reason": "Talos Cloud shared front door (kubelet probes, Traefik, host traffic)"
+          "podNetwork": {
+            "address": "10.42.0.0/16",
+            "reason": "Talos Cloud pod network (kubelet probes, Traefik, host traffic)"
           }
         }
       },
