@@ -8,6 +8,9 @@
 # missing DNS entry look identical in `%{http_code}` — both are `000`.
 CURL_RESOLVE_FAILED=6
 
+# The one probe image every runtime test runs, pinned by tag and digest.
+PROBE_IMAGE="busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
 # The pod spec every probe carries, so a probe also starts under the namespace's
 # PodSecurity enforcement rather than because it was exempt.
 # shellcheck disable=SC2034  # read by the callers that pass it as --overrides
@@ -85,7 +88,7 @@ run_restricted_probe() {
     shift 2
     local pod="probe-$$-$RANDOM" rc=0
     kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-        --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec --restart=Never --rm -i \
+        --image="$PROBE_IMAGE" --restart=Never --rm -i \
         --overrides="$overrides" -- "$@" >/dev/null 2>&1 || rc=$?
     # `--rm` can leave the pod behind when the attach fails; the delete is the
     # guarantee, not the convenience.
@@ -105,12 +108,37 @@ run_restricted_probe() {
 run_probe_capture() {
     local ns="$1"
     shift 1
-    local attempt out pod phase waited reason run_err
+    _run_probe_capture "$ns" "" "$@"
+}
+
+# run_probe_capture_with <namespace> <pod-overrides-json> <command…>
+#
+# As run_probe_capture, but with pod overrides: labels, dnsConfig or env the
+# caller needs to put the probe inside or outside a fence.
+run_probe_capture_with() {
+    local ns="$1" overrides="$2"
+    shift 2
+    local image="$PROBE_IMAGE"
+    local cmd_json merged
+    cmd_json="$(jq -cn '$ARGS.positional' --args -- "$@")"
+    # --overrides replaces the container list kubectl run generated, so the
+    # image and command have to travel inside it.
+    merged="$(jq -cn --arg img "$image" --argjson cmd "$cmd_json" --argjson o "$overrides" \
+        '$o * {spec:{containers:[{name:"probe",image:$img,command:$cmd}]}}')"
+    _run_probe_capture "$ns" "$merged" "$@"
+}
+
+_run_probe_capture() {
+    local ns="$1" overrides="$2"
+    shift 2
+    local attempt out pod phase waited reason run_err run_args
     for attempt in 1 2; do
         pod="probe-$$-$RANDOM"
-        if ! run_err="$(kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-            --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
-            --restart=Never -- "$@" 2>&1 >/dev/null)"; then
+        run_args=(kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod"
+            --image="$PROBE_IMAGE"
+            --restart=Never)
+        [ -z "$overrides" ] || run_args+=(--overrides="$overrides")
+        if ! run_err="$("${run_args[@]}" -- "$@" 2>&1 >/dev/null)"; then
             : # the reason is what the caller needs; the pod may simply not exist
         fi
         # Poll for a terminal phase: `wait` wants Succeeded, and a refused
