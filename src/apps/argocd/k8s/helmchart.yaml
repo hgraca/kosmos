@@ -1,0 +1,72 @@
+# Argo CD on the upstream argo-cd chart, the one chart the bootstrap installs
+# before anything else exists: `make apply`/OpenTofu apply this HelmChart CR in
+# kube-system, k3s's HelmController installs the release into the `argocd`
+# namespace, and from then on the GitOps overlay at
+# gitops/<env>/manifests/argocd/argocd carries the environment's values
+# (domain, OIDC issuer, theme mounts) by replacing this file's valuesContent.
+#
+# The bootstrap values below deliberately stay domain-independent: no ingress
+# (the app's own ingress.yaml carries the host), no OIDC issuer and no theme
+# ConfigMap reference (the overlay creates both), so the server can start and
+# sync the overlay that configures it.
+#
+# Applied as-is: HelmChart CRs are not envsubst templates, so no value here may
+# carry a ${…} placeholder.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argo-cd
+  namespace: kube-system
+spec:
+  chart: https://github.com/argoproj/argo-helm/releases/download/argo-cd-10.20.12/argo-cd-10.20.12.tgz
+  version: 10.20.12
+  targetNamespace: argocd
+  valuesContent: |-
+    configs:
+      params:
+        # Traefik terminates TLS in front of Argo CD.
+        server.insecure: true
+        # The theme proxy rewrites index.html; keep the server's responses
+        # uncompressed so the rewrite sees the markup.
+        server.enable.gzip: false
+      cm:
+        # KSOPS is a kustomize exec plugin; the base manifests live outside
+        # the overlay directory, so the load restrictor has to be lifted.
+        kustomize.buildOptions: --enable-alpha-plugins --enable-exec --load-restrictor LoadRestrictionsNone
+    server:
+      ingress:
+        enabled: false
+    repoServer:
+      env:
+        - name: SOPS_AGE_KEY_FILE
+          value: /sops-age/keys.txt
+      initContainers:
+        - name: install-ksops
+          image: viaductoss/ksops:v4.5.1@sha256:6c2c49202755f1c4d093e23ab2e7808b7cba5922f24c02e9d266f169bc0a8fb9
+          command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
+          securityContext:
+            # The image names its user `nonroot`; kubelet cannot verify a
+            # non-numeric user against runAsNonRoot, so pin the uid.
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: custom-tools
+              mountPath: /custom-tools
+      volumes:
+        - name: custom-tools
+          emptyDir: {}
+        - name: sops-age
+          secret:
+            secretName: sops-age
+      volumeMounts:
+        - name: custom-tools
+          mountPath: /usr/local/bin/kustomize
+          subPath: kustomize
+        - name: custom-tools
+          mountPath: /usr/local/bin/ksops
+          subPath: ksops
+        - name: sops-age
+          mountPath: /sops-age
+          readOnly: true

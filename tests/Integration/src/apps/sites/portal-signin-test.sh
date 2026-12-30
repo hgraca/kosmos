@@ -293,8 +293,8 @@ if ! grep -Fq "show(true)" "$HEADER"; then
 fi
 
 echo "      - checking the sites Deployment learns its environment"
-if ! grep -Fq '$$TALOS_CLOUD_ENV' Makefile; then
-  fail "the apply envsubst list must carry TALOS_CLOUD_ENV"
+if ! grep -Fq 'value: "local"' gitops/local/manifests/talos-cloud/sites/kustomization.yaml; then
+  fail "the local GitOps overlay must resolve the sites environment to local"
 fi
 if ! grep -Fq 'name: TALOS_CLOUD_ENV' src/apps/sites/k8s/sites.yaml ||
     ! grep -Fq 'value: ${TALOS_CLOUD_ENV}' src/apps/sites/k8s/sites.yaml; then

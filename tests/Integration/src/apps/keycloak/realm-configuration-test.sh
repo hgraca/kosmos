@@ -285,6 +285,7 @@ render_for() { # <env> <out>
     FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
     OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
     NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+    ARGOCD_OIDC_CLIENT_SECRET=argocd-secret \
     "$RENDER" "$2"
 }
 
@@ -341,6 +342,7 @@ if ! env \
   FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
   OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
   NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+  ARGOCD_OIDC_CLIENT_SECRET=argocd-secret \
   "$RENDER" "$demo_realm" >/dev/null 2>&1; then
   fail "the demo render must not gate the .env passwords it does not inject"
 fi

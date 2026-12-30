@@ -1,0 +1,381 @@
+/*
+ * Talos Cloud theme for Argo CD.
+ *
+ * Argo CD's UI is compiled from argo-ui's Sass: the palette is baked into
+ * class rules under `.theme-light` / `.theme-dark`, not exposed as custom
+ * properties. This file repoints the visible surfaces at the design-system
+ * tokens instead: the tokens arrive from `tokens.css` beside this file, and
+ * the variant and mode arrive on <html> from `talos-cloud-theme.js`. Every
+ * rule is scoped under `:root[data-talos-cloud]` so it outranks argo-ui's
+ * two-class `.theme-*` selectors without `!important`, except where the UI
+ * writes an inline style (the body background, set by the layout).
+ *
+ * It names no palette colour and no literal hex; one stylesheet serves every
+ * design-system variant and both modes.
+ */
+
+@import "./tokens.css";
+
+/* --- page frame ---------------------------------------------------------- */
+
+:root[data-talos-cloud] body {
+  /* The layout sets this inline from its own light/dark table. */
+  background: var(--background) !important;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+:root[data-talos-cloud] .cd-layout {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] .cd-layout__content {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] a {
+  color: var(--primary);
+}
+
+:root[data-talos-cloud] ::selection {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* --- sidebar ------------------------------------------------------------- */
+
+:root[data-talos-cloud] .sidebar {
+  background: var(--sidebar);
+  color: var(--sidebar-foreground);
+  border-right: 1px solid var(--sidebar-border);
+}
+
+:root[data-talos-cloud] .sidebar__logo__text-logo {
+  /* Keep the white wordmark legible on every variant's sidebar. */
+  filter: none;
+}
+
+:root[data-talos-cloud] .sidebar__version,
+:root[data-talos-cloud] .sidebar__logo-container,
+:root[data-talos-cloud] .sidebar__nav-item {
+  color: var(--sidebar-foreground);
+}
+
+:root[data-talos-cloud] .sidebar__nav-item:hover,
+:root[data-talos-cloud] .sidebar__nav-item--active,
+:root[data-talos-cloud] .sidebar__nav-item--active:hover {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--sidebar-foreground) 14%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-talos-cloud] .sidebar__nav-item--active {
+  color: var(--primary);
+}
+
+/* --- top bars and page chrome ------------------------------------------- */
+
+:root[data-talos-cloud] .top-bar,
+:root[data-talos-cloud] .nav-bar,
+:root[data-talos-cloud] .flex-top-bar {
+  background: var(--surface);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+:root[data-talos-cloud] .page,
+:root[data-talos-cloud] .page__content-wrapper,
+:root[data-talos-cloud] .page-wrapper {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] .page__title,
+:root[data-talos-cloud] .page__top-bar-title {
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] .white-box,
+:root[data-talos-cloud] .white-box--with-ico {
+  background: var(--surface);
+  color: var(--foreground);
+  border-color: var(--border);
+  border-radius: var(--radius-md);
+}
+
+:root[data-talos-cloud] .white-box__details-row > .columns > div:nth-child(odd),
+:root[data-talos-cloud] .white-box__details-row .columns div:first-child {
+  color: var(--foreground-muted);
+}
+
+:root[data-talos-cloud] .white-box__details-row > .columns {
+  border-bottom: 1px solid var(--border);
+}
+
+/* --- buttons ------------------------------------------------------------- */
+
+:root[data-talos-cloud] .argo-button {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-talos-cloud] .argo-button--base,
+:root[data-talos-cloud] .argo-button--base:hover {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+}
+
+:root[data-talos-cloud] .argo-button--base[disabled] {
+  color: var(--foreground-muted);
+  background-color: color-mix(in oklab, var(--foreground-muted) 20%, var(--surface));
+}
+
+:root[data-talos-cloud] .argo-button--base-o {
+  color: var(--primary);
+  border-color: var(--primary);
+  background-color: transparent;
+}
+
+:root[data-talos-cloud] .argo-button--base-o:hover {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+}
+
+:root[data-talos-cloud] .argo-button--link,
+:root[data-talos-cloud] .argo-button--link:hover {
+  color: var(--primary);
+  background-color: transparent;
+}
+
+:root[data-talos-cloud] .argo-button--radius,
+:root[data-talos-cloud] .argo-button--radius:hover,
+:root[data-talos-cloud] .argo-button--special,
+:root[data-talos-cloud] .argo-button--special:hover {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+}
+
+/* --- tables and lists ---------------------------------------------------- */
+
+:root[data-talos-cloud] .argo-table-list {
+  background: var(--surface);
+  color: var(--foreground);
+  border-radius: var(--radius-md);
+}
+
+:root[data-talos-cloud] .argo-table-list__head,
+:root[data-talos-cloud] .argo-table-list__head > .columns {
+  background: var(--surface);
+  color: var(--foreground-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-talos-cloud] .argo-table-list__row {
+  background: var(--surface);
+  color: var(--foreground);
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-talos-cloud] .argo-table-list__row:hover,
+:root[data-talos-cloud] .argo-table-list--clickable .argo-table-list__row:hover {
+  background: var(--surface-raised);
+}
+
+:root[data-talos-cloud] .argo-table-list__row .title-text,
+:root[data-talos-cloud] .argo-table-list__row .small-text {
+  color: var(--foreground-muted);
+}
+
+:root[data-talos-cloud] .argo-table-list__cell,
+:root[data-talos-cloud] .argo-table-list__row .columns {
+  color: var(--foreground);
+}
+
+/* --- forms --------------------------------------------------------------- */
+
+:root[data-talos-cloud] .argo-field,
+:root[data-talos-cloud] .argo-textarea,
+:root[data-talos-cloud] .argo-select {
+  color: var(--foreground);
+  background-color: var(--surface);
+  border-color: var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+}
+
+:root[data-talos-cloud] .argo-field:focus,
+:root[data-talos-cloud] .argo-textarea:focus,
+:root[data-talos-cloud] .argo-field-container > .argo-field:focus {
+  border-color: var(--ring);
+}
+
+:root[data-talos-cloud] .argo-field-container > label.argo-label-placeholder {
+  color: var(--foreground-muted);
+}
+
+:root[data-talos-cloud] .argo-field-container > .argo-field:focus + label.argo-label-placeholder {
+  color: var(--primary);
+}
+
+:root[data-talos-cloud] .argo-form-row__error-msg {
+  color: var(--danger);
+}
+
+:root[data-talos-cloud] .argo-checkbox input[type="checkbox"]:checked,
+:root[data-talos-cloud] .argo-checkbox input[type="checkbox"]:checked + label::before {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+:root[data-talos-cloud] .argo-radio input[type="radio"]:checked + label::before {
+  background-color: var(--primary);
+  border-color: var(--primary);
+}
+
+:root[data-talos-cloud] .argo-select option {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+/* --- menus, panels and overlays ----------------------------------------- */
+
+:root[data-talos-cloud] .argo-dropdown__content,
+:root[data-talos-cloud] .argo-dropdown__content.open {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 25%));
+}
+
+:root[data-talos-cloud] .argo-dropdown__content .argo-dropdown__item,
+:root[data-talos-cloud] .argo-dropdown__content a,
+:root[data-talos-cloud] .argo-dropdown__content button {
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] .argo-dropdown__content .argo-dropdown__item:hover,
+:root[data-talos-cloud] .argo-dropdown__content a:hover,
+:root[data-talos-cloud] .argo-dropdown__content button:hover {
+  background: var(--surface);
+  color: var(--primary);
+}
+
+:root[data-talos-cloud] .sliding-panel,
+:root[data-talos-cloud] .modal,
+:root[data-talos-cloud] .argo-modal__content {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+:root[data-talos-cloud] .sliding-panel__header,
+:root[data-talos-cloud] .sliding-panel__body {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+:root[data-talos-cloud] .popup,
+:root[data-talos-cloud] .tooltip-inner,
+:root[data-talos-cloud] .argo-tooltip {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+
+:root[data-talos-cloud] .tabs__nav,
+:root[data-talos-cloud] .argo-tabs__nav {
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+}
+
+:root[data-talos-cloud] .tabs__nav-tab,
+:root[data-talos-cloud] .argo-tabs__nav-tab {
+  color: var(--foreground-muted);
+}
+
+:root[data-talos-cloud] .tabs__nav-tab--active,
+:root[data-talos-cloud] .argo-tabs__nav-tab--active {
+  color: var(--foreground);
+  border-bottom-color: var(--primary);
+}
+
+/* --- notifications and status ------------------------------------------- */
+
+:root[data-talos-cloud] .argo-notification,
+:root[data-talos-cloud] .notifications__item {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+
+:root[data-talos-cloud] .notifications__item--success {
+  border-color: var(--success);
+}
+
+:root[data-talos-cloud] .notifications__item--error {
+  border-color: var(--danger);
+}
+
+:root[data-talos-cloud] .banner,
+:root[data-talos-cloud] .ui-banner {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border-bottom: 1px solid var(--border);
+}
+
+/* --- login --------------------------------------------------------------- */
+
+:root[data-talos-cloud] .login {
+  background: linear-gradient(135deg, var(--background), var(--surface));
+  color: var(--foreground);
+}
+
+:root[data-talos-cloud] .login__box,
+:root[data-talos-cloud] .login__box-wrapper {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+:root[data-talos-cloud] .login__text,
+:root[data-talos-cloud] .login__footer {
+  color: var(--foreground-muted);
+}
+
+/* --- scrollbars ---------------------------------------------------------- */
+
+:root[data-talos-cloud] * {
+  scrollbar-color: var(--border-strong) var(--surface);
+}
+
+/* --- status colours (monaco, diff, status icons) ------------------------- */
+
+:root[data-talos-cloud] .argo-diff__line--added {
+  background: color-mix(in oklab, var(--success) 18%, transparent);
+}
+
+:root[data-talos-cloud] .argo-diff__line--removed {
+  background: color-mix(in oklab, var(--danger) 18%, transparent);
+}
+
+:root[data-talos-cloud] .status-bar__segment--success,
+:root[data-talos-cloud] .application-status-panel__item--success {
+  color: var(--success);
+}
+
+:root[data-talos-cloud] .status-bar__segment--failed,
+:root[data-talos-cloud] .application-status-panel__item--failed {
+  color: var(--danger);
+}
+
+:root[data-talos-cloud] .status-bar__segment--warning,
+:root[data-talos-cloud] .application-status-panel__item--warning {
+  color: var(--warning);
+}

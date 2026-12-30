@@ -15,7 +15,6 @@ if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
 fi
 
-# Body of a target: every recipe line, stopping at the next target.
 target_body() {
   local target="$1"
   awk -v target="$target" '
@@ -42,15 +41,12 @@ echo "      - checking up probes the namespace's pods and fails loudly when the 
 
 grep -Fq 'get pods --no-headers' <<<"$up_body" || fail "up does not probe the namespace's pods (deployments miss statefulsets)"
 
-# The probe is captured, so a failing kubectl is visible instead of reading as empty.
 if grep -Fq '| wc -l' <<<"$up_body"; then
   fail "up pipes the probe into wc, which hides a kubectl failure behind an empty count"
 fi
 
 grep -Fq -- '-z' <<<"$up_body" || fail "up does not branch on empty output"
 grep -Fq 'exit 1' <<<"$up_body" || fail "up does not fail when the cluster state cannot be read"
-
-# ─── Test 1b: the bootstrap call is inside the conditional ──────────────────
 
 echo "      - checking \$(MAKE) bootstrap is guarded by the probe, not unconditional"
 
@@ -82,35 +78,39 @@ image_build_line="$(body_line_of "$up_body" 'build-image.sh')"
 [ -n "$image_build_line" ] || fail "up no longer builds app images"
 [ "$bootstrap_call_line" -gt "$image_build_line" ] || fail "bootstrap (line $bootstrap_call_line) must run AFTER the image build loop (line $image_build_line)"
 
+ready_wait_line="$(body_line_of "$up_body" '$(MAKE) wait-ready')"
+[ -n "$ready_wait_line" ] || fail "up no longer waits for cluster health"
+[ "$bootstrap_call_line" -lt "$ready_wait_line" ] || fail "bootstrap must run BEFORE wait-ready waits on the synced cluster"
+
 ready_message_line="$(body_line_of "$up_body" 'Cluster is up and all services are ready')"
 [ -n "$ready_message_line" ] || fail "up no longer prints the readiness message"
-[ "$bootstrap_call_line" -lt "$ready_message_line" ] || fail "bootstrap (line $bootstrap_call_line) must run BEFORE the readiness message (line $ready_message_line)"
+[ "$ready_wait_line" -lt "$ready_message_line" ] || fail "wait-ready must run BEFORE the readiness message"
 
-# ─── Test 3: bootstrap applies postgres before the alphabetical loop ────────
+# ─── Test 3: bootstrap is the Argo CD hand-over ─────────────────────────────
 
-echo "      - checking bootstrap provisions postgresql first, then applies everything and seeds"
-
+echo "      - checking bootstrap installs the certificates and hands over to Argo CD"
 bootstrap_body="$(target_body bootstrap)"
 [ -n "$bootstrap_body" ] || fail "Missing bootstrap target"
+grep -Fq 'certificates' <<<"$bootstrap_body" || fail "bootstrap must ensure the mkcert certificates exist"
+grep -Fq 'set-certificates-secret' <<<"$bootstrap_body" || fail "bootstrap must install the certificates secrets"
+grep -Fq 'src/scripts/local-bootstrap.sh' <<<"$bootstrap_body" || fail "bootstrap must run the Argo CD bootstrap script"
+if grep -Fq '$(MAKE) apply APP=' <<<"$bootstrap_body"; then
+  fail "bootstrap must not apply apps one by one: Argo CD reconciles gitops/local"
+fi
 
-postgres_line="$(body_line_of "$bootstrap_body" '$(MAKE) apply APP=postgresql')"
-[ -n "$postgres_line" ] || fail "bootstrap does not apply postgresql on its own first"
+# ─── Test 4: the storage mount is fixed and predates are refused ────────────
 
-full_apply_line="$(grep -nE '^[[:space:]]*\$\(MAKE\) apply([[:space:]]|$)' <<<"$bootstrap_body" | grep -v 'APP=' | head -1 | cut -d: -f1 || true)"
-[ -n "$full_apply_line" ] || fail "bootstrap does not run a full \$(MAKE) apply"
-[ "$postgres_line" -lt "$full_apply_line" ] || fail "postgresql (line $postgres_line) must be applied BEFORE the full apply (line $full_apply_line)"
+echo "      - checking the k3d storage mount uses the fixed in-cluster path"
+grep -Fq -- '--volume "$(TALOS_CLOUD_PROJECT_ROOT)/storage:/var/lib/talos-cloud/storage@server:0"' <<<"$up_body" ||
+  fail "k3d must mount the checkout storage at /var/lib/talos-cloud/storage so the committed hostPaths are fixed"
+grep -Fq "'/var/lib/talos-cloud/storage'" <<<"$up_body" ||
+  fail "up must refuse an existing cluster whose storage mount predates the fixed path"
+grep -Fq 'make purge && make up' <<<"$up_body" ||
+  fail "up must name the recreate path for a cluster with the old storage mount"
 
-seed_line="$(body_line_of "$bootstrap_body" '$(MAKE) seed')"
-[ -n "$seed_line" ] || fail "bootstrap does not seed the platform"
-[ "$full_apply_line" -lt "$seed_line" ] || fail "the full apply (line $full_apply_line) must run BEFORE the seed (line $seed_line)"
+# ─── Test 5: reset does not repeat what up now does ─────────────────────────
 
-health_line="$(body_line_of "$bootstrap_body" '$(MAKE) wait-ready')"
-[ -n "$health_line" ] || fail "bootstrap does not re-run wait-ready once the apps exist"
-[ "$seed_line" -lt "$health_line" ] || fail "the seed (line $seed_line) must run BEFORE wait-ready (line $health_line)"
-
-# ─── Test 4: reset does not repeat what up now does ─────────────────────────
-
-echo "      - checking reset no longer repeats the apply and seed steps that up performs"
+echo "      - checking reset runs up, tests and creds without repeating apply or seed"
 
 reset_rule="$(awk '
   /^reset:/ { in_rule = 1 }
@@ -124,12 +124,12 @@ if grep -q 'apply' <<<"$reset_rule"; then
 fi
 
 if grep -q 'seed' <<<"$reset_rule"; then
-  fail "reset still runs seed, which up now performs"
+  fail "reset still runs seed, which the seeder CronJob performs"
 fi
 
 grep -Eq '(^|[[:space:]])up([[:space:]]|$)' <<<"$reset_rule" || fail "reset no longer runs up"
 
-# ─── Test 5: kubelet keeps the local images the cluster was booted with ─────
+# ─── Test 6: kubelet keeps the local images the cluster was booted with ─────
 
 echo "      - checking k3d raises kubelet's image GC ceiling for the shared host disk"
 

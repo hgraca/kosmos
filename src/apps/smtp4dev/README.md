@@ -1,8 +1,9 @@
 # smtp4dev
 
 Catch-all SMTP server, IMAP server and web UI for development mail. **It runs
-only on a developer's own cluster** — `ENVIRONMENTS` lists `local` alone, and
-`make apply` skips any app whose file does not name the current `TALOS_CLOUD_ENV`.
+only on a developer's own cluster** — `ENVIRONMENTS` lists `local` alone, so
+only `gitops/local` carries its overlay and the renderer omits it from the
+remote environments.
 The inbox has no authentication, which is exactly why it may not reach a shared
 instance: staging is the first environment where a credential is real.
 
@@ -29,7 +30,8 @@ not offer.
 | Mail app  | IMAP `smtp4dev:1143` and SMTP `smtp4dev:1025` | provisioned account from `nextcloud/scripts/seed.sh` |
 
 The senders render the transport only where the apply loop deploys this app —
-its `ENVIRONMENTS`/`DISABLED` rule, which `make apply APP=<app>` enforces too.
+its `ENVIRONMENTS`/`DISABLED` rule, which the GitOps overlay renderer and the
+shared `app_applies` helper both read.
 In `local` every host is `smtp4dev`; staging and prod submit through Inbuxa's
 mail host instead, and the demo has no transport. The relay options stay off
 for the same reason — they would turn the dev inbox into a path that really
@@ -72,8 +74,8 @@ the platform consumes it.
 ## Environment gating
 
 ```sh
-TALOS_CLOUD_ENV=prod make apply      # smtp4dev is skipped
-TALOS_CLOUD_ENV=local make apply     # smtp4dev is applied
+gitops/demo, gitops/staging, gitops/prod   # smtp4dev is absent (not rendered)
+gitops/local                               # smtp4dev overlay is present
 ```
 
 The same mechanism covers any future app that must not reach production: add an

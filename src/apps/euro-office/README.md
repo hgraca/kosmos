@@ -68,8 +68,8 @@ one before it reaches the cluster.
 
 **Rotating the JWT is one platform operation.** The script writes the new value
 and restarts this deployment; the drive's connector keeps the old one until its
-own seed runs. A full `make apply` converges both in one run — this app first, the
-drive second. `make apply APP=euro-office` alone is a tool, and leaves the
+own seed runs. The GitOps sync converges both — this app first, the
+drive second — and re-running its Nextcloud seed Job picks a rotated JWT up.
 editors and the drive disagreeing until the drive is applied.
 
 **The database password rotates in one place too.** The postgresql app never

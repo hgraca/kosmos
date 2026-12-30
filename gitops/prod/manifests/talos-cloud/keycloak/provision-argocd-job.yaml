@@ -1,0 +1,64 @@
+# Converges the argocd OIDC client into the live realm - the PostSync
+# counterpart of src/apps/keycloak/scripts/provision-client.sh, because the
+# realm import runs only once for a realm that does not exist yet.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-provision-argocd
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: provision-argocd
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        # Not app.kubernetes.io/name: keycloak — the server's NetworkPolicies
+        # select that label and deny the API egress this Job needs.
+        app.kubernetes.io/component: provision-argocd
+    spec:
+      serviceAccountName: keycloak-provision-argocd
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: provision
+          image: talos-cloud-seeder:local
+          imagePullPolicy: Never
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              /app/src/apps/keycloak/scripts/provision-client.sh argocd
+          env:
+            - name: HOME
+              value: /tmp
+            - name: TALOS_CLOUD_NAMESPACE
+              value: talos-cloud
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

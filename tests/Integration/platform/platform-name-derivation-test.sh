@@ -52,6 +52,7 @@ env -i PATH="$PATH" HOME="$HOME" \
   FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
   OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
   NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
+  ARGOCD_OIDC_CLIENT_SECRET=argocd-secret \
   bash src/apps/keycloak/scripts/render-realm.sh "$rendered" >/dev/null ||
   fail "the realm template must render from the platform's name"
 [ "$(jq -r '.realm' "$rendered")" = "example" ] ||
@@ -103,7 +104,7 @@ fi
 # their namespace stays a literal guarded against the declaration.
 bad_ns="$(grep -rnE '^[[:space:]]*namespace:' src/apps/*/k8s/*.yaml src/apps/*/k8s/*.yml \
   2>/dev/null | grep -v "/helmchart" \
-  | grep -vE "namespace: (${declared}|kube-system)$" || true)"
+  | grep -vE "namespace: (${declared}|kube-system|argocd)$" || true)"
 [ -z "$bad_ns" ] ||
   fail "a base manifest namespace does not match the declared name ${declared}: ${bad_ns}"
 

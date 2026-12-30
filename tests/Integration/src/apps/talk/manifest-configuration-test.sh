@@ -122,9 +122,8 @@ grep -Fq -- '--static-auth-secret=$(TURN_SECRET)' <<<"$turn_doc" ||
   fail "coturn's shared secret must come from the Secret, not the manifest"
 grep -Fq -- '--external-ip=${K3D_API_HOST}/$(POD_IP)' <<<"$turn_doc" ||
   fail "relay candidates must name the host alias reachable from browsers, mapped to the pod"
-grep -Fq 'K3D_API_HOST="$(K3D_API_HOST)"' "$MAKEFILE" &&
-  grep -Fq '$$K3D_API_HOST' "$MAKEFILE" ||
-  fail "the apply pipeline must pass K3D_API_HOST to envsubst for the TURN manifest"
+grep -Fq '"--external-ip=127.0.0.2/$(POD_IP)"' gitops/local/manifests/talos-cloud/talk/kustomization.yaml ||
+  fail "the local GitOps overlay must resolve the TURN manifest's host alias"
 grep -Fq -- '--realm=${PLATFORM_DOMAIN}' <<<"$turn_doc" || fail "the TURN realm is the platform domain"
 grep -Fq -- '--listening-port=3478' <<<"$turn_doc" || fail "coturn listens on 3478"
 range_first="$(sed -n 's/.*--min-port=\([0-9]*\).*/\1/p' <<<"$turn_doc")"

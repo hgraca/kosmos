@@ -59,8 +59,8 @@ grep -Fq 'name: PUBLIC_CONTROLLER_CONTACT' src/apps/sites/k8s/sites.yaml ||
   fail "the sites Deployment must receive the contact address"
 grep -Fq 'name: PUBLIC_CONTROLLER_CONTACT' src/apps/sites/k8s/sync.yaml ||
   fail "the sync Deployment must receive the contact address"
-grep -Fq 'PUBLIC_CONTROLLER_CONTACT' Makefile ||
-  fail "the Makefile must pass the contact address through envsubst"
+grep -Fq 'hallo@talos-cloud.eu' gitops/local/manifests/talos-cloud/sites/kustomization.yaml ||
+  fail "the local GitOps overlay must resolve the contact address"
 grep -Fq 'PUBLIC_CONTROLLER_CONTACT=hallo@talos-cloud.eu' .env.dist ||
   fail ".env.dist must declare the default contact address"
 

@@ -25,10 +25,10 @@ required=(
     KEYCLOAK_REALM_ADMIN_USERNAME KEYCLOAK_REALM_ADMIN_EMAIL
     KEYCLOAK_USER_USERNAME KEYCLOAK_USER_EMAIL
     KEYCLOAK_USER2_USERNAME KEYCLOAK_USER2_EMAIL
-    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET ARGOCD_OIDC_CLIENT_SECRET
 )
 gated=(
-    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET
+    FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET ARGOCD_OIDC_CLIENT_SECRET
 )
 # Local and the demo seed every password as the username, so their .env
 # passwords are never injected and must not be required or gated.
@@ -100,6 +100,7 @@ jq \
     --arg forgejo_secret "$FORGEJO_OIDC_CLIENT_SECRET" \
     --arg oauth2_secret "$OAUTH2_PROXY_CLIENT_SECRET" \
     --arg nextcloud_secret "$NEXTCLOUD_OIDC_CLIENT_SECRET" \
+    --arg argocd_secret "$ARGOCD_OIDC_CLIENT_SECRET" \
     --argjson brute "$REALM_BRUTE_FORCE" \
     --argjson reset "$REALM_RESET_PASSWORD" \
     --arg policy "$REALM_PASSWORD_POLICY" \
@@ -117,6 +118,7 @@ jq \
      | (.clients[] | select(.clientId == "forgejo") | .secret) = $forgejo_secret
      | (.clients[] | select(.clientId == "oauth2-proxy") | .secret) = $oauth2_secret
      | (.clients[] | select(.clientId == "nextcloud") | .secret) = $nextcloud_secret
+     | (.clients[] | select(.clientId == "argocd") | .secret) = $argocd_secret
      | .bruteForceProtected = $brute
      | .resetPasswordAllowed = $reset
      | (if $policy == "" then del(.passwordPolicy) else .passwordPolicy = $policy end)

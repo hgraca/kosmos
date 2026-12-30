@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/drawio/k8s/ingress.yaml
+  - ../../../../../src/apps/drawio/k8s/network-policy.yaml
+  - ../../../../../src/apps/drawio/k8s/workload.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: drawio
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "drawio.talos-cloud.local"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: drawio
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/0/value"
+        value: "drawio.talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/1/value"
+        value: "https://drawio.talos-cloud.local"

@@ -1,153 +1,133 @@
 #!/usr/bin/env bash
+# The local GitOps pipeline: every local overlay builds from the app module's
+# base manifests under src/apps and carries the SOPS-encrypted secrets and
+# generated ConfigMaps the apps read. HelmChart CRs are applied as-is, so they
+# must carry no envsubst placeholder.
 
 set -euo pipefail
 
 fail() {
-  echo "MAKEFILE HELM APPLY PIPELINE TEST FAILED: $1" >&2
+  echo "GITOPS LOCAL PIPELINE TEST FAILED: $1" >&2
   exit 1
 }
 
-echo "    - validating Makefile .apply target distinguishes HelmChart CRDs from raw manifests"
+echo "    - validating the local GitOps overlay pipeline"
 
-MAKEFILE_PATH="Makefile"
+LOCAL_MANIFESTS="gitops/local/manifests"
 
-if [ ! -f "$MAKEFILE_PATH" ]; then
-  fail "Missing Makefile"
-fi
+echo "      - checking every HelmChart CR is free of envsubst placeholders"
+while IFS= read -r chart; do
+  [ -n "$chart" ] || continue
+  if grep -Eq '\$\{[A-Z_]+\}' "$chart"; then
+    fail "$chart carries a placeholder, but HelmChart CRs are applied as-is"
+  fi
+done <<<"$(find src/apps -path '*/k8s/helmchart*.yaml' -type f | sort)"
 
-# Extract the .apply target body
-apply_target_body="$({
-  awk '
-    BEGIN { in_target = 0 }
-    /^\.apply:/ { in_target = 1; next }
-    in_target == 1 && /^[[:alnum:]_.-]+:/ { exit }
-    in_target == 1 { print }
-  ' "$MAKEFILE_PATH"
-} || true)"
+echo "      - checking every local overlay references base manifests that exist"
+while IFS= read -r kustomization; do
+  [ -n "$kustomization" ] || continue
+  dir="$(dirname "$kustomization")"
+  while IFS= read -r resource; do
+    [ -n "$resource" ] || continue
+    case "$resource" in
+      ../../../../../src/apps/*)
+        path="${resource#../../../../../}"
+        [ -f "$path" ] || fail "$kustomization references a missing base file: $path"
+        ;;
+    esac
+  done < <(grep -oE '^  - \.\./\.\./\.\./\.\./\.\./src/apps/[^ ]+$' "$kustomization" | sed 's/^  - //')
+done <<<"$(find "$LOCAL_MANIFESTS" -name kustomization.yaml | sort)"
 
-if [ -z "$apply_target_body" ]; then
-  fail "Could not read .apply target body from Makefile"
-fi
+echo "      - checking local overlays resolve every envsubst placeholder they inherit"
+# Runtime shell variables survive envsubst by design; anything else must have
+# been resolved by the overlay patch to the fixed local value.
+runtime_placeholders='GARAGE_ADMIN_TOKEN|GARAGE_METRICS_TOKEN|GARAGE_RPC_SECRET|INTERNAL_SECRET|TURN_SECRET|TRAEFIK_CLUSTER_IP'
+placeholder_value() { # <name>
+  case "$1" in
+    TALOS_CLOUD_PROJECT_ROOT) printf '%s' '/var/lib/talos-cloud' ;;
+    TALOS_CLOUD_CLUSTER_CIDR) printf '%s' '10.42.0.0/16' ;;
+    TALOS_CLOUD_SERVICE_CIDR) printf '%s' '10.43.0.0/16' ;;
+    TALOS_CLOUD_NODE_CIDR) printf '%s' '172.31.0.0/16' ;;
+    TALOS_CLOUD_EDGE_CIDR) printf '%s' '198.18.0.0/15' ;;
+    K3D_API_HOST) printf '%s' '127.0.0.2' ;;
+    TALOS_CLOUD_ISSUER) printf '%s' 'https://auth.talos-cloud.local/realms/talos-cloud' ;;
+    TALOS_CLOUD_ISSUER_REALM) printf '%s' 'talos-cloud' ;;
+    TALOS_CLOUD_ISSUER_ORIGIN) printf '%s' 'https://auth.talos-cloud.local' ;;
+    TALOS_CLOUD_ISSUER_HOST) printf '%s' 'auth.talos-cloud.local' ;;
+    TALOS_CLOUD_ISSUER_PREFIX) printf '%s' 'realms/talos-cloud' ;;
+    TALOS_CLOUD_ISSUER_HTTP_PATH) printf '%s' '/' ;;
+    PLATFORM_NAME) printf '%s' 'talos-cloud' ;;
+    PLATFORM_DOMAIN) printf '%s' 'talos-cloud.local' ;;
+    PLATFORM_DOMAIN_RE) printf '%s' 'talos-cloud' ;;
+    TALOS_CLOUD_NAMESPACE) printf '%s' 'talos-cloud' ;;
+    FORGEJO_IDENTITY_NAME) printf '%s' 'TalosCloud' ;;
+    PUBLIC_CONTROLLER_CONTACT) printf '%s' 'hallo@talos-cloud.eu' ;;
+    PUBLIC_PRIVACY_CONTACT) printf '%s' 'privacy@talos-cloud.eu' ;;
+    TALOS_CLOUD_ENV) printf '%s' 'local' ;;
+    KEYCLOAK_REALM_ADMIN_USERNAME) printf '%s' 'talos-cloud-admin@talos-cloud.local' ;;
+    *) printf '' ;;
+  esac
+}
+while IFS= read -r kustomization; do
+  [ -n "$kustomization" ] || continue
+  dir="$(dirname "$kustomization")"
+  while IFS= read -r resource; do
+    [ -n "$resource" ] || continue
+    case "$resource" in
+      ../../../../../src/apps/*) ;;
+      *) continue ;;
+    esac
+    base="${resource#../../../../../}"
+    [ -f "$base" ] || continue
+    manifest_name="$(basename "$base")"
+    case "$manifest_name" in helmchart*) continue ;; esac
+    for placeholder in $(grep -oE '\$\{[A-Z_]+\}' "$base" | sort -u); do
+      name="${placeholder#\$\{}"
+      name="${name%\}}"
+      if printf '%s' "$name" | grep -Eqx "$runtime_placeholders"; then
+        continue
+      fi
+      value="$(placeholder_value "$name")"
+      [ -n "$value" ] || fail "$base uses an unknown placeholder: $placeholder"
+      grep -Fq "$value" "$kustomization" ||
+        fail "$kustomization does not resolve $placeholder from $resource ($value missing)"
+    done
+  done < <(grep -oE '^  - \.\./\.\./\.\./\.\./\.\./src/apps/[^ ]+$' "$kustomization" | sed 's/^  - //')
+done <<<"$(find "$LOCAL_MANIFESTS" -name kustomization.yaml | sort)"
 
-# ─── Test 1: helmchart*.yaml glob pattern exists in .apply target ────────────
+echo "      - checking every SOPS file the local overlays reference is encrypted"
+while IFS= read -r sops; do
+  [ -n "$sops" ] || continue
+  grep -Fq 'ENC[AES256_GCM,' "$sops" || fail "$sops is not SOPS-encrypted"
+done <<<"$(find "$LOCAL_MANIFESTS" -name '*.sops.yaml' | sort)"
 
-echo "      - checking .apply target body contains helmchart*.yaml glob pattern"
+echo "      - checking every KSOPS generator lists existing encrypted files"
+while IFS= read -r gen; do
+  [ -n "$gen" ] || continue
+  dir="$(dirname "$gen")"
+  while IFS= read -r file; do
+    file="${file//[[:space:]]/}"
+    [ -n "$file" ] || continue
+    [ -f "$dir/$file" ] || fail "$gen lists a missing secret file: $dir/$file"
+  done < <(grep -E '^  - .*\.sops\.yaml$' "$gen" | sed 's/^  - //')
+done <<<"$(find "$LOCAL_MANIFESTS" -name secret-generator.yaml | sort)"
 
-if ! grep -Eq 'helmchart\*' <<<"$apply_target_body"; then
-  fail ".apply target does not contain a helmchart* glob pattern"
-fi
+echo "      - checking the local tree carries the argocd app module and its theme"
+for f in \
+  src/apps/argocd/k8s/helmchart.yaml \
+  src/apps/argocd/k8s/ingress.yaml \
+  src/apps/argocd/k8s/security-headers.yaml \
+  src/apps/argocd/k8s/theme-proxy.yaml \
+  src/apps/argocd/theme/talos-cloud.css \
+  src/apps/argocd/theme/talos-cloud-theme.js \
+  src/apps/argocd/scripts/render-theme.sh \
+  gitops/local/manifests/argocd/argocd/kustomization.yaml \
+  gitops/local/manifests/argocd/argocd/theme/tokens.css; do
+  [ -f "$f" ] || fail "missing $f"
+done
+grep -Fq 'viaductoss/ksops' gitops/local/manifests/argocd/argocd/helmchart-values.yaml ||
+  fail "the local argocd overlay must mount KSOPS into the repo-server"
+grep -Fq 'argocd.talos-cloud.local' gitops/local/manifests/argocd/argocd/helmchart-values.yaml ||
+  fail "the local argocd overlay must set the local domain"
 
-# ─── Test 2: kubectl apply -f used for HelmChart CRDs ───────────────────────
-
-echo "      - checking .apply target body applies helmchart* files via kubectl apply -f"
-
-if ! grep -Eq 'kubectl.*apply.*-f.*hc|kubectl.*apply.*-f.*helmchart' <<<"$apply_target_body"; then
-  fail ".apply target does not apply helmchart* files directly via kubectl apply -f"
-fi
-
-# ─── Test 3: helmchart* files are NOT piped through envsubst ────────────────
-
-echo "      - checking helmchart* files are NOT processed through envsubst"
-
-# The Makefile line that loops over helmchart*.yaml files (i.e., contains "helmchart*" as a GLOB
-# for iteration — "for hc in ...helmchart*...") must NOT also invoke envsubst.
-# Note: the raw manifest line may contain "helmchart" as an exclusion filter pattern and also
-# "envsubst" — that is fine. We only care that the loop iterating helmchart* files skips envsubst.
-helm_loop_line="$(grep 'helmchart\*' <<<"$apply_target_body" | head -1 || true)"
-if [ -z "$helm_loop_line" ]; then
-  fail "Could not find helmchart* loop line in .apply target body"
-fi
-if grep -Eq 'envsubst' <<<"$helm_loop_line"; then
-  fail ".apply helmchart* loop line also invokes envsubst — HelmChart CRDs must bypass envsubst"
-fi
-
-# ─── Test 4: non-helm manifests still use envsubst ──────────────────────────
-
-echo "      - checking .apply target body still processes raw manifests through envsubst"
-
-if ! grep -Eq 'envsubst' <<<"$apply_target_body"; then
-  fail ".apply target does not contain envsubst — raw manifests must still be processed through envsubst"
-fi
-
-# ─── Test 5: helm CRD apply line appears BEFORE the envsubst apply line ─────
-
-echo "      - checking helm CRD apply appears before raw manifest envsubst apply"
-
-# Get line numbers within the .apply target body
-helm_apply_line="$(grep -n 'helmchart\*' <<<"$apply_target_body" | head -1 | cut -d: -f1 || true)"
-envsubst_apply_line="$(grep -n 'envsubst' <<<"$apply_target_body" | head -1 | cut -d: -f1 || true)"
-
-if [ -z "$helm_apply_line" ]; then
-  fail "Could not locate helmchart* apply line in .apply target body"
-fi
-
-if [ -z "$envsubst_apply_line" ]; then
-  fail "Could not locate envsubst apply line in .apply target body"
-fi
-
-if [ "$helm_apply_line" -ge "$envsubst_apply_line" ]; then
-  fail "Helm CRD apply (line $helm_apply_line in .apply body) must appear BEFORE raw manifest envsubst apply (line $envsubst_apply_line in .apply body)"
-fi
-
-# ─── Test 10: Behavioral — envsubst bypass for helmchart files ───────────────
-
-echo "      - checking behavioral: helmchart files survive envsubst (variable not replaced)"
-
-tmpdir="$(mktemp -d)"
-trap 'rm -rf "$tmpdir"' EXIT
-
-# Create a helmchart.yaml with a $VARIABLE that envsubst would replace
-cat > "$tmpdir/helmchart.yaml" <<'HELMEOF'
-apiVersion: helm.cattle.io/v1
-kind: HelmChart
-metadata:
-  name: test
-spec:
-  valuesContent: |
-    someKey: $SOME_TEST_VAR
-HELMEOF
-
-# Set the variable so envsubst would replace it
-export SOME_TEST_VAR=REPLACED
-
-# Proof that envsubst WOULD replace it (this is what happens to raw manifests)
-envsubst_result="$(envsubst < "$tmpdir/helmchart.yaml")"
-if ! grep -Fq 'REPLACED' <<<"$envsubst_result"; then
-  fail "envsubst did not replace \$SOME_TEST_VAR — test setup is broken"
-fi
-
-# Verify the original file content is preserved (uncorrupted by envsubst)
-original_content="$(cat "$tmpdir/helmchart.yaml")"
-if grep -Fq 'REPLACED' <<<"$original_content"; then
-  fail "Original helmchart.yaml already contains REPLACED — test setup is broken"
-fi
-if ! grep -Fq '$SOME_TEST_VAR' <<<"$original_content"; then
-  fail "Original helmchart.yaml does not contain \$SOME_TEST_VAR — test setup is broken"
-fi
-
-# Behavioral proof: envsubst corrupts the content (shown above), but the Makefile's helmchart*
-# path skips envsubst (shown in Test 3 — the helmchart* loop line does not contain envsubst).
-# Therefore the content reaching kubectl apply is the uncorrupted original with $VARIABLE intact.
-# Cross-check: confirm envsubst on a regular.yaml DOES replace the variable.
-cat > "$tmpdir/regular.yaml" <<'REGEOF'
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: test
-data:
-  someKey: $SOME_TEST_VAR
-REGEOF
-regular_envsubst_result="$(envsubst < "$tmpdir/regular.yaml")"
-if ! grep -Fq 'REPLACED' <<<"$regular_envsubst_result"; then
-  fail "envsubst did not replace \$SOME_TEST_VAR in regular.yaml — test setup is broken"
-fi
-if grep -Fq '$SOME_TEST_VAR' <<<"$regular_envsubst_result"; then
-  fail "envsubst left literal \$SOME_TEST_VAR in regular.yaml output — variable was not substituted"
-fi
-
-rm -rf "$tmpdir"
-trap - EXIT
-
-unset SOME_TEST_VAR
-
-echo "    - Makefile helm apply pipeline is valid"
+echo "    - the local GitOps overlay pipeline is valid"

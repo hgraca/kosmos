@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/smtp4dev/k8s/ingress.yaml
+  - ../../../../../src/apps/smtp4dev/k8s/network-policy.yaml
+  - ../../../../../src/apps/smtp4dev/k8s/smtp4dev.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: smtp4dev
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "smtp4dev.talos-cloud.local"

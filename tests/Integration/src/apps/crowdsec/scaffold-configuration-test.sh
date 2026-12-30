@@ -27,12 +27,12 @@ for marker in ENVIRONMENTS DISABLED; do
     fail "$marker must not exist: the edge protection applies to every environment"
 done
 
-echo "      - checking the Makefile applies it through the shared gate"
-if ! grep -Fq 'app_applies' Makefile; then
-  fail "the apply loop must decide with the shared app_applies rule"
+echo "      - checking the shared gate admits it everywhere and the GitOps tree carries it"
+if ! grep -Fq 'app_applies' src/scripts/app-applies.sh; then
+  fail "the shared app_applies rule must exist"
 fi
-if ! grep -Fq 'TALOS_CLOUD_ENV' Makefile; then
-  fail "the Makefile must define TALOS_CLOUD_ENV"
+if [ ! -d gitops/local/manifests/talos-cloud/crowdsec ]; then
+  fail "the local GitOps tree must carry the crowdsec overlay"
 fi
 
 echo "      - checking the app owns no scripts it does not need"

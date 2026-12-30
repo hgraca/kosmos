@@ -1,0 +1,92 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argo-cd
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    global:
+      domain: argocd.talos-cloud.local
+    configs:
+      params:
+        # Traefik terminates TLS in front of Argo CD.
+        server.insecure: true
+        # The theme proxy rewrites index.html; keep the server's responses
+        # uncompressed so the rewrite sees the markup.
+        server.enable.gzip: false
+      cm:
+        # KSOPS is a kustomize exec plugin; the base manifests live outside
+        # the overlay directory, so the load restrictor has to be lifted.
+        kustomize.buildOptions: --enable-alpha-plugins --enable-exec --load-restrictor LoadRestrictionsNone
+        ui.cssurl: "./theme/talos-cloud.css"
+        oidc.config: |
+          name: Talos Cloud
+          issuer: https://auth.talos-cloud.local/realms/talos-cloud
+          clientID: argocd
+          clientSecret: $argocd-oidc:clientSecret
+          requestedScopes:
+            - openid
+            - profile
+            - email
+            - groups
+      rbac:
+        # Admin-only: any authenticated user without a mapped group gets no
+        # permissions, and the platform admin group is Argo CD's admin role.
+        policy.default: ""
+        policy.csv: |
+          g, talos-cloud-admins, role:admin
+    server:
+      ingress:
+        enabled: false
+      # The local issuer is signed by the local mkcert CA, so the server trusts
+      # that CA for its OIDC discovery and token calls.
+      env:
+        - name: SSL_CERT_FILE
+          value: /etc/ssl/certs/mkcert-rootCA.pem
+      volumes:
+        - name: argocd-theme
+          configMap:
+            name: argocd-theme
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
+      volumeMounts:
+        - name: argocd-theme
+          mountPath: /shared/app/theme
+          readOnly: true
+        - name: mkcert-ca
+          mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+          subPath: rootCA.pem
+          readOnly: true
+    repoServer:
+      env:
+        - name: SOPS_AGE_KEY_FILE
+          value: /sops-age/keys.txt
+      initContainers:
+        - name: install-ksops
+          image: viaductoss/ksops:v4.5.1@sha256:6c2c49202755f1c4d093e23ab2e7808b7cba5922f24c02e9d266f169bc0a8fb9
+          command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: custom-tools
+              mountPath: /custom-tools
+      volumes:
+        - name: custom-tools
+          emptyDir: {}
+        - name: sops-age
+          secret:
+            secretName: sops-age
+      volumeMounts:
+        - name: custom-tools
+          mountPath: /usr/local/bin/kustomize
+          subPath: kustomize
+        - name: custom-tools
+          mountPath: /usr/local/bin/ksops
+          subPath: ksops
+        - name: sops-age
+          mountPath: /sops-age
+          readOnly: true

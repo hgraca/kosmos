@@ -1,8 +1,8 @@
 # One creation rule per environment: a secret is encrypted to the environment
-# that owns its overlay. The rule below is the demo's (its committed secrets
-# are encrypted to that age recipient). staging and prod each need their own
-# rule with their own recipient's age public key, placed BEFORE the demo rule
-# so the path matches first:
+# that owns its overlay. Each environment's rule precedes the demo rule so the
+# path matches first: local is one developer's cluster (its age key lives on
+# the operator host like every environment's, never in git), and staging and
+# prod each need their own rule with their own recipient's age public key:
 #
 #   - path_regex: ^gitops/staging/
 #     encrypted_regex: '^(data|stringData)$'
@@ -11,6 +11,9 @@
 #     encrypted_regex: '^(data|stringData)$'
 #     age: age1<prod recipient>
 creation_rules:
+  - path_regex: ^gitops/local/
+    encrypted_regex: "^(data|stringData)$"
+    age: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
   - path_regex: \.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
     age: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh

@@ -14,44 +14,28 @@ CONSOLIDATED_SCRIPT="src/scripts/show-credentials.sh"
 
 # ─── Test 1: Makefile wiring ────────────────────────────────────────────────
 
-echo "      - checking apply target calls \$(MAKE) creds after 'Talos Cloud configs applied'"
+echo "      - checking reset and make creds are wired to the consolidated script"
 
 if [ ! -f "$MAKEFILE_PATH" ]; then
   fail "Missing Makefile"
 fi
 
-apply_target_body="$({
+if ! grep -Eq '^creds:' "$MAKEFILE_PATH"; then
+  fail "Makefile is missing the creds target"
+fi
+creds_body="$({
   awk '
     BEGIN { in_target = 0 }
-    /^apply:/ { in_target = 1; next }
+    /^creds:/ { in_target = 1; next }
     in_target == 1 && /^[[:alnum:]_.-]+:/ { exit }
     in_target == 1 { print }
   ' "$MAKEFILE_PATH"
 } || true)"
-
-if [ -z "$apply_target_body" ]; then
-  fail "Could not read apply target body from Makefile"
+if ! grep -Fq 'src/scripts/show-credentials.sh' <<<"$creds_body"; then
+  fail "the creds target must run src/scripts/show-credentials.sh"
 fi
-
-if ! grep -Eq '\$\(MAKE\) creds' <<<"$apply_target_body"; then
-  fail "apply target does not call \$(MAKE) creds"
-fi
-
-# Verify $(MAKE) creds appears after the "Talos Cloud configs applied" message
-applied_line="$(grep -n 'Talos Cloud configs applied' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
-make_creds_line="$(grep -n '\$(MAKE) creds' "$MAKEFILE_PATH" | head -1 | cut -d: -f1 || true)"
-
-if [ -z "$applied_line" ]; then
-  fail "Makefile does not contain the 'Talos Cloud configs applied' message"
-fi
-
-if [ -z "$make_creds_line" ]; then
-  fail "Makefile does not contain a \$(MAKE) creds call"
-fi
-
-if [ "$make_creds_line" -le "$applied_line" ]; then
-  fail "\$(MAKE) creds (line $make_creds_line) must appear AFTER 'Talos Cloud configs applied' (line $applied_line) in the apply target"
-fi
+grep -Eq '^reset: .*up .*test .*creds|^reset: .*up .*creds' "$MAKEFILE_PATH" ||
+  fail "reset must run up, test and creds so one command brings a fresh cluster to printed credentials"
 
 # ─── Test 2: URLs section exists in show-credentials.sh ─────────────────────
 

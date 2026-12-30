@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/whiteboard/k8s/ingress.yaml
+  - ../../../../../src/apps/whiteboard/k8s/network-policy.yaml
+  - ../../../../../src/apps/whiteboard/k8s/workload.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: whiteboard
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "whiteboard.talos-cloud.local"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: whiteboard-allow-http-from-ingress
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/1/from/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: whiteboard
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/1/value"
+        value: "https://cloud.talos-cloud.local"

@@ -7,7 +7,7 @@
 # provider's own headers stay exactly as it sent them.
 #
 # This one is the static, curated deny list: entries are edited here and apply
-# on the next `make apply APP=traefik`. It has no network dependency. Public
+# on the next Argo CD sync of its overlay. It has no network dependency. Public
 # threat feeds are `security-reputation`'s job, behaviour-driven bans are
 # `security-crowdsec`'s.
 apiVersion: traefik.io/v1alpha1

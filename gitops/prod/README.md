@@ -9,11 +9,6 @@ tree by `src/scripts/gitops-env-render.sh`.
 ## Layout
 
 - `apps/` — the app-of-apps children; each file is an Argo CD `Application`.
-  - `argocd.yaml` — self-management: Argo CD reconciles its own Helm release
-    and publishes itself at `argocd.talos-cloud.eu`. The host is static here;
-    the Makefile derives the domain from `TALOS_CLOUD_ENV`
-    (`src/scripts/env-domain.sh`) and refuses a `PLATFORM_DOMAIN` that disagrees. It also mounts KSOPS and the `sops-age` secret into the
-    repo-server.
   - `traefik.yaml` — ingress controller, with a Let's Encrypt certificate
     resolver using the Hetzner Cloud DNS-01 challenge (`provider: hetzner`).
     The websecure entrypoint carries no default resolver: the certificates are
@@ -28,6 +23,13 @@ tree by `src/scripts/gitops-env-render.sh`.
   every such directory into an Application is created by the `argocd` OpenTofu
   root — OpenTofu owns it so it can follow the same revision as the root
   application (`TALOS_CLOUD_ENV_REVISION`).
+  - `manifests/argocd/argocd/` — Argo CD itself, from the app module
+    (`src/apps/argocd`): the OpenTofu root installs the module's `HelmChart` CR
+    once as the bootstrap, and this overlay replaces its values with the
+    environment's domain, OIDC issuer, theme and admin-only RBAC, so from then
+    on Argo CD reconciles itself. The host is
+    `argocd.<env-domain>`; the theme is the design system's, served through the
+    `argocd-theme` ConfigMap and the theme proxy in front of the server.
   - `manifests/talos-cloud/postgresql/` — the shared database: hostPath data dir,
     the SOPS credential, and the script that creates one role and database per
     consumer from the `postgresql-consumers` secret — run by the Postgres
@@ -130,7 +132,8 @@ tree by `src/scripts/gitops-env-render.sh`.
    `talos-cloud-<env>-root` Application (demo: `talos-cloud-prod-root`) and the
    `<env>-manifests` ApplicationSet (demo: `prod-manifests`);
    `up-demo` then writes the `sops-age` secret from the operator's age key file.
-5. Argo CD syncs `apps/`: it reconciles itself and Traefik, and the
+5. Argo CD syncs `apps/` (Traefik) and the generated Applications, which
+   includes its own overlay (`manifests/argocd/argocd/`) and the
    `ApplicationSet` creates one Application per overlay directory. The
    bootstrap routers request the wildcard for `*.talos-cloud.eu` through DNS-01
    (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
@@ -204,6 +207,7 @@ demo values, while an existing realm keeps what it has — its policies and
 passwords included. A realm change reaches a running demo only when the box is
 re-provisioned (`make purge-demo` then `make up-demo`), or by resetting the
 realm's attributes and declared users' passwords through the Keycloak admin
-API. The local pipeline's post-import `bootstrap.sh` steps (user-profile
-`unmanagedAttributePolicy` and disabling the direct-grant OTP step) are not
-ported yet — they belong with the portal's `sites-sessions` client.
+API. Locally, the keycloak overlay runs `src/apps/keycloak/scripts/bootstrap.sh`
+as a PostSync Job after the realm import (theme pointer, realm attributes, the
+signup attribute policy and the direct-grant OTP step); the remote overlays
+still rely on the re-provision path above for a realm that already exists.

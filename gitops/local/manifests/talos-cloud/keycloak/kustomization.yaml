@@ -1,0 +1,77 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/keycloak/k8s/keycloak.yaml
+  - ../../../../../src/apps/keycloak/k8s/ingress.yaml
+  - ../../../../../src/apps/keycloak/k8s/ingressroute-account.yaml
+  - ../../../../../src/apps/keycloak/k8s/network-policy.yaml
+  - provision-argocd-rbac.yaml
+  - provision-argocd-job.yaml
+  - bootstrap-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: keycloak
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/6/value"
+        value: "https://auth.talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/8/value"
+        value: "/"
+      - op: replace
+        path: "/spec/template/spec/containers/0/volumeMounts/2/mountPath"
+        value: "/opt/keycloak/themes/talos-cloud"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: keycloak
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "auth.talos-cloud.local"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: Middleware
+      name: account-console-redirect
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/redirectRegex/replacement"
+        value: "https://talos-cloud.local/"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: keycloak-account
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/routes/0/match"
+        value: "Host(`auth.talos-cloud.local`) && Path(`/`)"
+      - op: replace
+        path: "/spec/routes/1/match"
+        value: "Host(`auth.talos-cloud.local`) && (PathPrefix(`/realms/talos-cloud/account`) || PathPrefix(`/realms/master/account`))"
+      - op: replace
+        path: "/spec/routes/2/match"
+        value: "Host(`auth.talos-cloud.local`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))"
+configMapGenerator:
+  - name: keycloak-theme
+    files:
+      - tokens.css=theme/tokens.css
+      - theme.js=../../../../../src/apps/keycloak/theme/login/resources/js/talos-cloud-theme.js
+      - login.properties=../../../../../src/apps/keycloak/theme/login/theme.properties
+      - login-footer.ftl=theme/footer.ftl
+      - login.css=../../../../../src/apps/keycloak/theme/login/resources/css/talos-cloud.css
+      - account.properties=../../../../../src/apps/keycloak/theme/account/theme.properties
+      - account.css=../../../../../src/apps/keycloak/theme/account/resources/css/talos-cloud.css
+generatorOptions:
+  disableNameSuffixHash: true

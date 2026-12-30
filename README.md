@@ -98,7 +98,7 @@ Four personas, from the outside in:
 | `keycloak`     | identity and SSO, realm `talos-cloud`                                              | `auth.talos-cloud.local`                                                             |
 | `forgejo`      | git hosting, OIDC client                                                           | `git.talos-cloud.local`, SSH on `2222`                                               |
 | `sites`        | every site: the platform's, one per user, one per organisation — Astro + Decap CMS | `talos-cloud.local`, `www.`, `<slug>.`, `<org>.`                                     |
-| `s3-gateway`   | member S3 storage: front of Garage (local/demo) or Hetzner (staging/prod)         | `s3.talos-cloud.local` (region `talos-cloud`)                                        |
+| `s3-gateway`   | member S3 storage: front of Garage (local/demo) or Hetzner (staging/prod)          | `s3.talos-cloud.local` (region `talos-cloud`)                                        |
 | `garage`       | object store backend in local and demo only, behind the gateway                    | in-cluster                                                                           |
 | `garage-webui` | storage console, `talos-cloud-admins` only                                         | `garage.talos-cloud.local`                                                           |
 | `oauth2-proxy` | puts the admin surfaces behind Keycloak                                            | internal                                                                             |
@@ -120,9 +120,9 @@ and it is the only cache.
 ## Running it
 
 ```sh
-make up        # create the cluster, install ingress, import local images
-make apply     # apply every app
-make seed      # realm users, Forgejo accounts, sites, S3 buckets and keys
+make up        # create the cluster, import local images, bootstrap Argo CD (GitOps)
+make apply     # the bootstrap only: Argo CD syncs gitops/local for every app
+make seed      # run the seeder CronJob now (realm users, forge accounts, sites, S3)
 make creds     # the credentials above, read from the cluster
 make test      # integration suite + browser end-to-end flows
 make ci-unit   # unit suite, as the pull request gate runs it
@@ -148,7 +148,7 @@ installs it and `make host-dns-check` verifies it.
 ## Backup and restore
 
 The cluster is disposable: every resource is a manifest in this repository and comes
-back with `make apply`. Four things are not — the databases, the forge's data, the
+back with `make up` (Argo CD reconciles `gitops/local` after the bootstrap). Four things are not — the databases, the forge's data, the
 drive's local state, and Garage's object store, which holds the drive's files and
 member buckets.
 
@@ -172,8 +172,10 @@ stores start again before the fence lifts. The stop is recorded on the Garage
 StatefulSet (`talos-cloud.local/garage-stopped-scale`) and the gateway Deployment
 (`talos-cloud.local/s3-gateway-stopped-scale`), so a run interrupted before the
 restart leaves the pre-stop scale for the next backup or restore to put back; if
-it must be recovered by hand, `make apply APP=garage` and `make apply APP=s3-gateway`
-start them again.
+it must be recovered by hand, scale them back up (for example
+`kubectl --kubeconfig .kube/config -n talos-cloud scale deployment/s3-gateway --replicas=1`
+and `kubectl --kubeconfig .kube/config -n talos-cloud scale statefulset/garage --replicas=1`)
+— or let Argo CD self-heal once the annotation is lifted.
 
 **One run at a time.** `backup.sh`, `restore.sh` and the seeder take one Kubernetes
 Lease (`platform-lock`) before they read anything, so a second run cannot trample
@@ -273,13 +275,14 @@ on creation, so change it before `make up`, not after.
 
 ## In-cluster DNS
 
-Pods cannot use the host's `/etc/hosts`, so during `make apply`
-`src/apps/coredns/scripts/set-coredns-hosts.sh` maps every Ingress hostname to
-Traefik's ClusterIP in the `coredns-custom` ConfigMap. This is not cosmetic:
+Pods cannot use the host's `/etc/hosts`, so the in-cluster CronJob
+`kube-system/coredns-hosts` (from `gitops/local/manifests/kube-system/coredns/`)
+runs `src/apps/coredns/scripts/set-coredns-hosts.sh` every minute and maps every
+Ingress hostname to Traefik's ClusterIP in the `coredns-custom` ConfigMap,
+restarting CoreDNS only when the hosts block changed. This is not cosmetic:
 Forgejo calls Keycloak's token endpoint at `https://auth.talos-cloud.local`, and the
 issuer must match the public URL exactly, so that call has to traverse Traefik
-rather than the service. A new app with an Ingress gets coverage on the next
-apply.
+rather than the service. A new app with an Ingress gets coverage within a minute.
 
 ## Where to look next
 

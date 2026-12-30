@@ -98,7 +98,7 @@ garage_stop() {
             fi
             return 0
         fi
-        fail "Garage is scaled to 0; start it before copying it (make apply APP=garage or kubectl --kubeconfig .kube/config -n talos-cloud scale statefulset/garage --replicas=1)"
+        fail "Garage is scaled to 0; start it before copying it (kubectl --kubeconfig .kube/config -n talos-cloud scale statefulset/garage --replicas=1)"
     fi
     if [ -n "${recorded}" ]; then
         garage_stop_record_clear ||

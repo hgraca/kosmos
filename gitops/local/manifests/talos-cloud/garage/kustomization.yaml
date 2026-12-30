@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/garage/k8s/garage.yaml
+  - ../../../../../src/apps/garage/k8s/network-policy.yaml
+  - ../../../../../src/apps/garage/k8s/storage.yaml
+  - allow-seed.yaml
+  - bootstrap-service.yaml
+  - seed-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      version: v1
+      kind: ConfigMap
+      name: garage-config
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/data/garage.toml"
+        value: "replication_factor = 1\ndb_engine = \"sqlite\"\n\nmetadata_dir = \"/var/lib/garage/meta\"\ndata_dir = \"/var/lib/garage/data\"\n\nrpc_bind_addr = \"0.0.0.0:3901\"\nrpc_secret = \"__GARAGE_RPC_SECRET__\"\n\n[s3_api]\napi_bind_addr = \"0.0.0.0:3900\"\ns3_region = \"garage\"\nroot_domain = \".s3.talos-cloud.local\"\n# What a pre-signed URL is built from; Traefik is the only way in.\npublic_endpoint = \"https://s3.talos-cloud.local\"\n\n[admin]\napi_bind_addr = \"0.0.0.0:3903\"\nadmin_token = \"__GARAGE_ADMIN_TOKEN__\"\nmetrics_token = \"__GARAGE_METRICS_TOKEN__\"\n"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: garage-meta-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/databases/garage/meta"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: garage-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/databases/garage/data"

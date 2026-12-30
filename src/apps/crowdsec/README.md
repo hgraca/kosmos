@@ -31,7 +31,8 @@ data. The agent only reads.
 
 `crowdsec-keys` in `talos-cloud` and `crowdsec-bouncer-key` in `kube-system` carry the
 same `BOUNCER_KEY_traefik`. They are written by `src/apps/traefik/scripts/set-secrets.sh`,
-which the Makefile's `.wait-traefik` runs before the Traefik chart — the pod
+which the Traefik overlay's SOPS `crowdsec-bouncer-key` secret supplies before
+the chart starts — the pod
 cannot start without the secret it mounts, and a fresh cluster has no apply loop
 before that point. `CROWDSEC_BOUNCER_KEY` in `.env` overrides the generated key;
 its placeholder is the documented "generate and keep" signal.

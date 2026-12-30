@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/maps-routing/k8s/ingress.yaml
+  - ../../../../../src/apps/maps-routing/k8s/network-policy.yaml
+  - ../../../../../src/apps/maps-routing/k8s/storage.yaml
+  - ../../../../../src/apps/maps-routing/k8s/workload.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: maps-routing
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "routing.talos-cloud.local"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: maps-routing-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/maps-routing"

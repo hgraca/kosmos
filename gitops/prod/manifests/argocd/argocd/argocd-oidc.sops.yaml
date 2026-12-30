@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: argocd-oidc
+    namespace: argocd
+type: Opaque
+stringData:
+    clientSecret: ENC[AES256_GCM,data:GBt8TOvNONvK41qONUJkTv8f3XrUDr8wh3o5gsF3U9apeATNC0v4oUi6dFEzNd5T,iv:cy7YsZMKWVYHRr194kct6ePCC+qP+vOFoYl6Je3+osM=,tag:3sKUyuOglwmVKJG/C04NkQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBRdUNScnFpa0NGMkFzOUw1
+            VjBlenNLUytmK3kraVhEU2tXOEJWUHhZSDNrCjY1SGNRb3NPNS9pbU14K1JYYWtl
+            TEVsblIxQ2lJQkQyOGFVTlM2Rjg1S0EKLS0tIGNWM2JFZGVEZlBTVmFtTXNJSjRR
+            aERCRzBYRk04dG85WHEvUzhrdDdHYncKgSA1QX7Q3HhQtxO5DuEzVpjIXWrj6eai
+            tFY11fQyFUurOu5cDdVY81xM1fGGJkXJuDEnNL5UcZbQFmp4cEoYTA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:35:38Z"
+    mac: ENC[AES256_GCM,data:S0ktZ0WzNQqeK3jal6YP0jzYFXsrjgnWAqSH4ZMxRwHeJySCZMm2kP//CiVKKY7OFjdEjW9NOV8pdC0CLguGon83z+r2oIM0Hql8yFuqB2V1WlJdrBzWZYbNEgIgWc/7vVc96gX2IrAueX6XSOvLA6voojZjriPbMujiouHgmr4=,iv:In/hxRtvaoKdS9d4ae7L0t2n71gkH+jDm3t/6yShT3g=,tag:rK3tXXTTbW7tDkrDomZ3eA==,type:str]
+    version: 3.13.3

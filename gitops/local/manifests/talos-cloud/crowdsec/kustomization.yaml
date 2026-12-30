@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No namespace transformer: the HelmChart custom resource must keep its kube-system namespace.
+resources:
+  - ../../../../../src/apps/crowdsec/k8s/helmchart.yaml
+  - ../../../../../src/apps/crowdsec/k8s/network-policy.yaml
+  - ../../../../../src/apps/crowdsec/k8s/storage.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: crowdsec-allow-lapi-from-bouncer-and-agent
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/0/from/2/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/ingress/0/from/3/ipBlock/cidr"
+        value: "198.18.0.0/15"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: crowdsec-allow-agent-probes
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/0/from/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/ingress/0/from/1/ipBlock/cidr"
+        value: "198.18.0.0/15"

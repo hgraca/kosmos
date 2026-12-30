@@ -247,8 +247,9 @@ fi
 if grep -Fq 'FORGEJO_IDENTITY_NAME' <<<"$rendered_redirect"; then
   fail "the identity source placeholder must be substituted in the manifest pipeline"
 fi
-if ! grep -Fq '$$FORGEJO_IDENTITY_NAME' Makefile || ! grep -Fq 'FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)"' Makefile; then
-  fail "the Makefile manifest pipeline must pass FORGEJO_IDENTITY_NAME to envsubst"
+if ! grep -Fq 'https://git.talos-cloud.local/user/oauth2/TalosCloud$1' \
+  gitops/local/manifests/talos-cloud/forgejo/kustomization.yaml; then
+  fail "the local GitOps overlay must resolve the identity source name in the sign-in redirect"
 fi
 if ! grep -Fq 'talos-cloud-forgejo-login-redirect@kubernetescrd' src/apps/forgejo/k8s/ingress.yaml; then
   fail "the forge ingress must attach the sign-in redirect middleware"

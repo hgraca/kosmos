@@ -1,0 +1,27 @@
+# Argo CD's UI and API answer on argocd.<domain>. The route lands on the theme
+# proxy, which forwards everything to the argocd-server Service and injects the
+# design-system script into the SPA's HTML.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: argocd-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: argocd.${PLATFORM_DOMAIN}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: argocd-theme-proxy
+                port:
+                  number: 80

@@ -1,8 +1,11 @@
 # GitOps trees
 
-One directory per environment, reconciled by the Argo CD instance that
-`src/platform/tofu/env/argocd` bootstraps on the environment's server:
+One directory per environment, reconciled by the Argo CD instance that the
+environment's bootstrap installs (`src/platform/tofu/env/argocd` on a remote
+server; `src/scripts/local-bootstrap.sh` locally):
 
+- `gitops/local/` — the developer cluster's committed tree; its secrets are
+  encrypted to the local age key (see `gitops/local/README.md`).
 - `gitops/demo/` — the template every remote environment is rendered from, and
   the demo's live tree (a SOPS-encrypted secrets set included).
 - `gitops/remote-template/` — overlays only staging and prod run (the Inbuxa

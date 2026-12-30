@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: sites-import
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    key: ENC[AES256_GCM,data:WOH1K3LKFpfhMqot1oiG4uKrPTHM+qxNonYrEl0L0bnSijH3VDRg3K5T9fE=,iv:YTuEOfZZ+EUlkPqE7OuwrteGzEvsrhEuVLqo+GZtYmc=,tag:jKzhzEioU2m26GPKPmhg5w==,type:str]
+    capability-key: ENC[AES256_GCM,data:yZjYOsTiZq3Q+232sBoHLwN99Hid1LpwT1ehZy7TfITsUgVtjr2/Kn5nMe0=,iv:amm/33+5IYAc3YUu9Hsyh6OlNuk1PZUbI9dqGaHskiY=,tag:k27iuP4pd3pQD5fidEUlTw==,type:str]
+    clients: ENC[AES256_GCM,data:cUg=,iv:0gyX+vBEpqPuGEZcsyjyJGcLsOE3jShZVUKKbxihqWA=,tag:pBPsK5sAO0tPtss9+87fyg==,type:str]
+    imap-host: ENC[AES256_GCM,data:jsjgfY848ss=,iv:j6RzyLTxLHUFRGJbWHIKDizen4S55px5cPb1nEhFisY=,tag:TZlOBCEg5hfIJAM9DQljUQ==,type:str]
+    imap-port: ENC[AES256_GCM,data:WbK/Hg==,iv:7k6bz9RV59ek89yxtYHrJn8+jfRTvs3ijPGqlRwtoOw=,tag:VDtRGMn0SHoHbO34CclKmA==,type:str]
+    imap-secure: ENC[AES256_GCM,data:5N7ACBg=,iv:SZkg1eBwIdFU8Df3uHvbLl7UV6a9EN04NDqhZCV/5qk=,tag:5UYgYAv/5VedrIr+BM8qYA==,type:str]
+    imap-user: ""
+    imap-password: ""
+    imap-shared: ENC[AES256_GCM,data:d8g/1A==,iv:yiyG8U+we/8uL4ZtlgLO5/jMfAOA/JYQN8aCR5WeWGs=,tag:y5lmLA8ZyDCYfVNZcjqzJA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBTUVhLRDkzdDBocGpoQzU4
+            WC9LNXpqcklJT1NwMzlId3dkUUhtVUFBaXk4CnZQVGxKMW1SSDNBendLcXlIQThO
+            M2E3aW56aGZoZ1ZDcFkxWi8zaTMrcmsKLS0tIEZkQjZ6endKWFJEK0h4cCtBYnlw
+            UGxQbEZMVk4yWk5YNHdxS3p2REptdkEKSGhhVj7sDxyTYP+9yXz7ymvnkgkWorB4
+            FefghVoRXcEla4HdE8tDi8sc8Jd1yAlGw+KAhah/lsArF78zFkOzAw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:37Z"
+    mac: ENC[AES256_GCM,data:YZ01ZsAAuEjrt6oYRdZIPJssO6wadrMDKiL7nTF1+JnFelR+B+gYV3YHZJ1gZAvTxb0JAH5ccijFnKe9+KnzVZEwhbju0UvhsBsr7pqxyNXCVhtzeWqYA20vwcr93O+DnUrM+ZG43XRqTRD2gBDqYmWjHDe+xaCcsypf08mi59c=,iv:nSd3UTN+ZjswjrzzM0qoV/SLtv5trApJHWpAV7vrbds=,tag:BQNmyWfLV5vVBkPAqcjboA==,type:str]
+    version: 3.13.3

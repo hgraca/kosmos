@@ -1,0 +1,110 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 42.4.0
+    helm:
+      releaseName: traefik
+      values: |
+        # Chart 42.4.0 ships v3.7.17; the image is pinned forward explicitly.
+        image:
+          repository: traefik
+          tag: "v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4"
+        deployment:
+          podAnnotations:
+            prometheus.io/port: "8082"
+            prometheus.io/scrape: "true"
+        priorityClassName: system-cluster-critical
+        tolerations:
+          - key: "CriticalAddonsOnly"
+            operator: "Exists"
+          - key: "node-role.kubernetes.io/control-plane"
+            operator: "Exists"
+            effect: "NoSchedule"
+          - key: "node-role.kubernetes.io/master"
+            operator: "Exists"
+            effect: "NoSchedule"
+        service:
+          spec:
+            ipFamilyPolicy: PreferDualStack
+            externalTrafficPolicy: Local
+        providers:
+          kubernetesIngress:
+            publishedService:
+              enabled: true
+          kubernetesCRD:
+            allowCrossNamespace: true
+        experimental:
+          otlpLogs: true
+          plugins:
+            denyip:
+              moduleName: github.com/kvncrw/denyip
+              version: v1.3.0
+            bouncer:
+              moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
+              version: v1.8.4
+            threatdb:
+              moduleName: github.com/kallisti5/threatdb
+              version: v0.1.5
+        volumes:
+          - name: crowdsec-bouncer-key
+            mountPath: /etc/traefik/crowdsec
+            type: secret
+        accessLog:
+          enabled: true
+          format: json
+          dualOutput: true
+          fields:
+            headers:
+              defaultMode: drop
+              names:
+                User-Agent: keep
+                Accept: keep
+          otlp:
+            enabled: true
+            http:
+              enabled: true
+              endpoint: http://sites-usage-ingest.talos-cloud.svc.cluster.local:8092/v1/logs
+        ports:
+          web:
+            expose:
+              default: true
+          websecure:
+            http:
+              middlewares:
+                - kube-system-security-blocklist@kubernetescrd
+                - kube-system-security-reputation@kubernetescrd
+                - kube-system-security-crowdsec@kubernetescrd
+        additionalArguments:
+          - --api.dashboard=true
+          - --api.insecure=true
+        ingressRoute:
+          dashboard:
+            enabled: false
+            entryPoints:
+              - websecure
+            matchRule: Host(`traefik.talos-cloud.local`) && (PathPrefix(`/dashboard`) || PathPrefix(`/api`))
+            middlewares:
+              - name: traefik-dashboard-auth
+                namespace: kube-system
+            tls:
+              secretName: traefik-dashboard-tls
+        tlsStore:
+          default:
+            defaultCertificate:
+              secretName: traefik-dashboard-tls
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/postgresql/k8s/storage.yaml
+  - ../../../../../src/apps/postgresql/k8s/postgresql.yaml
+  - ../../../../../src/apps/postgresql/k8s/network-policy.yaml
+  - allow-reconcile.yaml
+  - reconcile-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: postgresql-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/databases/postgresql"
+  - path: consumer-init-patch.yaml
+configMapGenerator:
+  - name: postgresql-consumer-init
+    files:
+      - 10-consumers.sh=consumer-init.sh
+generatorOptions:
+  disableNameSuffixHash: true

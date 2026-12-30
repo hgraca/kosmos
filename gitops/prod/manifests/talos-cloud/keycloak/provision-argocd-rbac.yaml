@@ -1,0 +1,55 @@
+# The PostSync Job that puts the argocd client into an existing realm: the
+# realm import only runs on a realm that does not exist yet, so a cluster
+# upgraded in place needs the client provisioned through the admin API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak-provision-argocd
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: provision-argocd
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak-provision-argocd
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: provision-argocd
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames:
+      - keycloak-realm
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak-provision-argocd
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: provision-argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: keycloak-provision-argocd
+subjects:
+  - kind: ServiceAccount
+    name: keycloak-provision-argocd
+    namespace: talos-cloud

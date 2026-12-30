@@ -1,0 +1,91 @@
+# The in-cluster counterpart of the old post-apply CoreDNS refresh: reads every
+# Ingress and IngressRoute host (cluster-wide read), and writes only the
+# kube-system ConfigMap and CoreDNS Deployment it manages.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: coredns-hosts
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: coredns-hosts
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames:
+      - traefik
+    verbs: ["get"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["traefik.io"]
+    resources: ["ingressroutes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: coredns-hosts
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: coredns-hosts
+subjects:
+  - kind: ServiceAccount
+    name: coredns-hosts
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: coredns-hosts
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames:
+      - coredns-custom
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames:
+      - coredns
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: coredns-hosts
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: coredns-hosts
+subjects:
+  - kind: ServiceAccount
+    name: coredns-hosts
+    namespace: kube-system

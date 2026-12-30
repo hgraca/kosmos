@@ -61,15 +61,25 @@ if [ -e "$pwn" ]; then
   fail "the Makefile must not evaluate a function embedded in the issuer"
 fi
 
-echo "      - checking the manifest pipeline passes all of them to envsubst"
-for var in TALOS_CLOUD_PROJECT_ROOT TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR TALOS_CLOUD_ISSUER TALOS_CLOUD_ISSUER_REALM TALOS_CLOUD_ISSUER_ORIGIN TALOS_CLOUD_ISSUER_HOST TALOS_CLOUD_ISSUER_PREFIX TALOS_CLOUD_ISSUER_HTTP_PATH PLATFORM_NAME PLATFORM_DOMAIN PLATFORM_DOMAIN_RE TALOS_CLOUD_NAMESPACE; do
-  if ! grep -Fq "\$\$${var}" "$MAKEFILE"; then
-    fail "envsubst's name list must name $var — a Make variable is not in the child's environment otherwise"
-  fi
-  if ! grep -Fq "${var}=\"\$(${var})\"" "$MAKEFILE"; then
-    fail "$var must be passed inline to the manifest pipeline, or it expands to nothing"
+echo "      - checking the local GitOps overlay resolves the placeholders"
+for pair in \
+  "TALOS_CLOUD_CLUSTER_CIDR:10.42.0.0/16" \
+  "TALOS_CLOUD_SERVICE_CIDR:10.43.0.0/16" \
+  "TALOS_CLOUD_NODE_CIDR:172.31.0.0/16" \
+  "TALOS_CLOUD_EDGE_CIDR:198.18.0.0/15" \
+  "TALOS_CLOUD_ISSUER:https://auth.talos-cloud.local/realms/talos-cloud" \
+  "PLATFORM_DOMAIN:talos-cloud.local" \
+  "TALOS_CLOUD_NAMESPACE:talos-cloud"; do
+  var="${pair%%:*}"; value="${pair#*:}"
+  if ! grep -rFq -- "$value" gitops/local/manifests/; then
+    fail "the local GitOps overlays must resolve $var to $value"
   fi
 done
+# The base manifests keep the placeholders; Kustomize cannot substitute them,
+# so each environment's overlay carries the resolved value.
+if ! grep -Fq '${TALOS_CLOUD_NODE_CIDR}' "$POLICY"; then
+  fail "the base policy must keep its placeholder so the overlay can resolve it"
+fi
 
 echo "      - checking the edge range contains the k3d subnet"
 subnet="$(grep -E '^K3D_SUBNET \?= ' "$MAKEFILE" | head -1 | sed 's/.*= //')"

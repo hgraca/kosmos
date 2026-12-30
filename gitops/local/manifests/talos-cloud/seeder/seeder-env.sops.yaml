@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: seeder-env
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    TALOS_CLOUD_ENV: ENC[AES256_GCM,data:+1uUQko=,iv:b7Kb3V7TOnVsOqn6ZQ9tmVrTH+wklNVojR2vZqdd9AI=,tag:OCDeau/7fIm2X4TcPKPA5g==,type:str]
+    FORGEJO_URL: ENC[AES256_GCM,data:hRwl4qKZOGkuhhnoCrfzC1IFmkvkhSgqj8O4XS8=,iv:EOymIKMEBLpReF2VydohnHHelFetoFBnL/C/iRVrpf8=,tag:vMk9Dg4gFicY31gJItQyTw==,type:str]
+    TALOS_CLOUD_ISSUER: ENC[AES256_GCM,data:zLnKaFI14pDwCvEjtuLyx5f6Bv9cvOEddzoG8VYwUzpfSxAnXMEMqPeMV9SvT9g7tA==,iv:oIzMOGGSE/KnT+KdBgr4hEwV0J9nGL8GvXakMw1RzFA=,tag:jw91DTqigme49Ia+Ai8daQ==,type:str]
+    TALOS_CLOUD_CORE_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:pPrCtU2P4N5AOHwwMr43kw==,iv:2MEa/u6ulHDBjIF1y5e9Ad2Jk0+ZumFP8kAaZw2f+ms=,tag:/6N2pd0I45QILJ+BlKqRdg==,type:str]
+    KEYCLOAK_POSTGRESQL_DATABASE: ENC[AES256_GCM,data:zBHL9O25f6w=,iv:p1E/0Fdlz5h2Rv84DJV6i2vYYfzmVu0SDbfjdQJw8Rw=,tag:CfgEESjFEgmlEfsikOBX4w==,type:str]
+    KEYCLOAK_ADMIN_USERNAME: ENC[AES256_GCM,data:IRxuszY=,iv:VKqgQzQr7WixaAdv3Waw2eunwVM1umjzzkNQzu8nBXU=,tag:xktBoTOml0dO0NUCHEHOwg==,type:str]
+    KEYCLOAK_ADMIN_PASSWORD: ENC[AES256_GCM,data:wgWHhY8=,iv:boYCdfrRWGa+Ji3dKLonrZdbo48n/ewnKa9FKpg3Em8=,tag:EidQ2xwuuycx2t5nuASPCw==,type:str]
+    KEYCLOAK_REALM_ADMIN_USERNAME: ENC[AES256_GCM,data:YtUaQZ67veBvdIudMTTwovr9PrLF2R0+gdrRaJz4TxYBN8o=,iv:W8b0gpzF//XAHa1cOmM+tMFnPiZ3mZa1aAo30tDwmDg=,tag:fcOqbsuDNPr2PHDxp8DQvQ==,type:str]
+    OAUTH2_PROXY_CLIENT_SECRET: ENC[AES256_GCM,data:dWgoS5ZUNYV/0oXV8cwdUM/THd7ZZll4TGWOXBCN7ns=,iv:i8cKhswW2zJzD7w7LL2Cq0pyfiiLNizgp3vX74LYhXA=,tag:LOyR34dBHRyvAlH7XVhCZQ==,type:str]
+    INBUXA_URL: ""
+    INBUXA_ADMIN_PASSWORD: ""
+    INBUXA_MAIL_DERIVATION_KEY: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA1MEI4eTl6RVNvMG5iNjVL
+            azJ5NXRnTnlpTzJqYndhbnRzdUxROVZab0dVCjlpTDdqUnZ1ZE9rTm9mZGdvajAy
+            SFdaWHdvT0pJclFvRXpLTzQveWxNTW8KLS0tICs5QXFSYVYvNnFxNG5oOUJIa1F1
+            VWFkZU81MktEWVNSbUE4MzQ0aEhtS0EKGc5l/6HSJjOLjbTEKZ8a6kEl+I2uQZVc
+            msGwJ9mhMWNSFm2qnGFyjzuI2NzUn+XoYsVFAOGyeELlY7YJN3R+CQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:36Z"
+    mac: ENC[AES256_GCM,data:b/TZdF0w1Cz0Mxpm5R62ee3wrgc3g/3pMnhQAuwkJQj/+HHOV00cJaRmwrPQnosMPeQkOeDFTeWRo/LTS2UXGxVP8CIl+PUcQRw684RvXV+eT5j9fOvnM+R6cldl+odNkslIhiw7lbQRmP9ovb2sPIVa3Hicwb9AlkG4dv1/wNQ=,iv:RTKHVV/ERrfG8jNRTiZuwiUE28GbCF//ChVnGn8vywU=,tag:wB6KFmgovKlyaSaMtI7F3g==,type:str]
+    version: 3.13.3

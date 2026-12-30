@@ -20,9 +20,9 @@ for env in staging prod; do
     fail "gitops/$env is out of date with the gitops/demo template"
 done
 
-[ "$(grep -F 'hostname:' gitops/staging/apps/argocd.yaml | tr -d ' ')" = "hostname:argocd.stg.talos-cloud.eu" ] ||
+grep -Fq 'value: argocd.stg.talos-cloud.eu' gitops/staging/manifests/argocd/argocd/kustomization.yaml ||
   fail "staging must publish Argo CD on argocd.stg.talos-cloud.eu"
-[ "$(grep -F 'hostname:' gitops/prod/apps/argocd.yaml | tr -d ' ')" = "hostname:argocd.talos-cloud.eu" ] ||
+grep -Fq 'value: argocd.talos-cloud.eu' gitops/prod/manifests/argocd/argocd/kustomization.yaml ||
   fail "prod must publish Argo CD on argocd.talos-cloud.eu"
 grep -Fq 'auth.stg.talos-cloud.eu' gitops/staging/manifests/talos-cloud/keycloak/issuer-env.yaml ||
   fail "staging's issuer must use stg.talos-cloud.eu"

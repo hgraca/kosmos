@@ -87,7 +87,7 @@ if grep -Eq '^[[:space:]]*PLATFORM_DOMAIN=' .env.dist; then
 fi
 
 echo "      - checking the demo serves on demo.talos-cloud.eu"
-grep -Fq 'hostname: argocd.demo.talos-cloud.eu' gitops/demo/apps/argocd.yaml ||
+grep -Fq 'value: argocd.demo.talos-cloud.eu' gitops/demo/manifests/argocd/argocd/kustomization.yaml ||
   fail "the demo Argo CD ingress must serve argocd.demo.talos-cloud.eu"
 grep -Fq 'auth.demo.talos-cloud.eu' gitops/demo/manifests/talos-cloud/keycloak/issuer-env.yaml ||
   fail "the demo Keycloak issuer must serve auth.demo.talos-cloud.eu"
@@ -95,8 +95,8 @@ grep -Fq 'main: demo.talos-cloud.eu' gitops/demo/manifests/talos-cloud/traefik/a
   fail "the demo apex certificate must name demo.talos-cloud.eu"
 grep -Fq 'main: "*.demo.talos-cloud.eu"' gitops/demo/manifests/talos-cloud/traefik/acme-bootstrap.yaml ||
   fail "the demo wildcard certificate must name *.demo.talos-cloud.eu"
-if grep -Eq 'hostname: argocd\.talos-cloud\.eu|value: auth\.talos-cloud\.eu' \
-  gitops/demo/apps/argocd.yaml gitops/demo/manifests/talos-cloud/keycloak/issuer-env.yaml; then
+if grep -Eq 'value: argocd\.talos-cloud\.eu|value: auth\.talos-cloud\.eu' \
+  gitops/demo/manifests/argocd/argocd/kustomization.yaml gitops/demo/manifests/talos-cloud/keycloak/issuer-env.yaml; then
   fail "the demo still claims the production apex host"
 fi
 grep -Fq 'dns_records       = ["demo", "*.demo"]' src/platform/tofu/env/infra/main.tf ||

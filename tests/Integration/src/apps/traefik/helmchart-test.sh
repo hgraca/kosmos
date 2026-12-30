@@ -188,26 +188,52 @@ if ! grep -Fq -- '--disable=traefik@server:0' "$MAKEFILE_PATH"; then
   fail "k3d cluster create must pass --k3s-arg \"--disable=traefik@server:0\" — otherwise k3s installs its own 2.x chart"
 fi
 
-# ─── Test 7: make up installs the chart before waiting on it ────────────────
-echo "      - checking .wait-traefik installs the chart and explains why"
-if ! grep -Fq '.wait-traefik:' "$MAKEFILE_PATH"; then
-  fail "Makefile is missing the .wait-traefik target"
+# ─── Test 7: local GitOps carries the chart Application and its secrets ─────
+echo "      - checking the local Application carries the same chart values"
+python3 - "$HELMCHART_PATH" gitops/local/apps/traefik.yaml <<'PARITY'
+import sys
+def block(path, marker):
+    lines = open(path).read().splitlines()
+    out, inside, base = [], False, None
+    for line in lines:
+        if not inside:
+            if marker in line and line.rstrip().endswith(('|', '|-')):
+                inside = True
+            continue
+        if line.strip() == '':
+            continue
+        indent = len(line) - len(line.lstrip())
+        if base is None:
+            base = indent
+        if indent < base:
+            break
+        out.append(line.strip())
+    return [l.rstrip() for l in out if not l.startswith('#')]
+a = block(sys.argv[1], 'valuesContent:')
+b = block(sys.argv[2], 'values:')
+if a != b:
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x != y:
+            raise SystemExit(f"first differing line {i+1}: {x!r} != {y!r}")
+    raise SystemExit(f"line count differs: {len(a)} != {len(b)}")
+PARITY
+
+echo "      - checking the local GitOps tree carries the Traefik chart Application"
+if [ ! -f gitops/local/apps/traefik.yaml ]; then
+  fail "gitops/local/apps/traefik.yaml must reconcile the Traefik chart"
 fi
-wait_traefik_body="$(sed -n '/^\.wait-traefik:/,/^[a-z][a-z-]*:/p' "$MAKEFILE_PATH")"
-if ! grep -Fq 'src/apps/traefik/k8s/helmchart.yaml' <<<"$wait_traefik_body"; then
-  fail ".wait-traefik must apply the app's HelmChart — with the bundled chart disabled, nothing else installs Traefik"
-fi
-if ! grep -Eq '^[[:space:]]*#' <<<"$wait_traefik_body"; then
-  fail ".wait-traefik needs a comment explaining why the polling wait exists"
-fi
-secret_line="$(grep -n 'src/apps/traefik/scripts/set-secrets.sh' <<<"$wait_traefik_body" | cut -d: -f1 | head -1)"
-chart_line="$(grep -n 'apply -f src/apps/traefik/k8s/helmchart.yaml' <<<"$wait_traefik_body" | cut -d: -f1 | head -1)"
-if [ -z "$secret_line" ]; then
-  fail ".wait-traefik must run traefik's set-secrets first — the pod mounts the bouncer key secret"
-fi
-if [ "$secret_line" -gt "$chart_line" ]; then
-  fail "the bouncer key secret must exist before the chart creates the pod that mounts it"
-fi
+grep -Fq 'chart: traefik' gitops/local/apps/traefik.yaml ||
+  fail "the local Traefik Application must use the traefik chart"
+grep -Fq 'targetRevision: 42.4.0' gitops/local/apps/traefik.yaml ||
+  fail "the local Traefik chart version must be pinned"
+grep -Fq 'secretName: traefik-dashboard-tls' gitops/local/apps/traefik.yaml ||
+  fail "the local Traefik chart must keep the default TLS store certificate"
+for secret in traefik-dashboard-basic-auth crowdsec-bouncer-key; do
+  [ -f "gitops/local/manifests/kube-system/traefik/$secret.sops.yaml" ] ||
+    fail "gitops/local must carry the SOPS-encrypted $secret secret"
+  grep -Fq 'ENC[AES256_GCM' "gitops/local/manifests/kube-system/traefik/$secret.sops.yaml" ||
+    fail "$secret must be SOPS-encrypted"
+done
 
 # ─── Test 8: no manifest still speaks the v2 CRD group ──────────────────────
 echo "      - checking no manifest uses the retired traefik.containo.us group"
