@@ -111,6 +111,13 @@ grep -Fq -- '-mmin +$((24 * 60))' src/scripts/seed-platform.sh &&
 grep -Fq 'const TTL_MS = 24 * 60 * 60 * 1000;' src/apps/sites/export.js &&
   grep -Eq '^\| *Export request.*24 h' "$LEGAL/retention-schedule.md" ||
   fail "export retention row must match the 24-hour TTL"
+grep -Eq '^\| *Mail .*Inbuxa.*mail\.<domain>:465' "$LEGAL/retention-schedule.md" &&
+  grep -Eq '^\| *Mail .*app password' "$LEGAL/retention-schedule.md" &&
+  grep -Eq '^\| *Mail .*Keycloak SSO' "$LEGAL/retention-schedule.md" ||
+  fail "the Mail retention row must state the Inbuxa transport, app passwords and console SSO"
+if grep -Eq '^\| *Mail .*pending' "$LEGAL/retention-schedule.md"; then
+  fail "the Mail retention row must not say the production transport is pending"
+fi
 grep -Fq 'const ACTIONS = new Set' src/apps/sites/audit.js ||
   fail "audit module must declare the action whitelist"
 grep -Fq "'deletion.request'" src/apps/sites/audit.js ||

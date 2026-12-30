@@ -129,12 +129,12 @@ components until that classification is confirmed.
   10 GiB per-bucket quota; file access control; group folders; TLS through
   Traefik.
 
-### 4. Mail — Nextcloud Mail and smtp4dev
+### 4. Mail — Nextcloud Mail, Inbuxa (staging/prod) and smtp4dev (local)
 
-- **Purpose:** the Talos Cloud mailbox (Nextcloud Mail against the local smtp4dev in
-  `local`), platform notification email (account, share, forge and tester
-  messages), and members connecting their own external IMAP/SMTP accounts in
-  Nextcloud Mail.
+- **Purpose:** the Talos Cloud mailbox (Nextcloud Mail against the self-hosted
+  Inbuxa in staging and prod, against the local smtp4dev in `local`), platform
+  notification email (account, share, forge and tester messages), and members
+  connecting their own external IMAP/SMTP accounts in Nextcloud Mail.
 - **Data subjects:** members; tester applicants (see activity 7).
 - **Personal data:** email addresses, message content, mailbox and account
   settings (stored encrypted in Nextcloud), delivery metadata; for member-added
@@ -144,25 +144,33 @@ components until that classification is confirmed.
   and member-added accounts the member connects (the member instructs the
   connection; `TODO(operator/legal)` confirm the framing); the tester-list
   confirmation mail rests on the consent in activity 7.
-- **Recipients / processors:** Talos Cloud mailbox — in `local` the self-hosted
-  smtp4dev service (in-memory, local only); no external mail provider is
-  configured by Talos Cloud today and `TODO(operator)` for the production transport.
-  Member-added accounts — the external IMAP/SMTP provider the member configures;
-  Nextcloud (and the export path, `src/apps/nextcloud/README.md` "User data
-  export") connects to the server the member names. That provider is chosen by
-  the member, not a Talos Cloud processor. Hosting provider: external recipient,
-  role/DPA `TODO(operator)` — see
-  [processors-and-transfers.md](processors-and-transfers.md).
-- **Third-country transfers:** Talos Cloud mailbox — none today; a production mail
-  provider must be added to [processors-and-transfers.md](processors-and-transfers.md)
-  first. Member-added accounts — if the member chooses a provider outside the
-  EEA, the data flows between Nextcloud and that provider on the member's
-  instruction; `TODO(operator/legal)` record the transparency wording and the
-  transfer note in the processor register before relying on it.
+- **Recipients / processors:** Talos Cloud mailbox — the self-hosted Inbuxa in
+  staging and prod (`mail.<domain>:465`, IMAPS 993 / submissions 465) and the
+  self-hosted smtp4dev service in `local` (in-memory, local only); no external
+  mail provider is configured by Talos Cloud. Member-added accounts — the
+  external IMAP/SMTP provider the member configures; Nextcloud (and the export
+  path, `src/apps/nextcloud/README.md` "User data export") connects to the
+  server the member names. That provider is chosen by the member, not a Talos
+  Cloud processor. Hosting provider: external recipient, role/DPA
+  `TODO(operator)` — see [processors-and-transfers.md](processors-and-transfers.md).
+- **Third-country transfers:** Talos Cloud mailbox — none (Inbuxa and smtp4dev
+  run in-cluster); any external mail provider must be added to
+  [processors-and-transfers.md](processors-and-transfers.md) first. Member-added
+  accounts — if the member chooses a provider outside the EEA, the data flows
+  between Nextcloud and that provider on the member's instruction;
+  `TODO(operator/legal)` record the transparency wording and the transfer note
+  in the processor register before relying on it.
 - **Retention:** Nextcloud Mail data while the account exists, removed with the
-  account; smtp4dev message store is in memory and cleared on restart.
-- **Security measures:** smtp4dev runs only where `ENVIRONMENTS=local`; mail
-  account credentials are encrypted in Nextcloud.
+  account; the seeder deletes the member's Inbuxa mailbox before the realm user;
+  smtp4dev message store is in memory and cleared on restart (local only).
+- **Security measures:** smtp4dev runs only where `ENVIRONMENTS=local`; members
+  and the `no-reply` sender authenticate to Inbuxa with app passwords
+  (`x:AppPassword`), members' credentials stored encrypted in Nextcloud Mail and
+  the sender's app password distributed through `sites-mail` (Sites, Nextcloud),
+  the Keycloak realm and Forgejo; the Inbuxa Admin console sits behind the
+  talos-cloud-admins gate and signs in through Keycloak SSO once the cutover
+  flags are set; the retired derivation key (`INBUXA_MAIL_DERIVATION_KEY`) is
+  ignored.
 
 ### 5. Git forge — Forgejo
 
