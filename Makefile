@@ -157,6 +157,8 @@ K3D_SUBNET ?= 198.18.0.0/16
 # them and a k3s or k3d change moves them silently.
 TALOS_CLOUD_CLUSTER_CIDR ?= 10.42.0.0/16
 TALOS_CLOUD_SERVICE_CIDR ?= 10.43.0.0/16
+# k3s pins the kubernetes API Service to the first service address.
+TALOS_CLOUD_API_CIDR ?= 10.43.0.1/32
 TALOS_CLOUD_NODE_CIDR ?= 172.31.0.0/16
 TALOS_CLOUD_EDGE_CIDR ?= 198.18.0.0/15
 

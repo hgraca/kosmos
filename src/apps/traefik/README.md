@@ -61,8 +61,8 @@ pod in the cluster**, because no NetworkPolicy selected this pod.
 | 8080       | `talos-cloud` namespace, pods labelled `oauth2-proxy` or `oauth2-proxy-traefik` | the two proxies are the only things that front the API                                                  |
 | 8080       | `TALOS_CLOUD_NODE_CIDR` and `TALOS_CLOUD_EDGE_CIDR`                             | the chart probes 8080 itself, and a probe is node→pod traffic                                           |
 
-The ranges are Make variables (`TALOS_CLOUD_CLUSTER_CIDR`, `TALOS_CLOUD_SERVICE_CIDR`, `TALOS_CLOUD_NODE_CIDR`,
-`TALOS_CLOUD_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a
+The ranges are Make variables (`TALOS_CLOUD_CLUSTER_CIDR`, `TALOS_CLOUD_SERVICE_CIDR`, `TALOS_CLOUD_API_CIDR`,
+`TALOS_CLOUD_NODE_CIDR`, `TALOS_CLOUD_EDGE_CIDR`) passed to `envsubst`, because a k3s or k3d change moves them and a literal in a
 manifest is a copy that drifts. Egress is deliberately unpoliced: Traefik proxies into `talos-cloud`,
 `kube-system` and the API server, and an egress list here would be a second place to forget a route.
 

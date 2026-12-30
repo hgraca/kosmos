@@ -78,12 +78,12 @@ DATA_ROOT="${ROOT}/storage/qa/${SLUG}"
 PUBLISH_WORK="${PUBLISH_WORK:-/tmp/talos-cloud-website-publish-${SLUG}}"
 
 # Apps that are the platform's, not the branch's to duplicate: the identity
-# provider, the forge, the object store and the database are shared by every
-# instance, and reaching a second copy of one from a branch would be a
+# provider, the forge, the object store, the database and Argo CD are shared by
+# every instance, and reaching a second copy of one from a branch would be a
 # different platform wearing its name. The draw.io editor, maps routing, Talk
 # and Whiteboard are singletons bound to one hostname, so a branch shares them
 # as well.
-SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui s3-gateway oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing talk whiteboard "
+SHARED_APPS=" traefik coredns postgresql keycloak forgejo garage garage-webui s3-gateway oauth2-proxy smtp4dev seeder valkey openbao nextcloud euro-office drawio maps-routing talk whiteboard argocd "
 
 # ── 1. the branch exists, and locally it is what origin has ───────────────────
 # The baseline is this branch against main, so main is refreshed with it: a stale
@@ -300,6 +300,7 @@ render_and_apply() {
             TALOS_CLOUD_PROJECT_ROOT="$ROOT" \
             TALOS_CLOUD_CLUSTER_CIDR="${TALOS_CLOUD_CLUSTER_CIDR:-10.42.0.0/16}" \
             TALOS_CLOUD_SERVICE_CIDR="${TALOS_CLOUD_SERVICE_CIDR:-10.43.0.0/16}" \
+            TALOS_CLOUD_API_CIDR="${TALOS_CLOUD_API_CIDR:-10.43.0.1/32}" \
             TALOS_CLOUD_NODE_CIDR="${TALOS_CLOUD_NODE_CIDR:-172.31.0.0/16}" \
             TALOS_CLOUD_EDGE_CIDR="${TALOS_CLOUD_EDGE_CIDR:-198.18.0.0/15}" \
             TALOS_CLOUD_ISSUER="${ISSUER}" \
@@ -311,7 +312,7 @@ render_and_apply() {
             PUBLIC_CONTROLLER_CONTACT="${PUBLIC_CONTROLLER_CONTACT:-hallo@talos-cloud.eu}" \
             PUBLIC_PRIVACY_CONTACT="${PUBLIC_PRIVACY_CONTACT:-privacy@talos-cloud.eu}" \
             KEYCLOAK_REALM_ADMIN_USERNAME="${KEYCLOAK_REALM_ADMIN_USERNAME:-talos-cloud-admin@${PLATFORM_DOMAIN}}" \
-            envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_ISSUER $TALOS_CLOUD_ENV $PLATFORM_NAME $PLATFORM_DOMAIN $PLATFORM_DOMAIN_RE $TALOS_CLOUD_NAMESPACE $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
+            envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_API_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_ISSUER $TALOS_CLOUD_ENV $PLATFORM_NAME $PLATFORM_DOMAIN $PLATFORM_DOMAIN_RE $TALOS_CLOUD_NAMESPACE $PUBLIC_CONTROLLER_CONTACT $PUBLIC_PRIVACY_CONTACT $KEYCLOAK_REALM_ADMIN_USERNAME' >"$out" ||
             fail "could not render ${manifest##*/} of ${app}"
         if [ "$app" = sites ] && [ "${manifest##*/}" = sites.yaml ] &&
             ! grep -Fq "value: ${HOST}" "$out"; then

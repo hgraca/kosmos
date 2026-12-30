@@ -19,7 +19,8 @@ for f in "$MAKEFILE" "$POLICY"; do
 done
 
 echo "      - checking each range is declared once, with a default"
-for var in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
+for var in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_API_CIDR \
+  TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR; do
   if ! grep -Eq "^${var} \?= [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$" "$MAKEFILE"; then
     fail "$var must be declared in Makefile as a ?= default with a CIDR value"
   fi
@@ -65,6 +66,7 @@ echo "      - checking the local GitOps overlay resolves the placeholders"
 for pair in \
   "TALOS_CLOUD_CLUSTER_CIDR:10.42.0.0/16" \
   "TALOS_CLOUD_SERVICE_CIDR:10.43.0.0/16" \
+  "TALOS_CLOUD_API_CIDR:10.43.0.1/32" \
   "TALOS_CLOUD_NODE_CIDR:172.31.0.0/16" \
   "TALOS_CLOUD_EDGE_CIDR:198.18.0.0/15" \
   "TALOS_CLOUD_ISSUER:https://auth.talos-cloud.local/realms/talos-cloud" \
@@ -95,24 +97,27 @@ then
   fail "K3D_SUBNET ($subnet) must sit inside TALOS_CLOUD_EDGE_CIDR ($edge)"
 fi
 
-echo "      - checking the rendered policy has no empty or unexpanded range"
-rendered="$(
-  TALOS_CLOUD_PROJECT_ROOT="$PWD" \
-  TALOS_CLOUD_CLUSTER_CIDR="10.42.0.0/16" \
-  TALOS_CLOUD_SERVICE_CIDR="10.43.0.0/16" \
-  TALOS_CLOUD_NODE_CIDR="172.31.0.0/16" \
-  TALOS_CLOUD_EDGE_CIDR="198.18.0.0/15" \
-  TALOS_CLOUD_NAMESPACE="talos-cloud" \
-  PLATFORM_NAME="talos-cloud" \
-  PLATFORM_DOMAIN="talos-cloud.local" \
-  envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_NAMESPACE $PLATFORM_NAME $PLATFORM_DOMAIN' < "$POLICY"
-)"
-if grep -Fq 'cidr: ""' <<<"$rendered"; then
-  fail "a range expanded to nothing — the variable is not reaching envsubst"
-fi
-if grep -Fq '$' <<<"$rendered"; then
-  fail "a placeholder survived rendering; the API server would reject the manifest"
-fi
+echo "      - checking the rendered policies have no empty or unexpanded range"
+for policy in src/apps/*/k8s/network-policy*.yaml; do
+  rendered="$(
+    TALOS_CLOUD_PROJECT_ROOT="$PWD" \
+    TALOS_CLOUD_CLUSTER_CIDR="10.42.0.0/16" \
+    TALOS_CLOUD_SERVICE_CIDR="10.43.0.0/16" \
+    TALOS_CLOUD_API_CIDR="10.43.0.1/32" \
+    TALOS_CLOUD_NODE_CIDR="172.31.0.0/16" \
+    TALOS_CLOUD_EDGE_CIDR="198.18.0.0/15" \
+    TALOS_CLOUD_NAMESPACE="talos-cloud" \
+    PLATFORM_NAME="talos-cloud" \
+    PLATFORM_DOMAIN="talos-cloud.local" \
+    envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_API_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_NAMESPACE $PLATFORM_NAME $PLATFORM_DOMAIN' < "$policy"
+  )"
+  if grep -Fq 'cidr: ""' <<<"$rendered"; then
+    fail "$policy expanded a range to nothing — the variable is not reaching envsubst"
+  fi
+  if grep -Fq '$' <<<"$rendered"; then
+    fail "$policy has a placeholder surviving rendering; the API server would reject it"
+  fi
+done
 
 echo "      - checking no policy carries a literal range"
 # Every policy this story creates or edits states its ranges as variables; a

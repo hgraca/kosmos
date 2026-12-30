@@ -12,6 +12,7 @@ resources:
   - ../../../../../src/apps/argocd/k8s/ingress.yaml
   - ../../../../../src/apps/argocd/k8s/security-headers.yaml
   - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
+  - ../../../../../src/apps/argocd/k8s/network-policy.yaml
 generators:
   - secret-generator.yaml
 patches:
@@ -25,6 +26,76 @@ patches:
         path: /metadata/labels
         value:
           app.kubernetes.io/part-of: argocd
+  # In the demo Traefik runs in its own namespace.
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-ingress-from-traefik
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name"
+        value: traefik
+  # The issuer is reached through Traefik, which the k3s serviceLB pod fronts.
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-issuer-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to"
+        value:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: traefik
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: traefik
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: kube-system
+            podSelector:
+              matchLabels:
+                svccontroller.k3s.cattle.io/svcname: traefik
+  # k3s defaults: pod CIDR 10.42.0.0/16, service CIDR 10.43.0.0/16; the API
+  # Service redirects to the node, which cloud-init pins at 10.200.0.12.
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-api-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/cidr"
+        value: "10.43.0.1/32"
+      - op: replace
+        path: "/spec/egress/1/to"
+        value:
+          - ipBlock:
+              cidr: 10.200.0.12/32
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-git-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/1"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/2"
+        value: "10.200.0.12/32"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/3"
+        value: "10.200.0.12/32"
   # Without the pinning annotations the host matches the wildcard certificate
   # the acme-bootstrap router requested.
   - target:

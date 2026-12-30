@@ -47,6 +47,7 @@ placeholder_value() { # <name>
     TALOS_CLOUD_PROJECT_ROOT) printf '%s' '/var/lib/talos-cloud' ;;
     TALOS_CLOUD_CLUSTER_CIDR) printf '%s' '10.42.0.0/16' ;;
     TALOS_CLOUD_SERVICE_CIDR) printf '%s' '10.43.0.0/16' ;;
+    TALOS_CLOUD_API_CIDR) printf '%s' '10.43.0.1/32' ;;
     TALOS_CLOUD_NODE_CIDR) printf '%s' '172.31.0.0/16' ;;
     TALOS_CLOUD_EDGE_CIDR) printf '%s' '198.18.0.0/15' ;;
     K3D_API_HOST) printf '%s' '127.0.0.2' ;;
