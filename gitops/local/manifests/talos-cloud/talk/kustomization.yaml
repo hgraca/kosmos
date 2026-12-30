@@ -69,3 +69,5 @@ patches:
       - op: replace
         path: "/spec/template/spec/containers/0/args/11"
         value: "--realm=talos-cloud.local"
+  - path: config-hash.yaml
+  - path: turn-credentials-hash.yaml
