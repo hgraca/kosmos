@@ -61,14 +61,16 @@ rendered_auth_mode() { # <rendered patch file>
 
 # The rendered file: the demo's domain becomes the environment's, and the
 # environment name replaces demo where the template spells it (the
-# TALOS_CLOUD_ENV value, the root Application, the ApplicationSet and the
-# bucket names). Both the plain and the regex-escaped spelling of the domain
-# are replaced: a Traefik regex writes `git\.demo\.talos-cloud\.eu`.
+# TALOS_CLOUD_ENV value, the root Application, the ApplicationSet, the bucket
+# names, the lifecycle targets and the TALOS_CLOUD_DEMO_* variables). Both the
+# plain and the regex-escaped spelling of the domain are replaced: a Traefik
+# regex writes `git\.demo\.talos-cloud\.eu`.
 render_file() { # <source file> <relative path>
   local src="$1" rel="$2" content esc_demo esc_env line inenv=0
-  local auth_mode="" inauth=0
+  local auth_mode="" inauth=0 env_upper cmd
   esc_demo="$(printf '%s' "$demo_domain" | sed 's/\./\\./g')"
   esc_env="$(printf '%s' "$env_domain" | sed 's/\./\\./g')"
+  env_upper="$(printf '%s' "$env_name" | tr '[:lower:]' '[:upper:]')"
   if [ "$rel" = "$auth_mode_rel" ] && [ -f "$target/$rel" ]; then
     auth_mode="$(rendered_auth_mode "$target/$rel")" || {
       printf 'ERROR: gitops/%s/%s does not set INBUXA_ADMIN_AUTH_MODE\n' "$env_name" "$rel" >&2
@@ -88,6 +90,10 @@ render_file() { # <source file> <relative path>
   content="${content//"$demo_domain"/$env_domain}"
   content="${content//demo-manifests/${env_name}-manifests}"
   content="${content//talos-cloud-demo-/talos-cloud-${env_name}-}"
+  content="${content//TALOS_CLOUD_DEMO_/TALOS_CLOUD_${env_upper}_}"
+  for cmd in up down purge rebuild reset; do
+    content="${content//"${cmd}-demo"/"${cmd}-${env_name}"}"
+  done
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ ^[[:space:]]*-?[[:space:]]*name:[[:space:]]*TALOS_CLOUD_ENV[[:space:]]*$ ]]; then
       printf '%s\n' "$line"
@@ -162,17 +168,44 @@ template_secrets() {
   done | sort -u
 }
 
+# Age recipient on the matching creation rule in .sops.yaml.
+# Empty when no rule matches, so the render refuses.
+env_sops_recipient() { # <path_regex literal>
+  RENDER_SOPS_PAT="$1" awk '
+    BEGIN { pat = ENVIRON["RENDER_SOPS_PAT"] }
+    /^[[:space:]]*#/ { next }
+    /path_regex:/ { active = index($0, pat) > 0; next }
+    active && /age:/ {
+      sub(/.*age:[[:space:]]*/, "")
+      gsub(/["'\''[:space:]]/, "")
+      print
+      exit
+    }
+  ' "$repo_root/.sops.yaml"
+}
+
 render_secrets_md() {
-  local secrets
+  local secrets recipient env_var shared_note
   secrets="$(template_secrets)"
+  recipient="$(env_sops_recipient "^gitops/$env_name/")"
+  if [ -z "$recipient" ]; then
+    printf 'ERROR: .sops.yaml has no creation rule for ^gitops/%s/ with an age recipient\n' "$env_name" >&2
+    return 1
+  fi
+  env_var="TALOS_CLOUD_$(printf '%s' "$env_name" | tr '[:lower:]' '[:upper:]')_SOPS_AGE_KEY_FILE"
+  shared_note=""
+  if [ "$recipient" = "$(env_sops_recipient '\.sops\.ya?ml$')" ]; then
+    shared_note=" This recipient is shared with the demo rule until the environment gets its own key."
+  fi
   cat <<EOF
 # Secrets for \`gitops/$env_name\`
 
 The overlays reference SOPS-encrypted secrets that are not committed for
-\`$env_name\`: each environment's secrets are encrypted to its own age key.
-Add a \`creation_rules\` entry for \`^gitops/$env_name/\` with that key to
-\`.sops.yaml\` first (see the comment there); the demo rule does not encrypt to
-it.
+\`$env_name\`: they encrypt to the environment's rule in \`.sops.yaml\`.
+The \`^gitops/$env_name/\` creation rule in \`.sops.yaml\` encrypts them to
+\`$recipient\` — the public key the operator's \`$env_var\` must hold.$shared_note
+Replace that recipient on the rule and re-encrypt the environment's
+\`*.sops.yaml\` files to move the environment to its own key.
 
 Create them with \`$env_name\`'s key pair:
 

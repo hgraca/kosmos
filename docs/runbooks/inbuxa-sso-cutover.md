@@ -109,19 +109,21 @@ The console's gate reads `oauth2-proxy-secrets` with two keys:
 
 It is operator-created (not rendered) at
 `gitops/<env>/manifests/talos-cloud/inbuxa-admin/oauth2-proxy-secrets.sops.yaml`
-and must be committed/pushed. Before creating or editing any environment secret,
-make sure `.sops.yaml` has a `creation_rules` entry for `^gitops/<env>/` with
-that environment's age public key (see `gitops/<env>/SECRETS.md` and the comment
-in `.sops.yaml`). Without it the generic rule encrypts the file to the demo
-recipient and staging/prod Argo CD cannot decrypt it. After writing or editing,
-confirm the environment's age key can decrypt it before committing:
+and must be committed/pushed. Each environment's `creation_rules` entry for
+`^gitops/<env>/` in `.sops.yaml` names its age public key, printed in
+`gitops/<env>/SECRETS.md`; confirm the recipient matches the key in
+`SOPS_AGE_KEY_FILE` before creating or editing a secret, and if you rotate the
+key, replace the recipient on the rule and re-encrypt the environment's
+`*.sops.yaml` files. After writing or editing, confirm the environment's age
+key can decrypt it before committing:
 
 ```sh
 SOPS_AGE_KEY_FILE="$SOPS_AGE_KEY_FILE" sops -d \
   gitops/<env>/manifests/talos-cloud/inbuxa-admin/oauth2-proxy-secrets.sops.yaml >/dev/null
 ```
 
-If the Secret is missing, create it after adding the rule:
+If the Secret is missing, create it (the environment's `^gitops/<env>/`
+rule is already in `.sops.yaml`; confirm the recipient matches your key first):
 
 ```sh
 TALOS_CLOUD_ENV=<env> src/scripts/demo-sops.sh \

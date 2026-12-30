@@ -1,19 +1,21 @@
 # One creation rule per environment: a secret is encrypted to the environment
-# that owns its overlay. Each environment's rule precedes the demo rule so the
-# path matches first: local is one developer's cluster (its age key lives on
-# the operator host like every environment's, never in git), and staging and
-# prod each need their own rule with their own recipient's age public key:
+# that owns its overlay. Each environment's rule precedes the generic (demo)
+# rule so the path matches first. Every environment's operator age key lives on
+# the operator host, never in git; the public recipient is named on the rule
+# and printed in that environment's rendered SECRETS.md.
 #
-#   - path_regex: ^gitops/staging/
-#     encrypted_regex: '^(data|stringData)$'
-#     age: age1<staging recipient>
-#   - path_regex: ^gitops/prod/
-#     encrypted_regex: '^(data|stringData)$'
-#     age: age1<prod recipient>
+# prod still shares the demo testing-launch recipient; swap in prod's own
+# recipient here (and re-encrypt its secrets) when prod gets its own key.
 creation_rules:
   - path_regex: ^gitops/local/
     encrypted_regex: "^(data|stringData)$"
     age: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+  - path_regex: ^gitops/staging/
+    encrypted_regex: "^(data|stringData)$"
+    age: age1yrdxjxp5qvw40yyu7zxskaenx2ljnpeec3qnydrs5m6vq8fxgersx83z5k
+  - path_regex: ^gitops/prod/
+    encrypted_regex: "^(data|stringData)$"
+    age: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
   - path_regex: \.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
     age: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh

@@ -131,7 +131,8 @@ tree by `src/scripts/gitops-env-render.sh`.
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-<env>-root` Application (demo: `talos-cloud-demo-root`) and the
    `<env>-manifests` ApplicationSet (demo: `demo-manifests`);
-   `up-demo` then writes the `sops-age` secret from the operator's age key file.
+   `up-demo` then writes the `sops-age` secret from the operator's
+   `TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE`.
 5. Argo CD syncs `apps/` (Traefik) and the generated Applications, which
    includes its own overlay (`manifests/argocd/argocd/`) and the
    `ApplicationSet` creates one Application per overlay directory. The
@@ -151,7 +152,7 @@ age private key from the `sops-age` Secret, which `make up-demo` writes from
 `TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
 git and never in OpenTofu state.
 
-The committed secrets are encrypted to the demo instance's age recipient in
+The committed secrets are encrypted to the environment's age recipient in
 `.sops.yaml`. An operator holding that private key file can use them as they
 are; anyone starting from their own key pair regenerates them with
 `src/scripts/demo-sops.sh` after putting their public key into `.sops.yaml`.

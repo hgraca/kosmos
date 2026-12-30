@@ -114,14 +114,14 @@ tree by `src/scripts/gitops-env-render.sh`.
 
 ## How the pipeline fits together
 
-1. `make up-demo` runs OpenTofu: the `infra` root provisions the Hetzner server,
+1. `make up-staging` runs OpenTofu: the `infra` root provisions the Hetzner server,
    firewall, primary IP, Cloud DNS records and a k3s cluster whose cloud-init
    disables the bundled Traefik and creates `/var/lib/talos-cloud/storage`.
 2. When a saved ACME state sits beside the demo kubeconfig (written by a
-   previous `make purge-demo`), `up-demo` copies it over SSH to
+   previous `make purge-staging`), `up-staging` copies it over SSH to
    `/var/lib/talos-cloud/storage/traefik/acme.json` before Argo CD starts
    Traefik, so the certificates are reused instead of re-issued.
-3. `make up-demo` then runs `src/scripts/env-images.sh` (make target
+3. `make up-staging` then runs `src/scripts/env-images.sh` (make target
    `images-<env>`): it builds the Sites,
    seeder and Nextcloud images locally and streams each one over SSH into the
    server's containerd (`k3s ctr images import`) — the box has no registry, and
@@ -131,14 +131,15 @@ tree by `src/scripts/gitops-env-render.sh`.
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-<env>-root` Application (demo: `talos-cloud-staging-root`) and the
    `<env>-manifests` ApplicationSet (demo: `staging-manifests`);
-   `up-demo` then writes the `sops-age` secret from the operator's age key file.
+   `up-staging` then writes the `sops-age` secret from the operator's
+   `TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE`.
 5. Argo CD syncs `apps/` (Traefik) and the generated Applications, which
    includes its own overlay (`manifests/argocd/argocd/`) and the
    `ApplicationSet` creates one Application per overlay directory. The
    bootstrap routers request the wildcard for `*.stg.talos-cloud.eu` through DNS-01
    (Hetzner token from the `traefik-hetzner-dns` secret) and the apex
    `stg.talos-cloud.eu` through TLS-ALPN-01; the other hosts match them.
-6. `make purge-demo` copies the ACME state back over SSH, then destroys the
+6. `make purge-staging` copies the ACME state back over SSH, then destroys the
    `argocd` root and the `infra` root, deleting the server and the DNS records.
 
 ## Secrets
@@ -147,11 +148,11 @@ App secrets are SOPS-encrypted Kubernetes Secrets committed as
 `*.sops.yaml` in the overlay (`src/scripts/demo-sops.sh` writes one). The
 `.sops.yaml` at the repo root encrypts only `data`/`stringData`, so the
 manifest structure stays readable. Argo CD's repo-server runs KSOPS with the
-age private key from the `sops-age` Secret, which `make up-demo` writes from
-`TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
+age private key from the `sops-age` Secret, which `make up-staging` writes from
+`TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE` on the operator host — the key is never in
 git and never in OpenTofu state.
 
-The committed secrets are encrypted to the demo instance's age recipient in
+The committed secrets are encrypted to the environment's age recipient in
 `.sops.yaml`. An operator holding that private key file can use them as they
 are; anyone starting from their own key pair regenerates them with
 `src/scripts/demo-sops.sh` after putting their public key into `.sops.yaml`.
@@ -205,7 +206,7 @@ The Keycloak realm is imported once, when the realm does not exist yet
 (`--import-realm`): a fresh cluster imports the rendered template with the
 demo values, while an existing realm keeps what it has — its policies and
 passwords included. A realm change reaches a running demo only when the box is
-re-provisioned (`make purge-demo` then `make up-demo`), or by resetting the
+re-provisioned (`make purge-staging` then `make up-staging`), or by resetting the
 realm's attributes and declared users' passwords through the Keycloak admin
 API. Locally, the keycloak overlay runs `src/apps/keycloak/scripts/bootstrap.sh`
 as a PostSync Job after the realm import (theme pointer, realm attributes, the

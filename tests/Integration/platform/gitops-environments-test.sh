@@ -14,6 +14,19 @@ echo "    - validating the rendered GitOps trees"
 
 [ -x src/scripts/gitops-env-render.sh ] || fail "src/scripts/gitops-env-render.sh must exist"
 
+sops_rule_recipient() { # <env>
+  awk -v pat="^gitops/$1/" '
+    /^[[:space:]]*#/ { next }
+    /path_regex:/ { active = index($0, pat) > 0; next }
+    active && /age:/ {
+      sub(/.*age:[[:space:]]*/, "")
+      gsub(/["'\''[:space:]]/, "")
+      print
+      exit
+    }
+  ' .sops.yaml
+}
+
 for env in staging prod; do
   [ -d "gitops/$env" ] || fail "gitops/$env must exist"
   src/scripts/gitops-env-render.sh --check "$env" >/dev/null ||
@@ -47,6 +60,27 @@ fi
 restore_cutover
 trap - EXIT
 
+echo "      - checking a missing environment SOPS rule stops the render"
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+mkdir -p "$probe/src/scripts" "$probe/gitops"
+cp src/scripts/gitops-env-render.sh src/scripts/env-domain.sh "$probe/src/scripts/"
+ln -s "$PWD/gitops/demo" "$probe/gitops/demo"
+ln -s "$PWD/gitops/remote-template" "$probe/gitops/remote-template"
+ln -s "$PWD/gitops/staging" "$probe/gitops/staging"
+awk '
+  /^  - path_regex: \^gitops\/staging\// { skip = 1; next }
+  skip && /^  - path_regex:/ { skip = 0 }
+  !skip { print }
+' .sops.yaml > "$probe/.sops.yaml"
+if probe_out="$(bash "$probe/src/scripts/gitops-env-render.sh" --check staging 2>&1)"; then
+  fail "the renderer must refuse an environment with no SOPS creation rule"
+fi
+grep -Fq 'ERROR: .sops.yaml has no creation rule for ^gitops/staging/' <<<"$probe_out" ||
+  fail "the renderer must name the missing environment SOPS creation rule"
+rm -rf "$probe"
+trap - EXIT
+
 grep -Fq 'value: argocd.stg.talos-cloud.eu' gitops/staging/manifests/argocd/argocd/kustomization.yaml ||
   fail "staging must publish Argo CD on argocd.stg.talos-cloud.eu"
 grep -Fq 'value: argocd.talos-cloud.eu' gitops/prod/manifests/argocd/argocd/kustomization.yaml ||
@@ -78,8 +112,23 @@ for env in staging prod; do
   [ -f "gitops/$env/SECRETS.md" ] || fail "gitops/$env/SECRETS.md must list the secrets to create"
   grep -Fq 'demo-sops.sh' "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must say how to create the secrets"
-  grep -Fq "creation_rules\` entry for \`^gitops/$env/" "gitops/$env/SECRETS.md" ||
+  env_recipient="$(sops_rule_recipient "$env")"
+  grep -Eq '^age1[0-9a-z]{20,}$' <<<"$env_recipient" ||
+    fail ".sops.yaml must carry an uncommented creation rule for ^gitops/$env/ with an age recipient"
+  env_rule_line="$(grep -nF "  - path_regex: ^gitops/$env/" .sops.yaml | head -1 | cut -d: -f1)"
+  demo_rule_line="$(grep -nF '  - path_regex: \.sops\.ya?ml$' .sops.yaml | head -1 | cut -d: -f1)"
+  [ -n "$env_rule_line" ] && [ -n "$demo_rule_line" ] &&
+    [ "$env_rule_line" -lt "$demo_rule_line" ] ||
+    fail ".sops.yaml's ^gitops/$env/ rule must precede the generic demo rule"
+  grep -Fq "\`^gitops/$env/\` creation rule in \`.sops.yaml\` encrypts them to" "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must name the per-environment SOPS creation rule"
+  grep -Fq "$env_recipient" "gitops/$env/SECRETS.md" ||
+    fail "gitops/$env/SECRETS.md must print the environment's age recipient"
+  while IFS= read -r sops_file; do
+    [ -n "$sops_file" ] || continue
+    grep -Fq "recipient: $env_recipient" "$sops_file" ||
+      fail "$sops_file must be encrypted to the $env recipient in .sops.yaml"
+  done <<<"$(find "gitops/$env" -name '*.sops.yaml')"
   grep -Fq "TALOS_CLOUD_ENV=$env src/scripts/demo-keycloak-realm.sh" "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must pass the environment to the render scripts"
   grep -Fq '**Commit and push** the created' "gitops/$env/SECRETS.md" ||
@@ -95,6 +144,11 @@ for env in staging prod; do
     fail "gitops/$env must carry the remote-only inbuxa overlay"
   [ -f "gitops/$env/NOTES.md" ] ||
     fail "gitops/$env/NOTES.md must describe the remote-only overlays"
+  grep -Fq "TALOS_CLOUD_$(printf '%s' "$env" | tr '[:lower:]' '[:upper:]')_SOPS_AGE_KEY_FILE" "gitops/$env/README.md" ||
+    fail "gitops/$env/README.md must name the environment's SOPS age key variable"
+  if grep -Eq 'TALOS_CLOUD_DEMO_|(^|[^a-z-])(up|down|purge|rebuild|reset)-demo([^a-z-]|$)' "gitops/$env/README.md"; then
+    fail "gitops/$env/README.md must name the environment's own lifecycle commands and key"
+  fi
   grep -Fq "inbuxa-credentials" "gitops/$env/SECRETS.md" &&
     grep -Fq "inbuxa-seed" "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must list the inbuxa secrets"
@@ -140,8 +194,13 @@ for env in demo staging prod; do
   grep -Fq "replacement: \"https://git.$domain/user/oauth2/TalosCloud\$1\"" "$file" ||
     fail "$file must redirect to the OIDC source on git.$domain"
 done
-grep -Fq 'creation_rules' .sops.yaml && grep -Fq '^gitops/staging/' .sops.yaml ||
-  fail "the staging SOPS rule placeholder must be documented in .sops.yaml"
+if grep -Eq 'age1<(staging|prod) recipient>' .sops.yaml; then
+  fail ".sops.yaml must not carry a placeholder recipient"
+fi
+
+grep -Fq 'make up-demo' gitops/demo/README.md &&
+  grep -Fq 'TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE' gitops/demo/README.md ||
+  fail "gitops/demo/README.md must keep the demo lifecycle target and SOPS key variable"
 
 # The demo template keeps its encrypted secrets and its own domain.
 [ -f gitops/demo/manifests/talos-cloud/postgresql/postgresql-credentials.sops.yaml ] ||
