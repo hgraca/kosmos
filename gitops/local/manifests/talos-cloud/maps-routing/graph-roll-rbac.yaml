@@ -1,0 +1,50 @@
+# The graph roll CronJob reads the current graph link from the data volume and
+# patches the three engine Deployments when the graph version changes.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: maps-routing-graph-roll
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: maps-routing-graph-roll
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: maps-routing-graph-roll
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: maps-routing-graph-roll
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames:
+      - maps-routing-car
+      - maps-routing-bicycle
+      - maps-routing-foot
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: maps-routing-graph-roll
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: maps-routing-graph-roll
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: maps-routing-graph-roll
+subjects:
+  - kind: ServiceAccount
+    name: maps-routing-graph-roll
+    namespace: talos-cloud

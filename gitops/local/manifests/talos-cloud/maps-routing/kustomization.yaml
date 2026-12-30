@@ -5,6 +5,8 @@ resources:
   - ../../../../../src/apps/maps-routing/k8s/network-policy.yaml
   - ../../../../../src/apps/maps-routing/k8s/storage.yaml
   - ../../../../../src/apps/maps-routing/k8s/workload.yaml
+  - graph-roll-rbac.yaml
+  - graph-roll-cronjob.yaml
 patches:
   - target:
       group: networking.k8s.io
@@ -24,3 +26,9 @@ patches:
       - op: replace
         path: "/spec/hostPath/path"
         value: "/var/lib/talos-cloud/storage/maps-routing"
+configMapGenerator:
+  - name: maps-routing-graph-roll-script
+    files:
+      - roll-graphs.sh=../../../../../src/apps/maps-routing/scripts/roll-graphs.sh
+generatorOptions:
+  disableNameSuffixHash: true
