@@ -20,8 +20,10 @@ the apps in this tree.
   CronJobs that replace the old per-app bootstrap and seed hooks (the consumer
   database reconciliation, the Forgejo OIDC registration, the Nextcloud
   bootstrap and seed, the Garage layout seed, the argocd client provisioning,
-  the seeder, and the CoreDNS hosts refresh in
-  `manifests/kube-system/coredns/`).
+  the seeder, the CoreDNS hosts refresh in
+  `manifests/kube-system/coredns/`, the sites secrets roll Job and the
+  maps-routing graph roll CronJob). The Talk overlay carries its own pod-template
+  hashes so a changed Secret rolls the backend and TURN pods.
 
 Unlike the demo tree, local has no `apps/argocd.yaml`: Argo CD is an app module
 like every other app, so it lives in `manifests/argocd/argocd/`.
