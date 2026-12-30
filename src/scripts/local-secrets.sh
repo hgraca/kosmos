@@ -196,18 +196,13 @@ write_secret "$ROOT/talos-cloud/garage" garage-credentials "$TALOS_CLOUD_NAMESPA
 # ---------------------------------------------------------------------------
 # Nextcloud: admin and mail transit, database role, OIDC client, cache.
 # ---------------------------------------------------------------------------
-mail_derivation_key="${INBUXA_MAIL_DERIVATION_KEY:-}"
-case "$mail_derivation_key" in
-    "" | CHANGE_ME*) mail_derivation_key="${PLATFORM_NAME:-talos-cloud}-local-mail-derivation" ;;
-esac
 nextcloud_admin_password="$(local_value "${NEXTCLOUD_ADMIN_PASSWORD:-}" "${NEXTCLOUD_ADMIN_USERNAME:-admin}")"
 write_secret "$ROOT/talos-cloud/nextcloud" nextcloud-credentials "$TALOS_CLOUD_NAMESPACE" \
     "nextcloud-username=${NEXTCLOUD_ADMIN_USERNAME:-admin}" \
     "nextcloud-password=${nextcloud_admin_password}" \
     "smtp-host=smtp4dev" \
     "smtp-username=" \
-    "smtp-password=" \
-    "mail-derivation-key=${mail_derivation_key}"
+    "smtp-password="
 write_secret "$ROOT/talos-cloud/nextcloud" nextcloud-db-credentials "$TALOS_CLOUD_NAMESPACE" \
     "host=postgresql:5432" \
     "database=${NEXTCLOUD_POSTGRESQL_DATABASE:-nextcloud}" \
@@ -238,8 +233,7 @@ write_secret "$ROOT/talos-cloud/seeder" seeder-env "$TALOS_CLOUD_NAMESPACE" \
     "KEYCLOAK_REALM_ADMIN_USERNAME=${KEYCLOAK_REALM_ADMIN_USERNAME}" \
     "OAUTH2_PROXY_CLIENT_SECRET=${OAUTH2_PROXY_CLIENT_SECRET}" \
     "INBUXA_URL=" \
-    "INBUXA_ADMIN_PASSWORD=" \
-    "INBUXA_MAIL_DERIVATION_KEY="
+    "INBUXA_ADMIN_PASSWORD="
 
 # ---------------------------------------------------------------------------
 # Sites: database and dev inbox, social providers, usage hash, cloud import,
