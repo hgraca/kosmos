@@ -92,8 +92,11 @@ table's DDL) and carried out by the `backup-requests` CronJob (every minute, the
 `restore.sh --verify|--all` against the snapshot's `s3://` path, a delete removes
 the snapshot prefix under the backup lease, and a download builds a zip of the
 snapshot's files — the object buckets stay in Object Storage and are not in the
-zip — bounded by `EXPORT_MAX_BYTES`, in the export queue's own backups/ area
-with its one-shot tokened link. `Restore` and `Delete` need the snapshot stamp
+zip — built on `/backup`, measured, then copied into the export queue's own
+backups/ area only if it fits `EXPORT_MAX_BYTES` and the shared export volume
+can hold it plus the seeder's 256 MiB headroom (`download_archive_room`), with
+its one-shot tokened link; the room check and the copy hold the
+`.archive-space.lock` flock the seeder's export builder takes too. `Restore` and `Delete` need the snapshot stamp
 typed in, a `running` row older than the hour deadline is marked failed, and
 the lease keeps one backup or restore running at a time.
 

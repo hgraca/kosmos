@@ -69,6 +69,22 @@ export_zip_room() { # <stage>
     fi
 }
 
+# The shared export volume has two writers — this builder and the backup
+# download runner — so each takes this one lock around its room check and the
+# write: two archives that both see enough free space would both write and eat
+# the headroom the room check reserved.
+export_archive_lock() { # <export_dir> -> <export_dir>/.archive-space.lock
+    # The same path the backup download runner locks: both writers of the
+    # shared export volume serialise "check room, then write" on it.
+    # BusyBox flock (the seeder image) has no -w; the lock is blocking, and
+    # the critical section is a local copy of one bound-sized archive.
+    exec 9>"${1}/.archive-space.lock" || return 1
+    flock 9 || {
+        exec 9>&-
+        return 1
+    }
+}
+
 export_archive_room() { # <archives_dir> <bytes>
     local dir="$1" bytes="$2" avail
     avail="$(df -Pk "${dir}" 2>/dev/null | awk 'NR == 2 {print $4}')" ||
@@ -546,11 +562,17 @@ build_account_export() { # <stage> <slug> <login> <subject> <archive> <keys_dir>
         rm -f "${part}"
         export_fail "the export exceeds the ${max}-byte size limit"
     fi
+    if ! export_archive_lock "$(dirname "$(dirname "${archive}")")"; then
+        rm -f "${part}"
+        export_fail "could not take the shared export lock"
+    fi
     export_archive_room "$(dirname "${archive}")" "${size}"
     if ! cp "${part}" "${destination}"; then
+        exec 9>&-
         rm -f "${part}" "${destination}"
         export_fail "could not publish the export archive"
     fi
+    exec 9>&-
     rm -f "${part}"
     mv "${destination}" "${archive}" || { rm -f "${destination}"; export_fail "could not publish the export archive"; }
 }
