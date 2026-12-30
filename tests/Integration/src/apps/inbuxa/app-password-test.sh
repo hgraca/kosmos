@@ -142,6 +142,9 @@ if grep -Eq 'hash_hmac|INBUXA_MAIL_DERIVATION_KEY|inbuxa_mail_password|inbuxa_ma
   fail "the seeder must not carry the retired derivation-key password scheme"
 fi
 for f in .env.dist "$SEED" "$NEXTCLOUD_SEED" \
+  src/scripts/local-secrets.sh \
+  gitops/local/manifests/talos-cloud/nextcloud/nextcloud-credentials.sops.yaml \
+  gitops/local/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
   src/apps/seeder/scripts/set-secrets.sh src/apps/nextcloud/scripts/set-secrets.sh \
   src/apps/nextcloud/k8s/helmchart.yaml \
   gitops/demo/manifests/talos-cloud/nextcloud/helmchart-values.yaml \

@@ -90,6 +90,13 @@ fi
 
 echo "      - checking the committed local realm declares the argocd client when the key is present"
 if [ -n "${TALOS_CLOUD_LOCAL_SOPS_AGE_KEY_FILE:-}" ] && [ -r "${TALOS_CLOUD_LOCAL_SOPS_AGE_KEY_FILE:-}" ] && command -v sops >/dev/null 2>&1; then
+  for sops_file in \
+    gitops/local/manifests/talos-cloud/keycloak/keycloak-realm.sops.yaml \
+    gitops/local/manifests/talos-cloud/nextcloud/nextcloud-credentials.sops.yaml \
+    gitops/local/manifests/talos-cloud/seeder/seeder-env.sops.yaml; do
+    SOPS_AGE_KEY_FILE="$TALOS_CLOUD_LOCAL_SOPS_AGE_KEY_FILE" sops -d "$sops_file" >/dev/null ||
+      fail "$sops_file cannot be decrypted with TALOS_CLOUD_LOCAL_SOPS_AGE_KEY_FILE; re-encrypt it"
+  done
   SOPS_AGE_KEY_FILE="$TALOS_CLOUD_LOCAL_SOPS_AGE_KEY_FILE" sops -d \
     gitops/local/manifests/talos-cloud/keycloak/keycloak-realm.sops.yaml |
     grep -Fq '"clientId": "argocd"' ||
