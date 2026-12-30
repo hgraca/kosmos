@@ -8,6 +8,9 @@
 # missing DNS entry look identical in `%{http_code}` — both are `000`.
 CURL_RESOLVE_FAILED=6
 
+# The one probe image every runtime test runs, pinned by tag and digest.
+PROBE_IMAGE="busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
 # The pod spec every probe carries, so a probe also starts under the namespace's
 # PodSecurity enforcement rather than because it was exempt.
 # shellcheck disable=SC2034  # read by the callers that pass it as --overrides
@@ -85,7 +88,7 @@ run_restricted_probe() {
     shift 2
     local pod="probe-$$-$RANDOM" rc=0
     kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-        --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec --restart=Never --rm -i \
+        --image="$PROBE_IMAGE" --restart=Never --rm -i \
         --overrides="$overrides" -- "$@" >/dev/null 2>&1 || rc=$?
     # `--rm` can leave the pod behind when the attach fails; the delete is the
     # guarantee, not the convenience.
@@ -109,7 +112,7 @@ run_probe_capture() {
     for attempt in 1 2; do
         pod="probe-$$-$RANDOM"
         if ! run_err="$(kubectl --kubeconfig ".kube/config" -n "$ns" run "$pod" \
-            --image=busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
+            --image="$PROBE_IMAGE" \
             --restart=Never -- "$@" 2>&1 >/dev/null)"; then
             : # the reason is what the caller needs; the pod may simply not exist
         fi
