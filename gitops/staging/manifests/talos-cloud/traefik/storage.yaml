@@ -1,5 +1,5 @@
 # Traefik's /data directory, pinned to a hostPath under the demo storage root
-# so up-demo and purge-demo can save and restore acme.json over SSH. cloud-init
+# so up-staging and purge-staging can save and restore acme.json over SSH. cloud-init
 # creates the directory and gives it to the Traefik user (65532).
 apiVersion: v1
 kind: PersistentVolume

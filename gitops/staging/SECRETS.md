@@ -1,10 +1,11 @@
 # Secrets for `gitops/staging`
 
 The overlays reference SOPS-encrypted secrets that are not committed for
-`staging`: each environment's secrets are encrypted to its own age key.
-Add a `creation_rules` entry for `^gitops/staging/` with that key to
-`.sops.yaml` first (see the comment there); the demo rule does not encrypt to
-it.
+`staging`: they encrypt to the environment's rule in `.sops.yaml`.
+The `^gitops/staging/` creation rule in `.sops.yaml` encrypts them to
+`age1yrdxjxp5qvw40yyu7zxskaenx2ljnpeec3qnydrs5m6vq8fxgersx83z5k` — the public key the operator's `TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE` must hold.
+Replace that recipient on the rule and re-encrypt the environment's
+`*.sops.yaml` files to move the environment to its own key.
 
 Create them with `staging`'s key pair:
 

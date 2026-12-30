@@ -17,8 +17,9 @@ server; `src/scripts/local-bootstrap.sh` locally):
 - `gitops/staging/`, `gitops/prod/` — rendered from both templates by
   `src/scripts/gitops-env-render.sh <env>`, with the environment's domain in
   place of `demo.talos-cloud.eu`. The SOPS-encrypted secrets are **not**
-  rendered: each environment's secrets are encrypted to its own age key and
-  created by its operator (`SECRETS.md` in each tree lists them).
+  rendered: each environment's secrets encrypt to the recipient on its
+  `^gitops/<env>/` rule in `.sops.yaml` and are created by its operator
+  (`SECRETS.md` in each tree lists them).
 
 Edit `gitops/demo/` (the common template) or `gitops/remote-template/` (the
 remote-only overlays) and re-render; never edit the rendered trees by hand:
