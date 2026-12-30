@@ -11,7 +11,9 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
 ## How it is deployed
 
 - `k8s/helmchart.yaml` — the `HelmChart` CR in `kube-system` that installs the
-  `argo-cd` release into the `argocd` namespace. The bootstrap (`make bootstrap`
+  `argo-cd` release into the `argocd` namespace. The values pin
+  `fullnameOverride: argo-cd` so the chart names are `argo-cd-server`, which
+  the theme proxy and both bootstraps wait on. The bootstrap (`make bootstrap`
   locally, the OpenTofu `argocd` root remotely) applies it once; the GitOps
   overlay at `gitops/<env>/manifests/argocd/argocd/` replaces its
   `valuesContent` with the environment's values and from then on reconciles
@@ -19,6 +21,12 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
 - `k8s/ingress.yaml` — `argocd.<domain>` through Traefik. The route lands on
   the theme proxy; `k8s/security-headers.yaml` is the per-host Traefik
   middleware (the platform's HSTS/nosniff/referrer policy).
+- `k8s/network-policy.yaml` — the namespace is default-deny: Traefik reaches only
+  the theme proxy, the theme proxy only the server, and the chart's own
+  NetworkPolicies are disabled (`global.networkPolicy.create: false`) so every
+  edge lives in this one file. The repo-server's egress is DNS, Redis and
+  public HTTPS for the git remote (no Kubernetes API or in-cluster host) — it
+  holds the SOPS age key and runs exec kustomize plugins.
 - `k8s/theme-proxy.yaml` — a small nginx proxy in front of `argo-cd-server`. It
   serves the theme files from the `argocd-theme` ConfigMap and injects the
   pre-paint script into the SPA's `index.html` before `</head>`. Everything

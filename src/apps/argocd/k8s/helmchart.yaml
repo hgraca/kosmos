@@ -22,6 +22,10 @@ spec:
   version: 10.20.12
   targetNamespace: argocd
   valuesContent: |-
+    # The chart's NetworkPolicies stay on during bootstrap; the overlay
+    # disables them once k8s/network-policy.yaml is installed.
+    # The theme proxy and the OpenTofu/bootstrap wait name argo-cd-server.
+    fullnameOverride: argo-cd
     configs:
       params:
         # Traefik terminates TLS in front of Argo CD.

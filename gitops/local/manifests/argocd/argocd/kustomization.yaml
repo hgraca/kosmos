@@ -6,6 +6,7 @@ resources:
   - ../../../../../src/apps/argocd/k8s/ingress.yaml
   - ../../../../../src/apps/argocd/k8s/security-headers.yaml
   - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
+  - ../../../../../src/apps/argocd/k8s/network-policy.yaml
 generators:
   - secret-generator.yaml
 patches:
@@ -29,6 +30,41 @@ patches:
         path: /metadata/labels
         value:
           app.kubernetes.io/part-of: argocd
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-api-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/cidr"
+        value: "10.43.0.1/32"
+      - op: replace
+        path: "/spec/egress/1/to/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/egress/1/to/1/ipBlock/cidr"
+        value: "198.18.0.0/15"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-git-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/1"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/2"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/3"
+        value: "198.18.0.0/15"
 configMapGenerator:
   - name: argocd-theme
     files:
