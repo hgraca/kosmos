@@ -130,4 +130,123 @@ done
 grep -Fq 'src/scripts/local-secrets.sh' gitops/local/README.md ||
   fail "gitops/local/README.md must say how the secrets are rendered"
 
+echo "      - checking the sites env patches target the variable the value is for"
+# JSON6902 patches address env entries by index; adding an env var to a base
+# manifest shifts every index after it, so the wrong entry takes the value —
+# a valueFrom entry makes the Deployment invalid and the app never syncs.
+python3 - <<'PY' || fail "the sites env patches are stale against the base manifests"
+import re, sys
+
+BASE = [
+    "src/apps/sites/k8s/sites.yaml",
+    "src/apps/sites/k8s/importer.yaml",
+    "src/apps/sites/k8s/sync.yaml",
+    "src/apps/sites/k8s/sessions.yaml",
+]
+KUSTOMIZATION = "gitops/local/manifests/talos-cloud/sites/kustomization.yaml"
+
+# (Deployment, patched value) -> the env var the value belongs to.
+EXPECTED = {
+    ("sites", "https://git.talos-cloud.local"): "FORGEJO_URL",
+    ("sites", "local"): "TALOS_CLOUD_ENV",
+    ("sites", "talos-cloud.local"): "PLATFORM_DOMAIN",
+    ("sites", "https://auth.talos-cloud.local/realms/talos-cloud"): "KC_ISSUER",
+    ("sites", "Talos Cloud <no-reply@talos-cloud.local>"): "MAIL_FROM",
+    ("sites", "talos-cloud-admin@talos-cloud.local"): "PLATFORM_ADMIN_LOGIN",
+    ("sites", "talos-cloud-admins"): "ADMIN_GROUP",
+    ("sites", "talos-cloud"): "PLATFORM_ORG",
+    ("sites", "talos-cloud.local,www.talos-cloud.local"): "PLATFORM_HOSTS",
+    ("sites", "hallo@talos-cloud.eu"): "PUBLIC_CONTROLLER_CONTACT",
+    ("sites", "privacy@talos-cloud.eu"): "PUBLIC_PRIVACY_CONTACT",
+    ("sites-sessions", "https://auth.talos-cloud.local/realms/talos-cloud"): "KC_ISSUER",
+    ("sites-importer", "talos-cloud"): "TALOS_CLOUD_NAMESPACE",
+    ("sites-importer", "Talos Cloud <no-reply@talos-cloud.local>"): "MAIL_FROM",
+    ("sites-sync", "https://git.talos-cloud.local"): "FORGEJO_URL",
+    ("sites-sync", "talos-cloud.local"): "PLATFORM_DOMAIN",
+    ("sites-sync", "talos-cloud"): "PLATFORM_ORG",
+    ("sites-sync", "hallo@talos-cloud.eu"): "PUBLIC_CONTROLLER_CONTACT",
+    ("sites-sync", "privacy@talos-cloud.eu"): "PUBLIC_PRIVACY_CONTACT",
+}
+
+
+def parse_deployments(path):
+    docs, cur = [], []
+    for line in open(path):
+        if re.match(r"^---\s*$", line):
+            docs.append(cur)
+            cur = []
+        else:
+            cur.append(line)
+    docs.append(cur)
+    out = {}
+    for block in docs:
+        if not any(re.match(r"^kind:\s*Deployment\s*$", l) for l in block):
+            continue
+        name, env, in_meta, in_env = None, [], False, False
+        for line in block:
+            if re.match(r"^metadata:\s*$", line):
+                in_meta = True
+                continue
+            if in_meta and re.match(r"^  name:\s*\S+", line):
+                name = line.split(":", 1)[1].strip()
+                in_meta = False
+                continue
+            if re.match(r"^          env:\s*$", line):
+                in_env = True
+                continue
+            if not in_env:
+                continue
+            m = re.match(r"^            - name:\s*(\S+)", line)
+            if m:
+                env.append(m.group(1))
+            elif re.match(r"^            \S", line):
+                continue
+            elif re.match(r"^          \S", line) or not line.startswith("          "):
+                in_env = False
+        if name:
+            out[name] = env
+    return out
+
+
+envs = {}
+for base in BASE:
+    envs.update(parse_deployments(base))
+
+patches, target, index = [], None, None
+for line in open(KUSTOMIZATION):
+    m = re.match(r"^      name:\s*(\S+)\s*$", line)
+    if m:
+        target = m.group(1)
+        continue
+    m = re.match(r'^\s+path:\s*"/spec/template/spec/containers/0/env/(\d+)/value"\s*$', line)
+    if m:
+        index = int(m.group(1))
+        continue
+    m = re.match(r'^\s+value:\s*"(.*)"\s*$', line)
+    if m and index is not None:
+        patches.append((target, index, m.group(1)))
+        index = None
+
+errors = []
+for dep, index, value in patches:
+    env = envs.get(dep)
+    if env is None:
+        errors.append(f"{dep}: no Deployment in the base manifests")
+        continue
+    if index >= len(env):
+        errors.append(f"{dep}: env/{index} is past the {len(env)} env entries")
+        continue
+    want = EXPECTED.get((dep, value))
+    if want is None:
+        errors.append(f"{dep}: env/{index} value {value!r} has no expected variable in this test; add it")
+        continue
+    if env[index] != want:
+        errors.append(f"{dep}: env/{index} is {env[index]}, but the value {value!r} is for {want}")
+if not patches:
+    errors.append("no env patches found")
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    sys.exit(1)
+PY
+
 echo "    - the local GitOps tree is valid"
