@@ -794,14 +794,15 @@ grep -Fq 'env_tofu_output infra server_ipv4' src/scripts/env-images.sh ||
 grep -Fq 'build-image.sh --no-import' src/scripts/env-images.sh ||
   fail "images-demo must build through each app's build-image script"
 for image in 'talos-cloud-sites:local' 'talos-cloud-seeder:local' \
-  'docker.io/library/talos-cloud-nextcloud:35-apache'; do
+  'docker.io/library/talos-cloud-nextcloud:35-apache' \
+  'docker.io/library/talos-cloud-inbuxa-admin:27.1-rc.32'; do
   grep -Fq "$image" src/scripts/env-images.sh ||
     fail "images-demo must build and import ${image}"
 done
 if grep -Fq 'k3d image import' src/scripts/env-images.sh; then
   fail "images-demo must not import into the local k3d cluster"
 fi
-for app in sites seeder nextcloud; do
+for app in sites seeder nextcloud inbuxa-admin; do
   grep -Fq -- '--no-import)' "src/apps/${app}/scripts/build-image.sh" ||
     fail "${app}'s build-image.sh must accept --no-import"
 done
