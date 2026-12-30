@@ -20,13 +20,13 @@ Keycloak OIDC directory the seeder reconciles for the mail domain.
 
 The same-origin layer for the cutover ships behind an explicit env setting:
 
-| Env                                  | Manifest default                                   | Purpose                                                                                                                   |
-| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `INBUXA_ADMIN_AUTH_MODE`             | `inbuxa`                                           | `inbuxa` keeps the current Inbuxa-OAuth sign-in; `keycloak` flips the console to Keycloak SSO at the S3 cutover           |
-| `API_BASE_URL`                       | `https://mail-admin.<domain>`                      | the console origin; in `keycloak` mode the discovery document and `/oauth/*` are same-origin here and the CSP allows them |
-| `INBUXA_PUBLIC_URL`                  | `https://mail.<domain>`                            | the mail host the console talks to directly while `inbuxa` mode is on                                                     |
-| `INBUXA_UPSTREAM_URL`                | `http://inbuxa.talos-cloud.svc.cluster.local:8080` | the readiness-gated `inbuxa` Service the same-origin API proxy uses in `keycloak` mode                                    |
-| `KEYCLOAK_ISSUER` (or `AUTH_ISSUER`) | `https://auth.<domain>/realms/talos-cloud`         | the realm issuer named in the discovery document                                                                          |
+| Env                                  | Manifest default                                   | Purpose                                                                                                                                                       |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `INBUXA_ADMIN_AUTH_MODE`             | `inbuxa`                                           | `inbuxa` keeps the current Inbuxa-OAuth sign-in; `keycloak` flips the console to Keycloak SSO at the operator cutover (`docs/runbooks/inbuxa-sso-cutover.md`) |
+| `API_BASE_URL`                       | `https://mail-admin.<domain>`                      | the console origin; in `keycloak` mode the discovery document and `/oauth/*` are same-origin here and the CSP allows them                                     |
+| `INBUXA_PUBLIC_URL`                  | `https://mail.<domain>`                            | the mail host the console talks to directly while `inbuxa` mode is on                                                                                         |
+| `INBUXA_UPSTREAM_URL`                | `http://inbuxa.talos-cloud.svc.cluster.local:8080` | the readiness-gated `inbuxa` Service the same-origin API proxy uses in `keycloak` mode                                                                        |
+| `KEYCLOAK_ISSUER` (or `AUTH_ISSUER`) | `https://auth.<domain>/realms/talos-cloud`         | the realm issuer named in the discovery document                                                                                                              |
 
 The script defaults `INBUXA_ADMIN_AUTH_MODE` to `inbuxa`, falls back to
 `API_BASE_URL` for `INBUXA_PUBLIC_URL` in that mode, and requires
@@ -47,27 +47,30 @@ with the console login as `post_logout_redirect_uri`, and `/jmap`, `/api/`,
 (preserving `Authorization` and bodies). `/login` and `/oauth/callback` stay
 console SPA routes under the existing `try_files` fallback.
 
-**Flipping the cutover** (S7 runbook): both operator settings flip together and
-must stay in agreement:
+**Flipping the cutover**: the operator runbook is
+[`docs/runbooks/inbuxa-sso-cutover.md`](../../../docs/runbooks/inbuxa-sso-cutover.md).
+The two operator settings are independent and must end in agreement, flipped in
+this order for staging first and then prod:
 
-1. Set `INBUXA_DIRECTORY_SSO=1` in `seeder-env` (default `0`/off) so the
-   seeder points the mail domain's `Domain.directoryId` at the Keycloak OIDC
-   directory (audience `inbuxa`, pre-created Admin seeder account). Inbuxa then
-   accepts the console's Keycloak bearer tokens and refuses password sign-in
-   (DIR-29) — the console has no password page once the directory is OIDC.
-2. Set `INBUXA_ADMIN_AUTH_MODE=keycloak` on the console Deployment in the
-   remote overlay (or render the patch with that value), ship the rendered
-   tree, and roll the deployment. The default `inbuxa` value keeps the seeded
-   Inbuxa OAuth sign-in working; rolling the env back restores it without
-   rebuilding the image. In `inbuxa` mode the entrypoint re-runs the upstream
-   `api-base-url` writer with `INBUXA_PUBLIC_URL`, so the console points at
-   `https://mail.<domain>` exactly as before the cutover.
+1. Set `INBUXA_DIRECTORY_SSO=1` in the environment's `seeder-env` SOPS Secret
+   (default `0`/off) and wait for a seeder pass, so the seeder points the mail
+   domain's `Domain.directoryId` at the Keycloak OIDC directory (audience
+   `inbuxa`, pre-created Admin seeder account). Inbuxa then accepts the
+   console's Keycloak bearer tokens and refuses password sign-in (DIR-29) — the
+   console has no password page once the directory is OIDC.
+2. Set `INBUXA_ADMIN_AUTH_MODE=keycloak` in the environment's
+   `inbuxa-admin-env-patch.yaml`, commit and push, and let Argo CD roll the
+   console Deployment. The default `inbuxa` value keeps the seeded Inbuxa OAuth
+   sign-in working; setting it back restores it without rebuilding the image.
+   In `inbuxa` mode the entrypoint re-runs the upstream `api-base-url` writer
+   with `INBUXA_PUBLIC_URL`, so the console points at `https://mail.<domain>`
+   exactly as before the cutover.
 
 **Rollback**: set `INBUXA_DIRECTORY_SSO=0` and
-`INBUXA_ADMIN_AUTH_MODE=inbuxa` (or render the patch back) and let the seeder
-run once: it sets the domain's `directoryId` back to `null`, restoring the
-internal directory the seeder's password sign-in expects; an operator can also
-set `Domain.directoryId = null` directly.
+`INBUXA_ADMIN_AUTH_MODE=inbuxa` and let the seeder run once: it sets the
+domain's `directoryId` back to `null`, restoring the internal directory the
+seeder's password sign-in expects; an operator can also set `Domain.directoryId
+= null` directly. Accounts, mailboxes and app passwords are preserved.
 
 **Break-glass**: a domain whose OIDC directory is unreachable has no fallback
 (DIR-4; there is no keyless fallback), though app passwords keep mail working.
@@ -75,7 +78,13 @@ Set `INBUXA_RECOVERY_MODE=1` with `INBUXA_RECOVERY_ADMIN=<user>:<password>`
 (or `INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
 pre-directory full-permission recovery administrator, clear the domain's
 `directoryId` to `null` or repair the directory, then remove the recovery env
-and roll the normal Deployment back.
+and roll the normal Deployment back. Recovery mode starts only its recovery
+listener (`INBUXA_RECOVERY_MODE_BIND` default `[::]`,
+`INBUXA_RECOVERY_MODE_PORT` default `8080`, and `INBUXA_RECOVERY_MODE_URL`) and
+disables the mail listeners while it runs. The recovery variables and listener
+defaults are upstream Inbuxa's 27.1-rc server settings (upstream repository
+`https://git.coffeylabs.org/inbuxa/inbuxa-server`); this platform pins that
+server image (`27.1-rc.65`) in `src/apps/inbuxa/k8s/inbuxa.yaml`.
 
 Access to the console host itself is already gated by oauth2-proxy: an
 anonymous visit goes to Keycloak and must carry `talos-cloud-admins`. The
@@ -99,7 +108,7 @@ reconciles it.
 - NetworkPolicy — the console admits only the `oauth2-proxy-mail-admin` pods
   on 8080 (plus the kubelet probe address in the remote overlay) and in
   `keycloak` mode reaches the Inbuxa Service on 8080 and the Keycloak issuer
-  through Traefik on 443/8443 plus DNS. The Inbuxa pods admit the console pods
+  through Traefik on 443 plus DNS. The Inbuxa pods admit the console pods
   on 8080. The proxy admits Traefik on 4180 and reaches the console, Traefik
   for Keycloak, and DNS only.
 - Remote overlay `gitops/remote-template/manifests/talos-cloud/inbuxa-admin/`

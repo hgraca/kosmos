@@ -6,7 +6,7 @@
 # this host, and the browser's code+PKCE flow goes through /oauth/* here while
 # the Inbuxa API stays proxied to the in-cluster Service. In the default
 # `inbuxa` mode the console keeps talking to the mail host directly, exactly
-# as before the S3 cutover.
+# as before the SSO cutover.
 set -eu
 
 dir=${RUNTIME_DIR:-/tmp/inbuxa-admin}
@@ -44,7 +44,7 @@ mkdir -p "$dir"
 
 case "$mode" in
   inbuxa)
-    # Current Inbuxa-OAuth behaviour until the S3 cutover: the entrypoint's
+    # Current Inbuxa-OAuth behaviour until the SSO cutover: the entrypoint's
     # own 40-api-base-url.sh points the console at the mail host, with no
     # same-origin layer.
     effective_api=${inbuxa_public:-$console_base}

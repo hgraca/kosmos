@@ -20,6 +20,33 @@ for env in staging prod; do
     fail "gitops/$env is out of date with the gitops/demo template"
 done
 
+echo "      - checking the per-environment cutover flag survives a render"
+cutover_env=staging
+cutover_patch="gitops/$cutover_env/manifests/talos-cloud/inbuxa-admin/inbuxa-admin-env-patch.yaml"
+cutover_secrets="gitops/$cutover_env/SECRETS.md"
+cutover_backup="$(mktemp -d)"
+cp "$cutover_patch" "$cutover_backup/patch.yaml"
+cp "$cutover_secrets" "$cutover_backup/SECRETS.md"
+restore_cutover() {
+  cp "$cutover_backup/patch.yaml" "$cutover_patch"
+  cp "$cutover_backup/SECRETS.md" "$cutover_secrets"
+  rm -rf "$cutover_backup"
+}
+trap restore_cutover EXIT
+sed -i 's/^\([[:space:]]*value:\) inbuxa$/\1 keycloak/' "$cutover_patch"
+src/scripts/gitops-env-render.sh --check "$cutover_env" >/dev/null ||
+  fail "the renderer must accept a cut-over environment's keycloak auth mode"
+src/scripts/gitops-env-render.sh "$cutover_env" >/dev/null ||
+  fail "re-rendering a cut-over environment must succeed"
+grep -Fq 'value: keycloak' "$cutover_patch" ||
+  fail "re-rendering must preserve the environment's keycloak auth mode"
+sed -i 's/^\([[:space:]]*value:\) keycloak$/\1 broken/' "$cutover_patch"
+if src/scripts/gitops-env-render.sh --check "$cutover_env" >/dev/null 2>&1; then
+  fail "the renderer must refuse an invalid INBUXA_ADMIN_AUTH_MODE"
+fi
+restore_cutover
+trap - EXIT
+
 grep -Fq 'value: argocd.stg.talos-cloud.eu' gitops/staging/manifests/argocd/argocd/kustomization.yaml ||
   fail "staging must publish Argo CD on argocd.stg.talos-cloud.eu"
 grep -Fq 'value: argocd.talos-cloud.eu' gitops/prod/manifests/argocd/argocd/kustomization.yaml ||

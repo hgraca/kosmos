@@ -251,7 +251,9 @@ label. The old derivation-key scheme (`INBUXA_MAIL_DERIVATION_KEY`) is retired;
 existing mailboxes keep their primary password and converge to an app password
 on the next pass. It also reconciles the domain's `publishRecords` on every
 pass, because `--seed` only runs against a new store. Account removal deletes
-the mailbox before the Keycloak user.
+the mailbox before the Keycloak user. The operator cutover, verification,
+rollback, break-glass and retired-SOPS-values cleanup are in
+[`docs/runbooks/inbuxa-sso-cutover.md`](../../../docs/runbooks/inbuxa-sso-cutover.md).
 
 The same app-password helper creates the no-reply sender credential and
 distributes it: the seeder writes the `sites-mail` Secret (host, port, secure,
