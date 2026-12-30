@@ -60,9 +60,10 @@ stated beside the tag and asserted by
 
 The images built on this machine keep their tag alone: `talos-cloud-sites:local` and
 `talos-cloud-seeder:local` (pulled with `imagePullPolicy: Never`) and
-`talos-cloud-smtp4dev:<version>` (pulled with `IfNotPresent`, like the Nextcloud
-chart's own image). A digest would have to be recomputed on every rebuild and
-would name nothing a registry can resolve.
+`talos-cloud-smtp4dev:<version>` and `talos-cloud-inbuxa-admin:<version>`
+(pulled with `IfNotPresent`, like the Nextcloud chart's own image). A digest
+would have to be recomputed on every rebuild and would name nothing a registry
+can resolve.
 `tests/Integration/platform/pod-security-test.sh` excludes those by name and
 asserts a digest on everything else, including the Traefik chart's `image.tag`,
 which the chart renders as `<repository>:<tag>`.

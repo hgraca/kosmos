@@ -1,0 +1,39 @@
+# The Inbuxa Admin console with the platform's look. The console ships no
+# theme hook, so the derived image adds the generated token sheet (with the
+# --tc-* aliases the mapping reads), the mapping stylesheet, the shared cookie
+# reader plus the console's sync, and the brand assets to its static root, and
+# links them from index.html. The upstream entrypoint copies this file to
+# /tmp/inbuxa-admin/index.html and injects api-base-url at container start.
+FROM registry.coffeylabs.org/inbuxa/inbuxa-admin:27.1-rc.32@sha256:675c604ad08439181f04861f2cc7902bcf1651dd69536a6e0890a1096d9bca7d
+
+COPY app/talos-cloud-theme.css /usr/share/nginx/html/
+COPY build/talos-cloud-tokens.css build/talos-cloud-theme.js /usr/share/nginx/html/
+
+# Brand assets from src/design-system/assets/brand, copied into build/ by
+# scripts/build-image.sh. The console's own mark image is replaced in place so
+# the bundled SVG logo picks it up; the favicon and manifest tiles are
+# replaced too.
+COPY build/talos-cloud-favicon.svg /usr/share/nginx/html/talos-cloud-favicon.svg
+COPY build/talos-cloud-apple-touch-icon.png /usr/share/nginx/html/talos-cloud-apple-touch-icon.png
+COPY build/talos-cloud-icon-192.png /usr/share/nginx/html/img/icon-192.png
+COPY build/talos-cloud-icon-512.png /usr/share/nginx/html/img/icon-512.png
+COPY build/talos-cloud-icon-192.png /usr/share/nginx/html/img/icon-maskable.png
+COPY build/talos-cloud-icon-192.png /usr/share/nginx/html/assets/inbuxa-mark-IvJ2PEhI.png
+COPY build/talos-cloud-icon-192.png /usr/share/nginx/html/favicon.ico
+
+# The upstream image runs as uid 101, which cannot rewrite its root-owned
+# index.html or manifest; the edit is done as root and the runtime user is
+# restored.
+USER root
+RUN grep -q '</head>' /usr/share/nginx/html/index.html || { echo 'index.html has no </head>' >&2; exit 1; }; \
+    sed -i \
+      -e 's|<link rel="icon"[^>]*>|<link rel="icon" type="image/svg+xml" href="talos-cloud-favicon.svg">|' \
+      -e 's|<link rel="apple-touch-icon"[^>]*>|<link rel="apple-touch-icon" href="talos-cloud-apple-touch-icon.png">|' \
+      -e 's|<meta name="theme-color"[^>]*>|<meta name="theme-color" content="#012b93">|' \
+      -e 's|</head>|<link rel="stylesheet" href="./talos-cloud-tokens.css">\n  <link rel="stylesheet" href="./talos-cloud-theme.css">\n  <script src="./talos-cloud-theme.js"></script>\n</head>|' \
+      /usr/share/nginx/html/index.html; \
+    sed -i \
+      -e 's|"theme_color": "[^"]*"|"theme_color": "#012b93"|' \
+      -e 's|"background_color": "[^"]*"|"background_color": "#fcfcfd"|' \
+      /usr/share/nginx/html/manifest.json
+USER 101
