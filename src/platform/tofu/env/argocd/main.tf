@@ -174,7 +174,7 @@ resource "kubectl_manifest" "manifests_appset" {
             namespace = "{{index .path.segments 3}}"
           }
           # Runtime rollers annotate Deployment templates (keycloak theme hash,
-          # sites secret hashes, maps-routing graph version, seeder hashes).
+          # sites core-db hash, maps-routing graph version, seeder hashes).
           ignoreDifferences = [
             {
               group = "apps"
@@ -182,7 +182,6 @@ resource "kubectl_manifest" "manifests_appset" {
               jsonPointers = [
                 "/spec/template/metadata/annotations/talos-cloud-theme-hash",
                 "/spec/template/metadata/annotations/talos-cloud-sites-core-db-hash",
-                "/spec/template/metadata/annotations/talos-cloud-sites-mail-hash",
                 "/spec/template/metadata/annotations/talos-cloud-graph-version",
                 "/spec/template/metadata/annotations/talos-cloud-gateway-token-hash",
                 "/spec/template/metadata/annotations/talos-cloud-sessions-hash",

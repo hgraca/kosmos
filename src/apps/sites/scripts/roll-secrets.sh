@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Rolls the Portal Deployments when the Secrets they read as env vars change.
-# A running container keeps the environment it started with, so a rotated
-# Secret reaches it only through a new pod.
+# Rolls the Portal Deployment when sites-core-db changes. The credentials are
+# env vars fixed at container start, so a rotated Secret reaches the pod only
+# through a new one. The seeder owns sites-mail in every environment and rolls
+# the sites consumers itself.
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
@@ -68,12 +69,6 @@ roll_if_changed() { # <deployment> <annotation>=<hash>...
 }
 
 core_hash="$(secret_hash sites-core-db)"
-mail_hash="$(secret_hash sites-mail)"
+roll_if_changed sites "talos-cloud-sites-core-db-hash=${core_hash}"
 
-roll_if_changed sites \
-    "talos-cloud-sites-core-db-hash=${core_hash}" \
-    "talos-cloud-sites-mail-hash=${mail_hash}"
-roll_if_changed sites-importer \
-    "talos-cloud-sites-mail-hash=${mail_hash}"
-
-echo "Sites secret hashes converged"
+echo "Sites secret hash converged"

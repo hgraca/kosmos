@@ -208,10 +208,11 @@ if grep -Fq 'INBUXA_SMTP_PASSWORD' src/apps/forgejo/scripts/render-config.sh \
 fi
 grep -Fq 'sites-mail' src/apps/sites/k8s/sites.yaml ||
   fail "Sites must keep consuming the sites-mail Secret"
-if grep -Fq 'sites-mail.sops.yaml' gitops/demo/manifests/talos-cloud/sites/secret-generator.yaml ||
+if grep -Fq 'sites-mail.sops.yaml' gitops/local/manifests/talos-cloud/sites/secret-generator.yaml ||
+  grep -Fq 'sites-mail.sops.yaml' gitops/demo/manifests/talos-cloud/sites/secret-generator.yaml ||
   grep -Fq 'sites-mail.sops.yaml' gitops/staging/manifests/talos-cloud/sites/secret-generator.yaml ||
   grep -Fq 'sites-mail.sops.yaml' gitops/prod/manifests/talos-cloud/sites/secret-generator.yaml; then
-  fail "Argo must not own sites-mail from SOPS; the seeder owns the dynamic value"
+  fail "Argo must not own sites-mail from SOPS in any environment; the seeder owns it"
 fi
 
 grep -Fq 'REALM_SMTP_UPDATE="no"' src/apps/keycloak/scripts/realm-attributes.sh &&
