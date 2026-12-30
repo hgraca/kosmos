@@ -104,6 +104,8 @@ if [ -s "$TESTDIR/sql" ]; then
 fi
 grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log" ||
     fail "the sites deployment must restart to read the new mail host"
+grep -Fq 'rollout restart deployment/sites-importer' "$TESTDIR/log" ||
+    fail "the sites-importer deployment must restart with the new mail host"
 
 echo "      - checking a Secret read error fails closed before any write"
 if run_secrets read-error; then
