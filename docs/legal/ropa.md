@@ -137,25 +137,35 @@ components until that classification is confirmed.
   connecting their own external IMAP/SMTP accounts in Nextcloud Mail.
 - **Data subjects:** members; tester applicants (see activity 7).
 - **Personal data:** email addresses, message content, mailbox and account
-  settings (stored encrypted in Nextcloud), delivery metadata; for member-added
-  accounts the configured IMAP/SMTP server, port, username and encrypted
-  password, and the message content synced from that provider.
+  settings (stored encrypted in Nextcloud), delivery metadata; in staging and
+  prod the self-hosted Inbuxa keeps mailbox metadata in its `inbuxa` database
+  on the shared PostgreSQL and message blobs in the Hetzner Object Storage
+  bucket `talos-cloud-<env>-inbuxa-blobs`; for member-added accounts the
+  configured IMAP/SMTP server, port, username and encrypted password, and the
+  message content synced from that provider.
 - **Lawful basis:** Art. 6(1)(b) contract for the Talos Cloud mailbox, service notices
   and member-added accounts the member connects (the member instructs the
   connection; `TODO(operator/legal)` confirm the framing); the tester-list
   confirmation mail rests on the consent in activity 7.
 - **Recipients / processors:** Talos Cloud mailbox — the self-hosted Inbuxa in
-  staging and prod (`mail.<domain>:465`, IMAPS 993 / submissions 465) and the
-  self-hosted smtp4dev service in `local` (in-memory, local only); no external
-  mail provider is configured by Talos Cloud. Member-added accounts — the
-  external IMAP/SMTP provider the member configures; Nextcloud (and the export
-  path, `src/apps/nextcloud/README.md` "User data export") connects to the
-  server the member names. That provider is chosen by the member, not a Talos
-  Cloud processor. Hosting provider: external recipient, role/DPA
-  `TODO(operator)` — see [processors-and-transfers.md](processors-and-transfers.md).
-- **Third-country transfers:** Talos Cloud mailbox — none (Inbuxa and smtp4dev
-  run in-cluster); any external mail provider must be added to
-  [processors-and-transfers.md](processors-and-transfers.md) first. Member-added
+  staging and prod (`mail.<domain>:465`, IMAPS 993 / submissions 465; metadata
+  in the `inbuxa` database, message blobs in the Hetzner Object Storage bucket
+  `talos-cloud-<env>-inbuxa-blobs`) and the self-hosted smtp4dev service in
+  `local` (in-memory, local only); no external mail provider is configured by
+  Talos Cloud. Member-added accounts — the external IMAP/SMTP provider the
+  member configures; Nextcloud (and the export path,
+  `src/apps/nextcloud/README.md` "User data export") connects to the server the
+  member names. That provider is chosen by the member, not a Talos Cloud
+  processor. Hosting provider (including the Inbuxa Object Storage bucket):
+  external recipient, role/DPA `TODO(operator)` — see
+  [processors-and-transfers.md](processors-and-transfers.md).
+- **Third-country transfers:** Talos Cloud mailbox — none confirmed while the
+  hosting location is unverified: Inbuxa's message blobs sit in Hetzner Object
+  Storage on the hosting provider, whose location is `TODO(operator)` in
+  [processors-and-transfers.md](processors-and-transfers.md); confirm it is in
+  the EEA before relying on the absence of a transfer. Any external mail
+  provider must be added to [processors-and-transfers.md](processors-and-transfers.md)
+  first. Member-added
   accounts — if the member chooses a provider outside the EEA, the data flows
   between Nextcloud and that provider on the member's instruction;
   `TODO(operator/legal)` record the transparency wording and the transfer note
