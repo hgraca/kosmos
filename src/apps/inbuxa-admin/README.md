@@ -159,4 +159,4 @@ the remote server's containerd and rolls the deployment on staging/prod.
 ## Environment gating
 
 `ENVIRONMENTS` is `staging prod`: local uses smtp4dev and the demo runs no mail
-server. `make apply APP=inbuxa-admin` refuses anywhere else.
+server. The GitOps renderer omits its overlay anywhere else.

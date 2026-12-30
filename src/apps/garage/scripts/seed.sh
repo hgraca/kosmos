@@ -3,9 +3,10 @@
 #
 # Initializes the Garage cluster layout after the StatefulSet is running.
 # Assigns the single node to zone dc1 with 1G capacity.
-# Idempotent — safe to run on every `make apply`.
+# Idempotent — safe to run on every pass.
 #
-# Called from the host machine via: make apply → .apply-app-seed → .run-app-script
+# The GitOps overlay's seed Job carries the same layout step in-cluster; this
+# script stays callable by hand.
 
 set -euo pipefail
 

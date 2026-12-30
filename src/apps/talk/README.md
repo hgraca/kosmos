@@ -61,11 +61,14 @@ in `talk-credentials`:
 | `turn-secret`      | coturn's `static-auth-secret`, Talk's TURN config and the TURN REST API |
 | `internal-secret`  | the signaling internal-client secret and the MCU's TURN REST API key    |
 
-All three are environment variables fixed at container start, so rotating one
-writes the Secret and restarts both deployments; `scripts/set-config.sh` renders
-`internal-secret` into `talk-janus-config` and restarts the backend when that
-config changes. Run a full `make apply` so the drive's seed picks up the new
-signaling and TURN secrets as well.
+All three are environment variables fixed at container start, and
+`talk-janus-config` is a subPath mount that never refreshes in a running pod,
+so a rotation must write the new Secret and roll both deployments. The local
+overlay keeps both Secrets as SOPS files rendered by
+`src/scripts/local-secrets.sh`; `scripts/set-secrets.sh` and
+`scripts/set-config.sh` perform the same steps by hand. Re-running the
+Nextcloud seed Job makes the drive's Talk entries pick up the new signaling and
+TURN secrets.
 
 The backend calls Nextcloud through its public host (`NC_DOMAIN=cloud.talos-cloud.local`),
 so it trusts the platform's mkcert CA: the `mkcert-ca` ConfigMap is mounted at
@@ -76,11 +79,11 @@ its TLS bundle. `SKIP_CERT_VERIFY` is pinned false.
 
 Raw manifests — the vendors publish images and no chart:
 
-| File                      | What it carries                                                                                                                                                 |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `k8s/workload.yaml`       | both Deployments and Services, the startup wrapper, the secret wiring and the TURN config                                                                       |
-| `config/janus.jcfg`       | Janus with the TURN REST API; `scripts/set-config.sh` renders it into the `talk-janus-config` Secret                                                            |
-| `k8s/ingress.yaml`        | `signaling.talos-cloud.local`, Traefik, TLS                                                                                                                          |
+| File                      | What it carries                                                                                                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `k8s/workload.yaml`       | both Deployments and Services, the startup wrapper, the secret wiring and the TURN config                                                                                                                            |
+| `config/janus.jcfg`       | Janus with the TURN REST API; `scripts/set-config.sh` renders it into the `talk-janus-config` Secret                                                                                                                 |
+| `k8s/ingress.yaml`        | `signaling.talos-cloud.local`, Traefik, TLS                                                                                                                                                                          |
 | `k8s/network-policy.yaml` | deny-all; `talk`: Traefik and node probes in on 8081, `talk-turn` media in, Traefik, DNS and TURN 3478/udp out; `talk-turn`: edge, node, cluster and `talk` in on 3478/udp and the relay range, UDP relay egress out |
 
 Both images are the vendors' as shipped, pinned by tag and digest. The
@@ -113,6 +116,6 @@ must keep answering.
 
 ## Credentials
 
-`talk-credentials` holds the three shared secrets. They are generated on the
-first apply and kept; set `TALK_SIGNALING_SECRET`, `TALK_TURN_SECRET` or
+`talk-credentials` holds the three shared secrets. They are generated once and
+kept; set `TALK_SIGNALING_SECRET`, `TALK_TURN_SECRET` or
 `TALK_INTERNAL_SECRET` in `.env` to supply a value instead.

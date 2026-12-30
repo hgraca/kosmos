@@ -41,10 +41,10 @@ Each extract version builds into
 the `current` symlink, which is swapped atomically only once a complete,
 readable graph exists — the stamp is written after the `chmod` that makes the
 graph readable by the unprivileged pod. A host lock serialises concurrent
-applies so two never write the same data at once. `scripts/set-config.sh` runs
-the build before the manifests are applied (the apply loop's config hook), and
-`scripts/bootstrap.sh` waits for the three pods; a rebuilt graph leaves a
-marker the bootstrap uses to roll the deployments onto the new files.
+applies so two never write the same data at once. `make bootstrap` runs
+`scripts/build-data.sh` before Argo CD syncs the engines; `scripts/set-config.sh`
+is a manual wrapper around the same build. `scripts/bootstrap.sh` waits for the
+three pods and rolls them on a `.rebuilt` marker.
 
 The source extract is a cached OpenStreetMap snapshot; Geofabrik rotates its
 dated files, so the URL uses `netherlands-latest.osm.pbf`. Delete the cached

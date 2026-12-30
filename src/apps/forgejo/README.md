@@ -11,9 +11,9 @@ login**: `app.ini` sets `DISABLE_REGISTRATION` and
 `ALLOW_ONLY_EXTERNAL_REGISTRATION`, and the only authentication source is
 Keycloak.
 
-The source is registered by `scripts/register-oidc.sh`, after `make apply` rebuilds
-the CoreDNS hosts block. The discovery URL is the configured issuer,
-`TALOS_CLOUD_ISSUER`, not a literal:
+The source is registered by `scripts/register-oidc.sh`, or in GitOps by the
+overlay's `register-oidc-job.yaml`, after the CoreDNS hosts block exists. The
+discovery URL is the configured issuer, `TALOS_CLOUD_ISSUER`, not a literal:
 
 ```
 forgejo admin auth add-oauth --provider openidConnect \
@@ -72,7 +72,7 @@ The issuer must be the public URL, so the token exchange goes out through
 Traefik (egress to `kube-system:443`) rather than to the Keycloak Service. The
 pod trusts the local CA through `SSL_CERT_FILE`, mounted from the `mkcert-ca`
 ConfigMap. In-cluster name resolution of `auth.talos-cloud.local` comes from the
-CoreDNS custom block that `make apply` builds from the Ingresses.
+CoreDNS custom block that the hosts refresh builds from the Ingresses.
 
 ## Look
 
@@ -157,7 +157,7 @@ sender password is a dynamic Inbuxa app password the seeder owns in the
 so no credential is rendered into `app.ini` and Argo CD cannot revert a
 rotation. `render-config.sh` appends the matching transport — with
 `ENABLE_NOTIFY_MAIL = true` — only where that mail server runs
-(`src/scripts/app-applies.sh`, the apply loop's own rule). The demo runs no
+(`src/scripts/app-applies.sh`, the shared environment rule). The demo runs no
 mail server and the rendered `app.ini` carries no `[mailer]`. Each mail
 server's policy admits the egress; the forge's own policy opens nothing else.
 

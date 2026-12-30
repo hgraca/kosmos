@@ -17,6 +17,7 @@ A static `HelmChartConfig` cannot handle this dynamism. The `set-coredns-hosts.s
 ### When to reconsider
 
 If **static** CoreDNS configuration changes are needed — for example:
+
 - Custom upstream resolvers (replacing the default `1.1.1.1` / `8.8.8.8`)
 - Different cache TTLs
 - Disabling or replacing built-in CoreDNS plugins
@@ -25,9 +26,10 @@ If **static** CoreDNS configuration changes are needed — for example:
 
 ## `set-coredns-hosts.sh`
 
-Located at `scripts/set-coredns-hosts.sh`. Called explicitly by the Makefile `apply` target **after** the per-app manifest loop (so all Ingress resources already exist when the script runs).
+Located at `scripts/set-coredns-hosts.sh`. In GitOps the local overlay runs it every minute as the `coredns-hosts` CronJob (`gitops/local/manifests/kube-system/coredns/`); the QA scripts also call it directly.
 
 What the script does:
+
 1. Discovers the Traefik ClusterIP from the `kube-system` namespace.
 2. Discovers all Ingress hostnames across all namespaces.
 3. Builds a CoreDNS `*.server` server block with a `hosts` plugin mapping every hostname to the Traefik ClusterIP.
@@ -38,7 +40,7 @@ The script is idempotent — safe to run multiple times.
 
 ## No `k8s/` directory
 
-There are no Kubernetes manifests for CoreDNS in this project. CoreDNS itself is managed by k3s. The `coredns-custom` ConfigMap is created dynamically by `set-coredns-hosts.sh`, not by a static manifest. Therefore, this app folder has no `k8s/` directory and is not part of the per-app manifest apply loop.
+There are no Kubernetes manifests for CoreDNS in this project. CoreDNS itself is managed by k3s. The `coredns-custom` ConfigMap is created dynamically by `set-coredns-hosts.sh`, not by a static manifest. Therefore, this app folder has no `k8s/` directory; its GitOps overlay lives in `gitops/local/manifests/kube-system/coredns/`.
 
 ## Why there is no `k8s/` manifest
 

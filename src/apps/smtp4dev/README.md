@@ -29,9 +29,9 @@ not offer.
 | Sites     | `MAIL_HOST` → `smtp4dev:1025`, no TLS         | `sites-mail` Secret + `sites.yaml`                   |
 | Mail app  | IMAP `smtp4dev:1143` and SMTP `smtp4dev:1025` | provisioned account from `nextcloud/scripts/seed.sh` |
 
-The senders render the transport only where the apply loop deploys this app —
-its `ENVIRONMENTS`/`DISABLED` rule, which the GitOps overlay renderer and the
-shared `app_applies` helper both read.
+The senders render the transport only where this app is deployed — its
+`ENVIRONMENTS` half, which the GitOps overlay renderer and the shared
+`app_applies` helper both read (the helper also honours `DISABLED`).
 In `local` every host is `smtp4dev`; staging and prod submit through Inbuxa's
 mail host instead, and the demo has no transport. The relay options stay off
 for the same reason — they would turn the dev inbox into a path that really

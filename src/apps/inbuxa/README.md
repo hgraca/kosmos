@@ -238,7 +238,7 @@ that holds one, so a weak password (or a failure during the first seed) leaves
 the init container crash-looping until the store is cleared: drop the `inbuxa`
 database and let the fresh database re-run the seed (or clear the seed marker
 `Ks` in the store's data). Choose passwords that pass the policy before the
-first apply.
+first seed.
 
 ## Who sends through it
 

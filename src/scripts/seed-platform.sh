@@ -20,7 +20,7 @@ fail() {
 refuse_template_secret KEYCLOAK_ADMIN_PASSWORD || exit 1
 refuse_template_secret OAUTH2_PROXY_CLIENT_SECRET || exit 1
 
-# The apply loop's own rule, so the seeder agrees with what is deployed about
+# The shared app rule, so the seeder agrees with what is deployed about
 # which mail server (smtp4dev, Inbuxa or none) an environment runs.
 # shellcheck source=src/scripts/app-applies.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/app-applies.sh"

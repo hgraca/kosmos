@@ -17,7 +17,7 @@
 
 TALOS_CLOUD_ENV="${TALOS_CLOUD_ENV:-local}"
 
-# The apply loop's own rule, so the realm cannot disagree with what is deployed;
+# The shared app rule, so the realm cannot disagree with what is deployed;
 # the same helper decides Forgejo's mailer.
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh

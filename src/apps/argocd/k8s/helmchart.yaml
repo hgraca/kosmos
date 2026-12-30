@@ -1,5 +1,5 @@
 # Argo CD on the upstream argo-cd chart, the one chart the bootstrap installs
-# before anything else exists: `make apply`/OpenTofu apply this HelmChart CR in
+# before anything else exists: `make bootstrap`/OpenTofu apply this HelmChart CR in
 # kube-system, k3s's HelmController installs the release into the `argocd`
 # namespace, and from then on the GitOps overlay at
 # gitops/<env>/manifests/argocd/argocd carries the environment's values

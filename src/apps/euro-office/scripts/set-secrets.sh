@@ -7,7 +7,9 @@
 # failure looks like a connection error, not like a secret.
 #
 # Rotation therefore spans both apps: this script restarts the deployment, and the
-# drive takes the new value on its own seed. Rotate with a full `make apply`.
+# drive takes the new value on its own seed. Locally, render the overlay's SOPS
+# secret with src/scripts/local-secrets.sh; remote operators use their own key
+# with src/scripts/demo-sops.sh.
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"

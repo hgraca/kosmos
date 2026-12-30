@@ -42,8 +42,8 @@ release, so `image.tag` names the Traefik build actually run. Both are asserted 
 
 ## Cluster wiring
 
-`make up` applies this chart and waits for the deployment before anything else runs, so a fresh
-cluster has an ingress without a separate `make apply`. Do not re-create a cluster without the
+`make up` brings the cluster up through the GitOps bootstrap, which installs this chart, so a fresh
+cluster has an ingress without a separate apply step. Do not re-create a cluster without the
 `--k3s-arg` flag: k3s would install its own 2.x chart alongside this one.
 
 ## The API port is fenced, not removed
