@@ -7,13 +7,17 @@ environments run the ones in `gitops/remote-template`:
   `mail-admin.<domain>` and its oauth2-proxy admin gate. The console signs in
   with the seeded Inbuxa `admin@<domain>` credential through Inbuxa's own
   OAuth until the later SSO cutover; the host itself is admitted only to
-  members of `talos-cloud-admins`. The Keycloak `oauth2-proxy` client needs
-  the callback `https://mail-admin.<domain>/oauth2/callback`. The overlay
-  renders the app's base manifests and carrier patches from `src/apps/inbuxa-admin/k8s`
-  with the `mail-admin` route and `/oauth2` path on the proxy Service port
-  4180, the environment's issuer/callback and `API_BASE_URL`, the mkcert CA
-  drop (the remote issuer is publicly signed), and the kubelet probe address.
-  It reads one operator-created SOPS secret:
+  members of `talos-cloud-admins`. The overlay ships the same-origin Keycloak
+  layer behind `INBUXA_ADMIN_AUTH_MODE` (default `inbuxa`; flip to `keycloak`
+  at the S3 cutover — see `src/apps/inbuxa-admin/README.md`). The Keycloak
+  `oauth2-proxy` client needs the callback
+  `https://mail-admin.<domain>/oauth2/callback`. The overlay renders the app's
+  base manifests and carrier patches from `src/apps/inbuxa-admin/k8s` with the
+  `mail-admin` route and `/oauth2` path on the proxy Service port 4180, the
+  environment's issuer/callback, `API_BASE_URL`, `INBUXA_PUBLIC_URL` and
+  `KEYCLOAK_ISSUER`, the mkcert CA drop (the remote issuer is publicly
+  signed), and the kubelet probe address. It reads one operator-created SOPS
+  secret:
 
   | Secret                 | Keys                                                                                                                                                   |
   | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -34,12 +34,16 @@ spec:
   ingress:
     # The PROXY-aware listener copies are admitted only by the remote overlay's
     # patch, which restricts them to the node address the hostNetwork proxy uses.
-    # The admin API: the seeder's JMAP calls. The overlay adds the node's
-    # pinned address for the kubelet's probes on this port.
+    # The admin API: the seeder's JMAP calls and the Inbuxa Admin console's
+    # same-origin API proxy. The overlay adds the node's pinned address for the
+    # kubelet's probes on this port.
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: seeder
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa-admin
       ports:
         - port: 8080
           protocol: TCP

@@ -37,8 +37,16 @@ grep -Fq 'kind: Deployment' "$WORKLOAD" || fail "the console runs as a Deploymen
 grep -Fq 'name: inbuxa-admin' "$WORKLOAD" || fail "the Deployment must be named inbuxa-admin"
 grep -Fq 'image: docker.io/library/talos-cloud-inbuxa-admin:27.1-rc.32' "$WORKLOAD" ||
   fail "the console must run the derived image"
-grep -Fq 'name: API_BASE_URL' "$WORKLOAD" && grep -Fq 'value: https://mail.${PLATFORM_DOMAIN}' "$WORKLOAD" ||
-  fail "the console must point at the environment's mail host"
+grep -Fq 'name: API_BASE_URL' "$WORKLOAD" && grep -Fq 'value: https://mail-admin.${PLATFORM_DOMAIN}' "$WORKLOAD" ||
+  fail "the console must point its same-origin API base at the console host"
+grep -Fq 'name: INBUXA_PUBLIC_URL' "$WORKLOAD" && grep -Fq 'value: https://mail.${PLATFORM_DOMAIN}' "$WORKLOAD" ||
+  fail "the console must name the environment's mail host for the default mode"
+grep -Fq 'name: INBUXA_UPSTREAM_URL' "$WORKLOAD" && grep -Fq 'value: http://inbuxa.talos-cloud.svc.cluster.local:8080' "$WORKLOAD" ||
+  fail "the same-origin API proxy must use the inbuxa Service"
+grep -Fq 'name: INBUXA_ADMIN_AUTH_MODE' "$WORKLOAD" && grep -Fq 'value: inbuxa' "$WORKLOAD" ||
+  fail "the console must ship with the Keycloak mode gated off by default"
+grep -Fq 'name: KEYCLOAK_ISSUER' "$WORKLOAD" && grep -Fq 'value: ${TALOS_CLOUD_ISSUER}' "$WORKLOAD" ||
+  fail "the console must take the shared Keycloak issuer"
 for check in 'runAsNonRoot: true' 'allowPrivilegeEscalation: false' \
   'readOnlyRootFilesystem: true' 'seccompProfile:' 'drop:' 'automountServiceAccountToken: false'; do
   grep -Fq "$check" "$WORKLOAD" || fail "the console is missing $check"
@@ -59,22 +67,34 @@ for service in $console_services; do
   fi
 done
 
-echo "      - checking the console NetworkPolicy admits only its gate and no egress"
-console_policies="$(awk -v RS='---' '/name: inbuxa-admin-default-deny|name: inbuxa-admin-allow-ingress/' "$POLICY")"
-[ -n "$console_policies" ] || fail "missing the console NetworkPolicy"
-grep -Fq 'name: inbuxa-admin-default-deny' <<<"$console_policies" ||
+echo "      - checking the console NetworkPolicy admits only its gate and its egress"
+console_ingress="$(awk -v RS='---' '/name: inbuxa-admin-default-deny|name: inbuxa-admin-allow-ingress/' "$POLICY")"
+[ -n "$console_ingress" ] || fail "missing the console NetworkPolicy"
+grep -Fq 'name: inbuxa-admin-default-deny' <<<"$console_ingress" ||
   fail "the console needs a default-deny policy"
-grep -Fq 'name: inbuxa-admin-allow-ingress' <<<"$console_policies" ||
+grep -Fq 'name: inbuxa-admin-allow-ingress' <<<"$console_ingress" ||
   fail "the console needs its ingress allowance"
-grep -Fq 'app.kubernetes.io/name: oauth2-proxy-mail-admin' <<<"$console_policies" ||
+grep -Fq 'app.kubernetes.io/name: oauth2-proxy-mail-admin' <<<"$console_ingress" ||
   fail "the console must admit its oauth2-proxy instance"
-grep -Fq 'port: 8080' <<<"$console_policies" || fail "the console must admit 8080"
-if grep -Eq '^  egress:' <<<"$console_policies"; then
-  fail "the console is static and must have no egress allowance"
-fi
-if grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$console_policies"; then
+grep -Fq 'port: 8080' <<<"$console_ingress" || fail "the console must admit 8080"
+if grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$console_ingress"; then
   fail "Traefik must reach the proxy, not the console directly"
 fi
+console_egress="$(awk '/name: inbuxa-admin-allow-egress/,/^---/' "$POLICY")"
+[ -n "$console_egress" ] || fail "the console needs an egress allowance for the same-origin layer"
+grep -Fq 'name: inbuxa-admin-allow-egress' <<<"$console_egress" ||
+  fail "the console needs its egress policy"
+grep -Fq 'app.kubernetes.io/name: inbuxa' <<<"$console_egress" &&
+  grep -Fq 'port: 8080' <<<"$console_egress" ||
+  fail "the console must reach the Inbuxa Service on 8080"
+grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$console_egress" &&
+  grep -Fq 'app.kubernetes.io/name: traefik' <<<"$console_egress" &&
+  grep -Fq 'port: 443' <<<"$console_egress" ||
+  fail "the console must reach the Keycloak issuer through Traefik"
+grep -Fq 'svccontroller.k3s.cattle.io/svcname: traefik' <<<"$console_egress" ||
+  fail "the console egress must also admit the k3s serviceLB pod that fronts Traefik"
+grep -Fq 'k8s-app: kube-dns' <<<"$console_egress" ||
+  fail "the console must resolve the issuer and Inbuxa Service names"
 
 echo "      - checking the oauth2-proxy admin gate"
 grep -Fq 'name: oauth2-proxy-mail-admin' "$GATE" || fail "the gate needs its own proxy instance"
@@ -148,8 +168,16 @@ if grep -Fq 'traefik.ingress.kubernetes.io/router.entrypoints' "$INGRESS" ||
   grep -Fq 'traefik.ingress.kubernetes.io/router.tls' "$INGRESS"; then
   fail "the route must use Traefik's wildcard certificate"
 fi
-grep -Fq 'value: https://mail.demo.talos-cloud.eu' "$ENV_PATCH" ||
-  fail "the overlay must point API_BASE_URL at the environment's mail host"
+grep -Fq 'value: https://mail-admin.demo.talos-cloud.eu' "$ENV_PATCH" ||
+  fail "the overlay must point API_BASE_URL at the environment's console host"
+grep -Fq 'name: INBUXA_PUBLIC_URL' "$ENV_PATCH" &&
+  grep -Fq 'value: https://mail.demo.talos-cloud.eu' "$ENV_PATCH" ||
+  fail "the overlay must name the environment's mail host for the default mode"
+grep -Fq 'name: INBUXA_ADMIN_AUTH_MODE' "$ENV_PATCH" &&
+  grep -Fq 'value: inbuxa' "$ENV_PATCH" ||
+  fail "the overlay must keep the Keycloak mode off by default"
+grep -Fq 'https://auth.demo.talos-cloud.eu/realms/talos-cloud' "$ENV_PATCH" ||
+  fail "the overlay must name the environment's Keycloak issuer for the console"
 grep -Fq 'https://auth.demo.talos-cloud.eu/realms/talos-cloud' "$GATE_PATCH" ||
   fail "the overlay must set the public issuer"
 grep -Fq 'https://mail-admin.demo.talos-cloud.eu/oauth2/callback' "$GATE_PATCH" ||
@@ -174,8 +202,15 @@ for env in staging prod; do
   [ -d "$tree" ] || fail "gitops/$env must carry the inbuxa-admin overlay"
   grep -Fq "host: mail-admin.$domain" "$tree/ingress.yaml" ||
     fail "$env must route mail-admin.$domain"
+  grep -Fq "value: https://mail-admin.$domain" "$tree/inbuxa-admin-env-patch.yaml" ||
+    fail "$env must point the console API base at mail-admin.$domain"
   grep -Fq "value: https://mail.$domain" "$tree/inbuxa-admin-env-patch.yaml" ||
-    fail "$env must point the console at mail.$domain"
+    fail "$env must keep the mail host for the default auth mode"
+  grep -Fq "value: https://auth.$domain/realms/talos-cloud" \
+    "$tree/inbuxa-admin-env-patch.yaml" ||
+    fail "$env must set its own Keycloak issuer for the console"
+  grep -Fq 'value: inbuxa' "$tree/inbuxa-admin-env-patch.yaml" ||
+    fail "$env must keep the console on the Inbuxa-OAuth default"
   grep -Fq "https://auth.$domain/realms/talos-cloud" "$tree/oauth2-proxy-env-patch.yaml" ||
     fail "$env must use its own issuer"
   grep -Fq "https://mail-admin.$domain/oauth2/callback" "$tree/oauth2-proxy-env-patch.yaml" ||
@@ -200,6 +235,22 @@ grep -Fq 'oauth2-proxy-secrets' gitops/remote-template/NOTES.md ||
 grep -Fq 'OAUTH2_PROXY_CLIENT_SECRET' gitops/remote-template/NOTES.md &&
   grep -Fq 'openssl rand -base64 32' gitops/remote-template/NOTES.md ||
   fail "NOTES.md must say how to make the cookie secret"
+
+echo "      - checking the Inbuxa NetworkPolicy admits the console's API proxy"
+grep -Fq 'name: inbuxa-admin' "$APP/../inbuxa/k8s/network-policy.yaml" ||
+  fail "the Inbuxa policy must admit the inbuxa-admin console pods on 8080"
+inbuxa_ingress="$(awk '/name: inbuxa-allow-ingress/,/^---/' src/apps/inbuxa/k8s/network-policy.yaml)"
+grep -Fq 'app.kubernetes.io/name: inbuxa-admin' <<<"$inbuxa_ingress" &&
+  grep -Fq 'port: 8080' <<<"$inbuxa_ingress" ||
+  fail "the Inbuxa admin API must be reachable by the console pods"
+grep -Fq 'app.kubernetes.io/name: inbuxa-admin' \
+  gitops/remote-template/manifests/talos-cloud/inbuxa/network-policy-patch.yaml ||
+  fail "the remote Inbuxa policy patch must keep the console in the 8080 ingress"
+for env in staging prod; do
+  grep -Fq 'app.kubernetes.io/name: inbuxa-admin' \
+    "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
+    fail "$env Inbuxa policy patch must admit the console on 8080"
+done
 
 echo "      - checking the Inbuxa wiring moved to the console host"
 grep -Fq 'INBUXA_ADMIN_URL' gitops/remote-template/manifests/talos-cloud/inbuxa/env-patch.yaml &&

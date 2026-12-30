@@ -36,10 +36,24 @@ spec:
               containerPort: 8080
               protocol: TCP
           env:
-            # The entrypoint writes <meta name="api-base-url"> and the CSP from
-            # this address, so one image serves any installation.
+            # The console origin: in keycloak mode the same-origin layer serves
+            # the discovery document and /oauth/* here and the CSP allows it.
             - name: API_BASE_URL
+              value: https://mail-admin.${PLATFORM_DOMAIN}
+            # The mail server, used directly while the default inbuxa mode is
+            # on (current Inbuxa-OAuth sign-in until the S3 cutover).
+            - name: INBUXA_PUBLIC_URL
               value: https://mail.${PLATFORM_DOMAIN}
+            # The in-cluster Inbuxa Service the same-origin layer proxies the
+            # console's API paths to in keycloak mode.
+            - name: INBUXA_UPSTREAM_URL
+              value: http://inbuxa.talos-cloud.svc.cluster.local:8080
+            # Off by default: inbuxa (current sign-in) or keycloak (cutover).
+            - name: INBUXA_ADMIN_AUTH_MODE
+              value: inbuxa
+            # Keycloak realm issuer the discovery document names in keycloak mode.
+            - name: KEYCLOAK_ISSUER
+              value: ${TALOS_CLOUD_ISSUER}
           startupProbe:
             httpGet:
               path: /
