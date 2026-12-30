@@ -149,6 +149,9 @@ for env in staging prod; do
   if grep -Eq 'TALOS_CLOUD_DEMO_|(^|[^a-z-])(up|down|purge|rebuild|reset)-demo([^a-z-]|$)' "gitops/$env/README.md"; then
     fail "gitops/$env/README.md must name the environment's own lifecycle commands and key"
   fi
+  if grep -Eq '^# Demo GitOps|demo cluster|demo kubeconfig|rendered from this tree|this demo template renders|In the demo|The demo box|username as password|<!-- /?demo-only -->' "gitops/$env/README.md"; then
+    fail "gitops/$env/README.md must not carry demo-only guidance or markers"
+  fi
   grep -Fq "inbuxa-credentials" "gitops/$env/SECRETS.md" &&
     grep -Fq "inbuxa-seed" "gitops/$env/SECRETS.md" ||
     fail "gitops/$env/SECRETS.md must list the inbuxa secrets"

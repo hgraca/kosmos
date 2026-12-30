@@ -94,6 +94,17 @@ render_file() { # <source file> <relative path>
   for cmd in up down purge rebuild reset; do
     content="${content//"${cmd}-demo"/"${cmd}-${env_name}"}"
   done
+  content="$(printf '%s\n' "$content" | awk '
+    /<!-- demo-only -->/ { skip = 1; next }
+    /<!-- \/demo-only -->/ { skip = 0; closed = 1; next }
+    skip { next }
+    closed && /^[[:space:]]*$/ && prev_blank { closed = 0; next }
+    { closed = 0; prev_blank = ($0 ~ /^[[:space:]]*$/); print }
+    END { if (skip) exit 2 }
+  ')" || {
+    printf 'ERROR: %s has an unclosed demo-only block\n' "$src" >&2
+    return 1
+  }
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ ^[[:space:]]*-?[[:space:]]*name:[[:space:]]*TALOS_CLOUD_ENV[[:space:]]*$ ]]; then
       printf '%s\n' "$line"
