@@ -112,9 +112,9 @@ jq -e '.methodCalls[2][1].create.d.certificateManagement."@type" == "Automatic" 
 jq -e '.methodCalls[2][1].create.d.dnsManagement."@type" == "Automatic" and
   .methodCalls[2][1].create.d.dnsManagement.dnsServerId == "#dns" and
   (.methodCalls[2][1].create.d.dnsManagement.publishRecords
-    | (.mx == true and .spf == true and .dkim == true and .dmarc == true))' \
+    | (.mx == true and .dkim == true and .dmarc == true and (.spf // false) == false))' \
   "$SEED_OVERLAY" >/dev/null ||
-  fail "the domain must publish MX, SPF, DKIM and DMARC through its DNS server"
+  fail "the domain must publish MX, DKIM and DMARC; the infra root owns the apex TXT rrset (SPF)"
 jq -e '.methodCalls[2][1].create.d.dnsManagement.publishRecords
   | (.tlsRpt == true and .srv == true and .mtaSts == true and
      .autoConfig == true and .autoConfigLegacy == true and .autoDiscover == true)' \
@@ -175,6 +175,9 @@ for env in staging prod; do
           | .[1].create[] | .address] | index("10.42.0.0/16") != null)
   ' "$rendered" >/dev/null ||
     fail "$env's rendered seed must enable HTTP useXForwarded and allow the pod network 10.42.0.0/16"
+  jq -e '.methodCalls[2][1].create.d.dnsManagement.publishRecords | (.spf // false) == false' \
+    "$rendered" >/dev/null ||
+    fail "$env's rendered seed must not publish SPF: the infra root owns the apex TXT rrset"
   grep -Fq "value: https://mail.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must publish mail.$domain as the server's public URL"
   grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
@@ -309,6 +312,12 @@ for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
 done
 grep -Fq 'local.profile.mail ? toset(["25", "465", "993", "995"])' src/platform/tofu/env/infra/main.tf ||
   fail "the firewall must already open the mail ports"
+grep -Fq 'resource "hcloud_zone_rrset" "txt"' src/platform/tofu/env/infra/main.tf &&
+  grep -Fq 'conflicting_txt_rrsets' src/platform/tofu/env/infra/main.tf &&
+  grep -Fq 'to = hcloud_zone_rrset.txt[each.key]' src/platform/tofu/env/infra/main.tf &&
+  grep -Fq 'v=spf1 mx -all' src/platform/tofu/env/infra/main.tf &&
+  grep -Fq 'google-site-verification=ig8aJbzle_qyMCqPhn9pz86FcSaqa59_8oXyfac9CWY' src/platform/tofu/env/infra/main.tf ||
+  fail "the infra root must own the mail TXT rrsets (SPF and the Google verification) with a conflict guard and adopt existing sets"
 grep -Fq 'hcloud_rdns" "mail"' src/platform/tofu/env/infra/main.tf ||
   fail "the primary IP's reverse DNS must be the mail host"
 grep -Fq 'dns_ptr       = "mail.${var.public_domain}"' src/platform/tofu/env/infra/main.tf ||
@@ -445,10 +454,13 @@ key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_bl
 grep -Fq '"dnsManagement/publishRecords": $records' src/scripts/seed-platform.sh ||
   fail "the seeder must reconcile the domain's publishRecords over the admin API"
 reconcile_block="$(awk '/^inbuxa_publish_records\(\)/,/^}/' src/scripts/seed-platform.sh)"
-for record in dkim spf mx dmarc tlsRpt srv mtaSts autoConfig autoConfigLegacy autoDiscover; do
+for record in dkim mx dmarc tlsRpt srv mtaSts autoConfig autoConfigLegacy autoDiscover; do
   grep -Fq "${record}: true" <<<"$reconcile_block" ||
     fail "the seeder must reconcile the $record record flag"
 done
+if grep -Fq 'spf: true' <<<"$reconcile_block"; then
+  fail "the seeder must not reconcile SPF: the infra root owns the apex TXT rrset"
+fi
 grep -Fq 'inbuxa_delete_account' src/scripts/seed-platform.sh ||
   fail "the seeder must delete a member's mailbox with their account"
 delete_line="$(grep -n 'inbuxa_delete_account "\${deletion_login}"' src/scripts/seed-platform.sh | head -1 | cut -d: -f1)"

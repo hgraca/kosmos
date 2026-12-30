@@ -35,7 +35,7 @@ workspace.
 
 ## Prerequisites
 
-- `tofu` (OpenTofu >= 1.6), `ssh`/`scp` and `kubectl` on the operator machine.
+- `tofu` (OpenTofu >= 1.7), `ssh`/`scp` and `kubectl` on the operator machine.
 - An SSH key pair per environment; its public half is installed on the server
   and its private half fetches `/etc/rancher/k3s/k3s.yaml`.
 - A Hetzner Cloud API token that can manage servers **and** Cloud DNS zones
@@ -163,14 +163,19 @@ provisioning inputs: nothing else is planned against the placeholder values.
 - The firewall allows SSH (22) and the k3s API (6443) only from the
   environment's `TALOS_CLOUD_<ENV>_OPERATOR_CIDRS`; 80 and 443 are public;
   staging and prod also open 25/465/993/995 for the mail server.
-- Staging and prod own a `mail` A record and the primary IP's PTR
-  (`hcloud_rdns`), both pointing at `mail.<environment domain>`. The mail
-  records inside the domain (MX, SPF, DKIM, DMARC and the SRV/autoconfig
-  names) are published by Inbuxa itself through the environment's Hetzner DNS
-  credential (the same `TALOS_CLOUD_<ENV>_DNS_TOKEN` Traefik's ACME
-  challenge uses), so only the mail hostname and the reverse DNS live in
-  OpenTofu. Inbuxa's ACME certificate for `mail.<domain>` is issued over
-  DNS-01 through the same connection.
+- Staging and prod own a `mail` A record, the primary IP's PTR
+  (`hcloud_rdns`), both pointing at `mail.<environment domain>`, and the TXT
+  rrset at each mail domain's apex — the SPF record, plus Google Postmaster's
+  domain verification on production (`txt_rrsets` in the profiles table) — so
+  that set has one owner and is reviewable here; the precondition refuses to
+  replace an existing TXT set holding a record the table does not list. A set
+  Inbuxa already published when the environment was seeded is adopted through
+  an `import` block rather than created again. The
+  other mail records inside the domain (MX, DKIM, DMARC and the
+  SRV/autoconfig names) are published by Inbuxa itself through the
+  environment's Hetzner DNS credential (the same `TALOS_CLOUD_<ENV>_DNS_TOKEN`
+  Traefik's ACME challenge uses). Inbuxa's ACME certificate for `mail.<domain>`
+  is issued over DNS-01 through the same connection.
 - **Hetzner blocks outbound port 25 by default.** Before the environment's
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the environment's server; until then the MTA cannot

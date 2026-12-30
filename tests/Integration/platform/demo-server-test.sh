@@ -59,6 +59,16 @@ assert 'volume            = false' in demo and 'volume            = true' in sta
 assert '["demo", "*.demo"]' in demo
 assert '["stg", "*.stg", "mail.stg"]' in staging
 assert '["@", "*", "mail"]' in prod
+def txt(profile):
+    m = re.search(r'txt_rrsets\s*=\s*\{(.*?)\n      \}', profile, re.S)
+    return m.group(1) if m else ''
+demo_txt, staging_txt, prod_txt = txt(demo), txt(staging), txt(prod)
+assert demo_txt == '', 'demo runs no mail server and must own no TXT rrset'
+assert re.search(r'\bstg\s*=', staging_txt) and 'v=spf1 mx -all' in staging_txt
+assert '"@"' not in staging_txt and 'google-site-verification' not in staging_txt
+assert '"@"' in prod_txt and 'v=spf1 mx -all' in prod_txt
+assert 'google-site-verification=ig8aJbzle_qyMCqPhn9pz86FcSaqa59_8oXyfac9CWY' in prod_txt
+assert 'stg' not in prod_txt
 PY
 grep -Eq 'k3s_channel must be' "$INFRA/variables.tf" ||
   fail "k3s_channel must be validated before it enters cloud-init"
