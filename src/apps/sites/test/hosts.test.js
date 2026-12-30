@@ -90,7 +90,7 @@ test('the portal offers a site editor only on a personal site host', () => {
 
   assert.equal(SITE_HOST_OK('user1'), true);
   assert.equal(SITE_HOST_OK('aaaa-dddd'), true);
-  for (const host of ['', 'a', '-x', 'a_b', 'a'.repeat(64), 'git', 'admin', 'talos-cloud', 'alice-org']) {
+  for (const host of ['', 'a', '-x', 'a_b', 'a'.repeat(64), 'git', 'admin', 'mail-admin', 'talos-cloud', 'alice-org']) {
     assert.equal(SITE_HOST_OK(host), false, host);
   }
 });
