@@ -12,37 +12,84 @@ image stays unpatched.
 
 ## Sign-in
 
-Until the later SSO cutover, the console signs in with the seeded Inbuxa
+Until the later SSO cutover the console signs in with the seeded Inbuxa
 `admin@<domain>` credential through Inbuxa's own OAuth (the `inbuxa-admin`
 OAuth client Inbuxa registers from `INBUXA_ADMIN_URL`). A later task switches
 the console to Keycloak SSO.
 
+The same-origin layer for that cutover ships already, behind an explicit env
+setting:
+
+| Env                                  | Manifest default                                   | Purpose                                                                                                                   |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `INBUXA_ADMIN_AUTH_MODE`             | `inbuxa`                                           | `inbuxa` keeps the current Inbuxa-OAuth sign-in; `keycloak` flips the console to Keycloak SSO at the S3 cutover           |
+| `API_BASE_URL`                       | `https://mail-admin.<domain>`                      | the console origin; in `keycloak` mode the discovery document and `/oauth/*` are same-origin here and the CSP allows them |
+| `INBUXA_PUBLIC_URL`                  | `https://mail.<domain>`                            | the mail host the console talks to directly while `inbuxa` mode is on                                                     |
+| `INBUXA_UPSTREAM_URL`                | `http://inbuxa.talos-cloud.svc.cluster.local:8080` | the readiness-gated `inbuxa` Service the same-origin API proxy uses in `keycloak` mode                                    |
+| `KEYCLOAK_ISSUER` (or `AUTH_ISSUER`) | `https://auth.<domain>/realms/talos-cloud`         | the realm issuer named in the discovery document                                                                          |
+
+The script defaults `INBUXA_ADMIN_AUTH_MODE` to `inbuxa`, falls back to
+`API_BASE_URL` for `INBUXA_PUBLIC_URL` in that mode, and requires
+`KEYCLOAK_ISSUER` (or `AUTH_ISSUER`) in `keycloak` mode.
+
+In `keycloak` mode `50-inbuxa-admin-sso.sh` writes
+`/tmp/inbuxa-admin/discovery.json` and `/tmp/inbuxa-admin/sso.conf` at start
+(default.conf includes the latter): `/.well-known/openid-configuration` is a
+same-origin discovery document whose issuer is the Keycloak realm and whose
+`authorization_endpoint`, `token_endpoint` and `end_session_endpoint` are
+`/oauth/authorize`, `/oauth/token` and `/oauth/logout` on the console host.
+`/oauth/authorize` redirects to Keycloak with the allowlisted client params
+and optional `login_hint`/`nonce` (dropping the console's hardcoded
+`prompt=login` and `theme`), `/oauth/token`
+proxies the code exchange, `/oauth/logout` forwards to Keycloak's end-session
+with the console login as `post_logout_redirect_uri`, and `/jmap`, `/api/`,
+`/auth/`, `/healthz/`, `/scim/` and `/logo` proxy to the Inbuxa Service
+(preserving `Authorization` and bodies). `/login` and `/oauth/callback` stay
+console SPA routes under the existing `try_files` fallback.
+
+**Flipping the cutover** (S7 runbook): first point the mail domain's Inbuxa
+directory at the Keycloak OIDC issuer (S3, audience `inbuxa`) so Inbuxa accepts
+the console's Keycloak bearer tokens. Then set `INBUXA_ADMIN_AUTH_MODE=keycloak`
+on the console Deployment in the remote overlay (or render the patch with that
+value), ship the rendered tree, and roll the deployment. The default `inbuxa`
+value keeps the current seeded Inbuxa OAuth sign-in working; rolling the env
+back restores it without rebuilding the image. In `inbuxa` mode the entrypoint
+re-runs the upstream `api-base-url` writer with `INBUXA_PUBLIC_URL`, so the
+console points at `https://mail.<domain>` exactly as before the cutover.
+
 Access to the console host itself is already gated by oauth2-proxy: an
 anonymous visit goes to Keycloak and must carry `talos-cloud-admins`. The
-Keycloak client needs the `https://mail-admin.<domain>/oauth2/callback`
-redirect; that redirect is added with the Keycloak client task.
+`oauth2-proxy` client declares the
+`https://mail-admin.<domain>/oauth2/callback` redirect and the seeder
+reconciles it.
 
 ## What it deploys
 
 - Deployment `inbuxa-admin` — the derived nginx image, non-root, read-only
   root filesystem, all capabilities dropped, `/tmp` as an emptyDir, probes on
-  `/`; `API_BASE_URL=https://mail.<domain>` writes `<meta name="api-base-url">`
-  and the CSP at container start. Service `inbuxa-admin` on 8080.
+  `/`; `API_BASE_URL=https://mail-admin.<domain>` writes
+  `<meta name="api-base-url">` and the CSP at container start, and the
+  entrypoint layer writes the same-origin `sso.conf`/discovery files. Service
+  `inbuxa-admin` on 8080.
 - Deployment/Service `oauth2-proxy-mail-admin` — proxy mode, upstream
   `http://inbuxa-admin.talos-cloud.svc.cluster.local:8080/`,
   `--allowed-group=talos-cloud-admins`, distinct cookie `_mail_admin_oauth2`,
   same Keycloak `oauth2-proxy` client. The base mounts the local `mkcert-ca`;
   the remote overlay drops it because the remote issuer is publicly signed.
 - NetworkPolicy — the console admits only the `oauth2-proxy-mail-admin` pods
-  on 8080 (plus the kubelet probe address in the remote overlay) and has no
-  egress. The proxy admits Traefik on 4180 and reaches the console, Traefik
+  on 8080 (plus the kubelet probe address in the remote overlay) and in
+  `keycloak` mode reaches the Inbuxa Service on 8080 and the Keycloak issuer
+  through Traefik on 443/8443 plus DNS. The Inbuxa pods admit the console pods
+  on 8080. The proxy admits Traefik on 4180 and reaches the console, Traefik
   for Keycloak, and DNS only.
 - Remote overlay `gitops/remote-template/manifests/talos-cloud/inbuxa-admin/`
   — renders the base manifests, the `mail-admin.<domain>` route (and its
-  `/oauth2` callback path) to the proxy, the issuer/redirect patches, and the
-  ksops generator for `oauth2-proxy-secrets`. The operator creates that SOPS
-  secret with `client-secret` (`OAUTH2_PROXY_CLIENT_SECRET`) and
-  `cookie-secret` (base64url of 32 random bytes; see `NOTES.md`).
+  `/oauth2` callback path) to the proxy, the environment's `API_BASE_URL`,
+  `INBUXA_PUBLIC_URL`, `KEYCLOAK_ISSUER` and default `INBUXA_ADMIN_AUTH_MODE`,
+  the issuer/redirect patches, and the ksops generator for
+  `oauth2-proxy-secrets`. The operator creates that SOPS secret with
+  `client-secret` (`OAUTH2_PROXY_CLIENT_SECRET`) and `cookie-secret` (base64url
+  of 32 random bytes; see `NOTES.md`).
 
 ## Theme
 
@@ -58,7 +105,16 @@ console's own `.dark`/`data-palette` blocks; the sync script keeps `.dark`
 matched to `data-mode` and clears `data-palette`, and the theme toggle is
 hidden. The image links the stylesheets and script from `index.html`; the
 upstream entrypoint copies that file to `/tmp/inbuxa-admin/index.html` and
-injects `api-base-url` at start.
+injects `api-base-url` at start. `50-inbuxa-admin-sso.sh` runs after it and
+writes the same-origin `sso.conf` and discovery document under the same `/tmp`
+directory, so the base image's index.html/CSP machinery stays in place.
+
+## Tests
+
+`tests/Integration/src/apps/inbuxa-admin/` covers the scaffold, theme,
+manifests/overlay/renderer and the nginx/entrypoint layer: the discovery
+rewrite, prompt/theme stripping on `/oauth/authorize`, the proxied Inbuxa
+paths versus the SPA routes, the flag-off behaviour and the rendered trees.
 
 ## Build
 

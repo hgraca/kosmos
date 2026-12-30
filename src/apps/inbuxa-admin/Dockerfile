@@ -3,11 +3,14 @@
 # --tc-* aliases the mapping reads), the mapping stylesheet, the shared cookie
 # reader plus the console's sync, and the brand assets to its static root, and
 # links them from index.html. The upstream entrypoint copies this file to
-# /tmp/inbuxa-admin/index.html and injects api-base-url at container start.
+# /tmp/inbuxa-admin/index.html and injects api-base-url at container start;
+# the same entrypoint layer writes the same-origin OAuth/API nginx include
+# from 50-inbuxa-admin-sso.sh, which default.conf includes after its CSP.
 FROM registry.coffeylabs.org/inbuxa/inbuxa-admin:27.1-rc.32@sha256:675c604ad08439181f04861f2cc7902bcf1651dd69536a6e0890a1096d9bca7d
 
 COPY app/talos-cloud-theme.css /usr/share/nginx/html/
 COPY build/talos-cloud-tokens.css build/talos-cloud-theme.js /usr/share/nginx/html/
+COPY app/entrypoint/50-inbuxa-admin-sso.sh /docker-entrypoint.d/50-inbuxa-admin-sso.sh
 
 # Brand assets from src/design-system/assets/brand, copied into build/ by
 # scripts/build-image.sh. The console's own mark image is replaced in place so
@@ -25,6 +28,11 @@ COPY build/talos-cloud-icon-192.png /usr/share/nginx/html/favicon.ico
 # index.html or manifest; the edit is done as root and the runtime user is
 # restored.
 USER root
+RUN chmod 0755 /docker-entrypoint.d/50-inbuxa-admin-sso.sh; \
+    awk '/include      \/tmp\/inbuxa-admin\/csp\.conf;/ && !added { print; print "    include      /tmp/inbuxa-admin/sso.conf;"; added=1; next } { print }' \
+      /etc/nginx/conf.d/default.conf > /tmp/default.conf; \
+    grep -q '/tmp/inbuxa-admin/sso.conf' /tmp/default.conf || { echo 'could not add the sso.conf include' >&2; exit 1; }; \
+    mv /tmp/default.conf /etc/nginx/conf.d/default.conf
 RUN grep -q '</head>' /usr/share/nginx/html/index.html || { echo 'index.html has no </head>' >&2; exit 1; }; \
     sed -i \
       -e 's|<link rel="icon"[^>]*>|<link rel="icon" type="image/svg+xml" href="talos-cloud-favicon.svg">|' \

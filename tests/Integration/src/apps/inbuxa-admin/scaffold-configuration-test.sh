@@ -21,6 +21,7 @@ for path in \
   "$APP/app/talos-cloud-theme.css" \
   "$APP/app/talos-cloud-theme-sync.js" \
   "$APP/app/tools/alias-tokens.mjs" \
+  "$APP/app/entrypoint/50-inbuxa-admin-sso.sh" \
   "$APP/k8s/inbuxa-admin.yaml" \
   "$APP/k8s/oauth2-proxy.yaml" \
   "$APP/k8s/network-policy.yaml" \
@@ -87,5 +88,13 @@ grep -Fqi "Inbuxa's own OAuth" "$APP/README.md" ||
   fail "the README must say the console uses Inbuxa's own OAuth until cutover"
 grep -Fqi 'SSO cutover' "$APP/README.md" ||
   fail "the README must note the later SSO cutover"
+
+echo "      - checking the README documents the cutover flag"
+grep -Fq 'INBUXA_ADMIN_AUTH_MODE' "$APP/README.md" &&
+  grep -Fq 'keycloak' "$APP/README.md" ||
+  fail "the README must document the INBUXA_ADMIN_AUTH_MODE cutover flag"
+grep -Fq 'KEYCLOAK_ISSUER' "$APP/README.md" &&
+  grep -Fq 'INBUXA_PUBLIC_URL' "$APP/README.md" ||
+  fail "the README must document the environment-driven sign-in settings"
 
 echo "    - inbuxa-admin scaffold is valid"
