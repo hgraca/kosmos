@@ -157,16 +157,19 @@ api() {
 # The seed talks to the admin API through the pod-publishing admin Service, not
 # the readiness-gated public one: a banned readiness probe would hide the pod
 # from http://inbuxa:8080 and the seeder could never add the allowed IP. Map
-# the legacy URL already written into older seeder-env secrets.
-INBUXA_URL="${INBUXA_URL:-http://inbuxa-admin:8080}"
+# the legacy URLs already written into older seeder-env secrets (the old
+# inbuxa-admin name now belongs to the console Service).
+INBUXA_URL="${INBUXA_URL:-http://inbuxa-admin-api:8080}"
 case "${INBUXA_URL%/}" in
-http://inbuxa:8080 | http://inbuxa) INBUXA_URL="http://inbuxa-admin:8080" ;;
+http://inbuxa:8080 | http://inbuxa | http://inbuxa-admin:8080)
+    INBUXA_URL="http://inbuxa-admin-api:8080"
+    ;;
 esac
 INBUXA_ACCESS_TOKEN="${INBUXA_ACCESS_TOKEN:-}"
 
 inbuxa_sign_in() {
     local redirect verifier challenge pw_file body_file code
-    redirect="https://mail.${TALOS_CLOUD_DOMAIN}/oauth/callback"
+    redirect="https://mail-admin.${TALOS_CLOUD_DOMAIN}/oauth/callback"
     verifier="$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')" || return 1
     challenge="$(printf '%s' "${verifier}" | openssl dgst -sha256 -binary |
         openssl base64 -A | tr '+/' '-_' | tr -d '=')" || return 1

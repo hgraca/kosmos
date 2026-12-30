@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Remote-only: the Inbuxa Admin console for staging and prod, its oauth2-proxy
+# admin gate, the mail-admin host route and the ksops generator for the
+# operator-managed oauth2-proxy-secrets Secret. The base manifests live under
+# src/apps; Argo CD builds with --load-restrictor LoadRestrictionsNone so the
+# files outside this directory can be read.
+namespace: talos-cloud
+resources:
+  - ../../../../../src/apps/inbuxa-admin/k8s/inbuxa-admin.yaml
+  - ../../../../../src/apps/inbuxa-admin/k8s/oauth2-proxy.yaml
+  - ../../../../../src/apps/inbuxa-admin/k8s/network-policy.yaml
+  - ingress.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - path: inbuxa-admin-env-patch.yaml
+  - path: oauth2-proxy-env-patch.yaml
+  - path: mkcert-ca.yaml
+  - path: network-policy-patch.yaml
+  - path: oauth2-proxy-network-policy-patch.yaml

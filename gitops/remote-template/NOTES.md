@@ -3,6 +3,22 @@
 Besides the overlays every environment gets from `gitops/demo`, the remote
 environments run the ones in `gitops/remote-template`:
 
+- `manifests/talos-cloud/inbuxa-admin/` — the Inbuxa Admin console at
+  `mail-admin.<domain>` and its oauth2-proxy admin gate. The console signs in
+  with the seeded Inbuxa `admin@<domain>` credential through Inbuxa's own
+  OAuth until the later SSO cutover; the host itself is admitted only to
+  members of `talos-cloud-admins`. The Keycloak `oauth2-proxy` client needs
+  the callback `https://mail-admin.<domain>/oauth2/callback`. The overlay
+  renders the app's base manifests and carrier patches from `src/apps/inbuxa-admin/k8s`
+  with the `mail-admin` route and `/oauth2` path on the proxy Service port
+  4180, the environment's issuer/callback and `API_BASE_URL`, the mkcert CA
+  drop (the remote issuer is publicly signed), and the kubelet probe address.
+  It reads one operator-created SOPS secret:
+
+  | Secret                 | Keys                                                                                                                                                   |
+  | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `oauth2-proxy-secrets` | `client-secret` (`OAUTH2_PROXY_CLIENT_SECRET`), `cookie-secret` (base64url of 32 random bytes: `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`) |
+
 - `manifests/talos-cloud/inbuxa/` — the Inbuxa mail server: the environment's
   domain, the Hetzner Object Storage bucket
   `talos-cloud-<env>-inbuxa-blobs`, the Hetzner DNS/ACME configuration, and
@@ -14,9 +30,9 @@ environments run the ones in `gitops/remote-template`:
   the seeder's per-pass reconciliation also allow the shared front-door source
   `10.42.0.1` and turn on HTTP `useXForwarded`, so automatic bans never catch
   kubelet probes or Traefik and judge HTTP requests by the real client. The
-  seeder reaches that reconciliation through the pod-publishing `inbuxa-admin`
-  Service, which stays reachable when a failed readiness probe hides the pod
-  from the public `inbuxa` Service. It needs:
+  seeder reaches that reconciliation through the pod-publishing
+  `inbuxa-admin-api` Service, which stays reachable when a failed readiness
+  probe hides the pod from the public `inbuxa` Service. It needs:
 
   | Secret               | Keys                                                                                                                                           |
   | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -33,8 +49,8 @@ environments run the ones in `gitops/remote-template`:
   Garage and does not get this overlay.
 
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
-  `http://inbuxa-admin:8080` when unset; the legacy `http://inbuxa:8080` is
-  mapped to it), `INBUXA_ADMIN_PASSWORD` and
+  `http://inbuxa-admin-api:8080` when unset; the legacy `http://inbuxa:8080`
+  and `http://inbuxa-admin:8080` are mapped to it), `INBUXA_ADMIN_PASSWORD` and
   `INBUXA_MAIL_DERIVATION_KEY` (`INBUXA_MAIL_DERIVATION_KEY`), and its
   `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
   `nextcloud-credentials` gains `mail-derivation-key`

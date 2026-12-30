@@ -1,0 +1,23 @@
+# The remote kubelet probes the pod from the node's pinned address
+# (cloud-init's talos-node-address), like the Inbuxa mail server. The only
+# other caller remains the oauth2-proxy-mail-admin gate.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-admin-allow-ingress
+  namespace: talos-cloud
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy-mail-admin
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - ipBlock:
+            cidr: 10.200.0.12/32
+      ports:
+        - port: 8080
+          protocol: TCP

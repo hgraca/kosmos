@@ -11,10 +11,10 @@ spec:
           env:
             - name: INBUXA_PUBLIC_URL
               value: https://mail.stg.talos-cloud.eu
-            # Registers the inbuxa-admin OAuth client the seeder signs in with;
-            # no admin UI is served.
+            # Registers the inbuxa-admin OAuth client the seeder signs in with.
+            # The console itself is served at mail-admin.<domain>.
             - name: INBUXA_ADMIN_URL
-              value: https://mail.stg.talos-cloud.eu
+              value: https://mail-admin.stg.talos-cloud.eu
             # The hostNetwork mail proxy dials in from the node's pinned address
             # (cloud-init's talos-node-address); Inbuxa believes a PROXY header
             # only from this address.

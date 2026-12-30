@@ -26,29 +26,30 @@ Application whose kustomization lists it fails to render. A later
 The remote-only overlays (and the keys their secrets need) are described in
 `NOTES.md`.
 
-| Secret |
-| ------ |
-| `backup-s3` (`backup`) |
-| `forgejo-config` (`forgejo`) |
-| `forgejo-db-credentials` (`forgejo`) |
-| `forgejo-oidc-client` (`forgejo`) |
-| `inbuxa-credentials` (`inbuxa`) |
-| `inbuxa-seed` (`inbuxa`) |
+| Secret                                        |
+| --------------------------------------------- |
+| `backup-s3` (`backup`)                        |
+| `forgejo-config` (`forgejo`)                  |
+| `forgejo-db-credentials` (`forgejo`)          |
+| `forgejo-oidc-client` (`forgejo`)             |
+| `oauth2-proxy-secrets` (`inbuxa-admin`)       |
+| `inbuxa-credentials` (`inbuxa`)               |
+| `inbuxa-seed` (`inbuxa`)                      |
 | `keycloak-bootstrap-credentials` (`keycloak`) |
-| `keycloak-db-credentials` (`keycloak`) |
-| `keycloak-realm` (`keycloak`) |
-| `nextcloud-credentials` (`nextcloud`) |
-| `nextcloud-db-credentials` (`nextcloud`) |
-| `nextcloud-oidc-client` (`nextcloud`) |
-| `postgresql-consumers` (`postgresql`) |
-| `postgresql-credentials` (`postgresql`) |
-| `s3-gateway-hetzner` (`s3-gateway-hetzner`) |
-| `seeder-env` (`seeder`) |
-| `sites-core-db` (`sites`) |
-| `sites-import` (`sites`) |
-| `sites-mail` (`sites`) |
-| `sites-social` (`sites`) |
-| `sites-usage` (`sites`) |
+| `keycloak-db-credentials` (`keycloak`)        |
+| `keycloak-realm` (`keycloak`)                 |
+| `nextcloud-credentials` (`nextcloud`)         |
+| `nextcloud-db-credentials` (`nextcloud`)      |
+| `nextcloud-oidc-client` (`nextcloud`)         |
+| `postgresql-consumers` (`postgresql`)         |
+| `postgresql-credentials` (`postgresql`)       |
+| `s3-gateway-hetzner` (`s3-gateway-hetzner`)   |
+| `seeder-env` (`seeder`)                       |
+| `sites-core-db` (`sites`)                     |
+| `sites-import` (`sites`)                      |
+| `sites-mail` (`sites`)                        |
+| `sites-social` (`sites`)                      |
+| `sites-usage` (`sites`)                       |
 
 For `s3-gateway-hetzner`, set `access-key` and `secret-key` to this
 environment's Hetzner Object Storage key pair

@@ -1,0 +1,15 @@
+# The console talks to the environment's Inbuxa mail server. The renderer
+# replaces the demo domain with staging's or prod's.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inbuxa-admin
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      containers:
+        - name: inbuxa-admin
+          env:
+            - name: API_BASE_URL
+              value: https://mail.talos-cloud.eu

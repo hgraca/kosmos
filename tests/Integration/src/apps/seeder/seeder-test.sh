@@ -119,8 +119,10 @@ grep -Fq 'inbuxa_reconcile_allowed_ip' "$SEED" &&
   grep -Fq 'x:AllowedIp/set' "$SEED" &&
   grep -Fq '10.42.0.1' "$SEED" ||
   fail "the seed must allow the shared front-door address on already-seeded stores"
+grep -Fq 'http://inbuxa-admin-api:8080' "$SEED" ||
+  fail "the seed must reach the recovery admin path through the inbuxa-admin-api Service"
 grep -Fq 'http://inbuxa-admin:8080' "$SEED" ||
-  fail "the seed must reach the recovery admin path through the inbuxa-admin Service"
+  fail "the seed must map the old inbuxa-admin URL to the renamed admin Service"
 grep -Fq 'inbuxa_available' "$SEED" ||
   fail "mailbox provisioning belongs to the environments that run inbuxa"
 grep -Fq 'TALOS_CLOUD_DOMAIN="${issuer_host#*.}"' "$SEED" ||

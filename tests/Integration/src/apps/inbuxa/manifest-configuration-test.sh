@@ -179,6 +179,8 @@ for env in staging prod; do
     fail "$env must trust only the node's pinned address for PROXY headers"
   grep -Fq "name: INBUXA_ADMIN_URL" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must register the inbuxa-admin client the seeder signs in with"
+  grep -Fq "value: https://mail-admin.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
+    fail "$env must point the inbuxa-admin client at the console host"
   for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
     grep -Fq "host: $host.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/ingress.yaml" ||
       fail "$env must route $host.$domain to the inbuxa HTTPS front"
@@ -234,12 +236,12 @@ inbuxa_http_service="$(awk '/^# JMAP, the admin API and the health probes/,/^---
 if grep -Fq 'publishNotReadyAddresses' <<<"$inbuxa_http_service"; then
   fail "the public inbuxa Service must stay readiness-gated for Traefik"
 fi
-admin_service="$(awk '/name: inbuxa-admin/,/^---/' "$DEPLOY")"
+admin_service="$(awk '/name: inbuxa-admin-api/,/^---/' "$DEPLOY")"
 grep -Fq 'clusterIP: None' <<<"$admin_service" &&
   grep -Fq 'publishNotReadyAddresses: true' <<<"$admin_service" ||
-  fail "the seeder's inbuxa-admin Service must publish the pod before readiness"
+  fail "the seeder's inbuxa-admin-api Service must publish the pod before readiness"
 grep -Eq '^      port: 8080$' <<<"$admin_service" ||
-  fail "the inbuxa-admin Service must expose the admin HTTP port"
+  fail "the inbuxa-admin-api Service must expose the admin HTTP port"
 
 echo "      - checking the hostNetwork PROXY protocol edge proxy"
 grep -Eq 'image: docker\.io/library/haproxy:[^ ]+@sha256:[0-9a-f]{64}' "$PROXY" ||
@@ -443,17 +445,20 @@ delete_line="$(grep -n 'inbuxa_delete_account "\${deletion_login}"' src/scripts/
 keycloak_line="$(grep -n 'keycloak_delete_user "\${deletion_login}"' src/scripts/seed-platform.sh | head -1 | cut -d: -f1)"
 [ "${delete_line:-0}" -gt 0 ] && [ "$delete_line" -lt "${keycloak_line:-0}" ] ||
   fail "the mailbox must go before the Keycloak user (the last deletion step)"
+grep -Fq 'redirect="https://mail-admin.${TALOS_CLOUD_DOMAIN}/oauth/callback"' src/scripts/seed-platform.sh ||
+  fail "the seeder must use the console host as its OAuth redirect"
 grep -Fq 'inbuxa_sign_in' src/scripts/seed-platform.sh &&
   grep -Fq 'INBUXA_URL}/api/auth' src/scripts/seed-platform.sh &&
   grep -Fq '.client_code' src/scripts/seed-platform.sh &&
   grep -Fq 'INBUXA_URL}/auth/token' src/scripts/seed-platform.sh &&
   grep -Fq 'Authorization: Bearer %s' src/scripts/seed-platform.sh ||
   fail "the seeder must sign in for a bearer token instead of using HTTP Basic"
-grep -Fq 'http://inbuxa-admin:8080' src/scripts/seed-platform.sh ||
-  fail "the seeder must reach the admin API through the pod-publishing inbuxa-admin Service"
+grep -Fq 'http://inbuxa-admin-api:8080' src/scripts/seed-platform.sh ||
+  fail "the seeder must reach the admin API through the pod-publishing inbuxa-admin-api Service"
 grep -Fq 'http://inbuxa:8080' src/scripts/seed-platform.sh &&
-  grep -Fq 'INBUXA_URL="http://inbuxa-admin:8080"' src/scripts/seed-platform.sh ||
-  fail "the seeder must map legacy http://inbuxa:8080 to the admin Service"
+  grep -Fq 'http://inbuxa-admin:8080' src/scripts/seed-platform.sh &&
+  grep -Fq 'INBUXA_URL="http://inbuxa-admin-api:8080"' src/scripts/seed-platform.sh ||
+  fail "the seeder must map legacy URLs to the inbuxa-admin-api Service"
 if grep -Fq 'Authorization: Basic %s' src/scripts/seed-platform.sh; then
   fail "the seeder must not send the administrator password as HTTP Basic"
 fi

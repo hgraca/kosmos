@@ -1,0 +1,25 @@
+# Kubelet probes the proxy's /ping from the node's pinned address
+# (cloud-init's talos-node-address); Traefik remains the only other caller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oauth2-proxy-mail-admin-allow-ingress
+  namespace: talos-cloud
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 4180
+          protocol: TCP
+    - from:
+        - ipBlock:
+            cidr: 10.200.0.12/32
+      ports:
+        - port: 4180
+          protocol: TCP
