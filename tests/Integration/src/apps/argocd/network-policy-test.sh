@@ -142,8 +142,27 @@ grep -Fq 'TALOS_CLOUD_CLUSTER_CIDR' <<<"$doc" &&
 
 doc="$(policy_doc argocd-allow-dns-egress)"
 grep -Fq 'k8s-app: kube-dns' <<<"$doc" && grep -Fq 'app.kubernetes.io/name: coredns' <<<"$doc" ||
-  fail "all pods must resolve names through the cluster DNS"
+  fail "the other pods must resolve names through the cluster DNS"
 grep -Fq 'port: 53' <<<"$doc" || fail "DNS egress must name 53"
+grep -Fq 'operator: NotIn' <<<"$doc" &&
+  grep -Fq 'argocd-repo-server' <<<"$doc" &&
+  grep -Fq 'argocd-applicationset-controller' <<<"$doc" ||
+  fail "the repo-server and applicationset-controller must not reach the cluster DNS"
+
+doc="$(policy_doc argocd-allow-dns-filter-clients)"
+grep -Fq 'argocd-repo-server' <<<"$doc" &&
+  grep -Fq 'argocd-applicationset-controller' <<<"$doc" ||
+  fail "the repo-server and applicationset-controller must resolve through the DNS filter"
+grep -Fq 'component: dns-filter' <<<"$doc" && grep -Fq 'port: 53' <<<"$doc" ||
+  fail "their DNS egress must target the DNS filter on 53"
+
+doc="$(policy_doc argocd-allow-dns-filter-ingress)"
+grep -Fq 'component: dns-filter' <<<"$doc" ||
+  fail "the ingress rule must select the DNS filter"
+grep -Fq 'argocd-repo-server' <<<"$doc" &&
+  grep -Fq 'argocd-applicationset-controller' <<<"$doc" &&
+  grep -Fq 'port: 53' <<<"$doc" ||
+  fail "only the repo-server and applicationset-controller may query the DNS filter"
 
 echo "      - checking no policy admits every pod or every namespace"
 for name in argocd-allow-ingress-from-traefik argocd-allow-theme-proxy-egress \
@@ -151,7 +170,8 @@ for name in argocd-allow-ingress-from-traefik argocd-allow-theme-proxy-egress \
   argocd-allow-dex-ingress argocd-allow-redis-egress argocd-allow-callers-to-repo-server \
   argocd-allow-dex-egress argocd-allow-issuer-egress argocd-allow-api-egress \
   argocd-allow-egress-proxy-clients argocd-allow-egress-proxy-ingress \
-  argocd-allow-egress-proxy-egress; do
+  argocd-allow-egress-proxy-egress argocd-allow-dns-filter-clients \
+  argocd-allow-dns-filter-ingress; do
   doc="$(policy_doc "$name")"
   [ -n "$doc" ] || fail "missing $name"
   if grep -Fq 'podSelector: {}' <<<"$doc"; then
@@ -162,8 +182,8 @@ for name in argocd-allow-ingress-from-traefik argocd-allow-theme-proxy-egress \
   fi
 done
 doc="$(policy_doc argocd-allow-dns-egress)"
-grep -Fq 'podSelector: {}' <<<"$doc" ||
-  fail "DNS egress must select every pod in the namespace"
+grep -Fq 'podSelector:' <<<"$doc" ||
+  fail "DNS egress must select the namespace's pods"
 if grep -Fq 'namespaceSelector' <<<"$(policy_doc argocd-allow-server-ingress)"; then
   fail "the server ingress must admit only the theme proxy"
 fi
@@ -320,5 +340,69 @@ grep -Fq 'value: "10.43.0.1/32"' gitops/staging/manifests/argocd/argocd/kustomiz
   grep -Fq 'value: "10.43.0.1/32"' gitops/prod/manifests/argocd/argocd/kustomization.yaml &&
   grep -Fq 'cidr: 10.200.0.12/32' gitops/prod/manifests/argocd/argocd/kustomization.yaml ||
   fail "staging and prod must render the demo overlay's CIDR patches"
+
+echo "      - checking the DNS filter resolver and its wiring"
+DNS_FILTER="src/apps/argocd/k8s/dns-filter.yaml"
+[ -f "$DNS_FILTER" ] || fail "missing $DNS_FILTER"
+grep -Fq 'cluster.local:53 {' "$DNS_FILTER" ||
+  fail "the DNS filter must serve cluster.local in its own block"
+grep -Fq 'forward . /etc/resolv.conf' "$DNS_FILTER" ||
+  fail "cluster.local must forward to the cluster resolver"
+# template sorts before forward in CoreDNS, so it must stay in the "." block
+awk '/^    \.:53 \{/{d=1} d{print} /^    \}/{if(d)exit}' "$DNS_FILTER" |
+  grep -Fq 'template ANY ANY .' ||
+  fail "the NXDOMAIN default must live in the zone-\".\" block, not swallow cluster.local"
+grep -Fq 'rcode NXDOMAIN' "$DNS_FILTER" ||
+  fail "every name outside cluster.local must be NXDOMAIN"
+grep -Fq 'clusterIP: 10.43.254.53' "$DNS_FILTER" ||
+  fail "the DNS filter Service needs the reserved address the pods query"
+grep -Eq 'image: coredns/coredns:1\.15\.0@sha256:[0-9a-f]{64}' "$DNS_FILTER" ||
+  fail "the DNS filter image must be pinned by tag and digest"
+for line in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' \
+  'allowPrivilegeEscalation: false' 'automountServiceAccountToken: false' \
+  'containerPort: 53' 'port: 53'; do
+  grep -Fq "$line" "$DNS_FILTER" || fail "the DNS filter manifest is missing $line"
+done
+filter_labels="$(awk '
+  /^kind: Deployment/ { d = 1 }
+  d && /^  template:/ { t = 1; next }
+  t && /^      labels:/ { l = 1; next }
+  l && /^        / { print; next }
+  l { exit }
+' "$DNS_FILTER")"
+filter_selector="$(awk '
+  /^kind: Service/ { s = 1 }
+  s && /^  selector:/ { l = 1; next }
+  l && /^    / { print; next }
+  l { exit }
+' "$DNS_FILTER")"
+[ "$(sed 's/^ *//' <<<"$filter_labels" | sort)" = "$(sed 's/^ *//' <<<"$filter_selector" | sort)" ] ||
+  fail "the DNS filter Service selector must match the Deployment pod labels"
+filter_hash="$(awk '
+  /^  Corefile: \|/ { f = 1; next }
+  f && /^    / { sub(/^    /, ""); print; next }
+  f { exit }
+' "$DNS_FILTER" | sha256sum | cut -c1-16)"
+grep -Fq "talos-cloud-config-hash: \"${filter_hash}\"" "$DNS_FILTER" ||
+  fail "the DNS filter Deployment config hash must match Corefile, or config edits never roll it"
+for env in local demo staging prod; do
+  overlay="gitops/$env/manifests/argocd/argocd"
+  grep -Fq 'src/apps/argocd/k8s/dns-filter.yaml' "$overlay/kustomization.yaml" ||
+    fail "$env argocd overlay must deploy the DNS filter"
+  values="$overlay/helmchart-values.yaml"
+  for section_key in repoServer applicationSet; do
+    section="$(awk -v key="$section_key" '
+      $0 ~ "^    " key ":" { f = 1; next }
+      f && /^    [A-Za-z][A-Za-z0-9]*:/ { exit }
+      f { print }
+    ' "$values")"
+    grep -Fq 'dnsPolicy: None' <<<"$section" ||
+      fail "$env $section_key must drop ClusterFirst to use dnsConfig"
+    grep -Fq '10.43.254.53' <<<"$section" ||
+      fail "$env $section_key must query the DNS filter address"
+    grep -Fq 'cluster.local' <<<"$section" ||
+      fail "$env $section_key must keep the cluster search domain"
+  done
+done
 
 echo "    - the argocd namespace NetworkPolicy is valid"

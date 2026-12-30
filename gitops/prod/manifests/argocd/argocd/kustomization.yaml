@@ -13,6 +13,7 @@ resources:
   - ../../../../../src/apps/argocd/k8s/security-headers.yaml
   - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
   - ../../../../../src/apps/argocd/k8s/egress-proxy.yaml
+  - ../../../../../src/apps/argocd/k8s/dns-filter.yaml
   - ../../../../../src/apps/argocd/k8s/network-policy.yaml
 generators:
   - secret-generator.yaml
