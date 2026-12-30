@@ -69,16 +69,27 @@ if ! grep -Fq "envsubst '\$\$TALOS_CLOUD_NAMESPACE' < src/platform/k8s/namespace
 fi
 
 echo "      - checking the init containers that had no posture gained one"
-for file in src/apps/oauth2-proxy/k8s/oauth2-proxy.yaml src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml; do
-  if ! grep -A18 'name: wait-for-issuer' "$file" | grep -Fq 'runAsNonRoot: true'; then
-    fail "$(basename "$file")'s wait-for-issuer must run as a non-root user"
-  fi
-  if ! grep -A20 'name: wait-for-issuer' "$file" | grep -Fq 'runAsUser: 65534'; then
-    fail "$(basename "$file")'s wait-for-issuer must name the uid the flag is satisfiable with"
-  fi
-  if ! grep -A22 'name: wait-for-issuer' "$file" | grep -Fq 'seccompProfile:'; then
-    fail "$(basename "$file")'s wait-for-issuer must carry a seccomp profile"
-  fi
+mapfile -t issuer_files < <(grep -rlE '^[[:space:]]*- name: wait-for-issuer[[:space:]]*$' src/apps/*/k8s/*.yaml)
+[ "${#issuer_files[@]}" -gt 0 ] ||
+  fail "expected a wait-for-issuer init container under src/apps/*/k8s/"
+for file in "${issuer_files[@]}"; do
+  issuer_block="$(awk '
+    /^[[:space:]]*- name: wait-for-issuer[[:space:]]*$/ { f=1; print; next }
+    f && (/^[[:space:]]*- name:/ || /^[[:space:]]*containers:/) { exit }
+    f { print }
+  ' "$file")"
+  for check in 'runAsNonRoot: true' 'runAsUser: 65534' \
+    'allowPrivilegeEscalation: false' 'readOnlyRootFilesystem: true' \
+    'seccompProfile:' 'drop: [ALL]'; do
+    grep -Fq "$check" <<<"$issuer_block" ||
+      fail "$file's wait-for-issuer must carry '$check'"
+  done
+  for resource in 'cpu: 10m' 'memory: 16Mi' 'cpu: 100m' 'memory: 64Mi'; do
+    grep -Fq "$resource" <<<"$issuer_block" ||
+      fail "$file's wait-for-issuer must declare the resource '$resource'"
+  done
+  grep -Fq 'requests:' <<<"$issuer_block" && grep -Fq 'limits:' <<<"$issuer_block" ||
+    fail "$file's wait-for-issuer must declare resource requests and limits"
 done
 
 echo "      - checking every pulled image names a digest"

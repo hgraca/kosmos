@@ -39,12 +39,20 @@ spec:
               until wget -q -O /dev/null --no-check-certificate
               ${TALOS_CLOUD_ISSUER}/.well-known/openid-configuration;
               do echo "waiting for the issuer"; sleep 3; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
           # It waits on a URL and writes nothing, so it needs no privilege: the
           # image's default user is root for no reason but the default.
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
             seccompProfile:
