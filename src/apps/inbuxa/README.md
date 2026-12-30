@@ -73,7 +73,7 @@ store is seeded once before the server starts, and probes use
 - `seed.json` (ConfigMap `inbuxa-seed`): the rendered seed — the environment's
   domain, `mail.<domain>` as the default hostname and MX, automatic DKIM, a
   Let's Encrypt ACME provider over DNS-01, Hetzner Cloud DNS as the domain's
-  DNS server (publishing MX, SPF, DKIM, DMARC, SRV, MTA-STS, TLS-RPT and
+  DNS server (publishing MX, DKIM, DMARC, SRV, MTA-STS, TLS-RPT and
   autoconfig records), the `talos-cloud-<env>-inbuxa-blobs` S3 bucket, the
   system administrator and the `no-reply@<domain>` sender account.
 - `NetworkPolicy`: the PROXY-aware listener copies from the node address only
@@ -155,10 +155,15 @@ matching `customEndpoint`/`customRegion` in the rendered `seed.json`.
 - Inbuxa publishes the records inside the domain itself through the
   environment's Hetzner Cloud DNS credential (`TALOS_CLOUD_<ENV>_DNS_TOKEN`,
   the same token Traefik's ACME challenge uses), and keeps the DKIM keys
-  rotated. It publishes **MX, SPF, DKIM, DMARC, TLS-RPT, SRV, MTA-STS and the
+  rotated. It publishes **MX, DKIM, DMARC, TLS-RPT, SRV, MTA-STS and the
   autoconfig/autodiscover records** (including legacy autoconfig and Microsoft
   Autodiscover), which point at the HTTPS front on the mail and discovery
-  hosts the overlay routes through Traefik. MTA-STS stays at its default
+  hosts the overlay routes through Traefik. It does **not** publish SPF: the
+  mail domains' apex TXT rrsets belong to `src/platform/tofu/env/infra`
+  (`txt_rrsets`), which holds the SPF record beside Google Postmaster's
+  domain verification — one owner per rrset. The SPF record Inbuxa published
+  before the flag was turned off stays in the zone: a publish never deletes a
+  family that is not ticked. MTA-STS stays at its default
   **testing** mode. Because `--seed` runs only against a new store, the seeder
   reconciles these `publishRecords` flags on an existing store through the
   admin API on every pass. DMARC and TLS reports go to the `no-reply` sender's

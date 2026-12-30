@@ -52,7 +52,6 @@
               "origin": "talos-cloud.eu",
               "publishRecords": {
                 "dkim": true,
-                "spf": true,
                 "mx": true,
                 "dmarc": true,
                 "tlsRpt": true,

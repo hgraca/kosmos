@@ -277,9 +277,11 @@ inbuxa_domain_id() {
         | select(.name == $domain) | .id' <<<"${resp}" | head -n1
 }
 
+# Nothing here publishes spf: the mail domains' apex TXT rrsets belong to the
+# infra root (SPF plus the Google Postmaster verification), one owner per set.
 inbuxa_publish_records() {
     jq -nc '{
-        dkim: true, spf: true, mx: true, dmarc: true, tlsRpt: true,
+        dkim: true, mx: true, dmarc: true, tlsRpt: true,
         srv: true, mtaSts: true, autoConfig: true,
         autoConfigLegacy: true, autoDiscover: true
     }'

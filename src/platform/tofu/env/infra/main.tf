@@ -9,6 +9,7 @@ locals {
       mail              = false
       volume            = false
       dns_records       = ["demo", "*.demo"]
+      txt_rrsets        = {}
     }
     staging = {
       server_type       = "cpx32"
@@ -17,6 +18,9 @@ locals {
       mail              = true
       volume            = true
       dns_records       = ["stg", "*.stg", "mail.stg"]
+      txt_rrsets = {
+        stg = ["v=spf1 mx -all"]
+      }
     }
     prod = {
       server_type       = "cpx42"
@@ -25,6 +29,12 @@ locals {
       mail              = true
       volume            = true
       dns_records       = ["@", "*", "mail"]
+      txt_rrsets = {
+        "@" = [
+          "v=spf1 mx -all",
+          "google-site-verification=ig8aJbzle_qyMCqPhn9pz86FcSaqa59_8oXyfac9CWY",
+        ]
+      }
     }
   }
   profile = local.profiles[var.environment]
@@ -174,6 +184,16 @@ locals {
       for rec in r.records : rec.value if rec.value != hcloud_primary_ip.this.ip_address
     ]) > 0
   ]
+
+  # Same for the TXT sets: refuse to replace one that carries a record this
+  # table does not list. The provider formats the values as the API stores them.
+  conflicting_txt_rrsets = [
+    for r in data.hcloud_zone_rrsets.all.rrsets : r.name
+    if r.type == "TXT" && contains(keys(local.profile.txt_rrsets), r.name) && length([
+      for rec in r.records : rec.value
+      if !contains([for v in local.profile.txt_rrsets[r.name] : provider::hcloud::txt_record(v)], rec.value)
+    ]) > 0
+  ]
 }
 
 # The environment's own records in the shared zone: `demo` and `*.demo` for the
@@ -192,6 +212,40 @@ resource "hcloud_zone_rrset" "records" {
       error_message = "Refusing to overwrite existing A records for ${join(", ", local.profile.dns_records)} in ${var.domain}: ${join(", ", local.conflicting_a_rrsets)}"
     }
   }
+}
+
+# The mail domains' TXT record sets: the sender policy (SPF), which Inbuxa
+# no longer publishes — one owner per rrset — and, in production, the Google
+# Postmaster domain verification.
+resource "hcloud_zone_rrset" "txt" {
+  for_each = local.profile.txt_rrsets
+
+  zone = data.hcloud_zone.this.name
+  name = each.key
+  type = "TXT"
+  # Sets keep their TTL only when it is set here;
+  # unset resets them to the zone default (7200).
+  ttl     = 300
+  records = [for value in each.value : { value = provider::hcloud::txt_record(value) }]
+
+  lifecycle {
+    precondition {
+      condition     = length(local.conflicting_txt_rrsets) == 0
+      error_message = "Refusing to overwrite existing TXT records in ${var.domain}: ${join(", ", local.conflicting_txt_rrsets)}"
+    }
+  }
+}
+
+# The sets already exist where a mail server was seeded: Inbuxa published
+# them, and create refuses an existing rrset. Adopt what is there; a fresh
+# environment has none and the resource creates it.
+import {
+  for_each = {
+    for r in data.hcloud_zone_rrsets.all.rrsets : r.name => r
+    if r.type == "TXT" && contains(keys(local.profile.txt_rrsets), r.name)
+  }
+  to = hcloud_zone_rrset.txt[each.key]
+  id = "${data.hcloud_zone.this.name}/${each.key}/TXT"
 }
 
 # The mail host's reverse DNS: outbound mail is judged by it, so the address
