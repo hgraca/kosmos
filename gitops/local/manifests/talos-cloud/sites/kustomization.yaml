@@ -38,22 +38,22 @@ patches:
         path: "/spec/template/spec/containers/0/env/24/value"
         value: "Talos Cloud <no-reply@talos-cloud.local>"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/34/value"
+        path: "/spec/template/spec/containers/0/env/37/value"
         value: "talos-cloud-admin@talos-cloud.local"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/36/value"
+        path: "/spec/template/spec/containers/0/env/39/value"
         value: "talos-cloud-admins"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/37/value"
+        path: "/spec/template/spec/containers/0/env/40/value"
         value: "talos-cloud"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/38/value"
+        path: "/spec/template/spec/containers/0/env/41/value"
         value: "talos-cloud.local,www.talos-cloud.local"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/39/value"
+        path: "/spec/template/spec/containers/0/env/42/value"
         value: "hallo@talos-cloud.eu"
       - op: replace
-        path: "/spec/template/spec/containers/0/env/40/value"
+        path: "/spec/template/spec/containers/0/env/43/value"
         value: "privacy@talos-cloud.eu"
   - target:
       group: apps

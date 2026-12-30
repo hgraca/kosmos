@@ -130,4 +130,129 @@ done
 grep -Fq 'src/scripts/local-secrets.sh' gitops/local/README.md ||
   fail "gitops/local/README.md must say how the secrets are rendered"
 
+echo "      - checking the env index patches name the variable the value is for"
+python3 - <<'PYCHECK' || fail "an env index patch in gitops/local is stale against its base manifest"
+import glob, os, re, sys
+
+# Local overlays resolve environment values with JSON6902 patches that address
+# env entries by index. Adding an env var to a base manifest shifts every
+# index after it: the wrong entry takes the value, or the patch lands on a
+# valueFrom entry and the API server rejects the Deployment.
+EXPECTED = {
+    ("drawio", "drawio.talos-cloud.local"): "PUBLIC_DNS",
+    ("drawio", "https://drawio.talos-cloud.local"): "DRAWIO_BASE_URL",
+    ("keycloak", "https://auth.talos-cloud.local"): "KC_HOSTNAME",
+    ("keycloak", "/"): "KC_HTTP_RELATIVE_PATH",
+    ("s3-gateway", "local"): "TALOS_CLOUD_ENV",
+    ("talk", "cloud.talos-cloud.local"): "NC_DOMAIN",
+    ("talk", "signaling.talos-cloud.local"): "TALK_HOST",
+    ("whiteboard", "https://cloud.talos-cloud.local"): "NEXTCLOUD_URL",
+    ("sites", "https://git.talos-cloud.local"): "FORGEJO_URL",
+    ("sites", "local"): "TALOS_CLOUD_ENV",
+    ("sites", "talos-cloud.local"): "PLATFORM_DOMAIN",
+    ("sites", "https://auth.talos-cloud.local/realms/talos-cloud"): "KC_ISSUER",
+    ("sites", "Talos Cloud <no-reply@talos-cloud.local>"): "MAIL_FROM",
+    ("sites", "talos-cloud-admin@talos-cloud.local"): "PLATFORM_ADMIN_LOGIN",
+    ("sites", "talos-cloud-admins"): "ADMIN_GROUP",
+    ("sites", "talos-cloud"): "PLATFORM_ORG",
+    ("sites", "talos-cloud.local,www.talos-cloud.local"): "PLATFORM_HOSTS",
+    ("sites", "hallo@talos-cloud.eu"): "PUBLIC_CONTROLLER_CONTACT",
+    ("sites", "privacy@talos-cloud.eu"): "PUBLIC_PRIVACY_CONTACT",
+    ("sites-sessions", "https://auth.talos-cloud.local/realms/talos-cloud"): "KC_ISSUER",
+    ("sites-importer", "talos-cloud"): "TALOS_CLOUD_NAMESPACE",
+    ("sites-importer", "Talos Cloud <no-reply@talos-cloud.local>"): "MAIL_FROM",
+    ("sites-sync", "https://git.talos-cloud.local"): "FORGEJO_URL",
+    ("sites-sync", "talos-cloud.local"): "PLATFORM_DOMAIN",
+    ("sites-sync", "talos-cloud"): "PLATFORM_ORG",
+    ("sites-sync", "hallo@talos-cloud.eu"): "PUBLIC_CONTROLLER_CONTACT",
+    ("sites-sync", "privacy@talos-cloud.eu"): "PUBLIC_PRIVACY_CONTACT",
+}
+
+
+def parse_deployments(path):
+    docs, cur = [], []
+    for line in open(path):
+        if re.match(r"^---\s*$", line):
+            docs.append(cur)
+            cur = []
+        else:
+            cur.append(line)
+    docs.append(cur)
+    out = {}
+    for block in docs:
+        if not any(re.match(r"^kind:\s*Deployment\s*$", l) for l in block):
+            continue
+        name, env, in_meta, in_env = None, [], False, False
+        for line in block:
+            if re.match(r"^metadata:\s*$", line):
+                in_meta = True
+                continue
+            if in_meta and re.match(r"^  name:\s*\S+", line):
+                name = line.split(":", 1)[1].strip()
+                in_meta = False
+                continue
+            if re.match(r"^          env:\s*$", line):
+                in_env = True
+                continue
+            if not in_env:
+                continue
+            m = re.match(r"^            - name:\s*(\S+)", line)
+            if m:
+                env.append(m.group(1))
+            elif re.match(r"^            \S", line):
+                continue
+            elif re.match(r"^          \S", line) or not line.startswith("          "):
+                in_env = False
+        if name:
+            out[name] = env
+    return out
+
+
+errors, checked = [], 0
+for kust in sorted(glob.glob("gitops/local/manifests/**/kustomization.yaml", recursive=True)):
+    text = open(kust).read()
+    if "containers/0/env/" not in text:
+        continue
+    base = os.path.dirname(kust)
+    envs = {}
+    for res in re.findall(r"(?m)^  - (\S+\.yaml)\s*$", text):
+        path = os.path.normpath(os.path.join(base, res))
+        if os.path.exists(path):
+            envs.update(parse_deployments(path))
+    target, index = None, None
+    for line in text.splitlines():
+        m = re.match(r"^      name:\s*(\S+)\s*$", line)
+        if m:
+            target = m.group(1)
+            continue
+        m = re.match(r'^\s+path:\s*"/spec/template/spec/containers/0/env/(\d+)/value"\s*$', line)
+        if m:
+            index = int(m.group(1))
+            continue
+        m = re.match(r'^\s+value:\s*"(.*)"\s*$', line)
+        if not (m and index is not None):
+            continue
+        value, index = m.group(1), index
+        checked += 1
+        env = envs.get(target)
+        if env is None:
+            errors.append(f"{kust}: no Deployment {target} in the overlay's resources")
+        elif index >= len(env):
+            errors.append(f"{kust}: {target} env/{index} is past its {len(env)} entries")
+        elif (target, value) not in EXPECTED:
+            errors.append(
+                f"{kust}: {target} env/{index} value {value!r} has no expected variable; add it to the check")
+        elif env[index] != EXPECTED[(target, value)]:
+            errors.append(
+                f"{kust}: {target} env/{index} is {env[index]}, but value {value!r} is for {EXPECTED[(target, value)]}")
+        index = None
+
+if not checked:
+    errors.append("no env patches found in the local overlays")
+if errors:
+    print("\n".join(errors), file=sys.stderr)
+    sys.exit(1)
+print(f"      - {checked} env index patches across the local overlays name the right variables")
+PYCHECK
+
 echo "    - the local GitOps tree is valid"
