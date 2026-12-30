@@ -301,10 +301,10 @@ inbuxa_reconcile_domain_records() { # <domainId>
 }
 
 # A front proxy hides the real visitor's address from the ban logic: a small
-# number of failed requests looked like the proxy itself and got the shared
-# front door banned. Telling HTTP to read the Forwarded header fixes the
-# visitor's address, and allowing the shared front-door source
-# (10.42.0.1: kubelet probes, Traefik and host traffic) is the safety net.
+# number of failed requests looked like the proxy itself and got it banned.
+# Telling HTTP to read the Forwarded header fixes the visitor's address, and
+# allowing the cluster pod network (kubelet probes, Traefik and host traffic)
+# is the safety net for any request that arrives without the header.
 inbuxa_reconcile_http_forwarded() {
     local resp
     resp="$(inbuxa_jmap "$(jq -nc '[
@@ -337,7 +337,7 @@ inbuxa_reconcile_allowed_ip() { # <address>
     resp="$(inbuxa_jmap "$(jq -nc --arg address "${address}" '[
         ["x:AllowedIp/set", {create: {allow: {
             address: $address,
-            reason: "Talos Cloud shared front door (kubelet probes, Traefik, host traffic)"
+            reason: "Talos Cloud pod network (kubelet probes, Traefik, host traffic)"
         }}}, "ac"]
     ]')")" || return 1
     jq -e '
@@ -366,8 +366,8 @@ inbuxa_reconcile_domain() {
         echo "WARN: Inbuxa could not enable the Forwarded header for HTTP" >&2
         return 1
     fi
-    if ! inbuxa_reconcile_allowed_ip "10.42.0.1"; then
-        echo "WARN: Inbuxa could not allow the shared front-door address 10.42.0.1" >&2
+    if ! inbuxa_reconcile_allowed_ip "10.42.0.0/16"; then
+        echo "WARN: Inbuxa could not allow the cluster pod network 10.42.0.0/16" >&2
         return 1
     fi
 }

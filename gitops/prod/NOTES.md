@@ -27,8 +27,10 @@ environments run the ones in `gitops/remote-template`:
   `manifests/kube-system/inbuxa-mail-proxy/` and binds the mail ports the
   firewall already opens for `staging` and `prod`; it re-resolves the headless
   Service through kube-dns so a pod roll cannot leave a stale IP. The seed and
-  the seeder's per-pass reconciliation also allow the shared front-door source
-  `10.42.0.1` and turn on HTTP `useXForwarded`, so automatic bans never catch
+  the seeder's per-pass reconciliation also allow the pod network
+  `10.42.0.0/16`, turn on HTTP `useXForwarded`, and add the `pop3s` listener
+  (port 995, proxy copy 10995) to a store seeded without it — Inbuxa writes
+  listeners only when the store has none — so automatic bans never catch
   kubelet probes or Traefik and judge HTTP requests by the real client. The
   seeder reaches that reconciliation through the pod-publishing
   `inbuxa-admin-api` Service, which stays reachable when a failed readiness

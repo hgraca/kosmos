@@ -67,6 +67,9 @@ grep -Fq 'INBUXA_HTTP_BASIC_AUTH' "$DEPLOY" &&
 if grep -Fq 'value: all' "$DEPLOY"; then
   fail "INBUXA_HTTP_BASIC_AUTH=all would put the admin password on public HTTP"
 fi
+forwarded_env="$(awk '/name: INBUXA_HTTP_USE_FORWARDED/,/value:/' "$DEPLOY")"
+grep -Fq 'value: "true"' <<<"$forwarded_env" ||
+  fail "the server must take the visitor from X-Forwarded-For: bans must name the client, never Traefik"
 grep -Fq 'INBUXA_LISTENER_PORTS' "$DEPLOY" ||
   fail "the listeners must be declared for a new store"
 grep -Fq 'smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080' "$DEPLOY" ||
@@ -146,9 +149,9 @@ jq -e '
   (.methodCalls | any(.[]; .[0] == "x:Http/set" and
     .[1].update.singleton.useXForwarded == true))
   and ([.methodCalls[] | select(.[0] == "x:AllowedIp/set")
-        | .[1].create[] | .address] | index("10.42.0.1") != null)
+        | .[1].create[] | .address] | index("10.42.0.0/16") != null)
 ' "$SEED_OVERLAY" >/dev/null ||
-  fail "the seed must enable HTTP useXForwarded and allow the shared front-door 10.42.0.1"
+  fail "the seed must enable HTTP useXForwarded and allow the pod network 10.42.0.0/16"
 grep -Fq 'seed.json=seed.json' "$KUSTOMIZATION" || fail "the overlay must render the seed ConfigMap"
 grep -Fq 'secret-generator.yaml' "$KUSTOMIZATION" || fail "the overlay must generate its SOPS secrets"
 
@@ -169,9 +172,9 @@ for env in staging prod; do
     (.methodCalls | any(.[]; .[0] == "x:Http/set" and
       .[1].update.singleton.useXForwarded == true))
     and ([.methodCalls[] | select(.[0] == "x:AllowedIp/set")
-          | .[1].create[] | .address] | index("10.42.0.1") != null)
+          | .[1].create[] | .address] | index("10.42.0.0/16") != null)
   ' "$rendered" >/dev/null ||
-    fail "$env's rendered seed must enable HTTP useXForwarded and allow the shared front-door 10.42.0.1"
+    fail "$env's rendered seed must enable HTTP useXForwarded and allow the pod network 10.42.0.0/16"
   grep -Fq "value: https://mail.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must publish mail.$domain as the server's public URL"
   grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&
@@ -422,11 +425,11 @@ grep -Fq 'inbuxa_reconcile_http_forwarded' src/scripts/seed-platform.sh &&
   fail "the seeder must reconcile HTTP useXForwarded on already-seeded stores"
 grep -Fq 'inbuxa_reconcile_allowed_ip' src/scripts/seed-platform.sh &&
   grep -Fq 'x:AllowedIp/set' src/scripts/seed-platform.sh &&
-  grep -Fq '10.42.0.1' src/scripts/seed-platform.sh ||
-  fail "the seeder must reconcile the allowed shared front-door IP on already-seeded stores"
+  grep -Fq '10.42.0.0/16' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile the allowed pod network on already-seeded stores"
 grep -Fq 'inbuxa_reconcile_http_forwarded;' <<<"$reconcile_domain_block" &&
-  grep -Fq 'inbuxa_reconcile_allowed_ip "10.42.0.1"' <<<"$reconcile_domain_block" ||
-  fail "the seeder reconcile pass must apply the HTTP header and front-door allowlist"
+  grep -Fq 'inbuxa_reconcile_allowed_ip "10.42.0.0/16"' <<<"$reconcile_domain_block" ||
+  fail "the seeder reconcile pass must apply the HTTP header and pod-network allowlist"
 mailboxes_block="$(awk '/^echo "==> Inbuxa mailboxes"/,/^# --- 14\\./' src/scripts/seed-platform.sh)"
 reconcile_line="$(grep -n 'if ! inbuxa_reconcile_domain;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
 key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"

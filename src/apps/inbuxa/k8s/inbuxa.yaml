@@ -132,6 +132,10 @@ spec:
             # JMAP and the management API take bearer tokens; Basic stays on DAV.
             - name: INBUXA_HTTP_BASIC_AUTH
               value: dav
+            # Traefik is the only ingress: read the visitor from
+            # X-Forwarded-For, so bans name the client, not us.
+            - name: INBUXA_HTTP_USE_FORWARDED
+              value: "true"
             - name: INBUXA_LOG_STDOUT
               value: info
           startupProbe:

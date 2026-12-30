@@ -155,24 +155,27 @@ matching `customEndpoint`/`customRegion` in the rendered `seed.json`.
   admin API on every pass. DMARC and TLS reports go to the `no-reply` sender's
   mailbox.
 
-## Bans and the shared front door
+## Bans and the proxy address
 
-Inbuxa bans addresses that fail a scan/auth probe threshold, and the platform
-shares one front-door source **`10.42.0.1`** for kubelet probes, Traefik (the
-HTTPS front) and host-initiated traffic. Without help, the automatic scan ban
-catches that shared source: the readiness probe fails, the pod goes NotReady,
+Inbuxa bans addresses that fail a scan/auth probe threshold. Behind the HTTPS
+front every request arrives from a pod — Traefik's (and the kubelet's probes
+from the node's `10.42.0.1` gateway) — so without help the automatic scan ban
+catches the proxy's pod IP: the readiness probe fails, the pod goes NotReady,
 the Service loses its endpoints and every mail port is refused.
 
 Two settings prevent it, recommended by Inbuxa for a front proxy, and both are
 in `seed.json` for new stores and reconciled by the seeder on already-seeded
 stores:
 
-- HTTP `useXForwarded: true` (Obtain remote IP from Forwarded header), so HTTP
-  bans act on the real client address Traefik forwards rather than on the
-  proxy.
-- an Allowed IP entry for `10.42.0.1` (the shared front-door source), so that
-  address is never blocked automatically and anything already recorded as a ban
-  on it stops applying.
+- HTTP `useXForwarded: true` (Obtain remote IP from Forwarded header) — and
+  `INBUXA_HTTP_USE_FORWARDED=true` on the Deployment, so the setting comes
+  from the manifest and cannot drift — so HTTP bans act on the real client
+  address Traefik forwards rather than on the proxy pod.
+- an Allowed IP entry for the pod network `10.42.0.0/16` (kubelet probes,
+  Traefik, any pod IP), so no proxy address is ever blocked automatically and
+  anything already recorded as a ban on it stops applying. The exemption
+  assumes the cluster carries platform workloads only — member workloads live
+  on their own cluster in production.
 
 Because `--seed` only runs once, `src/scripts/seed-platform.sh` converges both
 through the admin API on every pass, beside `publishRecords`. The seeder uses

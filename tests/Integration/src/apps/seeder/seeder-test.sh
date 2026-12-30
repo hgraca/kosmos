@@ -117,8 +117,8 @@ grep -Fq 'inbuxa_reconcile_http_forwarded' "$SEED" &&
   fail "the seed must reconcile HTTP useXForwarded on already-seeded stores"
 grep -Fq 'inbuxa_reconcile_allowed_ip' "$SEED" &&
   grep -Fq 'x:AllowedIp/set' "$SEED" &&
-  grep -Fq '10.42.0.1' "$SEED" ||
-  fail "the seed must allow the shared front-door address on already-seeded stores"
+  grep -Fq '10.42.0.0/16' "$SEED" ||
+  fail "the seed must allow the pod network on already-seeded stores"
 grep -Fq 'http://inbuxa-admin-api:8080' "$SEED" ||
   fail "the seed must reach the recovery admin path through the inbuxa-admin-api Service"
 grep -Fq 'http://inbuxa-admin:8080' "$SEED" ||
