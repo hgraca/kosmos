@@ -124,3 +124,30 @@ done
 default_variant="$(jq -r '.meta.defaultVariant' src/design-system/tokens/talos-cloud.tokens.json)"
 grep -Fq "var variant = '${default_variant}';" "$LAUNCHER" ||
   fail "the login theme's default must be the design system's default variant"
+
+echo "      - checking a failed theme probe reports the diagnostic"
+TESTDIR="$(mktemp -d)"
+trap 'rm -r "$TESTDIR"' EXIT
+mkdir -p "$TESTDIR/bin"
+cat >"$TESTDIR/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" get configmap keycloak-theme "*) printf '%s\n' '{"data":{"tokens.css":"x"}}'; exit 0 ;;
+  *" get deployment keycloak "*) exit 0 ;;
+  *" rollout status deployment/keycloak "*) exit 0 ;;
+  *" patch deployment keycloak "*) exit 0 ;;
+  *" exec deployment/keycloak "*)
+    echo "Error from server: the theme directory is unreadable" >&2
+    exit 1
+    ;;
+esac
+exit 0
+STUB
+chmod +x "$TESTDIR/bin/kubectl"
+if PATH="$TESTDIR/bin:$PATH" TALOS_CLOUD_NAMESPACE=talos-cloud \
+  TALOS_CLOUD_ENV=local TALOS_CLOUD_ISSUER_REALM=talos-cloud \
+  bash "$BOOTSTRAP" >"$TESTDIR/out" 2>&1; then
+  fail "a failed theme probe must fail bootstrap.sh"
+fi
+grep -Fq 'the talos-cloud theme is not mounted in the pod: Error from server' "$TESTDIR/out" ||
+  fail "bootstrap.sh must include kubectl's diagnostic in the theme probe failure"

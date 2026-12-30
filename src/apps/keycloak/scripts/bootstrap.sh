@@ -46,9 +46,10 @@ if [ "$theme_hash" != "$running_hash" ]; then
         fail "keycloak did not restart with the new theme"
 fi
 
-"${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- \
-    bash -c "test -f /opt/keycloak/themes/${THEME}/login/theme.properties" ||
-    fail "the ${THEME} theme is not mounted in the pod"
+if ! probe_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/keycloak -- \
+    bash -c "test -f /opt/keycloak/themes/${THEME}/login/theme.properties" 2>&1)"; then
+    fail "the ${THEME} theme is not mounted in the pod: ${probe_err}"
+fi
 
 # kcadm authenticates with the bootstrap admin the container already holds, and
 # keeps its session under /tmp so the read-only paths stay untouched.
