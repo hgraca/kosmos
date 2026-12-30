@@ -99,4 +99,13 @@ if ! grep -Eq 'port: 22([^0-9]|$)' "src/apps/forgejo/k8s/network-policy.yaml"; t
   fail "the network policy must admit port 22"
 fi
 
+echo "      - checking the local OIDC registration Job trusts the local issuer CA"
+REGISTER="gitops/local/manifests/talos-cloud/forgejo/register-oidc-job.yaml"
+[ -f "$REGISTER" ] || fail "missing $REGISTER"
+for line in 'name: SSL_CERT_FILE' 'value: /etc/ssl/certs/mkcert-rootCA.pem' \
+  'name: mkcert-ca' 'mountPath: /etc/ssl/certs/mkcert-rootCA.pem' 'subPath: rootCA.pem'; do
+  grep -Fq "$line" "$REGISTER" ||
+    fail "the local register-oidc Job is missing '${line}' — it cannot auto-discover the mkcert-signed issuer"
+done
+
 echo "    - forgejo manifests are valid"

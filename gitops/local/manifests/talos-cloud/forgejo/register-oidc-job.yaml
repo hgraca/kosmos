@@ -93,6 +93,10 @@ spec:
               value: /data/gitea
             - name: HOME
               value: /tmp
+            # Go reads SSL_CERT_FILE for outbound TLS; the local issuer uses
+            # the mkcert CA, not a public one.
+            - name: SSL_CERT_FILE
+              value: /etc/ssl/certs/mkcert-rootCA.pem
             - name: FORGEJO_OIDC_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -117,6 +121,10 @@ spec:
               mountPath: /data/gitea/conf/app.ini
               subPath: app.ini
               readOnly: true
+            - name: mkcert-ca
+              mountPath: /etc/ssl/certs/mkcert-rootCA.pem
+              subPath: rootCA.pem
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -125,5 +133,8 @@ spec:
         - name: config
           configMap:
             name: forgejo-config
+        - name: mkcert-ca
+          configMap:
+            name: mkcert-ca
         - name: tmp
           emptyDir: {}
