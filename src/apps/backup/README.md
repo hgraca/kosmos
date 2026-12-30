@@ -78,6 +78,25 @@ its object count; a restore checks that inventory before anything is written
 and refuses a snapshot short of it (an empty bucket counts as recorded). `staging` takes its own bucket and
 kubeconfig.
 
+## The backoffice page
+
+The platform administrator's `/backoffice/backups` page lists the snapshots in the
+environment's backups bucket (stamp, size, age, the MANIFEST) and drives five
+actions. The portal reads the bucket directly with the environment's
+S3 key (the `backup-s3` Secret, mounted into the `sites` deployment when it
+exists — Hetzner Object Storage keys are project-wide, so the portal's key
+could write; the code only lists and reads, and deletes go through the runner); Every action — `Back up now`, `Verify`, `Restore`, `Download` and `Delete` — is
+written as a `backup_requests` row in the core database (the portal owns the
+table's DDL) and carried out by the `backup-requests` CronJob (every minute, the
+`backup` ServiceAccount): a backup runs `backup.sh`, verify/restore run
+`restore.sh --verify|--all` against the snapshot's `s3://` path, a delete removes
+the snapshot prefix under the backup lease, and a download builds a zip of the
+snapshot's files — the object buckets stay in Object Storage and are not in the
+zip — bounded by `EXPORT_MAX_BYTES`, in the export queue's own backups/ area
+with its one-shot tokened link. `Restore` and `Delete` need the snapshot stamp
+typed in, a `running` row older than the hour deadline is marked failed, and
+the lease keeps one backup or restore running at a time.
+
 ## When a run fails
 
 `kubectl -n talos-cloud get jobs` names the failed run; its pod log says which

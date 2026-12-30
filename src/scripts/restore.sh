@@ -51,26 +51,6 @@ case "$MODE" in
     --verify | --all) ;;
     *) fail "usage: restore.sh <--verify|--all> <backup-dir|s3://bucket/prefix/stamp/>" ;;
 esac
-# A snapshot can be a local directory or its place in the backups bucket: an
-# s3:// source is downloaded first, so every step below sees the same directory.
-SOURCE_ARG="${SOURCE}"
-SOURCE_FETCHED=""
-case "$SOURCE" in
-    s3://*)
-        [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ] ||
-            fail "an s3:// source needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment"
-        SOURCE_FETCHED="$(mktemp -d)"
-        object_source_fetch "$SOURCE" "$SOURCE_FETCHED" ||
-            { object_source_cleanup; fail "could not download the snapshot from ${SOURCE}"; }
-        SOURCE="${SOURCE_FETCHED}"
-        ;;
-    *)
-        [ -d "$SOURCE" ] || fail "no such backup directory: $SOURCE"
-        ;;
-esac
-[ -s "$SOURCE/postgres.dump" ] || { object_source_cleanup; fail "the backup has no postgres.dump"; }
-SOURCE="$(cd "$SOURCE" && pwd)"
-
 # shellcheck source=src/scripts/lease-lock.sh
 . src/scripts/lease-lock.sh
 # shellcheck source=src/scripts/drive-fence.sh
@@ -80,6 +60,9 @@ SOURCE="$(cd "$SOURCE" && pwd)"
 # shellcheck source=src/scripts/s3-gateway-store.sh
 . src/scripts/s3-gateway-store.sh
 
+# The lock comes before the snapshot is staged: a retention prune or a delete
+# must not take the s3:// source apart while it is being read.
+printf '==> Taking the backup lock\n'
 LEASE_NAME=platform-lock
 LEASE_LABEL=restore
 LEASE_SECONDS="${BACKUP_LOCK_SECONDS:-900}"
@@ -89,6 +72,37 @@ else
     LEASE_WAIT_SECONDS="${BACKUP_LOCK_WAIT_SECONDS:-900}"
 fi
 lease_lock_init
+lease_lock_acquire ||
+    fail "another backup or restore holds the backup lock; nothing was verified or restored"
+
+# A snapshot can be a local directory or its place in the backups bucket: an
+# s3:// source is downloaded first, so every step below sees the same directory.
+SOURCE_ARG="${SOURCE}"
+SOURCE_FETCHED=""
+case "$SOURCE" in
+    s3://*)
+        if [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            lease_lock_cleanup
+            fail "an s3:// source needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment"
+        fi
+        SOURCE_FETCHED="$(mktemp -d)"
+        object_source_fetch "$SOURCE" "$SOURCE_FETCHED" || {
+            object_source_cleanup
+            lease_lock_cleanup
+            fail "could not download the snapshot from ${SOURCE}"
+        }
+        SOURCE="${SOURCE_FETCHED}"
+        ;;
+    *)
+        [ -d "$SOURCE" ] || { lease_lock_cleanup; fail "no such backup directory: $SOURCE"; }
+        ;;
+esac
+[ -s "$SOURCE/postgres.dump" ] || {
+    object_source_cleanup
+    lease_lock_cleanup
+    fail "the backup has no postgres.dump"
+}
+SOURCE="$(cd "$SOURCE" && pwd)"
 
 psql_sql() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
@@ -136,9 +150,8 @@ if [ "$MODE" = "--verify" ]; then
     }
     trap cleanup_verify EXIT
     # A verification creates and drops databases on the server a restore is
-    # about to replace: it takes the same lock, before its first read.
-    lease_lock_acquire ||
-        fail "another backup or restore holds the backup lock; nothing was verified"
+    # about to replace: it runs under the same lock, taken before the source
+    # was staged.
     if ! object_validate_inventory "${SOURCE_ARG}" "$SOURCE/objects-inventory.json" "$SOURCE/MANIFEST" "$SOURCE/s3-gateway-state.tar"; then
         lease_lock_cleanup
         object_source_cleanup
@@ -218,11 +231,6 @@ if [ "$MODE" = "--verify" ]; then
 fi
 
 # ── the real restore ─────────────────────────────────────────────────────────
-printf '==> Taking the backup lock\n'
-lease_lock_acquire || {
-    object_source_cleanup
-    fail "another backup or restore holds the backup lock; nothing was restored"
-}
 # Read-only preflight: the object data the inventory records is in the snapshot,
 # or nothing is touched. Checked before any writer is stopped.
 where_inventory="$SOURCE/objects-inventory.json"

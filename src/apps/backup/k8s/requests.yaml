@@ -1,0 +1,105 @@
+# The backoffice's backup requests: backup-requests.sh drains backup_requests
+# every minute — a backup, a verify or restore of a snapshot, or a download
+# archive for the page — as the backup ServiceAccount. Remote-only, with the
+# backup overlay.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-requests
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: backup-requests
+spec:
+  schedule: "* * * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup-requests
+        spec:
+          serviceAccountName: backup
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: requests
+              image: talos-cloud-seeder:local
+              imagePullPolicy: Never
+              command: ["bash", "-ec"]
+              args:
+                - |
+                  cd /app && exec src/scripts/backup-requests.sh
+              env:
+                - name: TALOS_CLOUD_NAMESPACE
+                  value: talos-cloud
+                # The same database the portal writes backup_requests into.
+                - name: CORE_DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: sites-core-db
+                      key: database
+                - name: BACKUP_LOCK_WAIT_SECONDS
+                  value: "900"
+                - name: HOME
+                  value: /tmp
+                - name: EXPORT_DIR
+                  value: /data/export
+                - name: BACKUP_S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: bucket
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: access-key
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-s3
+                      key: secret-key
+                - name: AWS_DEFAULT_REGION
+                  value: nbg1
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: 50Gi
+            - name: data
+              persistentVolumeClaim:
+                claimName: sites-data-pvc
+            - name: tmp
+              emptyDir:
+                sizeLimit: 1Gi

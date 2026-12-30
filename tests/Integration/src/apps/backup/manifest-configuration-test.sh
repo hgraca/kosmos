@@ -92,7 +92,8 @@ fi
 echo "      - checking the seeder image carries what the backup script reads"
 for copied in 'src/scripts/backup.sh' 'src/scripts/restore.sh' 'src/scripts/lease-lock.sh' \
   'src/scripts/drive-fence.sh' 'src/scripts/garage-store.sh' 'src/scripts/s3-gateway-store.sh' \
-  'src/scripts/object-backup.sh' 'src/apps/s3-gateway/k8s/deployment.yaml' \
+  'src/scripts/object-backup.sh' 'src/scripts/backup-requests.sh' \
+  'src/apps/s3-gateway/k8s/deployment.yaml' \
   'src/apps/garage/k8s/garage.yaml' 'src/apps/forgejo/k8s/forgejo.yaml' \
   'src/apps/nextcloud/k8s/helmchart.yaml'; do
   grep -Fq "COPY $copied" "$DOCKERFILE" || fail "the seeder image must copy $copied"
@@ -100,7 +101,7 @@ done
 # Derived, not listed: every helper backup.sh and restore.sh source must be in
 # the image, or the in-cluster run dies on the missing file. The scan asserts
 # it read every source line, so a pattern that matches nothing cannot pass.
-for script in src/scripts/backup.sh src/scripts/restore.sh; do
+for script in src/scripts/backup.sh src/scripts/restore.sh src/scripts/backup-requests.sh; do
   sourced_lines="$(grep -c '^\. ' "$script" || true)"
   extracted="$(sed -n 's|^\. \(src/scripts/[^ ]*\.sh\)$|\1|p' "$script")"
   extracted_count="$(printf '%s\n' "$extracted" | grep -c . || true)"

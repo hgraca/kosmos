@@ -269,6 +269,15 @@ const SIGNUP_DIR = process.env.SIGNUP_DIR || '';
 // Export requests share the volume with the seeder, which builds the archive.
 const EXPORT_DIR = process.env.EXPORT_DIR || '';
 const EXPORT_ON = Boolean(EXPORT_DIR) && PLATFORM_REF === 'HEAD';
+// The environment's backups bucket: the backoffice lists snapshots from it and
+// queues backup/verify/restore/download requests in backup_requests for the
+// backup runner; local and demo have no bucket.
+const backups = require('./backups');
+const BACKUP_S3_ON = backups.configured(process.env) && PLATFORM_REF === 'HEAD';
+const BACKUP_RETENTION = Number(process.env.BACKUP_RETENTION_COUNT || 30) || 30;
+// Backup downloads keep their own export queue: the seeder drains requests/ for
+// members and would fail a backup record that names no member account.
+const BACKUP_EXPORT_DIR = EXPORT_DIR ? require('node:path').join(EXPORT_DIR, 'backups') : '';
 // Cloud import requests share the volume with the importer service; this key
 // seals the provider token until the worker opens it.
 const IMPORT_DIR = process.env.IMPORT_DIR || '';
@@ -455,6 +464,40 @@ function ensureUsageSchemaReady() {
     });
   }
   return usageSchema;
+}
+
+let backupSchema = null;
+function ensureBackupRequestsSchemaReady() {
+  const pool = coreDatabase();
+  if (!pool) return Promise.resolve();
+  if (!backupSchema) {
+    backupSchema = pool
+      .query(
+        `CREATE TABLE IF NOT EXISTS backup_requests (
+          id text PRIMARY KEY,
+          action text NOT NULL,
+          stamp text NOT NULL DEFAULT '',
+          requested_by text NOT NULL DEFAULT '',
+          state text NOT NULL DEFAULT 'queued',
+          error text NOT NULL DEFAULT '',
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
+        )`,
+      )
+      .then(() =>
+        // The live-row check is advisory: the index is what stops two
+        // concurrent posts from both queueing a download of the same stamp.
+        pool.query(
+          `CREATE UNIQUE INDEX IF NOT EXISTS backup_requests_live_one
+             ON backup_requests (action, stamp) WHERE state IN ('queued', 'running')`,
+        ),
+      )
+      .catch((error) => {
+        backupSchema = null;
+        throw error;
+      });
+  }
+  return backupSchema;
 }
 
 let usageBufferInstance = null;
@@ -3303,6 +3346,255 @@ const server = http.createServer(async (req, res) => {
       console.error('[usage] the report could not be read:', error.message);
       sendJSON(res, 502, { error: 'the usage report could not be read' });
     }
+    return;
+  }
+
+  // ── the platform administrator's backups ───────────────────────────────────
+  // The snapshots live in the environment's backups bucket; the portal reads
+  // and prunes it and queues work for the backup runner (a row in
+  // backup_requests). Restore and delete need the stamp typed on the page.
+  if (frontDoor && url.pathname === '/backoffice/backups/list' && req.method === 'GET') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (!BACKUP_S3_ON) {
+      sendJSON(res, 200, { configured: false, snapshots: [], retention: BACKUP_RETENTION });
+      return;
+    }
+    try {
+      const snapshots = await backups.listSnapshots(process.env);
+      sendJSON(res, 200, { configured: true, retention: BACKUP_RETENTION, snapshots });
+    } catch (error) {
+      console.error('[backups] the snapshots could not be listed:', error.message);
+      sendJSON(res, 502, { error: 'the backups bucket could not be read' });
+    }
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/backoffice/backups/state' && req.method === 'GET') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the core database is not configured' });
+      return;
+    }
+    try {
+      await ensureBackupRequestsSchemaReady();
+      const rows = await pool.query(
+        `SELECT id, action, stamp, requested_by, state, error, created_at, updated_at
+           FROM backup_requests ORDER BY created_at DESC LIMIT 15`,
+      );
+      const requests = rows.rows.map((row) => {
+        const entry = {
+          id: row.id,
+          action: row.action,
+          stamp: row.stamp,
+          requestedBy: row.requested_by,
+          state: row.state,
+          error: row.error,
+          createdAt: new Date(row.created_at).toISOString(),
+          updatedAt: new Date(row.updated_at).toISOString(),
+        };
+        if (row.action === 'download' && row.state === 'done' && row.stamp && EXPORT_ON) {
+          // The slug names the request too: a second download of the same
+          // stamp gets its own, so neither shadows the other in the queue.
+          const slug = `backup-${String(row.stamp).toLowerCase()}-${row.id}`;
+          const subject = session.sub || session.login || '';
+          const state = exportStatus(BACKUP_EXPORT_DIR, slug, Date.now(), subject);
+          if (state.status === 'ready') {
+            const token = exportDownloadToken(slug, subject, state.requestId, state.readyAt);
+            entry.downloadUrl =
+              `/backoffice/backups/download?stamp=${encodeURIComponent(row.stamp)}` +
+              `&request=${encodeURIComponent(row.id)}` +
+              `&token=${encodeURIComponent(token)}`;
+          }
+        }
+        return entry;
+      });
+      sendJSON(res, 200, { requests });
+    } catch (error) {
+      console.error('[backups] the requests could not be read:', error.message);
+      sendJSON(res, 502, { error: 'the backup requests could not be read' });
+    }
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/backoffice/backups/request' && req.method === 'POST') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    if (!trustedWriteOrigin(req, host)) {
+      sendJSON(res, 403, { error: 'this change must come from the backoffice' });
+      return;
+    }
+    let form;
+    try {
+      form = await readForm(req);
+    } catch {
+      sendJSON(res, 400, { error: 'the form was not read' });
+      return;
+    }
+    const action = String(form.get('action') || '');
+    const stamp = String(form.get('stamp') || '');
+    if (!['backup', 'verify', 'restore', 'download', 'delete'].includes(action)) {
+      sendJSON(res, 400, { error: 'unknown backup action' });
+      return;
+    }
+    if (action !== 'backup' && !backups.validStamp(stamp)) {
+      sendJSON(res, 400, { error: 'the snapshot stamp is not valid' });
+      return;
+    }
+    if (!BACKUP_S3_ON) {
+      sendJSON(res, 503, { error: 'the backups bucket is not configured' });
+      return;
+    }
+    // Every action is a row the runner carries out under the platform lock —
+    // including delete, which must not race a restore reading the same stamp.
+    const pool = coreDatabase();
+    if (!pool) {
+      sendJSON(res, 503, { error: 'the core database is not configured' });
+      return;
+    }
+    try {
+      await ensureBackupRequestsSchemaReady();
+      // One live request per action and snapshot: a second download would
+      // orphan the first archive, a second restore would queue behind the lease.
+      const live = await pool.query(
+        `SELECT id FROM backup_requests
+          WHERE action = $1 AND stamp = $2 AND state IN ('queued', 'running') LIMIT 1`,
+        [action, stamp],
+      );
+      if (live.rows.length > 0) {
+        sendJSON(res, 409, { error: `a ${action} of this snapshot is already queued` });
+        return;
+      }
+      const id = crypto.randomBytes(12).toString('hex');
+      await pool.query(
+        'INSERT INTO backup_requests (id, action, stamp, requested_by) VALUES ($1, $2, $3, $4)',
+        [id, action, stamp, session.sub || session.login || ''],
+      );
+      sendJSON(res, 200, { id, action, stamp, state: 'queued' });
+    } catch (error) {
+      if (error.code === '23505') {
+        sendJSON(res, 409, { error: `a ${action} of this snapshot is already queued` });
+        return;
+      }
+      console.error('[backups] the request could not be queued:', error.message);
+      sendJSON(res, 502, { error: 'the backup request could not be queued' });
+    }
+    return;
+  }
+
+  if (frontDoor && url.pathname === '/backoffice/backups/download' && req.method === 'GET') {
+    const { session } = sessionFor(req);
+    if (!session) {
+      sendJSON(res, 401, { error: 'not signed in' });
+      return;
+    }
+    if (!isAdmin(session)) {
+      sendJSON(res, 403, { error: 'administrators only' });
+      return;
+    }
+    const stamp = url.searchParams.get('stamp') || '';
+    if (!backups.validStamp(stamp)) {
+      sendJSON(res, 400, { error: 'the snapshot stamp is not valid' });
+      return;
+    }
+    if (!EXPORT_ON) {
+      sendJSON(res, 503, { error: 'the export store is not configured' });
+      return;
+    }
+    const requestId = url.searchParams.get('request') || '';
+    if (!/^[0-9a-f]{24}$/.test(requestId)) {
+      sendJSON(res, 400, { error: 'the download request is not valid' });
+      return;
+    }
+    const subject = session.sub || session.login || '';
+    const slug = `backup-${stamp.toLowerCase()}-${requestId}`;
+    let state;
+    try {
+      state = exportStatus(BACKUP_EXPORT_DIR, slug, Date.now(), subject);
+    } catch (error) {
+      console.error('[backups] the download state could not be read:', error.message);
+      sendJSON(res, 503, { error: 'the download state could not be read' });
+      return;
+    }
+    if (state.status !== 'ready') {
+      sendJSON(res, 404, { error: 'no backup download is ready' });
+      return;
+    }
+    const token = exportDownloadToken(slug, subject, state.requestId, state.readyAt);
+    if (!sameSecret(url.searchParams.get('token') || '', token)) {
+      sendJSON(res, 403, { error: 'this download link is not valid' });
+      return;
+    }
+    let archive;
+    try {
+      archive = claimExport(BACKUP_EXPORT_DIR, slug, subject);
+    } catch (error) {
+      console.error('[backups] the archive could not be claimed:', error.message);
+      sendJSON(res, 503, { error: 'the backup download could not be read' });
+      return;
+    }
+    if (!archive) {
+      sendJSON(res, 404, { error: 'no backup download is ready' });
+      return;
+    }
+    const cleanup = () => {
+      try {
+        fs.rmSync(archive, { force: true });
+      } catch {
+        // the export sweep collects what is left
+      }
+    };
+    let size;
+    try {
+      size = fs.statSync(archive).size;
+    } catch (error) {
+      console.error('[backups] the archive could not be read:', error.message);
+      cleanup();
+      sendJSON(res, 404, { error: 'no backup download is ready' });
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': 'application/zip',
+      'content-length': size,
+      'content-disposition': `attachment; filename="backup-${stamp}.zip"`,
+      'cache-control': 'no-store',
+    });
+    const stream = fs.createReadStream(archive);
+    stream.on('error', (error) => {
+      console.error('[backups] the archive could not be read:', error.message);
+      cleanup();
+      if (!res.headersSent) sendJSON(res, 502, { error: 'the backup download could not be read' });
+      else res.destroy();
+    });
+    res.on('finish', () => {
+      cleanup();
+      console.log(`[backups] archive for ${stamp} downloaded and removed`);
+    });
+    res.on('close', cleanup);
+    stream.pipe(res);
     return;
   }
 

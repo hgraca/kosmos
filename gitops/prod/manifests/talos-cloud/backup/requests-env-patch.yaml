@@ -1,0 +1,17 @@
+# The environment's name becomes the requests runner's snapshot prefix, matching
+# the backup CronJob; gitops-env-render.sh replaces the value per environment.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-requests
+  namespace: talos-cloud
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: requests
+              env:
+                - name: TALOS_CLOUD_ENV
+                  value: prod
