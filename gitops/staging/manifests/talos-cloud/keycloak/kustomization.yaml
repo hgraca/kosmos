@@ -17,6 +17,8 @@ resources:
   - allow-traefik.yaml
   - provision-argocd-rbac.yaml
   - provision-argocd-job.yaml
+  - bootstrap-rbac.yaml
+  - bootstrap-job.yaml
 patches:
   - path: issuer-env.yaml
   # The base manifest mounts the theme under the realm name placeholder; the
@@ -43,6 +45,21 @@ patches:
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
       - op: remove
         path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: keycloak-bootstrap-egress
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/egress/1/to/0/ipBlock/cidr"
+        value: "10.43.0.1/32"
+      - op: replace
+        path: "/spec/egress/2/to"
+        value:
+          - ipBlock:
+              cidr: 10.200.0.12/32
 generators:
   - secret-generator.yaml
 configMapGenerator:

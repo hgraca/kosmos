@@ -7,6 +7,7 @@ resources:
   - ../../../../../src/apps/keycloak/k8s/network-policy.yaml
   - provision-argocd-rbac.yaml
   - provision-argocd-job.yaml
+  - bootstrap-rbac.yaml
   - bootstrap-job.yaml
 generators:
   - secret-generator.yaml
@@ -63,6 +64,22 @@ patches:
       - op: replace
         path: "/spec/routes/2/match"
         value: "Host(`auth.talos-cloud.local`) && (PathPrefix(`/_astro/`) || Path(`/favicon.svg`))"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: keycloak-bootstrap-egress
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/egress/1/to/0/ipBlock/cidr"
+        value: "10.43.0.1/32"
+      - op: replace
+        path: "/spec/egress/2/to/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/egress/2/to/1/ipBlock/cidr"
+        value: "198.18.0.0/15"
 configMapGenerator:
   - name: keycloak-theme
     files:

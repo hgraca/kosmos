@@ -1,0 +1,78 @@
+# Runs the realm-side steps the import cannot converge on an existing realm:
+# the theme pointer and attributes through the admin API, the signup attribute
+# policy, disabling the direct-grant OTP step for sites-sessions, and rolling
+# Keycloak when the theme ConfigMap content changed. The GitOps counterpart of
+# src/apps/keycloak/scripts/bootstrap.sh, on the seeder image that carries the
+# script and its helper. Every environment runs it so an existing realm
+# converges after a realm template change, not only a fresh import.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-bootstrap
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: bootstrap
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        # Not app.kubernetes.io/name: keycloak — the server's default-deny
+        # policy selects that label.
+        app.kubernetes.io/component: keycloak-bootstrap
+    spec:
+      serviceAccountName: keycloak-bootstrap
+      restartPolicy: OnFailure
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: talos-cloud-seeder:local
+          imagePullPolicy: Never
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              /app/src/apps/keycloak/scripts/bootstrap.sh
+          env:
+            - name: HOME
+              value: /tmp
+            - name: TALOS_CLOUD_NAMESPACE
+              value: talos-cloud
+            - name: TALOS_CLOUD_ENV
+              value: demo
+            - name: PLATFORM_NAME
+              value: talos-cloud
+            - name: PLATFORM_DOMAIN
+              value: demo.talos-cloud.eu
+            - name: TALOS_CLOUD_ISSUER_REALM
+              value: talos-cloud
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

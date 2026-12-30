@@ -18,14 +18,15 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels:
-        # Not app.kubernetes.io/name: keycloak — the server's NetworkPolicies
-        # select that label and deny the API egress this Job needs.
+        # Not app.kubernetes.io/name: keycloak — the server's default-deny
+        # policy selects that label.
         app.kubernetes.io/component: keycloak-bootstrap
     spec:
-      serviceAccountName: keycloak-provision-argocd
+      serviceAccountName: keycloak-bootstrap
       restartPolicy: OnFailure
       securityContext:
         runAsUser: 1000
