@@ -147,6 +147,30 @@ grep -Fq 'inbuxa_reconcile_sender' "$SEED" &&
   grep -Fq 'keycloak_reconcile_smtp_password' "$SEED" &&
   grep -Fq 'reconcile_sites_mail_secret' "$SEED" ||
   fail "the seed must reconcile and distribute the sender app password"
+grep -Fq 'inbuxa_reconcile_directory' "$SEED" &&
+  grep -Fq 'x:Directory/get' "$SEED" &&
+  grep -Fq 'x:Directory/set' "$SEED" &&
+  grep -Fq '"ids": null' "$SEED" &&
+  grep -Fq 'requireAudience' "$SEED" &&
+  grep -Fq 'claimGroups' "$SEED" ||
+  fail "the seed must reconcile the Keycloak OIDC directory by listing x:Directory/get ids null"
+grep -Fq 'inbuxa_directory_sso_enabled' "$SEED" &&
+  grep -Fq 'INBUXA_DIRECTORY_SSO="${INBUXA_DIRECTORY_SSO:-0}"' "$SEED" &&
+  grep -Fq 'directoryId: null' "$SEED" &&
+  grep -Fq 'from-literal=INBUXA_DIRECTORY_SSO="${INBUXA_DIRECTORY_SSO:-0}"' "$SECRETS" ||
+  fail "the directory switch must default off and roll back the domain directoryId to null"
+grep -Fq 'inbuxa_ensure_seeder_account' "$SEED" &&
+  grep -Fq 'service-account-inbuxa-seeder' "$SEED" &&
+  grep -Fq 'inbuxa_seeder_token' "$SEED" &&
+  grep -Fq 'client_credentials' "$SEED" &&
+  grep -Fq 'protocol/openid-connect/token' "$SEED" &&
+  grep -Fq 'inbuxa_authenticate' "$SEED" &&
+  grep -Fq "secret_value_or_fail inbuxa-seeder client-secret" "$SEED" ||
+  fail "the seed must authenticate with the inbuxa-seeder service token and pre-create its Admin account"
+grep -Fq 'inbuxa_admin_logins' "$SEED" &&
+  grep -Fq 'groups/${gid}/members' "$SEED" &&
+  grep -Fq 'inbuxa_reconcile_account_role' "$SEED" ||
+  fail "the seed must map talos-cloud-admins membership to the Inbuxa Admin role"
 
 echo "      - checking the seed reconciles the Inbuxa and console clients"
 panel_block="$(awk '/panel_body=/{found=1} found{print} found && /\}.*\)"/{exit}' "$SEED")"
@@ -187,10 +211,14 @@ printf '%s\n' "$seeder_block" | grep -Fq 'standardFlowEnabled: false' ||
   fail "the seed must keep inbuxa-seeder out of the sign-in flow"
 printf '%s\n' "$seeder_block" | grep -Fq 'directAccessGrantsEnabled: false' ||
   fail "the seed must not allow the password grant on inbuxa-seeder"
-printf '%s\n' "$seeder_block" | grep -Fq 'defaultClientScopes: ["openid", "email"]' ||
-  fail "the seed must attach the seeder client's default scopes"
+printf '%s\n' "$seeder_block" | grep -Fq 'defaultClientScopes: ["openid", "email", "profile"]' ||
+  fail "the seed must attach the seeder client's default scopes (profile gives preferred_username)"
 printf '%s\n' "$seeder_block" | grep -Fq 'included.custom.audience": "inbuxa"' ||
   fail "the seed must add the inbuxa audience to inbuxa-seeder"
+printf '%s\n' "$seeder_block" | grep -Fq 'oidc-hardcoded-claim-mapper' &&
+  printf '%s\n' "$seeder_block" | grep -Fq '"claim.name": "upn"' &&
+  printf '%s\n' "$seeder_block" | grep -Fq 'service-account-inbuxa-seeder@\($domain)' ||
+  fail "the seeder token must carry address service-account-inbuxa-seeder@<domain> so Inbuxa picks the domain directory"
 grep -Fq 'created the openid client scope' "$SEED" ||
   fail "the seed must ensure an imported realm has the openid client scope"
 grep -Fq 'WARN: attaching ${scope} to client' "$SEED" &&

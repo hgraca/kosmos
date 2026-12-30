@@ -214,8 +214,8 @@ fi
 grep -Fq 'REALM_SMTP_UPDATE="no"' src/apps/keycloak/scripts/realm-attributes.sh &&
   grep -Fq 'if [ "$5" = yes ]; then' src/apps/keycloak/scripts/bootstrap.sh ||
   fail "the Keycloak apply pass must leave the realm smtpServer password to the seeder where Inbuxa runs"
-grep -Fq 'INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)"' <<<"$(awk '/^inbuxa_reconcile_sender\(\)/,/^}/' "$SEED")" &&
-  grep -Fq 'INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)"' <<<"$(awk '/^nextcloud_reconcile_member_mail_passwords\(\)/,/^}/' "$SEED")" ||
+grep -Fq 'INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)"' <<<"$(awk '/^inbuxa_reconcile_sender\(\)/,/^}/' "$SEED")" &&
+  grep -Fq 'INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)"' <<<"$(awk '/^nextcloud_reconcile_member_mail_passwords\(\)/,/^}/' "$SEED")" ||
   fail "the late app-password steps must mint a fresh Inbuxa bearer token"
 grep -Fq 'display_errors", "stderr' "$SEED" &&
   grep -Fq 'new \stdClass()' "$SEED" ||

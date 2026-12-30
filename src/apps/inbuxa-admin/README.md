@@ -12,13 +12,13 @@ image stays unpatched.
 
 ## Sign-in
 
-Until the later SSO cutover the console signs in with the seeded Inbuxa
-`admin@<domain>` credential through Inbuxa's own OAuth (the `inbuxa-admin`
-OAuth client Inbuxa registers from `INBUXA_ADMIN_URL`). A later task switches
-the console to Keycloak SSO.
+Until the operator flips the SSO cutover flags the console signs in with the
+seeded Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth (the
+`inbuxa-admin` OAuth client Inbuxa registers from `INBUXA_ADMIN_URL`). The
+Keycloak SSO layer ships behind an explicit env setting and speaks to the
+Keycloak OIDC directory the seeder reconciles for the mail domain.
 
-The same-origin layer for that cutover ships already, behind an explicit env
-setting:
+The same-origin layer for the cutover ships behind an explicit env setting:
 
 | Env                                  | Manifest default                                   | Purpose                                                                                                                   |
 | ------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -47,15 +47,35 @@ with the console login as `post_logout_redirect_uri`, and `/jmap`, `/api/`,
 (preserving `Authorization` and bodies). `/login` and `/oauth/callback` stay
 console SPA routes under the existing `try_files` fallback.
 
-**Flipping the cutover** (S7 runbook): first point the mail domain's Inbuxa
-directory at the Keycloak OIDC issuer (S3, audience `inbuxa`) so Inbuxa accepts
-the console's Keycloak bearer tokens. Then set `INBUXA_ADMIN_AUTH_MODE=keycloak`
-on the console Deployment in the remote overlay (or render the patch with that
-value), ship the rendered tree, and roll the deployment. The default `inbuxa`
-value keeps the current seeded Inbuxa OAuth sign-in working; rolling the env
-back restores it without rebuilding the image. In `inbuxa` mode the entrypoint
-re-runs the upstream `api-base-url` writer with `INBUXA_PUBLIC_URL`, so the
-console points at `https://mail.<domain>` exactly as before the cutover.
+**Flipping the cutover** (S7 runbook): both operator settings flip together and
+must stay in agreement:
+
+1. Set `INBUXA_DIRECTORY_SSO=1` in `seeder-env` (default `0`/off) so the
+   seeder points the mail domain's `Domain.directoryId` at the Keycloak OIDC
+   directory (audience `inbuxa`, pre-created Admin seeder account). Inbuxa then
+   accepts the console's Keycloak bearer tokens and refuses password sign-in
+   (DIR-29) — the console has no password page once the directory is OIDC.
+2. Set `INBUXA_ADMIN_AUTH_MODE=keycloak` on the console Deployment in the
+   remote overlay (or render the patch with that value), ship the rendered
+   tree, and roll the deployment. The default `inbuxa` value keeps the seeded
+   Inbuxa OAuth sign-in working; rolling the env back restores it without
+   rebuilding the image. In `inbuxa` mode the entrypoint re-runs the upstream
+   `api-base-url` writer with `INBUXA_PUBLIC_URL`, so the console points at
+   `https://mail.<domain>` exactly as before the cutover.
+
+**Rollback**: set `INBUXA_DIRECTORY_SSO=0` and
+`INBUXA_ADMIN_AUTH_MODE=inbuxa` (or render the patch back) and let the seeder
+run once: it sets the domain's `directoryId` back to `null`, restoring the
+internal directory the seeder's password sign-in expects; an operator can also
+set `Domain.directoryId = null` directly.
+
+**Break-glass**: a domain whose OIDC directory is unreachable has no fallback
+(DIR-4; there is no keyless fallback), though app passwords keep mail working.
+Set `INBUXA_RECOVERY_MODE=1` with `INBUXA_RECOVERY_ADMIN=<user>:<password>`
+(or `INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
+pre-directory full-permission recovery administrator, clear the domain's
+`directoryId` to `null` or repair the directory, then remove the recovery env
+and roll the normal Deployment back.
 
 Access to the console host itself is already gated by oauth2-proxy: an
 anonymous visit goes to Keycloak and must carry `talos-cloud-admins`. The

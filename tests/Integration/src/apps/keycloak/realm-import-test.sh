@@ -106,7 +106,7 @@ seeder_secret="$(admin "${ISSUER}/admin/realms/${NAME}/clients/${seeder_uuid}/cl
 seeder_token="$(curl -sS -X POST "${ISSUER}/realms/${NAME}/protocol/openid-connect/token" \
   -d grant_type=client_credentials -d client_id=inbuxa-seeder \
   -d "client_secret=${seeder_secret}")"
-for scope in openid email; do
+for scope in openid email profile; do
   jq -e --arg n "$scope" '(.scope // "" | split(" ") | index($n)) != null' <<<"$seeder_token" >/dev/null ||
     fail "the inbuxa-seeder service token must carry the $scope scope by default"
 done
@@ -118,6 +118,10 @@ esac
 seeder_claims="$(printf '%s' "$seeder_claims" | base64 -d 2>/dev/null)"
 jq -e '([.aud] | flatten | index("inbuxa")) != null' <<<"$seeder_claims" >/dev/null ||
   fail "the inbuxa-seeder service token must carry the inbuxa audience"
+jq -e '.preferred_username == "service-account-inbuxa-seeder"' <<<"$seeder_claims" >/dev/null ||
+  fail "the inbuxa-seeder service token must name its service-account username"
+jq -e '.upn == "service-account-inbuxa-seeder@talos-cloud.local"' <<<"$seeder_claims" >/dev/null ||
+  fail "the inbuxa-seeder service token must carry the mail-domain address claim Inbuxa selects the directory by"
 
 echo "      - checking the session service is a service account"
 sessions="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites-sessions" | jq '.[0]')"

@@ -6,16 +6,22 @@ environments run the ones in `gitops/remote-template`:
 - `manifests/talos-cloud/inbuxa-admin/` — the Inbuxa Admin console at
   `mail-admin.<domain>` and its oauth2-proxy admin gate. The console signs in
   with the seeded Inbuxa `admin@<domain>` credential through Inbuxa's own
-  OAuth until the later SSO cutover; the host itself is admitted only to
-  members of `talos-cloud-admins`. The overlay ships the same-origin Keycloak
-  layer behind `INBUXA_ADMIN_AUTH_MODE` (default `inbuxa`; flip to `keycloak`
-  at the S3 cutover — see `src/apps/inbuxa-admin/README.md`). The Keycloak
-  `oauth2-proxy` client needs the callback
-  `https://mail-admin.<domain>/oauth2/callback`. The overlay renders the app's
-  base manifests and carrier patches from `src/apps/inbuxa-admin/k8s` with the
-  `mail-admin` route and `/oauth2` path on the proxy Service port 4180, the
-  environment's issuer/callback, `API_BASE_URL`, `INBUXA_PUBLIC_URL` and
-  `KEYCLOAK_ISSUER`, the mkcert CA drop (the remote issuer is publicly
+  OAuth until the SSO cutover; the host itself is admitted only to members of
+  `talos-cloud-admins`. The overlay ships the same-origin Keycloak layer behind
+  `INBUXA_ADMIN_AUTH_MODE` (default `inbuxa`; flip to `keycloak` together with
+  `INBUXA_DIRECTORY_SSO=1` in `seeder-env` at the cutover — and back to
+  `inbuxa`/`0` to roll back — see `src/apps/inbuxa-admin/README.md`). Once the
+  directory is OIDC the console has no password page and Inbuxa refuses
+  password sign-in; app passwords keep mail working. If the Keycloak directory
+  is unreachable there is no fallback (DIR-4): use Inbuxa break-glass
+  `INBUXA_RECOVERY_MODE=1` + `INBUXA_RECOVERY_ADMIN` on the mail server to
+  clear `Domain.directoryId` to `null`. The Keycloak `oauth2-proxy` client
+  needs the callback `https://mail-admin.<domain>/oauth2/callback`. The
+  overlay renders the app's base manifests and carrier patches from
+  `src/apps/inbuxa-admin/k8s` with the `mail-admin` route and `/oauth2` path
+  on the proxy Service port 4180, the environment's issuer/callback,
+  `API_BASE_URL`, `INBUXA_PUBLIC_URL`, `KEYCLOAK_ISSUER` and default
+  `INBUXA_ADMIN_AUTH_MODE`, the mkcert CA drop (the remote issuer is publicly
   signed), and the kubelet probe address. It reads one operator-created SOPS
   secret:
 
@@ -56,9 +62,27 @@ environments run the ones in `gitops/remote-template`:
 
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
   `http://inbuxa-admin-api:8080` when unset; the legacy `http://inbuxa:8080`
-  and `http://inbuxa-admin:8080` are mapped to it) and
-  `INBUXA_ADMIN_PASSWORD`, and its `postgresql-consumers` secret gains the three
-  `INBUXA_POSTGRESQL_*` keys. `sites-mail` is **seeder-owned** (not an operator
+  and `http://inbuxa-admin:8080` are mapped to it),
+  `INBUXA_ADMIN_PASSWORD` and `INBUXA_DIRECTORY_SSO` (default `0`/off — set
+  `INBUXA_DIRECTORY_SSO=1` together with the console's
+  `INBUXA_ADMIN_AUTH_MODE=keycloak` at the cutover, and `0` to restore the
+  internal directory by setting `Domain.directoryId` to `null`), and its
+  `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
+  The seeder reconciles the Keycloak OIDC directory (audience `inbuxa`,
+  `preferred_username`, `usernameDomain=<domain>`, groups claim) on every
+  pass, pre-creates the passwordless Admin service account
+  `service-account-inbuxa-seeder@<domain>` before pointing the domain at the
+  directory, signs in to Inbuxa with the `inbuxa-seeder` Keycloak service
+  token (publishing and reading the `inbuxa-seeder` Secret; the client carries
+  `profile` and a hardcoded `upn` claim `service-account-inbuxa-seeder@<domain>`
+  so Inbuxa selects the domain's directory; never set an `email` attribute on
+  that service-account user because Inbuxa reads `email` before `upn`) with
+  password PKCE fallback while
+  the domain is internal, and maps `talos-cloud-admins` realm
+  members to the Inbuxa `Admin` role (others `User`, app-password credentials
+  untouched). A directory outage has no fallback (DIR-4); break-glass is
+  `INBUXA_RECOVERY_MODE=1` + `INBUXA_RECOVERY_ADMIN` on the Inbuxa Deployment.
+  `sites-mail` is **seeder-owned** (not an operator
   SOPS secret and not in Argo's tree): the seeder writes `host`, `port`,
   `secure`, `user` and the no-reply app password `password`, updates the live
   realm's `smtpServer` through the Keycloak Admin API, wires `sites-mail` into
