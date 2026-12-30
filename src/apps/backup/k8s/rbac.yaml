@@ -25,10 +25,15 @@ rules:
     resources: ["pods/exec"]
     verbs: ["create"]
   # The gateway and per-user S3 key Secrets travel with the backup: a fresh
-  # cluster cannot recreate the access keys without them.
+  # cluster cannot recreate the access keys without them. A restore writes
+  # them back.
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  # The restore suspends the seeder CronJob while the database is replaced.
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "patch"]
   # One run at a time: backup and restore share the platform-lock Lease.
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
@@ -42,10 +47,14 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments/scale"]
     verbs: ["get", "update", "patch"]
-  # `rollout status statefulset/postgresql` waits on the Set and its pods.
+  # `rollout status statefulset/postgresql` waits on the Set and its pods; a
+  # restore records and changes Garage's scale on its StatefulSet.
   - apiGroups: ["apps"]
     resources: ["statefulsets"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
   - apiGroups: ["apps"]
     resources: ["replicasets"]
     verbs: ["get", "list", "watch"]

@@ -19,11 +19,17 @@ COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 # it is copied with the helpers it sources, and with the gateway manifest the
 # volume helper reads its pinned busybox image from.
 COPY src/scripts/backup.sh /app/src/scripts/backup.sh
+COPY src/scripts/restore.sh /app/src/scripts/restore.sh
 COPY src/scripts/lease-lock.sh /app/src/scripts/lease-lock.sh
 COPY src/scripts/drive-fence.sh /app/src/scripts/drive-fence.sh
 COPY src/scripts/garage-store.sh /app/src/scripts/garage-store.sh
 COPY src/scripts/s3-gateway-store.sh /app/src/scripts/s3-gateway-store.sh
+COPY src/scripts/object-backup.sh /app/src/scripts/object-backup.sh
 COPY src/apps/s3-gateway/k8s/deployment.yaml /app/src/apps/s3-gateway/k8s/deployment.yaml
+# The restore Job's helper pods take their pinned busybox from these manifests.
+COPY src/apps/garage/k8s/garage.yaml /app/src/apps/garage/k8s/garage.yaml
+COPY src/apps/forgejo/k8s/forgejo.yaml /app/src/apps/forgejo/k8s/forgejo.yaml
+COPY src/apps/nextcloud/k8s/helmchart.yaml /app/src/apps/nextcloud/k8s/helmchart.yaml
 COPY src/scripts/template-secrets.sh /app/template-secrets.sh
 COPY src/scripts/template-secrets.sh /app/src/scripts/template-secrets.sh
 COPY src/scripts/app-applies.sh /app/app-applies.sh

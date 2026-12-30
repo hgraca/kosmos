@@ -97,7 +97,9 @@ spec:
             - name: backup
               # The staged snapshot, uncompressed worst case: 20Gi Nextcloud +
               # 5Gi Forgejo + 5Gi sites + 10Gi PostgreSQL, plus the gateway
-              # state. A smaller cap evicts a valid backup before its upload.
+              # state. The object buckets are copied inside Object Storage, so
+              # they take no room here. A smaller cap evicts a valid backup
+              # before its upload.
               emptyDir:
                 sizeLimit: 50Gi
             - name: tmp
