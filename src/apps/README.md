@@ -90,6 +90,6 @@ docker pull <ref> && docker inspect --format '{{index .RepoDigests 0}}' <ref>
 
 That returns the multi-arch index digest, which is the one to pin: containerd
 resolves the platform from it. A digest that cannot be resolved is a reason to
-stop, not to fall back to the tag. After changing one, `make apply APP=<app>` and
-watch the pod become ready — a wrong digest is an `ImagePullBackOff`, visible at
-once.
+stop, not to fall back to the tag. After changing one, update the image in the
+app's base manifest or GitOps overlay and let Argo CD sync it; watch the pod
+become ready — a wrong digest is an `ImagePullBackOff`, visible at once.

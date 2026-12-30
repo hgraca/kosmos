@@ -135,7 +135,7 @@ overlay_app() { # <relative path>
 }
 
 # Whether the target environment applies that app: an app's ENVIRONMENTS file
-# limits it, exactly as the local apply loop and its explicit-APP guard do.
+# limits it, as the local overlay tree and the shared rule also follow.
 env_admits_overlay() { # <app>
   local app="$1" marker="$repo_root/src/apps/$1/ENVIRONMENTS"
   [ -n "$app" ] || return 0

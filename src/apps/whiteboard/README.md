@@ -21,7 +21,7 @@ Raw manifests, because the vendor publishes an image and no chart:
 | File                      | What it carries                                                  |
 | ------------------------- | ---------------------------------------------------------------- |
 | `k8s/workload.yaml`       | the Deployment and the Service, the JWT and the Nextcloud wiring |
-| `k8s/ingress.yaml`        | `whiteboard.talos-cloud.local`, Traefik, TLS                          |
+| `k8s/ingress.yaml`        | `whiteboard.talos-cloud.local`, Traefik, TLS                     |
 | `k8s/network-policy.yaml` | deny-all, Traefik and node probes in, Nextcloud and DNS out      |
 
 `ghcr.io/nextcloud-releases/whiteboard:v2.1.3` is pinned by tag and digest. It
@@ -36,9 +36,11 @@ Nextcloud and the server share a secret: the app signs a JWT with it and the
 server refuses a connection it cannot verify. `scripts/set-secrets.sh` generates
 it once and keeps it in `whiteboard-credentials`; `scripts/seed.sh` of
 `apps/nextcloud` reads the same Secret and writes it to the app's
-`jwt_secret_key` marked sensitive. A rotation touches both sides, so rotate it
-with a full `make apply`: this app's `set-secrets.sh` writes the new Secret and
-restarts the pod, then the drive's seed picks it up.
+`jwt_secret_key` marked sensitive. The whiteboard overlay is local-only: a
+rotation touches both sides, so set the new JWT in `.env` and run
+`src/scripts/local-secrets.sh` so `whiteboard-credentials` carries it, roll the
+pod, then re-run the Nextcloud seed Job so the drive writes the same
+`jwt_secret_key`.
 
 The server reaches Nextcloud through the public host
 (`NEXTCLOUD_URL=https://cloud.talos-cloud.local`), which is also the origin it

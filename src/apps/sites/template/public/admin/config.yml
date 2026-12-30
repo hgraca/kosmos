@@ -1,12 +1,8 @@
-# Decap CMS, editing the site through the platform's own git forge.
+# Decap CMS, editing the site through the platform's own site server.
 #
-# The Forgejo backend needs an OAuth2 application registered on the instance:
-#   Forgejo -> Site administration -> Applications -> OAuth2 Applications
-#   redirect URI: https://<platform-domain>/admin/
-# Its client id goes into the environment as FORGEJO_WEBSITE_OAUTH_CLIENT_ID;
-# set-config.sh would substitute it here, but the id is not a secret and none is
-# committed, so this file ships with a placeholder and `make apply` rewrites the
-# rendered copy.
+# The site server exchanges the sign-in at the identity provider and proxies the
+# forge with its own token, so no client id or secret is committed here and the
+# browser never holds a forge credential.
 backend:
   name: forgejo
   repo: talos-cloud/website

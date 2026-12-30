@@ -7,10 +7,10 @@ agent reads Traefik's access logs. Traefik enforces the decisions through the
 
 ## What runs
 
-| Component        | Kind           | Role                                                                                                                                                    |
-| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Component        | Kind           | Role                                                                                                                                                         |
+| ---------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `crowdsec-lapi`  | Deployment (1) | Local API on `crowdsec-service.talos-cloud.svc.cluster.local:8080`; registers the bouncer from `crowdsec-keys` and fetches the community blocklist from CAPI |
-| `crowdsec-agent` | DaemonSet      | reads `/var/log/containers/traefik-*_kube-system_*.log` (the `crowdsecurity/traefik` collection) and reports to the LAPI                                |
+| `crowdsec-agent` | DaemonSet      | reads `/var/log/containers/traefik-*_kube-system_*.log` (the `crowdsecurity/traefik` collection) and reports to the LAPI                                     |
 
 The official chart is installed by a `HelmChart` CR (`crowdsec-0.24.3`), chart
 and image pinned. One PersistentVolumeClaim (default storage class `local-path`)
@@ -32,9 +32,8 @@ data. The agent only reads.
 `crowdsec-keys` in `talos-cloud` and `crowdsec-bouncer-key` in `kube-system` carry the
 same `BOUNCER_KEY_traefik`. They are written by `src/apps/traefik/scripts/set-secrets.sh`,
 which the Traefik overlay's SOPS `crowdsec-bouncer-key` secret supplies before
-the chart starts — the pod
-cannot start without the secret it mounts, and a fresh cluster has no apply loop
-before that point. `CROWDSEC_BOUNCER_KEY` in `.env` overrides the generated key;
+the chart starts — the pod cannot start without the secret it mounts, and the
+overlay creates it before the chart starts. `CROWDSEC_BOUNCER_KEY` in `.env` overrides the generated key;
 its placeholder is the documented "generate and keep" signal.
 
 ## The middleware

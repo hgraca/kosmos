@@ -118,7 +118,7 @@ same file routes the assets the portal's 404 is built from (`/_astro/*` and
 the provider instead and the page comes back unstyled. The integration test asks
 the running cluster for the answer — the page, and each asset it links — because
 a manifest check passes while the page is still broken. That image is not rebuilt
-by `make apply`: run `src/apps/sites/scripts/build-image.sh` and roll the
+by the bootstrap: run `src/apps/sites/scripts/build-image.sh` and roll the
 deployment, or a tree ahead of the image fails exactly as the defect does.
 
 `https://auth.talos-cloud.local` through Traefik (`KC_HOSTNAME` +

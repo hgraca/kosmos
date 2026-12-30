@@ -21,8 +21,8 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   hostPath:
     path: "${TALOS_CLOUD_PROJECT_ROOT}/storage/euro-office"
-    # The apply loop is the only thing that runs on a fresh checkout, and a
-    # hostPath that does not exist cannot be mounted; kubelet creates it.
+    # A fresh checkout has no storage dir yet, and a hostPath that does not
+    # exist cannot be mounted; kubelet creates it.
     type: DirectoryOrCreate
 ---
 apiVersion: v1

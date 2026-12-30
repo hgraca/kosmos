@@ -77,14 +77,14 @@ The portal serves `/account/storage/…` and forwards the rest of the path to th
 service under the session's own namespace, so `/account/storage/buckets` reaches
 `GET /accounts/<uuid>/buckets` here.
 
-| Portal route                | Service route                               | Does                                                                 |
-| --------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
-| `GET …/buckets`             | `GET /accounts/<uuid>/buckets`              | the member's buckets, with usage, quota and credentials              |
-| `POST …/buckets`            | `POST /accounts/<uuid>/buckets`             | creates `<uuid>-<label>` and applies the quota policy                |
-| `DELETE …/buckets/<label>`  | `DELETE /accounts/<uuid>/buckets/<label>`   | removes an empty bucket and every grant on it; `default` is refused  |
-| `POST …/credentials`        | `POST /accounts/<uuid>/credentials`         | mints a key on one bucket, with read/write and expiry                |
-| `GET …/credentials/<id>`    | `GET /accounts/<uuid>/credentials/<id>`     | the key's secret, for the page's "show secret"                       |
-| `DELETE …/credentials/<id>` | `DELETE /accounts/<uuid>/credentials/<id>`  | deletes the key, which ends its access everywhere                    |
+| Portal route                | Service route                              | Does                                                                |
+| --------------------------- | ------------------------------------------ | ------------------------------------------------------------------- |
+| `GET …/buckets`             | `GET /accounts/<uuid>/buckets`             | the member's buckets, with usage, quota and credentials             |
+| `POST …/buckets`            | `POST /accounts/<uuid>/buckets`            | creates `<uuid>-<label>` and applies the quota policy               |
+| `DELETE …/buckets/<label>`  | `DELETE /accounts/<uuid>/buckets/<label>`  | removes an empty bucket and every grant on it; `default` is refused |
+| `POST …/credentials`        | `POST /accounts/<uuid>/credentials`        | mints a key on one bucket, with read/write and expiry               |
+| `GET …/credentials/<id>`    | `GET /accounts/<uuid>/credentials/<id>`    | the key's secret, for the page's "show secret"                      |
+| `DELETE …/credentials/<id>` | `DELETE /accounts/<uuid>/credentials/<id>` | deletes the key, which ends its access everywhere                   |
 
 The service also keeps the platform's own feedback screenshots in a bucket of
 its own, `feedback-attachments`, opened by one fixed key, `sites-feedback`; both
@@ -771,9 +771,10 @@ An organisation is declared by a `<name>-admins` group in the realm. `make seed`
 creates the Forgejo organisation under its first admin, puts the other admins in
 the Owners team, creates and seeds `<org>/website`, and serves it at
 `<org>.talos-cloud.local`. The forge's OIDC source maps `<org>-admins` to that
-organisation's Owners team, and `make apply` reconciles that map from the realm:
-run it after declaring an organisation, and an admin added to the group later
-joins the team on their next sign-in rather than needing a re-seed. The
+organisation's Owners team: `scripts/register-oidc.sh` reconciles that map from
+the realm, and the overlay's `register-oidc-job.yaml` registers the platform's
+own map. An admin added to the group later joins the team on their next
+sign-in rather than needing a re-seed. The
 platform's own organisation is skipped by that loop: its site is seeded
 separately, from `platform/`.
 
