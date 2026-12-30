@@ -6,6 +6,7 @@ resources:
   - ../../../../../src/apps/argocd/k8s/ingress.yaml
   - ../../../../../src/apps/argocd/k8s/security-headers.yaml
   - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
+  - ../../../../../src/apps/argocd/k8s/egress-proxy.yaml
   - ../../../../../src/apps/argocd/k8s/network-policy.yaml
 generators:
   - secret-generator.yaml
@@ -50,7 +51,7 @@ patches:
       group: networking.k8s.io
       version: v1
       kind: NetworkPolicy
-      name: argocd-allow-git-egress
+      name: argocd-allow-egress-proxy-egress
       namespace: argocd
     patch: |-
       - op: replace

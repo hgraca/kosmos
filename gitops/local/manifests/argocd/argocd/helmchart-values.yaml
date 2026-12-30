@@ -61,10 +61,36 @@ spec:
           mountPath: /etc/ssl/certs/mkcert-rootCA.pem
           subPath: rootCA.pem
           readOnly: true
+    applicationSet:
+      extraEnv:
+        - name: HTTP_PROXY
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: http_proxy
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: HTTPS_PROXY
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: https_proxy
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: NO_PROXY
+          value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
+        - name: no_proxy
+          value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
     repoServer:
       env:
         - name: SOPS_AGE_KEY_FILE
           value: /sops-age/keys.txt
+        - name: HTTP_PROXY
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: http_proxy
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: HTTPS_PROXY
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: https_proxy
+          value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+        - name: NO_PROXY
+          value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
+        - name: no_proxy
+          value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
       initContainers:
         - name: install-ksops
           image: viaductoss/ksops:v4.5.1@sha256:6c2c49202755f1c4d093e23ab2e7808b7cba5922f24c02e9d266f169bc0a8fb9
