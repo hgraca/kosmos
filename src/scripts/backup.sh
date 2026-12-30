@@ -17,11 +17,14 @@
 #   garage-secrets.json — Garage's credentials and per-user S3 key Secrets
 #   s3-gateway-state.tar — the S3 gateway's bucket, key and usage state volume
 #   s3-gateway-secrets.json — the gateway and per-user S3 key Secrets
+#   objects/<bucket>/  — with BACKUP_S3_BUCKET set: the member buckets the
+#                        gateway state names, and the Inbuxa blobs bucket
 #   MANIFEST           — what was taken, from where, and when
 #
 # With BACKUP_S3_BUCKET set (the in-cluster CronJob in remote environments) the
-# snapshot is also uploaded to s3://<bucket>/<prefix>/<stamp>/ — the prefix is
-# BACKUP_S3_PREFIX or TALOS_CLOUD_ENV — and snapshots beyond
+# object data is copied into the snapshot first (with the gateway and Inbuxa
+# stopped), and the snapshot is uploaded to s3://<bucket>/<prefix>/<stamp>/ —
+# the prefix is BACKUP_S3_PREFIX or TALOS_CLOUD_ENV — and snapshots beyond
 # BACKUP_RETENTION_COUNT (default 30) are pruned from the bucket. Inside the
 # cluster the ServiceAccount replaces the checkout's kubeconfig.
 #
@@ -55,6 +58,8 @@ fi
 . src/scripts/garage-store.sh
 # shellcheck source=src/scripts/s3-gateway-store.sh
 . src/scripts/s3-gateway-store.sh
+# shellcheck source=src/scripts/object-backup.sh
+. src/scripts/object-backup.sh
 
 HELPER_SUFFIX="$(date +%s)-$$"
 GARAGE_HELPER_POD=""
@@ -168,6 +173,105 @@ sites_volume_helper_cleanup() {
         fail "a stale sites audit helper pod did not go"
 }
 
+# Inbuxa writes its blobs straight to the environment's Object Storage, so the
+# object copy runs with it stopped; the stop records the scale it found, so a
+# run that dies mid-copy leaves the next one able to start it again.
+INBUXA_STOP_ANNOTATION="talos-cloud.local/inbuxa-stopped-scale"
+INBUXA_STOPPED=no
+INBUXA_FOUND_REPLICAS=""
+
+inbuxa_stop_record_get() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment inbuxa \
+        -o jsonpath="{.metadata.annotations.${INBUXA_STOP_ANNOTATION//./\\.}}" 2>/dev/null ||
+        return 1
+}
+
+inbuxa_stop_record_set() { # <scale>
+    local payload
+    payload="$(jq -nc --arg k "${INBUXA_STOP_ANNOTATION}" --arg v "$1" \
+        '{metadata:{annotations:{($k):$v}}}')"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment inbuxa \
+        --type merge -p "${payload}" >/dev/null 2>&1
+}
+
+inbuxa_stop_record_clear() {
+    local payload
+    payload="$(jq -nc --arg k "${INBUXA_STOP_ANNOTATION}" \
+        '{metadata:{annotations:{($k):null}}}')"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment inbuxa \
+        --type merge -p "${payload}" >/dev/null 2>&1
+}
+
+inbuxa_stop_writer() {
+    local replicas recorded pods
+    if ! replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment inbuxa \
+        -o jsonpath='{.spec.replicas}' 2>/dev/null)"; then
+        fail "could not read the inbuxa deployment; refusing to copy its blobs blind"
+    fi
+    [ -n "${replicas}" ] || replicas=1
+    if [[ ! "${replicas}" =~ ^[0-9]+$ ]]; then
+        fail "the inbuxa deployment's scale '${replicas}' is not a number; refusing to stop it blind"
+    fi
+    if ! recorded="$(inbuxa_stop_record_get)"; then
+        fail "could not read the inbuxa stop record; refusing to stop it blind"
+    fi
+    if [ "${replicas}" = 0 ]; then
+        if [ -n "${recorded}" ]; then
+            if [[ ! "${recorded}" =~ ^[1-9][0-9]*$ ]]; then
+                fail "the inbuxa stop record '${recorded}' is not a positive scale; refusing to guess"
+            fi
+            printf 'WARN: inbuxa was left stopped by an interrupted run; restoring scale %s after the snapshot\n' "${recorded}" >&2
+            INBUXA_FOUND_REPLICAS="${recorded}"
+            INBUXA_STOPPED=yes
+        else
+            INBUXA_FOUND_REPLICAS=0
+        fi
+        # A scaled-down pod can still be terminating and writing its bucket.
+        if ! pods="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
+            -l app.kubernetes.io/name=inbuxa -o name 2>/dev/null)"; then
+            fail "could not ask whether inbuxa stopped; its blobs are still in use"
+        fi
+        if [ -n "${pods}" ]; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
+                -l app.kubernetes.io/name=inbuxa --timeout=120s >/dev/null ||
+                fail "inbuxa did not finish stopping; its blobs are not free to snapshot"
+        fi
+        return 0
+    fi
+    if [ -n "${recorded}" ]; then
+        inbuxa_stop_record_clear ||
+            printf 'WARN: could not clear a stale inbuxa stop record\n' >&2
+    fi
+    if ! inbuxa_stop_record_set "${replicas}"; then
+        fail "could not record the inbuxa stop scale; refusing to stop it"
+    fi
+    INBUXA_FOUND_REPLICAS="${replicas}"
+    INBUXA_STOPPED=yes
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/inbuxa \
+        --replicas=0 >/dev/null ||
+        fail "could not stop inbuxa before copying its blobs"
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
+        -l app.kubernetes.io/name=inbuxa --timeout=120s >/dev/null ||
+        fail "inbuxa did not stop; refusing to copy its blobs under it"
+}
+
+inbuxa_start_writer() {
+    [ "${INBUXA_STOPPED}" = yes ] || return 0
+    [ -n "${INBUXA_FOUND_REPLICAS}" ] || INBUXA_FOUND_REPLICAS=1
+    if [ "${INBUXA_FOUND_REPLICAS}" = 0 ]; then
+        INBUXA_STOPPED=no
+        inbuxa_stop_record_clear || return 1
+        return 0
+    fi
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale deployment/inbuxa \
+        --replicas="${INBUXA_FOUND_REPLICAS}" >/dev/null || return 1
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/inbuxa \
+        --timeout=300s >/dev/null || return 1
+    inbuxa_stop_record_clear || return 1
+    INBUXA_STOPPED=no
+    return 0
+}
+
 printf '==> Taking the backup lock\n'
 LEASE_NAME=platform-lock
 LEASE_LABEL=backup
@@ -224,6 +328,9 @@ cleanup_backup() {
         if [ "${SITES_STOPPED}" = yes ]; then
             printf 'WARN: the sites writer was stopped by this run; it stays stopped for the next holder\n' >&2
         fi
+        if [ "${INBUXA_STOPPED}" = yes ]; then
+            printf 'WARN: Inbuxa was stopped by this run; the next run restores the scale recorded on its Deployment\n' >&2
+        fi
         if [ "${helper_ok}" = no ]; then
             printf 'WARN: a helper pod could not be removed; the next run cleans it up\n' >&2
         fi
@@ -240,6 +347,9 @@ cleanup_backup() {
         if ! sites_start_writer; then
             printf 'WARN: the sites writer did not come back; it stays stopped\n' >&2
         fi
+    fi
+    if [ "${INBUXA_STOPPED}" = yes ] && ! inbuxa_start_writer; then
+        printf 'WARN: Inbuxa did not come back; the next run restores the scale recorded on its Deployment\n' >&2
     fi
     if [ "${helper_ok}" = no ]; then
         # A helper still holding its claim keeps its store stopped: it stays
@@ -317,6 +427,22 @@ printf '==> Quiescing the S3 gateway\n'
 # The gateway holds the member credentials and bucket records; stopping it
 # frees its state claim for the copy.
 s3_gateway_stop
+
+# The object data is copied on the Object Storage itself, beside the dump: the
+# S3 key, the bucket, the endpoint and the snapshot prefix are fixed here so
+# the copy and the upload name the same place.
+if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
+    s3_endpoint="${BACKUP_S3_ENDPOINT:-nbg1.your-objectstorage.com}"
+    s3_region="${BACKUP_S3_REGION:-nbg1}"
+    s3_prefix="${BACKUP_S3_PREFIX:-${TALOS_CLOUD_ENV:-}}"
+    s3_root="s3://${BACKUP_S3_BUCKET}${s3_prefix:+/${s3_prefix}}"
+    stamp="$(basename "${DEST}")"
+    s3=(aws --endpoint-url "https://${s3_endpoint}" --region "${s3_region}")
+    # Inbuxa writes message blobs straight to its bucket and metadata to the
+    # shared database: it stops before the dump so both come from one moment,
+    # and stays stopped through the blob copy.
+    inbuxa_stop_writer
+fi
 
 printf '==> Postgres\n'
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status statefulset/postgresql --timeout=120s >/dev/null ||
@@ -443,6 +569,7 @@ fi
 printf '==> S3 gateway state\n'
 s3_gateway_manifest_line=""
 s3_gateway_secrets_line=""
+backup_objects_line=""
 if [ "${S3_GATEWAY_STOPPED}" = yes ]; then
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret -o json |
         jq '{
@@ -465,12 +592,32 @@ if [ "${S3_GATEWAY_STOPPED}" = yes ]; then
         tar czf - -C /state . >"$DEST/s3-gateway-state.tar" ||
         fail "tar of the S3 gateway state failed"
     [ -s "$DEST/s3-gateway-state.tar" ] || fail "the S3 gateway state archive is empty"
+    # The member objects live in the environment's Object Storage, and the
+    # gateway is stopped, so no member writes while they are copied. The
+    # gateway state names the buckets this environment owns.
+    if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
+        printf '==> Object data\n'
+        printf 'uploading\n' | "${s3[@]}" s3 cp - "${s3_root}/${stamp}/UPLOADING" \
+            --only-show-errors >/dev/null ||
+            fail "could not mark ${s3_root}/${stamp} as uploading"
+        if ! object_backup_copy "${s3_root}/${stamp}" "$DEST/s3-gateway-state.tar" \
+            "$DEST/objects-inventory.json"; then
+            "${s3[@]}" s3 rm --recursive --only-show-errors "${s3_root}/${stamp}" >/dev/null 2>&1 || true
+            inbuxa_start_writer ||
+                printf 'WARN: Inbuxa did not come back after the failed object copy\n' >&2
+            fail "copying the object data into the snapshot failed"
+        fi
+        inbuxa_start_writer || fail "Inbuxa did not come back after the object copy"
+        backup_objects_line="objects: the member buckets and the Inbuxa blobs bucket"
+    fi
     s3_gateway_volume_pod_delete "${S3_GATEWAY_HELPER_POD}" ||
         fail "the S3 gateway backup helper pod did not go"
     S3_GATEWAY_HELPER_POD=""
     s3_gateway_manifest_line="s3-gateway-state: the s3-gateway-state-pvc volume"
     s3_gateway_secrets_line="s3-gateway-secrets: s3-gateway, s3-gateway-hetzner and s3-member-* Secrets"
     s3_gateway_start || fail "the S3 gateway did not become ready after the backup"
+elif [ -n "${BACKUP_S3_BUCKET:-}" ]; then
+    fail "the S3 gateway is not deployed; refusing an off-site snapshot without its object state"
 fi
 
 # The fence goes back before the backup is called successful, and it is checked:
@@ -482,6 +629,7 @@ if [ -s "$DEST/garage-data.tar" ]; then manifest_files+=(garage-data.tar); fi
 if [ -s "$DEST/garage-secrets.json" ]; then manifest_files+=(garage-secrets.json); fi
 if [ -s "$DEST/s3-gateway-state.tar" ]; then manifest_files+=(s3-gateway-state.tar); fi
 if [ -s "$DEST/s3-gateway-secrets.json" ]; then manifest_files+=(s3-gateway-secrets.json); fi
+if [ -s "$DEST/objects-inventory.json" ]; then manifest_files+=(objects-inventory.json); fi
 cat >"$DEST/MANIFEST" <<EOF
 taken-at: $(date -u '+%Y-%m-%dT%H:%M:%SZ')
 namespace: ${TALOS_CLOUD_NAMESPACE}
@@ -493,6 +641,7 @@ ${garage_manifest_line}
 ${garage_secrets_line}
 ${s3_gateway_manifest_line}
 ${s3_gateway_secrets_line}
+${backup_objects_line}
 sizes:
 $(cd "$DEST" && du -h "${manifest_files[@]}" | sed 's/^/  /')
 EOF
@@ -520,16 +669,24 @@ fi
 # retention above pruned by age; pruning happens after a successful upload, so
 # a failed copy never removes the previous one.
 if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
-    s3_endpoint="${BACKUP_S3_ENDPOINT:-nbg1.your-objectstorage.com}"
-    s3_region="${BACKUP_S3_REGION:-nbg1}"
-    s3_prefix="${BACKUP_S3_PREFIX:-${TALOS_CLOUD_ENV:-}}"
-    s3_root="s3://${BACKUP_S3_BUCKET}${s3_prefix:+/${s3_prefix}}"
-    stamp="$(basename "${DEST}")"
-    s3=(aws --endpoint-url "https://${s3_endpoint}" --region "${s3_region}")
-
+    s3api_head_object() { # <key>; 0 present, error text otherwise
+        "${s3[@]}" s3api head-object --bucket "${BACKUP_S3_BUCKET}" --key "$1" 2>&1 >/dev/null
+    }
     printf '==> Uploading to %s/%s\n' "${s3_root}" "${stamp}"
-    "${s3[@]}" s3 cp --recursive --only-show-errors "${DEST}" "${s3_root}/${stamp}" >/dev/null ||
+    if ! "${s3[@]}" s3 cp --recursive --only-show-errors "${DEST}" "${s3_root}/${stamp}" >/dev/null; then
+        # A half-uploaded prefix would read as a snapshot and count against the
+        # retention: remove it.
+        "${s3[@]}" s3 rm --recursive --only-show-errors "${s3_root}/${stamp}" >/dev/null 2>&1 || true
         fail "uploading the backup to ${s3_root}/${stamp} failed"
+    fi
+    # Written last: a prefix without it is an interrupted upload, never a
+    # restorable snapshot. The in-progress marker goes with it.
+    "${s3[@]}" s3 rm --only-show-errors "${s3_root}/${stamp}/UPLOADING" >/dev/null 2>&1 || true
+    if ! printf 'complete\n' | "${s3[@]}" s3 cp - "${s3_root}/${stamp}/COMPLETE" \
+        --only-show-errors >/dev/null; then
+        "${s3[@]}" s3 rm --recursive --only-show-errors "${s3_root}/${stamp}" >/dev/null 2>&1 || true
+        fail "could not mark the snapshot ${s3_root}/${stamp} complete"
+    fi
 
     keep="${BACKUP_RETENTION_COUNT:-30}"
     listing="$("${s3[@]}" s3api list-objects-v2 --bucket "${BACKUP_S3_BUCKET}" \
@@ -538,6 +695,59 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
         fail "could not list the backups in s3://${BACKUP_S3_BUCKET}"
     stamps="$(printf '%s\n' "${listing}" |
         sed -n 's#.*/\([0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\)/$#\1#p' | sort)"
+    # Only a complete snapshot (its COMPLETE marker) or a legacy one (no
+    # objects/ prefix) counts towards the retention; an interrupted upload is
+    # pruned instead of spending a slot that would push out a good backup.
+    kept_stamps=""
+    while IFS= read -r candidate; do
+        [ -n "${candidate}" ] || continue
+        if probe="$(s3api_head_object "${s3_prefix:+${s3_prefix}/}${candidate}/COMPLETE" 2>&1)"; then
+            kept_stamps="${kept_stamps}${candidate}
+"
+            continue
+        fi
+        case "${probe}" in
+            *404* | *NotFound* | *NoSuchKey*) ;;
+            *) fail "could not ask whether ${candidate} is complete: ${probe}" ;;
+        esac
+        # No marker: new-format metadata (inventory or an objects/ prefix) is an
+        # interrupted upload to prune; neither is a legacy snapshot to keep.
+        incomplete=no
+        if probe="$(s3api_head_object "${s3_prefix:+${s3_prefix}/}${candidate}/UPLOADING" 2>&1)"; then
+            incomplete=yes
+        else
+            case "${probe}" in
+                *404* | *NotFound* | *NoSuchKey*) ;;
+                *) fail "could not ask whether ${candidate} is uploading: ${probe}" ;;
+            esac
+        fi
+        if [ "${incomplete}" = no ]; then
+            if probe="$(s3api_head_object "${s3_prefix:+${s3_prefix}/}${candidate}/objects-inventory.json" 2>&1)"; then
+                incomplete=yes
+            else
+                case "${probe}" in
+                    *404* | *NotFound* | *NoSuchKey*) ;;
+                    *) fail "could not ask whether ${candidate} carries an inventory: ${probe}" ;;
+                esac
+                objects_present="$("${s3[@]}" s3api list-objects-v2 --bucket "${BACKUP_S3_BUCKET}" \
+                    --prefix "${s3_prefix:+${s3_prefix}/}${candidate}/objects/" --max-keys 1 \
+                    --query 'KeyCount' --output text 2>/dev/null)" || fail "could not list ${candidate}'s objects"
+                case "${objects_present}" in
+                    0 | None | '') ;;
+                    *) incomplete=yes ;;
+                esac
+            fi
+        fi
+        if [ "${incomplete}" = no ]; then
+            kept_stamps="${kept_stamps}${candidate}
+"
+            continue
+        fi
+        printf '==> Pruning incomplete %s/%s\n' "${s3_root}" "${candidate}"
+        "${s3[@]}" s3 rm --recursive --only-show-errors "${s3_root}/${candidate}" >/dev/null ||
+            fail "could not prune the incomplete snapshot ${s3_root}/${candidate}"
+    done <<<"${stamps}"
+    stamps="$(printf '%s' "${kept_stamps}" | sort)"
     total="$(printf '%s\n' "${stamps}" | grep -c . || true)"
     if [ "${total}" -gt "${keep}" ]; then
         while IFS= read -r old; do

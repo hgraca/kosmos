@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Restores a backup written by `backup.sh`.
 #
-#   restore.sh --verify <dir>   restore the dump into a scratch database and check
+#   restore.sh --verify <dir|s3://bucket/prefix/stamp/>
+#                               restore the dump into a scratch database and check
 #                               it, touching nothing that is running
-#   restore.sh --all <dir>      the real thing: fence the writers, restore the
-#                               data, bring the platform back on it
+#   restore.sh --all <dir|s3://bucket/prefix/stamp/>
+#                               the real thing: fence the writers, restore the
+#                               data (and the objects/<bucket>/ sets), bring the
+#                               platform back on it
+#
+# An s3:// source is downloaded with the environment's S3 key
+# (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) into a temporary directory first.
 #
 # `--verify` exists because a restore that has never been exercised is a hope.
 # Running it after every backup is the cheap habit; `--all` is the one you use
@@ -15,21 +21,54 @@
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
 
 fail() {
     printf 'FATAL: %s\n' "$1" >&2
     exit 1
 }
 
+# In-cluster (the restore Job) the ServiceAccount's token is the credential and
+# there is no kubeconfig file; TALOS_CLOUD_KUBECONFIG names another cluster
+# explicitly (a remote restore from the workstation); otherwise it is the
+# checkout's. An ambient KUBECONFIG is ignored on purpose: it can belong to
+# another project, and this run is destructive.
+if [ -n "${KUBERNETES_SERVICE_HOST:-}" ]; then
+    # In-cluster: the ServiceAccount, whatever KUBECONFIG the pod env carries.
+    KUBECTL=(env -u KUBECONFIG kubectl)
+elif [ -n "${TALOS_CLOUD_KUBECONFIG:-}" ]; then
+    KUBECTL=(kubectl --kubeconfig "${TALOS_CLOUD_KUBECONFIG}")
+else
+    [ -f .kube/config ] || fail "no .kube/config — run this from a checkout, not a worktree without one"
+    KUBECTL=(kubectl --kubeconfig ".kube/config")
+fi
+
+# shellcheck source=src/scripts/object-backup.sh
+. src/scripts/object-backup.sh
+
 MODE="${1:-}"
 SOURCE="${2:-}"
 case "$MODE" in
     --verify | --all) ;;
-    *) fail "usage: restore.sh <--verify|--all> <backup-dir>" ;;
+    *) fail "usage: restore.sh <--verify|--all> <backup-dir|s3://bucket/prefix/stamp/>" ;;
 esac
-[ -d "$SOURCE" ] || fail "no such backup directory: $SOURCE"
-[ -s "$SOURCE/postgres.dump" ] || fail "the backup has no postgres.dump"
+# A snapshot can be a local directory or its place in the backups bucket: an
+# s3:// source is downloaded first, so every step below sees the same directory.
+SOURCE_ARG="${SOURCE}"
+SOURCE_FETCHED=""
+case "$SOURCE" in
+    s3://*)
+        [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ] ||
+            fail "an s3:// source needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment"
+        SOURCE_FETCHED="$(mktemp -d)"
+        object_source_fetch "$SOURCE" "$SOURCE_FETCHED" ||
+            { object_source_cleanup; fail "could not download the snapshot from ${SOURCE}"; }
+        SOURCE="${SOURCE_FETCHED}"
+        ;;
+    *)
+        [ -d "$SOURCE" ] || fail "no such backup directory: $SOURCE"
+        ;;
+esac
+[ -s "$SOURCE/postgres.dump" ] || { object_source_cleanup; fail "the backup has no postgres.dump"; }
 SOURCE="$(cd "$SOURCE" && pwd)"
 
 # shellcheck source=src/scripts/lease-lock.sh
@@ -92,6 +131,7 @@ if [ "$MODE" = "--verify" ]; then
     SCRATCH_DIR=""
     cleanup_verify() {
         if [ -n "${SCRATCH_DIR}" ]; then rm -rf "${SCRATCH_DIR}"; fi
+        object_source_cleanup
         lease_lock_cleanup
     }
     trap cleanup_verify EXIT
@@ -99,6 +139,11 @@ if [ "$MODE" = "--verify" ]; then
     # about to replace: it takes the same lock, before its first read.
     lease_lock_acquire ||
         fail "another backup or restore holds the backup lock; nothing was verified"
+    if ! object_validate_inventory "${SOURCE_ARG}" "$SOURCE/objects-inventory.json" "$SOURCE/MANIFEST" "$SOURCE/s3-gateway-state.tar"; then
+        lease_lock_cleanup
+        object_source_cleanup
+        fail "the snapshot's object data is incomplete; nothing was verified"
+    fi
     # Each database in a `pg_dumpall` is its own `\connect` section, and the
     # sections collide if loaded into one database: two of them define a
     # `federated_user`. Every database therefore gets its own scratch copy, which
@@ -168,13 +213,27 @@ if [ "$MODE" = "--verify" ]; then
         "$restored" "$tables_total"
     lease_lock_cleanup
     trap - EXIT
+    object_source_cleanup
     exit 0
 fi
 
 # ── the real restore ─────────────────────────────────────────────────────────
 printf '==> Taking the backup lock\n'
-lease_lock_acquire ||
+lease_lock_acquire || {
+    object_source_cleanup
     fail "another backup or restore holds the backup lock; nothing was restored"
+}
+# Read-only preflight: the object data the inventory records is in the snapshot,
+# or nothing is touched. Checked before any writer is stopped.
+where_inventory="$SOURCE/objects-inventory.json"
+where_manifest="$SOURCE/MANIFEST"
+where_state="$SOURCE/s3-gateway-state.tar"
+if ! object_validate_inventory "${SOURCE_ARG}" "${where_inventory}" "${where_manifest}" "${where_state}"; then
+    # Nothing has been touched: give the lock back before leaving.
+    lease_lock_cleanup
+    object_source_cleanup
+    fail "the snapshot's object data is incomplete; nothing was restored"
+fi
 
 printf '==> Stopping the writers\n'
 wait_drive_pods_ready() { # <why>
@@ -340,14 +399,37 @@ cleanup_restore_helpers() {
                 HOLD_REASON="${HOLD_REASON:-S3 gateway stop unrecorded}"
             fi
         fi
+        inbuxa_stop_safe=yes
+        if [ "${inbuxa_deployed:-0}" -eq 1 ]; then
+            inbuxa_saved=""
+            for entry in ${WRITER_REPLICAS}; do
+                if [ "${entry%%=*}" = "deployment/inbuxa" ]; then inbuxa_saved="${entry##*=}"; fi
+            done
+            if [ -n "${inbuxa_saved}" ] && [ "${inbuxa_saved}" != 0 ]; then
+                inbuxa_record="$(jq -nc --arg k "talos-cloud.local/inbuxa-stopped-scale" --arg v "${inbuxa_saved}" \
+                    '{metadata:{annotations:{($k):$v}}}')"
+                if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment/inbuxa \
+                    --type merge -p "${inbuxa_record}" >/dev/null 2>&1; then
+                    # Without its scale recorded, a stopped Inbuxa could not be
+                    # brought back by the next run: leave it running instead.
+                    inbuxa_stop_safe=no
+                    printf 'WARN: could not record Inbuxa scale; leaving it running so the next run can recover it\n' >&2
+                    LEASE_HOLD=yes
+                    HOLD_REASON="${HOLD_REASON:-Inbuxa stop unrecorded}"
+                fi
+            fi
+        fi
         for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
             deployment/sites deployment/sites-sync deployment/sites-sessions \
             deployment/sites-storage deployment/sites-importer deployment/garage-webui \
-            statefulset/garage deployment/s3-gateway; do
+            statefulset/garage deployment/s3-gateway deployment/inbuxa; do
             if [ "${workload}" = "statefulset/garage" ] && [ "${garage_stop_safe}" = no ]; then
                 continue
             fi
             if [ "${workload}" = "deployment/s3-gateway" ] && [ "${gateway_stop_safe:-yes}" = no ]; then
+                continue
+            fi
+            if [ "${workload}" = "deployment/inbuxa" ] && [ "${inbuxa_stop_safe:-yes}" = no ]; then
                 continue
             fi
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
@@ -355,11 +437,14 @@ cleanup_restore_helpers() {
         # Scaling is asynchronous: a terminating pod keeps writing until it goes,
         # and the lock must not pass to the next run before then.
         for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions \
-            sites-storage sites-importer garage-webui garage s3-gateway; do
+            sites-storage sites-importer garage-webui garage s3-gateway inbuxa; do
             if [ "${writer}" = "garage" ] && [ "${garage_stop_safe:-yes}" = no ]; then
                 continue
             fi
             if [ "${writer}" = "s3-gateway" ] && [ "${gateway_stop_safe:-yes}" = no ]; then
+                continue
+            fi
+            if [ "${writer}" = "inbuxa" ] && [ "${inbuxa_deployed:-0}" -eq 0 ]; then
                 continue
             fi
             pods=""
@@ -411,7 +496,7 @@ SEEDER_WAS_SUSPENDED=no
 # Helper pods carry a name no other run can own, so a lease loss can still clean
 # up after this one.
 HELPER_SUFFIX="$(date +%s)-$$"
-trap cleanup_restore_helpers EXIT
+trap 'cleanup_restore_helpers; object_source_cleanup' EXIT
 
 ready_replicas="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
     --ignore-not-found -o jsonpath='{.status.readyReplicas}')" ||
@@ -534,6 +619,18 @@ for storage_client in deployment/sites-storage deployment/sites-importer; do
         stopped_workloads+=("${storage_client}")
     fi
 done
+# Inbuxa writes its message blobs straight to the environment's Object Storage:
+# it stops with the gateway so the bucket is replaced with nothing reading it.
+inbuxa_deployed=0
+if ! inbuxa_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment/inbuxa 2>&1 >/dev/null)"; then
+    case "${inbuxa_err}" in
+    *"not found"* | *NotFound*) ;;
+    *) fail "could not ask whether deployment/inbuxa is deployed: ${inbuxa_err}" ;;
+    esac
+else
+    inbuxa_deployed=1
+    stopped_workloads+=(deployment/inbuxa)
+fi
 if [ "$garage_deployed" -eq 1 ]; then
     # Garage's clients stop before it and come back after it, so nothing talks
     # to a store whose metadata and credentials are being replaced.
@@ -570,7 +667,29 @@ for workload in "${stopped_workloads[@]}"; do
             replicas="${recorded_gateway}"
         fi
     fi
+    if [ "${workload}" = "deployment/inbuxa" ] && [ "${replicas}" = "0" ]; then
+        # A backup this run interrupted leaves Inbuxa at 0 with its pre-stop
+        # scale recorded on the Deployment: that is the scale to bring back.
+        if ! recorded_inbuxa="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "${workload}" \
+            -o jsonpath='{.metadata.annotations.talos-cloud\.local/inbuxa-stopped-scale}' 2>/dev/null)"; then
+            fail "could not read the inbuxa stop record; refusing to guess its scale"
+        fi
+        case "${recorded_inbuxa}" in
+            '') ;;
+            *[!0-9]* | 0) fail "the inbuxa stop record '${recorded_inbuxa}' is not a positive scale; refusing to guess" ;;
+            *) replicas="${recorded_inbuxa}" ;;
+        esac
+    fi
     WRITER_REPLICAS="${WRITER_REPLICAS} ${workload}=${replicas}"
+    if [ "${workload}" = "deployment/inbuxa" ] && [ "${replicas}" != "0" ]; then
+        # Record the scale before stopping it: a run killed mid-restore leaves
+        # the record for the next run (backup or restore) to start it again.
+        inbuxa_record="$(jq -nc --arg k "talos-cloud.local/inbuxa-stopped-scale" --arg v "${replicas}" \
+            '{metadata:{annotations:{($k):$v}}}')"
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment/inbuxa \
+            --type merge -p "${inbuxa_record}" >/dev/null ||
+            fail "could not record the inbuxa scale; refusing to stop it blind"
+    fi
     if [ "${workload}" = "statefulset/garage" ]; then
         if [ "${replicas}" = 0 ]; then
             if ! recorded_garage="$(garage_stop_record_get)"; then
@@ -599,9 +718,10 @@ done
 drive_fence_up --database --allow-stop
 # Every writer that was stopped is waited for: a Keycloak or sites pod still
 # committing while the dump is applied puts its rows back afterwards.
-for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway; do
+for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway inbuxa; do
     if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
     if [ "${writer}" = "s3-gateway" ] && [ "$gateway_deployed" -eq 0 ]; then continue; fi
+    if [ "${writer}" = "inbuxa" ] && [ "${inbuxa_deployed:-0}" -eq 0 ]; then continue; fi
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
         -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
         fail "${writer} did not stop; refusing to restore under a writer"
@@ -757,6 +877,12 @@ if [ "$gateway_deployed" -eq 1 ] && [ -s "$SOURCE/s3-gateway-state.tar" ]; then
         fail "restoring the S3 gateway's secrets failed"
 fi
 
+printf '==> Object data\n'
+# The member buckets and the Inbuxa blobs live in the environment's Object
+# Storage, not on a volume: each snapshot keeps them under objects/<bucket>/ and
+# goes straight back to the bucket it came from with the environment's S3 key.
+object_restore_copy "${SOURCE_ARG}" "$SOURCE/objects-inventory.json" || fail "restoring the object data failed"
+
 # The extraction replaced the drive's config.php, and with it the maintenance
 # fence: taken again before the database is reopened, or the pod serves beside a
 # database about to be replaced.
@@ -822,7 +948,7 @@ if [ "$garage_deployed" -eq 1 ]; then
             fail "${workload} did not come back on the restored Garage credentials"
     done
 fi
-for workload in deployment/sites-storage deployment/sites-importer; do
+for workload in deployment/sites-storage deployment/sites-importer deployment/inbuxa; do
     saved=""
     for entry in ${WRITER_REPLICAS}; do
         if [ "${entry%%=*}" = "${workload}" ]; then saved="${entry##*=}"; fi
@@ -833,6 +959,13 @@ for workload in deployment/sites-storage deployment/sites-importer; do
         fail "could not restart ${workload} on the restored storage"
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status "$workload" --timeout=300s >/dev/null ||
         fail "${workload} did not come back on the restored storage"
+    if [ "${workload}" = "deployment/inbuxa" ]; then
+        inbuxa_record="$(jq -nc --arg k "talos-cloud.local/inbuxa-stopped-scale" \
+            '{metadata:{annotations:{($k):null}}}')"
+        "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment/inbuxa \
+            --type merge -p "${inbuxa_record}" >/dev/null 2>&1 ||
+            printf 'WARN: the inbuxa stop record could not be cleared\n' >&2
+    fi
 done
 for workload in deployment/sites-sync deployment/sites-sessions \
     deployment/sites deployment/forgejo deployment/keycloak; do
@@ -894,5 +1027,6 @@ if [ "${SEEDER_SUSPENDED}" = yes ] && [ "${SEEDER_WAS_SUSPENDED}" = no ]; then
 fi
 lease_lock_cleanup
 trap - EXIT
-printf '\nRestored from %s\n' "$SOURCE"
+object_source_cleanup
+printf '\nRestored from %s\n' "${SOURCE_ARG}"
 printf 'Run "make creds" to confirm the accounts came back with their databases.\n'

@@ -90,10 +90,27 @@ if grep -Fq -- '-T /dev/null' "$SCRIPT"; then
 fi
 
 echo "      - checking the seeder image carries what the backup script reads"
-for copied in 'src/scripts/backup.sh' 'src/scripts/lease-lock.sh' 'src/scripts/drive-fence.sh' \
-  'src/scripts/garage-store.sh' 'src/scripts/s3-gateway-store.sh' \
-  'src/apps/s3-gateway/k8s/deployment.yaml'; do
+for copied in 'src/scripts/backup.sh' 'src/scripts/restore.sh' 'src/scripts/lease-lock.sh' \
+  'src/scripts/drive-fence.sh' 'src/scripts/garage-store.sh' 'src/scripts/s3-gateway-store.sh' \
+  'src/scripts/object-backup.sh' 'src/apps/s3-gateway/k8s/deployment.yaml' \
+  'src/apps/garage/k8s/garage.yaml' 'src/apps/forgejo/k8s/forgejo.yaml' \
+  'src/apps/nextcloud/k8s/helmchart.yaml'; do
   grep -Fq "COPY $copied" "$DOCKERFILE" || fail "the seeder image must copy $copied"
+done
+# Derived, not listed: every helper backup.sh and restore.sh source must be in
+# the image, or the in-cluster run dies on the missing file. The scan asserts
+# it read every source line, so a pattern that matches nothing cannot pass.
+for script in src/scripts/backup.sh src/scripts/restore.sh; do
+  sourced_lines="$(grep -c '^\. ' "$script" || true)"
+  extracted="$(sed -n 's|^\. \(src/scripts/[^ ]*\.sh\)$|\1|p' "$script")"
+  extracted_count="$(printf '%s\n' "$extracted" | grep -c . || true)"
+  [ "${extracted_count:-0}" -gt 0 ] && [ "${extracted_count}" = "${sourced_lines}" ] ||
+    fail "the sourced-helper scan read $(basename "$script") wrong: ${extracted_count:-0} of ${sourced_lines} lines"
+  while IFS= read -r sourced; do
+    [ -n "${sourced}" ] || continue
+    grep -Fq "COPY ${sourced}" "$DOCKERFILE" ||
+      fail "the seeder image must copy ${sourced}, which $(basename "$script") sources"
+  done <<<"${extracted}"
 done
 
 echo "    backup manifests are valid"
