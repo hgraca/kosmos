@@ -137,6 +137,12 @@ if grep -Fq 'admin/realms' "$SIGNUP"; then
   fail "the portal must not call the admin API; the seeder creates the account"
 fi
 
+echo "      - checking the mail-admin console host is reserved"
+grep -Fq "'mail-admin'" "$SIGNUP" ||
+  fail "the sign-up form must reserve mail-admin, the console host"
+grep -Fq 'mail-admin' src/scripts/qa/slug.sh ||
+  fail "a QA branch must not take the mail-admin host"
+
 echo "      - checking the request is the reservation"
 if ! grep -Fq "fs.openSync(file, 'wx', 0o600)" "$SIGNUP"; then
   fail "the request file must be created exclusively, or two people get one address"

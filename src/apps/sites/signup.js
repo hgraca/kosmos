@@ -23,6 +23,7 @@ const RESERVED_HOSTS = new Set([
   'cloud',
   'argocd',
   'mail',
+  'mail-admin',
   'office',
   'drawio',
   'routing',

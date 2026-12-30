@@ -199,7 +199,7 @@ done
 echo "      - checking a branch cannot claim a platform host"
 # shellcheck source=src/scripts/qa/slug.sh
 . src/scripts/qa/slug.sh
-for host in cloud office drawio routing auth git talos-cloud; do
+for host in cloud office drawio routing auth git mail-admin talos-cloud; do
     qa_reserved_slug "$host" || fail "the branch slug ${host} would take a platform host"
 done
 grep -Fq 'qa-realm.sh' "$SCRIPT" || fail "the branch host has to be allowed to sign in"

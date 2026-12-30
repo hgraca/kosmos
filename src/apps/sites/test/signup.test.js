@@ -125,6 +125,7 @@ test('an address whose host the platform already answers on is refused', () => {
     'cloud@talos-cloud.local',
     'argocd@talos-cloud.local',
     'mail@talos-cloud.local',
+    'mail-admin@talos-cloud.local',
   ]) {
     assert.deepEqual(validateSignup(valid({ email }), DOMAIN), { error: 'email' }, email);
   }
