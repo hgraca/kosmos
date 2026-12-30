@@ -32,7 +32,7 @@ binary as raw manifests instead:
 
 What the chart got right is kept: the image is pinned by digest, the pod runs
 non-root, read-only, with every capability dropped, the
-`net.ipv4.ip_unprivileged_port_start` sysctl lets it bind 25/465/993, the
+`net.ipv4.ip_unprivileged_port_start` sysctl lets it bind 25/465/993/995, the
 store is seeded once before the server starts, and probes use
 `/healthz/live` and `/healthz/ready`.
 
@@ -44,11 +44,13 @@ store is seeded once before the server starts, and probes use
   before, and steps the store layout before the server starts.
 - `inbuxa-mail-headless` — a headless Service (`clusterIP: None`) exposing the
   PROXY-aware listener ports **10025** (SMTP), **10465** (submissions, implicit
-  TLS) and **10993** (IMAPS) directly on the pod IP. It has its own name because
-  a Service's `clusterIP` is immutable, so the old `inbuxa-mail` ClusterIP
-  cannot be converted in place. The hostNetwork edge proxy in `kube-system` owns
-  the public ports **25**, **465** and **993**; the remote firewall profiles
-  already open them for staging and prod.
+  TLS), **10993** (IMAPS) and **10995** (POP3S) directly on the pod IP. It has
+  its own name because a Service's `clusterIP` is immutable, so the old
+  `inbuxa-mail` ClusterIP cannot be converted in place. The hostNetwork edge
+  proxy in `kube-system` owns the public ports **25**, **465**, **993** and
+  **995**; the remote firewall profiles open them for staging and prod (a
+  firewall change reaches a running server only when `tofu apply` runs in its
+  workspace).
 - `inbuxa` — a readiness-gated ClusterIP on **8080**: JMAP, the admin API and
   the probes. The remote overlay puts an Ingress in front of it for the five
   mail web names — `mail`, `mta-sts`, `autoconfig`, `autodiscover` and
@@ -80,9 +82,9 @@ store is seeded once before the server starts, and probes use
   delivery and 443 for S3/ACME/DNS; and the egress allowances the senders
   (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and the
   `seeder` need to reach this app.
-- `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465** and
-  **993** forwarding to the headless `inbuxa-mail-headless` Service with a PROXY
-  v2 header, so Inbuxa sees each client's real IP. HAProxy re-resolves the
+- `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465**,
+  **993** and **995** forwarding to the headless `inbuxa-mail-headless` Service
+  with a PROXY v2 header, so Inbuxa sees each client's real IP. HAProxy re-resolves the
   headless name through kube-dns (`resolvers kube`, parsed from the pod's
   `/etc/resolv.conf`) so a pod roll does not leave it dialing a stale IP.
 
@@ -92,7 +94,7 @@ SPF, bans and rate limits are judged on the client address, so the mail ports
 must not be SNATed. k3s ServiceLB (`klipper-lb`) is not an option: its pods
 MASQUERADE every forwarded connection, so `externalTrafficPolicy: Local` does
 not preserve the source address. NodePorts cannot use the privileged ports
-25/465/993 (the default range is 30000–32767) and an external load balancer
+25/465/993/995 (the default range is 30000–32767) and an external load balancer
 is not part of the server's provisioning. A hostNetwork Inbuxa pod is also out:
 the `talos-cloud` namespace enforces PodSecurity `baseline`, which rejects
 `hostNetwork` and `hostPort`, and putting it in a privileged namespace or on
@@ -100,9 +102,10 @@ the node would bypass its NetworkPolicies and break its in-cluster Service
 names.
 
 The edge proxy therefore runs hostNetwork in `kube-system` (which has no
-PodSecurity baseline). It is the only component that binds 25/465/993, and it
-sends each connection to Inbuxa's PROXY-aware listener copies
-(`INBUXA_MAIL_PROXY_LISTENERS=smtp=10025,submissions=10465,imaps=10993`) with a
+PodSecurity baseline). It is the only component that binds 25/465/993/995, and
+it sends each connection to Inbuxa's PROXY-aware listener copies
+(`INBUXA_MAIL_PROXY_LISTENERS=smtp=10025,submissions=10465,imaps=10993,pop3s=10995`)
+with a
 PROXY v2 header from the node's pinned address `10.200.0.12`. Inbuxa trusts a
 PROXY header only from `10.200.0.12/32`
 (`INBUXA_MAIL_PROXY_TRUSTED_NETWORKS`), set by the remote overlay; never widen
@@ -110,8 +113,14 @@ it to the node or pod range. HostNetwork pods bypass NetworkPolicies, so the
 proxy is not covered by one; the Inbuxa pod stays on the CNI, and its
 NetworkPolicy admits the PROXY ports only from that node address.
 
+Inbuxa writes its listeners only once, to a store that has none:
+`INBUXA_LISTENER_PORTS` seeds a new store and changes nothing after that. An
+existing store therefore gets the `pop3s` listener from the seeder, which adds
+it through the admin API beside `publishRecords`; the 10995 PROXY copy follows
+on the settings reload the write triggers.
+
 The proxy dials the **headless** `inbuxa-mail-headless` Service
-(`clusterIP: None`) on 10025/10465/10993, so DNS returns the pod IP directly:
+(`clusterIP: None`) on 10025/10465/10993/10995, so DNS returns the pod IP directly:
 there is no ClusterIP DNAT and therefore no SNAT of the proxy's bound
 `10.200.0.12` source address, which Inbuxa must see to accept the PROXY v2
 header. A normal ClusterIP would turn that source into the service gateway
@@ -187,7 +196,7 @@ readiness probe.
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the server. Inbound mail and in-cluster submission work
   meanwhile; outbound delivery waits in the queue. The firewall profile
-  already opens 25/465/587/993.
+  already opens 25/465/587/993/995.
 
 ## Secrets
 

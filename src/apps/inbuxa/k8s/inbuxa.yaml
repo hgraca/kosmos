@@ -34,7 +34,7 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-        # The unprivileged server binds 25, 465 and 993 with no capability.
+        # The unprivileged server binds 25, 465, 993 and 995 with no capability.
         sysctls:
           - name: net.ipv4.ip_unprivileged_port_start
             value: "25"
@@ -57,7 +57,7 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             - name: INBUXA_LISTENER_PORTS
-              value: smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080
+              value: smtp=25,submissions=465,imaps=993,pop3s=995,sieve=off,https=off,http=8080
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -106,6 +106,9 @@ spec:
             - name: imaps
               containerPort: 993
               protocol: TCP
+            - name: pop3s
+              containerPort: 995
+              protocol: TCP
             - name: smtp-proxy
               containerPort: 10025
               protocol: TCP
@@ -114,6 +117,9 @@ spec:
               protocol: TCP
             - name: imaps-proxy
               containerPort: 10993
+              protocol: TCP
+            - name: pop3s-proxy
+              containerPort: 10995
               protocol: TCP
             - name: http
               containerPort: 8080
@@ -124,11 +130,11 @@ spec:
                 fieldRef:
                   fieldPath: metadata.name
             - name: INBUXA_LISTENER_PORTS
-              value: smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080
+              value: smtp=25,submissions=465,imaps=993,pop3s=995,sieve=off,https=off,http=8080
             # Copies of the mail listeners for PROXY v2 headers: the hostNetwork
             # edge proxy dials these ports with each client's original address.
             - name: INBUXA_MAIL_PROXY_LISTENERS
-              value: smtp=10025,submissions=10465,imaps=10993
+              value: smtp=10025,submissions=10465,imaps=10993,pop3s=10995
             # JMAP and the management API take bearer tokens; Basic stays on DAV.
             - name: INBUXA_HTTP_BASIC_AUTH
               value: dav
@@ -308,4 +314,8 @@ spec:
     - name: imaps
       port: 10993
       targetPort: 10993
+      protocol: TCP
+    - name: pop3s
+      port: 10995
+      targetPort: 10995
       protocol: TCP

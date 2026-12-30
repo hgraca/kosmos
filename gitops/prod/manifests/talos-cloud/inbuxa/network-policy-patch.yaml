@@ -18,6 +18,8 @@ spec:
           protocol: TCP
         - port: 10993
           protocol: TCP
+        - port: 10995
+          protocol: TCP
     # The seeder's admin API, and the kubelet's probes from the node's pinned
     # address (cloud-init's talos-node-address).
     - from:

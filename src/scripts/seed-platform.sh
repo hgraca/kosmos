@@ -346,6 +346,37 @@ inbuxa_reconcile_allowed_ip() { # <address>
         <<<"${resp}" >/dev/null 2>&1
 }
 
+# INBUXA_LISTENER_PORTS seeds the listeners only into a store that has none,
+# so an existing store keeps what it was seeded with; the pop3s listener
+# (which the autodiscover answers already advertise) is added here.
+inbuxa_reconcile_pop3s_listener() {
+    local resp id
+    resp="$(inbuxa_jmap '[
+        ["x:NetworkListener/query", {}, "lq"],
+        ["x:NetworkListener/get", {"#ids": {resultOf: "lq", name: "x:NetworkListener/query", path: "/ids"}, properties: ["name"]}, "lg"]
+    ]')" || return 1
+    inbuxa_response_ok x:NetworkListener/get <<<"${resp}" || return 1
+    id="$(jq -r '
+        [.[] | select(.[0] == "x:NetworkListener/get")][0][1].list[]?
+        | select(.name == "pop3s") | .id' <<<"${resp}" | head -n1)"
+    if [ -n "${id}" ]; then
+        return 0
+    fi
+    resp="$(inbuxa_jmap '[
+        ["x:NetworkListener/set", {create: {pop3s: {
+            name: "pop3s",
+            bind: {"[::]:995": true},
+            protocol: "pop3",
+            useTls: true,
+            tlsImplicit: true
+        }}}, "lc"]
+    ]')" || return 1
+    jq -e '
+        [.[] | select(.[0] == "x:NetworkListener/set")][0][1]
+        | ((.created // {}) | has("pop3s")) and ((.notCreated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
+}
+
 inbuxa_reconcile_domain() {
     local domain_id
     if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
@@ -368,6 +399,10 @@ inbuxa_reconcile_domain() {
     fi
     if ! inbuxa_reconcile_allowed_ip "10.42.0.0/16"; then
         echo "WARN: Inbuxa could not allow the cluster pod network 10.42.0.0/16" >&2
+        return 1
+    fi
+    if ! inbuxa_reconcile_pop3s_listener; then
+        echo "WARN: Inbuxa could not add the pop3s listener to the store" >&2
         return 1
     fi
 }

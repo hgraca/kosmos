@@ -72,10 +72,10 @@ grep -Fq 'value: "true"' <<<"$forwarded_env" ||
   fail "the server must take the visitor from X-Forwarded-For: bans must name the client, never Traefik"
 grep -Fq 'INBUXA_LISTENER_PORTS' "$DEPLOY" ||
   fail "the listeners must be declared for a new store"
-grep -Fq 'smtp=25,submissions=465,imaps=993,pop3s=off,sieve=off,https=off,http=8080' "$DEPLOY" ||
+grep -Fq 'smtp=25,submissions=465,imaps=993,pop3s=995,sieve=off,https=off,http=8080' "$DEPLOY" ||
   fail "the listeners must be the mail ports the firewall opens plus the in-cluster HTTP API"
 grep -Fq 'INBUXA_MAIL_PROXY_LISTENERS' "$DEPLOY" &&
-  grep -Fq 'smtp=10025,submissions=10465,imaps=10993' "$DEPLOY" ||
+  grep -Fq 'smtp=10025,submissions=10465,imaps=10993,pop3s=10995' "$DEPLOY" ||
   fail "the server must open PROXY-aware copies of the mail listeners"
 
 echo "      - checking the seed runs before the server on a new store"
@@ -200,7 +200,7 @@ for env in staging prod; do
     grep -Fq 'src/apps/inbuxa/config/haproxy.cfg' \
       "gitops/$env/manifests/kube-system/inbuxa-mail-proxy/kustomization.yaml" ||
     fail "$env's proxy overlay must hash-generate the HAProxy config"
-  for port in 10025 10465 10993; do
+  for port in 10025 10465 10993 10995; do
     grep -Fq "port: $port" "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
       fail "$env must admit proxy listener port $port"
   done
@@ -222,7 +222,7 @@ fi
 mail_service="$(awk '/name: inbuxa-mail-headless/,/^---/' "$DEPLOY")"
 grep -Fq 'clusterIP: None' <<<"$mail_service" ||
   fail "the mail Service must be headless so HAProxy dials the pod IP directly"
-for mapping in "25:10025" "465:10465" "993:10993"; do
+for mapping in "25:10025" "465:10465" "993:10993" "995:10995"; do
   container_port="${mapping%%:*}"
   target="${mapping##*:}"
   grep -Eq "containerPort: $container_port([^0-9]|$)" "$DEPLOY" ||
@@ -277,7 +277,7 @@ if grep -Fq 'sysctls:' "$PROXY"; then
 fi
 grep -Fq 'automountServiceAccountToken: false' "$PROXY" ||
   fail "the mail proxy never needs a Kubernetes API token"
-for mapping in "25:10025" "465:10465" "993:10993"; do
+for mapping in "25:10025" "465:10465" "993:10993" "995:10995"; do
   port="${mapping%%:*}"
   target="${mapping##*:}"
   grep -Fq "bind 0.0.0.0:$port" "$PROXY_CFG" ||
@@ -307,7 +307,7 @@ for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
   grep -Fq "host: $host.demo.talos-cloud.eu" "$INGRESS" ||
     fail "the overlay must route $host.<domain> to the inbuxa Service"
 done
-grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993"])' src/platform/tofu/env/infra/main.tf ||
+grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993", "995"])' src/platform/tofu/env/infra/main.tf ||
   fail "the firewall must already open the mail ports"
 grep -Fq 'hcloud_rdns" "mail"' src/platform/tofu/env/infra/main.tf ||
   fail "the primary IP's reverse DNS must be the mail host"
@@ -342,20 +342,20 @@ for policy in inbuxa-default-deny inbuxa-allow-ingress inbuxa-allow-egress \
   grep -Fq "name: $policy" "$POLICY" || fail "missing $policy"
 done
 ingress_block="$(awk '/name: inbuxa-allow-ingress/,/^---/' "$POLICY")"
-for port in 10025 10465 10993; do
+for port in 10025 10465 10993 10995; do
   if grep -Eq "port: $port$" <<<"$ingress_block"; then
     fail "the base ingress must not open PROXY listener port $port without the overlay's node restriction"
   fi
 done
 grep -Eq "port: 8080$" <<<"$ingress_block" || fail "inbuxa ingress must open port 8080"
-for port in 25 465 993; do
+for port in 25 465 993 995; do
   if grep -Eq "port: $port$" <<<"$ingress_block"; then
     fail "inbuxa ingress must not open the pre-proxy port $port directly"
   fi
 done
 overlay_ingress="$(awk '/name: inbuxa-allow-ingress/,/^---/' \
   gitops/remote-template/manifests/talos-cloud/inbuxa/network-policy-patch.yaml)"
-for port in 10025 10465 10993; do
+for port in 10025 10465 10993 10995; do
   grep -Eq "port: $port$" <<<"$overlay_ingress" ||
     fail "the remote overlay must allow proxy port $port"
 done
@@ -430,6 +430,13 @@ grep -Fq 'inbuxa_reconcile_allowed_ip' src/scripts/seed-platform.sh &&
 grep -Fq 'inbuxa_reconcile_http_forwarded;' <<<"$reconcile_domain_block" &&
   grep -Fq 'inbuxa_reconcile_allowed_ip "10.42.0.0/16"' <<<"$reconcile_domain_block" ||
   fail "the seeder reconcile pass must apply the HTTP header and pod-network allowlist"
+grep -Fq 'inbuxa_reconcile_pop3s_listener' src/scripts/seed-platform.sh &&
+  grep -Fq 'x:NetworkListener/set' src/scripts/seed-platform.sh &&
+  grep -Fq 'name: "pop3s"' src/scripts/seed-platform.sh &&
+  grep -Fq 'bind: {"[::]:995": true}' src/scripts/seed-platform.sh ||
+  fail "the seeder must add the pop3s listener to a store seeded without one"
+grep -Fq 'inbuxa_reconcile_pop3s_listener;' <<<"$reconcile_domain_block" ||
+  fail "the seeder reconcile pass must apply the pop3s listener"
 mailboxes_block="$(awk '/^echo "==> Inbuxa mailboxes"/,/^# --- 14\\./' src/scripts/seed-platform.sh)"
 reconcile_line="$(grep -n 'if ! inbuxa_reconcile_domain;' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"
 key_gate_line="$(grep -n 'if \[ "${mail_key_ready}" = yes \];' <<<"$mailboxes_block" | head -1 | cut -d: -f1)"

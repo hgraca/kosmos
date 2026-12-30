@@ -121,6 +121,9 @@ grep -Fq 'inbuxa_reconcile_allowed_ip' "$SEED" &&
   fail "the seed must allow the pod network on already-seeded stores"
 grep -Fq 'http://inbuxa-admin-api:8080' "$SEED" ||
   fail "the seed must reach the recovery admin path through the inbuxa-admin-api Service"
+grep -Fq 'inbuxa_reconcile_pop3s_listener' "$SEED" &&
+  grep -Fq 'x:NetworkListener/set' "$SEED" ||
+  fail "the seed must add the pop3s listener to a store seeded without one"
 grep -Fq 'http://inbuxa-admin:8080' "$SEED" ||
   fail "the seed must map the old inbuxa-admin URL to the renamed admin Service"
 grep -Fq 'inbuxa_available' "$SEED" ||
