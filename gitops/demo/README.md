@@ -78,9 +78,10 @@ tree by `src/scripts/gitops-env-render.sh`.
     issuer, admin, contacts), the data paths under `/var/lib/talos-cloud/storage`,
     the mkcert CA mounts dropped, the policies pointed at the demo Traefik
     namespace and the k3s CIDRs, and the SOPS secrets `sites-core-db`,
-    `sites-usage` and `sites-social`. `sites-mail` is not in Argo's tree because
-    the seeder owns the dynamic sender credential. The per-user `sites-users`
-    Ingress and the sync, session and storage tokens are written by the seeder.
+    `sites-import`, `sites-usage` and `sites-social`. `sites-mail` is not in Argo's tree because
+    the seeder owns the dynamic sender credential; a `PostSync` Job rolls the
+    portal when `sites-core-db` changes. The per-user `sites-users` Ingress and
+    the sync, session and storage tokens are written by the seeder.
   - `manifests/talos-cloud/seeder/` — the in-cluster reconcile loop: the base
     CronJob with its SOPS-encrypted `seeder-env` and the mkcert CA mount
     dropped, plus the base RBAC. Every minute it converges each declared

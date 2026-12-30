@@ -37,24 +37,7 @@ case "$*" in
                     *username*) printf '%s' "$(printf talos_cloud_core | base64 -w0)" ;;
                 esac
                 ;;
-            mail-changed)
-                case "$*" in
-                    *password*) printf '%s' "$(printf new-password | base64 -w0)" ;;
-                    *database*) printf '%s' "$(printf talos-cloud-core | base64 -w0)" ;;
-                    *username*) printf '%s' "$(printf talos_cloud_core | base64 -w0)" ;;
-                esac
-                ;;
         esac
-        ;;
-    *"get secret sites-mail --ignore-not-found -o name"*)
-        printf '%s\n' 'secret/sites-mail'
-        ;;
-    *"get secret sites-mail"*)
-        if [ "${STUB_MODE:-ok}" = "mail-changed" ]; then
-            printf '%s' "$(printf old-host | base64 -w0)"
-        else
-            printf '%s' "$(printf smtp4dev | base64 -w0)"
-        fi
         ;;
     *"exec -i statefulset/postgresql"*)
         cat >> "$STUB_SQL"
@@ -97,15 +80,10 @@ grep -Fq "ALTER ROLE talos_cloud_core WITH LOGIN PASSWORD 'new-password'" "$TEST
 grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log" ||
     fail "the sites deployment must restart to read the new Secret"
 
-echo "      - checking a changed mail host restarts the pod without rotating"
-run_secrets mail-changed || fail "a changed mail host should apply: $(cat "$TESTDIR/out")"
-if [ -s "$TESTDIR/sql" ]; then
-    fail "an unchanged password must not rotate the role"
+echo "      - checking set-secrets never reads or writes sites-mail"
+if grep -Fq 'sites-mail' "$TESTDIR/log"; then
+    fail "set-secrets must leave the seeder-owned sites-mail alone"
 fi
-grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log" ||
-    fail "the sites deployment must restart to read the new mail host"
-grep -Fq 'rollout restart deployment/sites-importer' "$TESTDIR/log" ||
-    fail "the sites-importer deployment must restart with the new mail host"
 
 echo "      - checking a Secret read error fails closed before any write"
 if run_secrets read-error; then
@@ -126,13 +104,10 @@ if grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log"; then
     fail "an incomplete Secret must not reach the restart"
 fi
 
-echo "      - checking the Inbuxa environment leaves sites-mail to the seeder"
+echo "      - checking the staging hook leaves sites-mail to the seeder too"
 run_secrets_env staging ok || fail "the staging hook should apply: $(cat "$TESTDIR/out")"
-if grep -Fq 'create secret generic sites-mail' "$TESTDIR/log"; then
-    fail "the seeder owns sites-mail where Inbuxa runs; set-secrets must not overwrite it"
-fi
-if grep -Fq 'get secret sites-mail' "$TESTDIR/log"; then
-    fail "the seeder-owned sites-mail must not be read or rewritten by set-secrets"
+if grep -Fq 'sites-mail' "$TESTDIR/log"; then
+    fail "the seeder owns sites-mail in every environment; set-secrets must leave it alone"
 fi
 
 echo "    sites database secret rotation is valid"

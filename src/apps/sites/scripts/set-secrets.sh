@@ -80,54 +80,8 @@ if [ "$had_secret" -eq 1 ] &&
         { echo "ERROR: could not set the password for role ${TALOS_CLOUD_CORE_POSTGRESQL_USERNAME}" >&2; exit 1; }
 fi
 
-# smtp4dev is a development inbox, and only where it runs. Staging and prod
-# submit through Inbuxa as the no-reply sender: there the seeder owns
-# sites-mail and delivers the dynamic app password, so this hook leaves it
-# alone. An empty host leaves the transport off: the sign-up is kept, and the
-# confirmation mail is not sent.
 # shellcheck source=src/scripts/app-applies.sh
 . src/scripts/app-applies.sh
-mail_owned_by_seeder=no
-mail_host=""
-mail_port="1025"
-mail_secure="false"
-mail_user=""
-mail_password=""
-if inbuxa_available; then
-    mail_owned_by_seeder=yes
-elif smtp4dev_available; then
-    mail_host="smtp4dev"
-fi
-
-mail_changed=0
-if [ "${mail_owned_by_seeder}" = no ]; then
-    mail_secret="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-        --ignore-not-found -o name)" || { echo "ERROR: could not read sites-mail" >&2; exit 1; }
-    join_mail_values() {
-        local out="" first=1 value
-        for value in "$@"; do
-            if [ "$first" -eq 1 ]; then out="$value"; first=0; else out="${out}"$'\n'"$value"; fi
-        done
-        printf '%s' "$out"
-    }
-    if [ -n "$mail_secret" ]; then
-        previous_mail_host="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-            -o jsonpath='{.data.host}' | base64 -d 2>/dev/null)" ||
-            { echo "ERROR: could not read sites-mail host" >&2; exit 1; }
-        previous_mail_port="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-            -o jsonpath='{.data.port}' | base64 -d 2>/dev/null || true)"
-        previous_mail_secure="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-            -o jsonpath='{.data.secure}' | base64 -d 2>/dev/null || true)"
-        previous_mail_user="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-            -o jsonpath='{.data.user}' | base64 -d 2>/dev/null || true)"
-        previous_mail_password="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret sites-mail \
-            -o jsonpath='{.data.password}' | base64 -d 2>/dev/null || true)"
-        previous_mail="$(join_mail_values "${previous_mail_host}" "${previous_mail_port}" "${previous_mail_secure}" \
-            "${previous_mail_user}" "${previous_mail_password}")"
-        now_mail="$(join_mail_values "${mail_host}" "${mail_port}" "${mail_secure}" "${mail_user}" "${mail_password}")"
-        if [ "${previous_mail}" != "${now_mail}" ]; then mail_changed=1; fi
-    fi
-fi
 
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-core-db \
     --from-literal=host="postgresql" \
@@ -136,27 +90,13 @@ fi
     --from-literal=password="${TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD}" \
     --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
 
-if [ "${mail_owned_by_seeder}" = no ]; then
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic sites-mail \
-        --from-literal=host="${mail_host}" \
-        --from-literal=port="${mail_port}" \
-        --from-literal=secure="${mail_secure}" \
-        --from-literal=user="${mail_user}" \
-        --from-literal=password="${mail_password}" \
-        --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
-fi
-
-if { [ "$db_changed" -eq 1 ] || [ "$mail_changed" -eq 1 ]; } &&
+# The mail transport Secret is the seeder's in every environment.
+if [ "$db_changed" -eq 1 ] &&
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites >/dev/null 2>&1; then
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites >/dev/null
 fi
-# The importer reads sites-mail as env vars too; a transport change rolls it.
-if [ "$mail_changed" -eq 1 ] &&
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment sites-importer >/dev/null 2>&1; then
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/sites-importer >/dev/null
-fi
 
-echo "Added the Talos Cloud Core database and mail transport secrets"
+echo "Added the Talos Cloud Core database secret"
 
 # The external identity providers a sign-up may use. The portal exchanges a
 # sign-up with them and the seeder turns the same JSON into Keycloak identity

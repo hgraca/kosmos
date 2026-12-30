@@ -250,12 +250,6 @@ write_secret "$ROOT/talos-cloud/sites" sites-core-db "$TALOS_CLOUD_NAMESPACE" \
     "database=${TALOS_CLOUD_CORE_POSTGRESQL_DATABASE:-talos-cloud-core}" \
     "username=${TALOS_CLOUD_CORE_POSTGRESQL_USERNAME:-talos_cloud_core}" \
     "password=${TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD:-CHANGE_ME}"
-write_secret "$ROOT/talos-cloud/sites" sites-mail "$TALOS_CLOUD_NAMESPACE" \
-    "host=smtp4dev" \
-    "port=1025" \
-    "secure=false" \
-    "user=" \
-    "password="
 
 previous_social="$(existing_value "$ROOT/talos-cloud/sites/sites-social.sops.yaml" '.stringData.providers')"
 social_stub_secret=""

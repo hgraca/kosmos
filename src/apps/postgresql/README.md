@@ -20,10 +20,11 @@ relational database now that the per-app PostgreSQL and MariaDB are gone.
 
 `bootstrap.sh` creates those databases and roles idempotently after the
 StatefulSet is ready. An existing role keeps its password — rotating it is a
-manual operation, not something a re-apply does behind your back. A consumer
-that has to rotate does it in its own apply, through
-`scripts/set-role-password.sh`, so the role and the Secret its pod reads move
-together.
+manual operation, not something a re-apply does behind your back. The consumer's
+`set-secrets.sh` hook rotates through `scripts/set-role-password.sh`, so the
+role and the Secret its pod reads move together; the local overlay's
+`local-secrets.sh` writes the Secret straight from `.env`, so rotate the role
+with the same helper there.
 
 ## Configuration
 

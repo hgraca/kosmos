@@ -284,15 +284,19 @@ after a crash (the claim lease is five minutes). When the SMTP send fails the ne
 row is removed so a retry can try again. The mail goes over the plain TCP
 transport `smtp4dev:1025` in local, or through Inbuxa's authenticated TLS
 submission (`mail.<domain>:465`) in staging and prod — `sites-mail` carries the
-transport and `mail.js` speaks both. In the Inbuxa environments the seeder owns
-`sites-mail` and writes the no-reply app password there (and rolls this
-Deployment when it rotates); local `set-secrets.sh` keeps the static smtp4dev
-and empty demo values.
+transport and `mail.js` speaks both. The seeder owns `sites-mail` in every
+environment: it writes the transport and the no-reply app password where Inbuxa
+runs, keeps the static smtp4dev values locally, and rolls this Deployment and
+`sites-importer` when the transport changes.
 
-A changed database password rotates the role through
-`src/apps/postgresql/scripts/set-role-password.sh` before the new `sites-core-db`
-secret is written and the deployment restarted, so the role and the pod stay in
-step.
+`scripts/set-secrets.sh` rotates the role through
+`src/apps/postgresql/scripts/set-role-password.sh` before writing the new
+`sites-core-db` Secret and restarting the Deployment, so the role and the pod
+stay in step. The local overlay's Secret is rendered by
+`src/scripts/local-secrets.sh`, which writes it straight from `.env`: when the
+password changes there, rotate the role with the same helper. In every sites
+overlay a `PostSync` Job (`secrets-roll-job.yaml`) hashes `sites-core-db` into a
+pod-template annotation, so a rotated credential rolls the Deployment on sync.
 
 The database is provisioned by the postgresql app (`TALOS_CLOUD_CORE_POSTGRESQL_*`,
 database `talos-cloud-core`, role `talos_cloud_core`); the portal reads the credentials from

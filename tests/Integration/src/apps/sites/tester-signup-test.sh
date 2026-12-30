@@ -22,12 +22,13 @@ SITE_POLICY="src/apps/sites/k8s/network-policy.yaml"
 PG_POLICY="src/apps/postgresql/k8s/network-policy.yaml"
 MAIL_POLICY="src/apps/smtp4dev/k8s/network-policy.yaml"
 SECRETS="src/apps/sites/scripts/set-secrets.sh"
+SEEDER="src/scripts/seed-platform.sh"
 BOOTSTRAP="src/apps/postgresql/scripts/bootstrap.sh"
 ENV_TEMPLATE=".env.dist"
 UNIT="src/apps/sites/test/tester.test.js"
 
 for f in "$SERVER" "$TESTER" "$MAIL" "$PAGE" "$CONTENT" "$DECAP" "$MANIFEST" \
-    "$SITE_POLICY" "$PG_POLICY" "$MAIL_POLICY" "$SECRETS" "$BOOTSTRAP" \
+    "$SITE_POLICY" "$PG_POLICY" "$MAIL_POLICY" "$SECRETS" "$SEEDER" "$BOOTSTRAP" \
     "$ENV_TEMPLATE" "$UNIT"; do
     [ -f "$f" ] || fail "missing $f"
 done
@@ -99,10 +100,11 @@ echo "      - checking the pod reaches PostgreSQL and smtp4dev"
 grep -Fq 'name: sites-core-db' "$MANIFEST" || fail "sites.yaml must feed the database credentials"
 grep -Fq 'name: sites-mail' "$MANIFEST" || fail "sites.yaml must feed the mail transport"
 grep -Fq 'sites-core-db' "$SECRETS" || fail "set-secrets must write the database secret"
-grep -Fq 'sites-mail' "$SECRETS" || fail "set-secrets must write the mail secret"
+grep -Fq 'reconcile_sites_mail_secret' "$SEEDER" ||
+    fail "the seeder must write the mail secret"
 grep -Fq 'set-role-password.sh' "$SECRETS" ||
     fail "a rotated database password must rotate the role too"
-grep -Fq 'smtp4dev_available' "$SECRETS" ||
+grep -Fq 'smtp4dev_available' "$SEEDER" ||
     fail "the mail secret must depend on smtp4dev being deployed"
 grep -Fq 'name: postgresql' "$SITE_POLICY" ||
     fail "the sites egress policy must reach PostgreSQL"
