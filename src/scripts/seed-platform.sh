@@ -113,8 +113,19 @@ secret_exists_in_cluster() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" >/dev/null 2>&1
 }
 
+deployment_present_or_fail() { # <name>; returns 1 only for a genuine NotFound
+    local err
+    if err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "$1" -o name 2>&1 >/dev/null)"; then
+        return 0
+    fi
+    case "${err}" in
+        *"not found"* | *NotFound*) return 1 ;;
+        *) fail "could not read deployment $1: ${err}" ;;
+    esac
+}
+
 restart_workload() {
-    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment "$1" >/dev/null 2>&1 || return 0
+    if ! deployment_present_or_fail "$1"; then return 0; fi
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout restart deployment/"$1" >/dev/null
     # Paused for account removal: it is scaled back up after the user list moves.
     if [ "$1" = sites-sync ] && [ "${sites_sync_paused:-no}" = yes ]; then
@@ -126,6 +137,21 @@ restart_workload() {
 secret_value() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" \
         -o jsonpath="{.data.$2}" 2>/dev/null | base64 -d 2>/dev/null || true
+}
+
+# Reads one key out of an existing Secret, failing on an API error instead of
+# reading it as empty, so a transient read never looks like a missing value.
+secret_value_or_fail() { # <secret> <key>
+    local json raw
+    if ! json="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get secret "$1" -o json 2>/dev/null)"; then
+        return 1
+    fi
+    if ! printf '%s' "${json}" | jq -e . >/dev/null 2>&1; then
+        return 1
+    fi
+    raw="$(jq -r --arg key "$2" '.data[$key] // ""' <<<"${json}")" || return 1
+    [ -n "${raw}" ] || return 0
+    printf '%s' "${raw}" | base64 -d
 }
 
 # Probes a Secret separately so a transient API error is never read as "no
@@ -149,11 +175,13 @@ api() {
 #
 # Inbuxa runs in the environments its ENVIRONMENTS lists (staging and prod).
 # The seeded administrator reconciles one mailbox per realm member over the
-# admin API; each mailbox gets a per-member password derived from the platform
-# key and the member's Keycloak user id, so no shared mailbox password exists
-# and nothing per-member is stored. The seeder also reconciles the domain's
-# publishRecords on already-seeded stores, and signs in at /api/auth because
-# JMAP and the admin API take bearer tokens, not HTTP Basic.
+# admin API. Consumers authenticate with Inbuxa app passwords (x:AppPassword):
+# the server generates each secret once, and the seeder tags it with a
+# description carrying a fingerprint of the secret a consumer holds, so a
+# re-run converges on that credential or rotates it when the value cannot be
+# verified. The seeder also reconciles the domain's publishRecords on
+# already-seeded stores, and signs in at /api/auth because JMAP and the admin
+# API take bearer tokens, not HTTP Basic.
 # The seed talks to the admin API through the pod-publishing admin Service, not
 # the readiness-gated public one: a banned readiness probe would hide the pod
 # from http://inbuxa:8080 and the seeder could never add the allowed IP. Map
@@ -209,33 +237,6 @@ inbuxa_sign_in() {
         --data-urlencode "code_verifier=${verifier}" \
         "${INBUXA_URL}/auth/token" 2>/dev/null |
         jq -re '.access_token // empty'
-}
-
-# Local development accepts template credentials, and smtp4dev accepts any
-# password, so local falls back to a fixed derivation key when .env.dist's
-# placeholder is still in place.
-inbuxa_mail_derivation_key() {
-    local key="${INBUXA_MAIL_DERIVATION_KEY:-}"
-    if [ -n "${key}" ] && [[ "${key}" != CHANGE_ME* ]]; then
-        printf '%s' "${key}"
-        return 0
-    fi
-    if [ "${TALOS_CLOUD_ENV:-local}" = "local" ]; then
-        printf '%s' "${PLATFORM_NAME:-talos-cloud}-local-mail-derivation"
-        return 0
-    fi
-    return 1
-}
-
-# Deterministic per-member mailbox password: HMAC-SHA256 of the Keycloak user
-# id under INBUXA_MAIL_DERIVATION_KEY, base64url without padding (43 chars,
-# safe in IMAP, SMTP and Nextcloud). The same function the Nextcloud Mail
-# password sync mirrors in PHP.
-inbuxa_mail_password() { # <keycloak user id>
-    local key
-    key="$(inbuxa_mail_derivation_key)" || return 1
-    printf '%s' "$1" | openssl dgst -sha256 -hmac "${key}" -binary |
-        openssl base64 -A | tr '+/' '-_' | tr -d '='
 }
 
 inbuxa_jmap() { # <methodCalls json array>
@@ -431,21 +432,6 @@ inbuxa_account_id() { # <login> <domainId>
     jq -r '.id // empty' <<<"${account}"
 }
 
-inbuxa_password_patch() { # <password file> <marker>; account JSON on stdin
-    jq -c --rawfile pw "$1" --arg marker "$2" '
-        . as $acct
-        | (($acct.credentials // {}) | to_entries
-           | map(select((.value["@type"] // "") == "Password"))) as $passwords
-        | (if ($passwords | length) > 0 then
-               {"credentials/\($passwords[0].key)/secret": $pw}
-           else
-               (($acct.credentials // {}) | to_entries
-                | map((.key | tonumber?) // -1) | max // -1) as $max
-               | {"credentials/\($max + 1)": {"@type": "Password", secret: $pw}}
-           end)
-        + {description: $marker}'
-}
-
 # The seed creates these two accounts itself; a realm member with the same
 # local part would share the server's administrator or sender identity.
 inbuxa_reserved_login() { # <name>
@@ -455,16 +441,94 @@ inbuxa_reserved_login() { # <name>
     return 1
 }
 
+# JMAP registry app passwords: the server generates the secret and returns it
+# only at creation. The description ends in a fingerprint of the stored secret
+# so the seeder can tell whether the value a consumer still holds is the one
+# behind an existing credential.
+INBUXA_APP_PASSWORD_LABEL_MEMBER="Talos Cloud Nextcloud Mail"
+INBUXA_APP_PASSWORD_LABEL_SENDER="Talos Cloud platform sender"
+
+inbuxa_app_password_marker() { # <label> <secret>
+    printf '%s %s' "$1" "$(printf '%s' "$2" | sha256sum | cut -c1-12)"
+}
+
+inbuxa_app_password_ids() { # <account json> <label>; IDs tagged for label
+    jq -r --arg label "$2" '
+        ($label + " ") as $prefix
+        | (.credentials // {})
+        | to_entries[]
+        | select((.value["@type"] // "") == "AppPassword")
+        | select(((.value.description // "") == $label)
+            or ((.value.description // "") | startswith($prefix)))
+        | (.value.credentialId // (.key | tonumber))' <<<"$1"
+}
+
+inbuxa_app_password_id() { # <account json> <label> <stored secret>; matching ID or empty
+    local marker
+    [ -n "$3" ] || return 0
+    marker="$(inbuxa_app_password_marker "$2" "$3")"
+    jq -r --arg marker "${marker}" '
+        [ (.credentials // {})
+          | to_entries[]
+          | select((.value["@type"] // "") == "AppPassword")
+          | select((.value.description // "") == $marker)
+          | (.value.credentialId // (.key | tonumber)) ]
+        | .[0] // empty' <<<"$1"
+}
+
+inbuxa_destroy_app_passwords() { # <account id> <credential id...>
+    local account_id="$1" resp destroyed
+    shift
+    [ "$#" -gt 0 ] || return 0
+    destroyed="$(printf '%s\n' "$@" | jq -R . | jq -s 'map(select(. != ""))')" || return 1
+    [ "$(jq 'length' <<<"${destroyed}")" -gt 0 ] || return 0
+    resp="$(inbuxa_jmap "$(jq -nc --arg account "${account_id}" --argjson ids "${destroyed}" '[
+        ["x:AppPassword/set", {accountId: $account, destroy: $ids}, "d"]
+    ]')")" || return 1
+    jq -e 'any(.[]; .[0] == "x:AppPassword/set") and all(.[]; .[0] != "error")
+        and ([.[] | select(.[0] == "x:AppPassword/set")][0][1]
+             | ((.notDestroyed // {}) | length) == 0)' <<<"${resp}" >/dev/null 2>&1
+}
+
+inbuxa_create_app_password() { # <account id> <label>; prints "<credential id>\t<secret>"
+    local account_id="$1" label="$2" resp new_id secret marker
+    resp="$(inbuxa_jmap "$(jq -nc --arg account "${account_id}" --arg label "${label}" '[
+        ["x:AppPassword/set", {accountId: $account, create: {app: {description: $label}}}, "c"]
+    ]')")" || return 1
+    if ! jq -e '
+        [.[] | select(.[0] == "x:AppPassword/set")][0][1]
+        | ((.created // {}) | has("app")) and ((.notCreated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1; then
+        return 1
+    fi
+    new_id="$(jq -r '[.[] | select(.[0] == "x:AppPassword/set")][0][1].created.app.id // empty' <<<"${resp}")"
+    secret="$(jq -r '[.[] | select(.[0] == "x:AppPassword/set")][0][1].created.app.secret // empty' <<<"${resp}")"
+    if [ -z "${new_id}" ] || [ -z "${secret}" ]; then
+        return 1
+    fi
+    marker="$(inbuxa_app_password_marker "${label}" "${secret}")"
+    resp="$(inbuxa_jmap "$(jq -nc --arg account "${account_id}" --arg id "${new_id}" --arg marker "${marker}" '[
+        ["x:AppPassword/set", {accountId: $account, update: {($id): {description: $marker}}}, "u"]
+    ]')")" || {
+        inbuxa_destroy_app_passwords "${account_id}" "${new_id}" || true
+        return 1
+    }
+    if ! jq -e --arg id "${new_id}" '
+        [.[] | select(.[0] == "x:AppPassword/set")][0][1]
+        | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1; then
+        inbuxa_destroy_app_passwords "${account_id}" "${new_id}" || true
+        return 1
+    fi
+    printf '%s\t%s\n' "${new_id}" "${secret}"
+}
+
 inbuxa_ensure_accounts() {
-    local key marker domain_id resp calls login user_id name password pwfile account_json account_id patch
+    local domain_id resp calls login user_id name password pwfile account_json
     if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
         echo "WARN: Inbuxa credentials are missing; mailboxes not provisioned yet" >&2
         return 1
     fi
-    key="$(inbuxa_mail_derivation_key)" || {
-        echo "WARN: INBUXA_MAIL_DERIVATION_KEY is missing; mailboxes not provisioned yet" >&2
-        return 1
-    }
     INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     if [ -z "${domain_id}" ]; then
@@ -481,38 +545,18 @@ inbuxa_ensure_accounts() {
             echo "WARN: ${name}@${TALOS_CLOUD_DOMAIN} collides with the server's own account; skipped" >&2
             continue
         fi
-        password="$(inbuxa_mail_password "${user_id}")" || { rm -f "${pwfile}"; return 1; }
-        marker="Talos Cloud member mailbox $(printf '%s' "${password}" | sha256sum | cut -c1-12)"
-        (umask 077 && printf '%s' "${password}" > "${pwfile}")
         account_json="$(inbuxa_account "${login}" "${domain_id}")" || { rm -f "${pwfile}"; return 1; }
         if [ -n "${account_json}" ]; then
-            if [ "$(jq -r '.description // ""' <<<"${account_json}")" = "${marker}" ]; then
-                continue
-            fi
-            account_id="$(jq -r '.id // empty' <<<"${account_json}")"
-            [ -n "${account_id}" ] || { rm -f "${pwfile}"; return 1; }
-            patch="$(inbuxa_password_patch "${pwfile}" "${marker}" <<<"${account_json}")" ||
-                { rm -f "${pwfile}"; return 1; }
-            calls="$(jq -nc --arg id "${account_id}" --argjson patch "${patch}" '[
-                ["x:Account/set", {update: {($id): $patch}}, "u"]
-            ]')" || { rm -f "${pwfile}"; return 1; }
-            if ! resp="$(inbuxa_jmap "${calls}")"; then
-                rm -f "${pwfile}"
-                return 1
-            fi
-            if ! jq -e --arg id "${account_id}" '[.[] | select(.[0] == "x:Account/set")][0][1] |
-                ((.notUpdated // {}) | length) == 0 and ((.updated // {}) | has($id))' \
-                <<<"${resp}" >/dev/null 2>&1; then
-                echo "WARN: Inbuxa did not update ${name}@${TALOS_CLOUD_DOMAIN}: $(jq -c '[.[] | select(.[0] == "x:Account/set")][0][1].notUpdated // empty' <<<"${resp}" 2>/dev/null | head -c 300)" >&2
-                rm -f "${pwfile}"
-                return 1
-            fi
-            echo "    mailbox ${name}@${TALOS_CLOUD_DOMAIN} (password converged)"
             continue
         fi
-        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --arg marker "${marker}" --rawfile pw "${pwfile}" '[
+        # The primary password is random and never handed out: the member's
+        # Nextcloud Mail account authenticates with the app password instead.
+        password="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" ||
+            { rm -f "${pwfile}"; return 1; }
+        (umask 077 && printf '%s' "${password}" > "${pwfile}")
+        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --rawfile pw "${pwfile}" '[
             ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
-                description: $marker,
+                description: "Talos Cloud member mailbox",
                 credentials: {"0": {"@type": "Password", secret: $pw}}, roles: {"@type": "User"}}}}, "c"]
         ]')" || { rm -f "${pwfile}"; return 1; }
         if ! resp="$(inbuxa_jmap "${calls}")"; then
@@ -546,6 +590,230 @@ inbuxa_delete_account() { # <login>
     resp="$(inbuxa_jmap "$(jq -nc --arg id "${account_id}" '[["x:Account/set", {destroy: [$id]}, "d"]]')")" || return 1
     jq -e '[.[] | select(.[0] == "x:Account/set")][0][1] | ((.notDestroyed // {}) | length) == 0' \
         <<<"${resp}" >/dev/null 2>&1
+}
+
+# Writes the platform sender transport Secret the senders read. Returns 0 and
+# sets SITES_MAIL_CHANGED=yes when it changed, so the caller rolls the pods.
+# It also drops any residual Argo CD tracking metadata: the Secret is outside
+# the GitOps tree so a sync can neither revert nor prune it once orphaned.
+reconcile_sites_mail_secret() { # <host> <port> <secure> <user> <password>
+    local host="$1" port="$2" secure="$3" user="$4" password="$5"
+    local exists=no prev_host="" prev_port="" prev_secure="" prev_user="" prev_password=""
+    local previous now
+    SITES_MAIL_CHANGED=no
+    if secret_present_or_fail sites-mail; then
+        exists=yes
+        prev_host="$(secret_value_or_fail sites-mail host)" || return 1
+        prev_port="$(secret_value_or_fail sites-mail port)" || return 1
+        prev_secure="$(secret_value_or_fail sites-mail secure)" || return 1
+        prev_user="$(secret_value_or_fail sites-mail user)" || return 1
+        prev_password="$(secret_value_or_fail sites-mail password)" || return 1
+        local secret_json argo_tracked
+        secret_json="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get secret sites-mail -o json 2>/dev/null)" || return 1
+        argo_tracked="$(jq -r '
+            ((.metadata.labels["app.kubernetes.io/instance"] // "") != "")
+            or ((.metadata.labels["argocd.argoproj.io/instance"] // "") != "")
+            or ((.metadata.annotations["argocd.argoproj.io/tracking-id"] // "") != "")
+        ' <<<"${secret_json}")" || return 1
+        if [ "${argo_tracked}" = true ]; then
+            "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" label secret sites-mail \
+                argocd.argoproj.io/instance- app.kubernetes.io/instance- >/dev/null || return 1
+            "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" annotate secret sites-mail \
+                argocd.argoproj.io/tracking-id- >/dev/null || return 1
+            secret_json="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get secret sites-mail -o json 2>/dev/null)" || return 1
+            if ! jq -e '
+                ((.metadata.labels["app.kubernetes.io/instance"] // "") == "")
+                and ((.metadata.labels["argocd.argoproj.io/instance"] // "") == "")
+                and ((.metadata.annotations["argocd.argoproj.io/tracking-id"] // "") == "")
+            ' <<<"${secret_json}" >/dev/null 2>&1; then
+                echo "WARN: sites-mail still carries Argo tracking metadata" >&2
+                return 1
+            fi
+        fi
+    fi
+    previous="$(printf '%s\n%s\n%s\n%s\n%s' \
+        "${prev_host}" "${prev_port}" "${prev_secure}" "${prev_user}" "${prev_password}")"
+    now="$(printf '%s\n%s\n%s\n%s\n%s' "${host}" "${port}" "${secure}" "${user}" "${password}")"
+    if [ "${exists}" = yes ] && [ "${previous}" = "${now}" ]; then
+        return 0
+    fi
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" create secret generic sites-mail \
+        --from-literal=host="${host}" \
+        --from-literal=port="${port}" \
+        --from-literal=secure="${secure}" \
+        --from-literal=user="${user}" \
+        --from-literal=password="${password}" \
+        --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null || return 1
+    SITES_MAIL_CHANGED=yes
+}
+
+# Rolls one consumer only while the Secret's hash differs from the hash that
+# last rolled it successfully, so a failed rollout retries next pass.
+restart_sender_workload() { # <workload> <hash>
+    local workload="$1" hash="$2" applied
+    if ! deployment_present_or_fail "${workload}"; then
+        return 0
+    fi
+    applied="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" get secret sites-mail \
+        -o jsonpath="{.metadata.annotations.talos-cloud-sender-roll-${workload}}" 2>/dev/null || true)"
+    if [ "${applied}" = "${hash}" ]; then
+        return 0
+    fi
+    restart_workload "${workload}" || return 1
+    "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" annotate secret sites-mail \
+        "talos-cloud-sender-roll-${workload}=${hash}" --overwrite >/dev/null || return 1
+}
+
+# Updates the live realm's smtpServer over the Keycloak Admin API, because the
+# realm import only runs for a realm that does not exist yet.
+keycloak_reconcile_smtp_password() { # <password>
+    local password="$1" token realm_url realm_json desired_json current_json body_file status
+    token="$(kadmin_token)" || return 1
+    [ -n "${token}" ] || return 1
+    realm_url="${AUTH_ORIGIN}/admin/realms/${REALM}"
+    realm_json="$(curl -fsS --max-time 20 -H "Authorization: Bearer ${token}" \
+        "${realm_url}" 2>/dev/null)" || return 1
+    current_json="$(jq -S -c '.smtpServer // {}' <<<"${realm_json}")" || return 1
+    # Only the password is the seeder's: keep any other smtpServer keys the
+    # realm already carries and fill the defaults only when they are absent.
+    desired_json="$(jq -S -c --arg host "mail.${TALOS_CLOUD_DOMAIN}" \
+        --arg from "no-reply@${TALOS_CLOUD_DOMAIN}" --arg password "${password}" '
+        . + {
+            host: (.host // $host), port: (.port // "465"),
+            from: (.from // $from), fromDisplayName: (.fromDisplayName // "Talos Cloud"),
+            ssl: (.ssl // "true"), starttls: (.starttls // "false"),
+            auth: (.auth // "true"), user: (.user // $from), password: $password
+        }' <<<"${current_json}")" || return 1
+    if [ "${current_json}" = "${desired_json}" ]; then
+        return 0
+    fi
+    body_file="$(mktemp)"
+    if ! jq --argjson smtp "${desired_json}" '.smtpServer = $smtp' <<<"${realm_json}" > "${body_file}"; then
+        rm -f "${body_file}"
+        return 1
+    fi
+    status="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X PUT \
+        -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+        --data-binary "@${body_file}" "${realm_url}" 2>/dev/null || true)"
+    rm -f "${body_file}"
+    [[ "${status}" == 2?? ]]
+}
+
+# The platform's no-reply sender uses one Inbuxa app password everywhere:
+# Sites reads sites-mail, Forgejo gets GITEA__mailer__PASSWD from it and
+# Nextcloud reads it as TALOS_CLOUD_SMTP_PASSWORD_FILE; Keycloak receives it through its
+# Admin API. The app password is rotated when sites-mail cannot be verified
+# against the credential's description marker, and stale ones are removed only
+# once every sender has the new value.
+inbuxa_reconcile_sender() {
+    local host port secure user password sender_ok=yes sender_hash
+    local domain_id account_json account_id label stored current rotated=no
+    local create_out new_id new_secret keep stale_id workload
+    if inbuxa_available; then
+        INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+        domain_id="$(inbuxa_domain_id)" || return 1
+        if [ -z "${domain_id}" ]; then
+            echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; sender not reconciled" >&2
+            return 1
+        fi
+        account_json="$(inbuxa_account "no-reply@${TALOS_CLOUD_DOMAIN}" "${domain_id}")" || return 1
+        if [ -z "${account_json}" ]; then
+            echo "WARN: Inbuxa has no no-reply@${TALOS_CLOUD_DOMAIN} sender account" >&2
+            return 1
+        fi
+        account_id="$(jq -r '.id // empty' <<<"${account_json}")"
+        [ -n "${account_id}" ] || return 1
+        label="${INBUXA_APP_PASSWORD_LABEL_SENDER}"
+        if secret_present_or_fail sites-mail; then
+            stored="$(secret_value_or_fail sites-mail password)" || return 1
+        else
+            stored=""
+        fi
+        current="$(inbuxa_app_password_id "${account_json}" "${label}" "${stored}")" || return 1
+        if [ -z "${current}" ]; then
+            if ! create_out="$(inbuxa_create_app_password "${account_id}" "${label}")"; then
+                echo "WARN: could not create the Inbuxa sender app password" >&2
+                return 1
+            fi
+            new_id="${create_out%%$'\t'*}"
+            new_secret="${create_out#*$'\t'}"
+            password="${new_secret}"
+            rotated=yes
+        else
+            password="${stored}"
+        fi
+        host="mail.${TALOS_CLOUD_DOMAIN}"
+        port="465"
+        secure="true"
+        user="no-reply@${TALOS_CLOUD_DOMAIN}"
+        if ! reconcile_sites_mail_secret "${host}" "${port}" "${secure}" "${user}" "${password}"; then
+            if [ "${rotated}" = yes ]; then
+                inbuxa_destroy_app_passwords "${account_id}" "${new_id}" || true
+            fi
+            return 1
+        fi
+        if ! keycloak_reconcile_smtp_password "${password}"; then
+            echo "WARN: the Keycloak realm mail transport could not be updated; will retry next run" >&2
+            sender_ok=no
+        fi
+        sender_hash="$(printf '%s\n%s\n%s\n%s\n%s' \
+            "${host}" "${port}" "${secure}" "${user}" "${password}" | sha256sum | cut -c1-16)"
+        for workload in sites sites-importer forgejo nextcloud; do
+            if ! restart_sender_workload "${workload}" "${sender_hash}"; then
+                echo "WARN: ${workload} did not roll with the new sender credential; will retry next run" >&2
+                sender_ok=no
+            fi
+        done
+        if [ "${sender_ok}" = yes ]; then
+            account_json="$(inbuxa_account "no-reply@${TALOS_CLOUD_DOMAIN}" "${domain_id}")" || account_json=""
+            keep=""
+            if [ -n "${account_json}" ]; then
+                keep="$(inbuxa_app_password_id "${account_json}" "${label}" "${password}")" || keep=""
+            fi
+            if [ -n "${keep}" ]; then
+                while IFS= read -r stale_id; do
+                    [ -n "${stale_id}" ] || continue
+                    [ "${stale_id}" = "${keep}" ] && continue
+                    inbuxa_destroy_app_passwords "${account_id}" "${stale_id}" ||
+                        echo "WARN: could not remove a stale sender app password (${stale_id})" >&2
+                done < <(inbuxa_app_password_ids "${account_json}" "${label}")
+            fi
+        fi
+        if [ "${rotated}" = yes ]; then
+            echo "    sender  ${user} (app password rotated)"
+        else
+            echo "    sender  ${user}"
+        fi
+    else
+        if smtp4dev_available; then
+            host="smtp4dev"
+            port="1025"
+            secure="false"
+            user=""
+            password=""
+            echo "    sender  smtp4dev (no authentication)"
+        else
+            host=""
+            port="1025"
+            secure="false"
+            user=""
+            password=""
+            echo "    sender  none"
+        fi
+        if ! reconcile_sites_mail_secret "${host}" "${port}" "${secure}" "${user}" "${password}"; then
+            echo "WARN: could not reconcile the sites-mail secret" >&2
+            return 1
+        fi
+        if [ "${SITES_MAIL_CHANGED}" = yes ]; then
+            for workload in sites sites-importer; do
+                if deployment_present_or_fail "${workload}"; then
+                    if ! restart_workload "${workload}"; then
+                        echo "WARN: ${workload} did not roll with the mail transport" >&2
+                    fi
+                fi
+            done
+        fi
+    fi
 }
 
 # Who a Forgejo token actually belongs to; a cached token may belong to an
@@ -4062,40 +4330,16 @@ for workload in sites sites-storage sites-importer; do
     fi
 done
 
-# The seeder derives with seeder-env's key and the Nextcloud pod derives with
-# nextcloud-credentials'; both must agree, and a rotated key rolls the pod so it
-# never keeps deriving with the old one.
-mail_key_ready=yes
-if inbuxa_available || smtp4dev_available; then
-    seeder_mail_key="$(inbuxa_mail_derivation_key || true)"
-    nc_mail_key="$(secret_value nextcloud-credentials mail-derivation-key)"
-    if [ -z "${seeder_mail_key}" ] || [ -z "${nc_mail_key}" ] || [ "${nc_mail_key}" != "${seeder_mail_key}" ]; then
-        echo "WARN: nextcloud-credentials mail-derivation-key does not match the seeder's derivation key; mail passwords not reconciled yet" >&2
-        mail_key_ready=no
-    elif "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud >/dev/null 2>&1; then
-        mail_key_hash="$(printf '%s' "${nc_mail_key}" | sha256sum | cut -c1-16)"
-        running_mail_key_hash="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get deployment nextcloud \
-            -o jsonpath='{.spec.template.metadata.annotations.talos-cloud-mail-key-hash}' 2>/dev/null || true)"
-        if [ "${mail_key_hash}" != "${running_mail_key_hash}" ]; then
-            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" patch deployment nextcloud --type merge -p \
-                "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"talos-cloud-mail-key-hash\":\"${mail_key_hash}\"}}}}}" >/dev/null
-        fi
-        if ! "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" rollout status deployment/nextcloud --timeout=300s >/dev/null; then
-            echo "WARN: Nextcloud did not roll out the mailbox derivation key; mail passwords not reconciled yet" >&2
-            mail_key_ready=no
-        fi
-    fi
-fi
-
 echo "==> Inbuxa mailboxes"
+inbuxa_mailboxes_ready=no
 if inbuxa_available; then
     if ! inbuxa_reconcile_domain; then
         echo "WARN: Inbuxa DNS records could not be reconciled; will retry next run" >&2
     fi
-    if [ "${mail_key_ready}" = yes ]; then
-        if ! inbuxa_ensure_accounts; then
-            echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
-        fi
+    if ! inbuxa_ensure_accounts; then
+        echo "WARN: Inbuxa mailboxes could not be reconciled; will retry next run" >&2
+    else
+        inbuxa_mailboxes_ready=yes
     fi
 fi
 
@@ -4141,18 +4385,61 @@ if ($wildcards === 0) {
 }'
 }
 
-# OIDC logins store no password, so the seeder derives each member's mailbox
-# password from the platform key and the Keycloak user id and stores it on the
-# provisioned account. stdin carries "<nextcloud uid>\t<keycloak user id>".
-nextcloud_apply_mail_passwords() {
+# Mirror of Mail's provisioning manager: returns each user's stored, decrypted
+# password so the seeder can verify it against the Inbuxa credential's marker.
+# stdin carries one Nextcloud uid per line; absent accounts answer null and an
+# unreadable or mismatched credential pair answers "" so it is rotated.
+nextcloud_read_mail_passwords() {
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
         runuser -u www-data -- php -r '
+ini_set("display_errors", "stderr");
+error_reporting(E_ALL & ~E_DEPRECATED);
 require "/var/www/html/lib/base.php";
-$key = (string)getenv("INBUXA_MAIL_DERIVATION_KEY");
-if ($key === "" || str_starts_with($key, "CHANGE_ME")) {
-    fwrite(STDERR, "INBUXA_MAIL_DERIVATION_KEY is not configured\n");
-    exit(1);
+$prefix = \OC::$server->get(\OCP\IConfig::class)->getSystemValueString("dbtableprefix", "oc_");
+$db = \OC::$server->get(\OCP\IDBConnection::class);
+$crypto = \OC::$server->get(\OCP\Security\ICrypto::class);
+$out = [];
+while (($line = fgets(STDIN)) !== false) {
+    $uid = rtrim($line, "\r\n");
+    if ($uid === "") {
+        continue;
+    }
+    $rows = $db->executeQuery(
+        "SELECT inbound_password, outbound_password FROM {$prefix}mail_accounts WHERE user_id = ? AND provisioning_id IS NOT NULL",
+        [$uid]
+    )->fetchAll();
+    if (count($rows) === 0) {
+        $out[$uid] = null;
+        continue;
+    }
+    $row = $rows[0];
+    $stored = "";
+    $inbound = (string)($row["inbound_password"] ?? "");
+    $outbound = (string)($row["outbound_password"] ?? "");
+    if ($inbound !== "" && $outbound !== "") {
+        try {
+            $decryptedIn = (string)$crypto->decrypt($inbound);
+            $decryptedOut = (string)$crypto->decrypt($outbound);
+            if ($decryptedIn !== "" && $decryptedIn === $decryptedOut) {
+                $stored = $decryptedIn;
+            }
+        } catch (\Throwable $error) {
+            $stored = "";
+        }
+    }
+    $out[$uid] = $stored;
 }
+echo json_encode($out === [] ? new \stdClass() : $out);'
+}
+
+# Writes each provisioned Mail account's stored password through Mail's
+# provisioning manager. stdin carries "<nextcloud uid>\t<password>" lines.
+nextcloud_set_mail_passwords() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r '
+ini_set("display_errors", "stderr");
+error_reporting(E_ALL & ~E_DEPRECATED);
+require "/var/www/html/lib/base.php";
 $manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
 $configs = $manager->getConfigs();
 $wildcards = 0;
@@ -4190,12 +4477,125 @@ while (($line = fgets(STDIN)) !== false) {
         $missing++;
         continue;
     }
-    $password = rtrim(strtr(base64_encode(hash_hmac("sha256", $parts[1], $key, true)), "+/", "-_"), "=");
-    $manager->updatePassword($user, $password, $configs);
+    $manager->updatePassword($user, $parts[1], $configs);
 }
 if ($missing > 0) {
     exit(1);
 }'
+}
+
+# Inbuxa members authenticate with an app password stored encrypted in their
+# provisioned Nextcloud Mail account. The credential description fingerprints
+# the stored value, so a matching one converges and a missing or mismatched
+# value rotates. Local smtp4dev takes any credential, so it gets a fixed
+# development value rather than minting an Inbuxa credential that cannot exist.
+nextcloud_reconcile_member_mail_passwords() {
+    local updates cleanup created account_json account_id label stored current
+    local create_out new_id new_secret keep stale_id login name aid id failed=no
+    if smtp4dev_available; then
+        if ! { while IFS=$'\t' read -r login _; do
+            [ -n "${login}" ] || continue
+            printf '%s\t%s\n' "${login}" "smtp4dev"
+        done < <(jq -r '.[]? | [.username // empty, .id // empty] | @tsv' <<<"${users_json:-[]}"); } |
+            nextcloud_set_mail_passwords; then
+            echo "WARN: Nextcloud could not store the local mail credentials" >&2
+            return 1
+        fi
+        return 0
+    fi
+    if ! inbuxa_available; then
+        return 0
+    fi
+    if [ "${inbuxa_mailboxes_ready:-no}" != yes ]; then
+        echo "WARN: Inbuxa mailboxes are not ready; member app passwords not reconciled" >&2
+        return 1
+    fi
+    local stored_json
+    if ! stored_json="$(jq -r '.[]? | .username // empty' <<<"${users_json:-[]}" |
+        nextcloud_read_mail_passwords)"; then
+        echo "WARN: could not read the Nextcloud Mail passwords" >&2
+        return 1
+    fi
+    if ! jq -e 'type == "object"' <<<"${stored_json}" >/dev/null 2>&1; then
+        echo "WARN: Nextcloud Mail did not answer a password map" >&2
+        return 1
+    fi
+    local domain_id
+    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    domain_id="$(inbuxa_domain_id)" || return 1
+    [ -n "${domain_id}" ] || return 1
+    label="${INBUXA_APP_PASSWORD_LABEL_MEMBER}"
+    updates="$(mktemp)"
+    cleanup="$(mktemp)"
+    created="$(mktemp)"
+    while IFS=$'\t' read -r login _; do
+        [ -n "${login}" ] || continue
+        if ! jq -e --arg uid "${login}" 'has($uid) and .[$uid] != null' \
+            <<<"${stored_json}" >/dev/null 2>&1; then
+            continue
+        fi
+        stored="$(jq -r --arg uid "${login}" '.[$uid] // ""' <<<"${stored_json}")"
+        name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
+        if inbuxa_reserved_login "${name}"; then
+            continue
+        fi
+        if ! account_json="$(inbuxa_account "${login}" "${domain_id}")"; then
+            echo "WARN: could not read the Inbuxa account for ${login}" >&2
+            failed=yes
+            continue
+        fi
+        if [ -z "${account_json}" ]; then
+            echo "WARN: Inbuxa has no account for ${login}; app password skipped" >&2
+            failed=yes
+            continue
+        fi
+        account_id="$(jq -r '.id // empty' <<<"${account_json}")"
+        [ -n "${account_id}" ] || { failed=yes; continue; }
+        if ! current="$(inbuxa_app_password_id "${account_json}" "${label}" "${stored}")"; then
+            failed=yes
+            continue
+        fi
+        if [ -z "${current}" ]; then
+            if ! create_out="$(inbuxa_create_app_password "${account_id}" "${label}")"; then
+                echo "WARN: could not create an app password for ${login}" >&2
+                failed=yes
+                continue
+            fi
+            new_id="${create_out%%$'\t'*}"
+            new_secret="${create_out#*$'\t'}"
+            printf '%s\t%s\n' "${login}" "${new_secret}" >> "${updates}"
+            printf '%s\t%s\n' "${account_id}" "${new_id}" >> "${created}"
+            keep="${new_id}"
+        else
+            keep="${current}"
+        fi
+        while IFS= read -r stale_id; do
+            [ -n "${stale_id}" ] || continue
+            [ "${stale_id}" = "${keep}" ] && continue
+            printf '%s\t%s\n' "${account_id}" "${stale_id}" >> "${cleanup}"
+        done < <(inbuxa_app_password_ids "${account_json}" "${label}")
+    done < <(jq -r '.[]? | [.username // empty, .id // empty] | @tsv' <<<"${users_json:-[]}")
+    if [ -s "${updates}" ]; then
+        if ! nextcloud_set_mail_passwords < "${updates}"; then
+            echo "WARN: Nextcloud could not store the member mail app passwords; will retry next run" >&2
+            while IFS=$'\t' read -r aid id; do
+                [ -n "${aid}" ] || continue
+                inbuxa_destroy_app_passwords "${aid}" "${id}" ||
+                    echo "WARN: could not revoke an unused member app password (${id})" >&2
+            done < "${created}"
+            rm -f "${updates}" "${cleanup}" "${created}"
+            return 1
+        fi
+    fi
+    while IFS=$'\t' read -r aid id; do
+        [ -n "${aid}" ] || continue
+        if ! inbuxa_destroy_app_passwords "${aid}" "${id}"; then
+            echo "WARN: could not remove a stale member app password (${id})" >&2
+            failed=yes
+        fi
+    done < "${cleanup}"
+    rm -f "${updates}" "${cleanup}" "${created}"
+    [ "${failed}" = no ] || return 1
 }
 
 # Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
@@ -4516,14 +4916,17 @@ else
                 echo "WARN: Nextcloud mail provisioning is invalid; will retry next run" >&2
             elif ! nextcloud_occ mail:provisioning:apply >/dev/null; then
                 echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2
-            elif [ "${mail_key_ready}" = yes ]; then
-                if ! jq -r '.[] | [.username // empty, .id // empty] | @tsv' <<<"${users_json}" |
-                    nextcloud_apply_mail_passwords; then
-                    echo "WARN: Nextcloud could not store the member mail passwords; will retry next run" >&2
+            else
+                if ! nextcloud_reconcile_member_mail_passwords; then
+                    echo "WARN: Nextcloud member mail passwords could not be reconciled; will retry next run" >&2
                 fi
             fi
         fi
     fi
+fi
+
+if ! inbuxa_reconcile_sender; then
+    echo "WARN: the platform mail sender could not be reconciled; will retry next run" >&2
 fi
 
 if ! sites_resume_sync; then

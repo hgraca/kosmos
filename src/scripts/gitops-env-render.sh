@@ -126,11 +126,12 @@ Create them with \`$env_name\`'s key pair:
 
     TALOS_CLOUD_ENV=$env_name src/scripts/demo-sops.sh gitops/$env_name/manifests/talos-cloud/<app> <secret-name> < values.env
 
-Then regenerate the rendered realm and forge configuration for \`$env_name\`,
-with \`INBUXA_SMTP_PASSWORD\` set for its mail transport:
+Then regenerate the rendered realm and forge configuration for \`$env_name\`
+(neither embeds the mail sender credential; the seeder reconciles the no-reply
+app password into the live realm and the \`sites-mail\` Secret):
 
-    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=$env_name src/scripts/demo-keycloak-realm.sh gitops/$env_name/manifests/talos-cloud/keycloak
-    INBUXA_SMTP_PASSWORD=... TALOS_CLOUD_ENV=$env_name src/scripts/demo-forgejo-config.sh gitops/$env_name/manifests/talos-cloud/forgejo
+    TALOS_CLOUD_ENV=$env_name src/scripts/demo-keycloak-realm.sh gitops/$env_name/manifests/talos-cloud/keycloak
+    TALOS_CLOUD_ENV=$env_name src/scripts/demo-forgejo-config.sh gitops/$env_name/manifests/talos-cloud/forgejo
 
 **Commit and push** the created \`*.sops.yaml\` files (they are encrypted, so
 they belong in git) to the revision Argo CD tracks: the cluster renders from

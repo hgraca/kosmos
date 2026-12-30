@@ -77,19 +77,25 @@ column used to hide:
 
 | Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                                  |
 | ---------------------- | ------------------------------------- | -------------------------------------- | --------------------------------------------------- |
-| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | `mail.<domain>:465`, SSL + auth (`no-reply` sender) |
+| `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | `mail.<domain>:465`, SSL + auth (`no-reply` sender; password set by the seeder) |
 | `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `true`, Inbuxa can send                             |
 | `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail`           |
 | `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                              |
 
 The mail pair follows _whether a transport exists_ — the developer's cluster
 runs smtp4dev, staging and prod run Inbuxa — while the policy follows _whether the credentials are disposable_,
-which `local` and the ephemeral demo are and a shared instance is not.
+which `local` and the ephemeral demo are and a shared instance is not. The
+committed/rendered realm carries no sender password: in staging and prod the
+seeder reconciles the no-reply Inbuxa app password into `smtpServer` over the
+Admin API on every pass and rotates it with the `sites-mail` Secret.
 
 Two paths write them, and both are needed: `scripts/render-realm.sh` renders the
 template that `--import-realm` reads, which only runs for a realm that does not
 exist yet; `scripts/bootstrap.sh` then applies the same values through
 `kcadm.sh` on every apply, which is what reaches a realm that already exists.
+Where Inbuxa runs, `bootstrap.sh` skips `smtpServer`: its password is a dynamic
+app password the seeder reconciles through the Admin API, so an apply must not
+reset it.
 
 `render-realm.sh` is separately runnable:
 `tests/Integration/src/apps/keycloak/realm-configuration-test.sh` renders it for

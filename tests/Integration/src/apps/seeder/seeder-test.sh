@@ -137,11 +137,16 @@ grep -Fq 'inbuxa_sign_in' "$SEED" &&
   grep -Fq 'code_verifier' "$SEED" &&
   grep -Fq 'Authorization: Bearer %s' "$SEED" ||
   fail "the seed must sign in for a bearer token, not use HTTP Basic"
-grep -Fq 'INBUXA_MAIL_DERIVATION_KEY' "$SECRETS" ||
-  fail "the seeder secret must carry the mailbox password derivation key"
-if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS"; then
-  fail "the seeder secret must not carry a shared mailbox password"
+if grep -Eq 'INBUXA_MAIL_DERIVATION_KEY|INBUXA_MAIL_PASSWORD' "$SECRETS"; then
+  fail "the seeder secret must not carry a shared mailbox password or derivation key"
 fi
+grep -Fq 'inbuxa_create_app_password' "$SEED" &&
+  grep -Fq 'x:AppPassword/set' "$SEED" ||
+  fail "the seed must create and rotate Inbuxa app passwords"
+grep -Fq 'inbuxa_reconcile_sender' "$SEED" &&
+  grep -Fq 'keycloak_reconcile_smtp_password' "$SEED" &&
+  grep -Fq 'reconcile_sites_mail_secret' "$SEED" ||
+  fail "the seed must reconcile and distribute the sender app password"
 
 echo "      - checking the seed reconciles the Inbuxa and console clients"
 panel_block="$(awk '/panel_body=/{found=1} found{print} found && /\}.*\)"/{exit}' "$SEED")"

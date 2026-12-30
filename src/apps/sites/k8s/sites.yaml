@@ -161,6 +161,7 @@ spec:
                 secretKeyRef:
                   name: sites-mail
                   key: host
+                  optional: true
             - name: MAIL_PORT
               valueFrom:
                 secretKeyRef:

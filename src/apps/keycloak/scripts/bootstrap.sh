@@ -73,13 +73,17 @@ fi
         { echo "cannot set the $THEME realm attributes" >&2; exit 1; }
     # Written even when there is no transport: an empty object clears the one a
     # realm already had, or a moved environment keeps sending to a dead host.
-    "$K" update "realms/$THEME" -s smtpServer="$4" >/dev/null 2>&1 ||
-        { echo "cannot set the $THEME realm mail transport" >&2; exit 1; }
+    # Where Inbuxa runs the seeder owns smtpServer (its app password is dynamic),
+    # so this apply must not reset it.
+    if [ "$5" = yes ]; then
+        "$K" update "realms/$THEME" -s smtpServer="$4" >/dev/null 2>&1 ||
+            { echo "cannot set the $THEME realm mail transport" >&2; exit 1; }
+    fi
     # The seeder stores its request-specific signup proof on the realm user;
     # only the administrative context may read or write that attribute.
     "$K" update users/profile -r "$THEME" -s unmanagedAttributePolicy=ADMIN_EDIT >/dev/null 2>&1 ||
         { echo "cannot set the unmanaged attribute policy" >&2; exit 1; }
-' bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" ||
+' bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" "$REALM_SMTP_UPDATE" ||
     fail "could not set the realm attributes"
 
 # Only the session service may use the password grant: the flow below stops

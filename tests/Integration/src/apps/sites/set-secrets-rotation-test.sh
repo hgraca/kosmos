@@ -76,15 +76,18 @@ exit 0
 STUB
 chmod +x "$TESTDIR/bin/kubectl"
 
-run_secrets() {
+run_secrets_env() { # <env> <mode>
     : > "$TESTDIR/log"
     : > "$TESTDIR/sql"
     PATH="$TESTDIR/bin:$PATH" STUB_LOG="$TESTDIR/log" STUB_SQL="$TESTDIR/sql" \
-        STUB_MODE="${1:-ok}" TALOS_CLOUD_NAMESPACE=talos-cloud TALOS_CLOUD_ENV=local \
+        STUB_MODE="${2:-ok}" TALOS_CLOUD_NAMESPACE=talos-cloud TALOS_CLOUD_ENV="$1" \
         TALOS_CLOUD_CORE_POSTGRESQL_DATABASE=talos-cloud-core \
         TALOS_CLOUD_CORE_POSTGRESQL_USERNAME=talos_cloud_core \
         TALOS_CLOUD_CORE_POSTGRESQL_PASSWORD=new-password \
         bash src/apps/sites/scripts/set-secrets.sh >"$TESTDIR/out" 2>&1
+}
+run_secrets() {
+    run_secrets_env local "${1:-ok}"
 }
 
 echo "      - checking a changed password rotates the role and restarts the pod"
@@ -119,6 +122,15 @@ if run_secrets incomplete; then
 fi
 if grep -Fq 'rollout restart deployment/sites' "$TESTDIR/log"; then
     fail "an incomplete Secret must not reach the restart"
+fi
+
+echo "      - checking the Inbuxa environment leaves sites-mail to the seeder"
+run_secrets_env staging ok || fail "the staging hook should apply: $(cat "$TESTDIR/out")"
+if grep -Fq 'create secret generic sites-mail' "$TESTDIR/log"; then
+    fail "the seeder owns sites-mail where Inbuxa runs; set-secrets must not overwrite it"
+fi
+if grep -Fq 'get secret sites-mail' "$TESTDIR/log"; then
+    fail "the seeder-owned sites-mail must not be read or rewritten by set-secrets"
 fi
 
 echo "    sites database secret rotation is valid"

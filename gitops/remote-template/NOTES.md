@@ -56,23 +56,29 @@ environments run the ones in `gitops/remote-template`:
 
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
   `http://inbuxa-admin-api:8080` when unset; the legacy `http://inbuxa:8080`
-  and `http://inbuxa-admin:8080` are mapped to it), `INBUXA_ADMIN_PASSWORD` and
-  `INBUXA_MAIL_DERIVATION_KEY` (`INBUXA_MAIL_DERIVATION_KEY`), and its
-  `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
-  `nextcloud-credentials` gains `mail-derivation-key`
-  (`INBUXA_MAIL_DERIVATION_KEY`), and `sites-mail` carries `host`, `port`,
-  `secure`, `user` and `password` (the no-reply sender). See
+  and `http://inbuxa-admin:8080` are mapped to it) and
+  `INBUXA_ADMIN_PASSWORD`, and its `postgresql-consumers` secret gains the three
+  `INBUXA_POSTGRESQL_*` keys. `sites-mail` is **seeder-owned** (not an operator
+  SOPS secret and not in Argo's tree): the seeder writes `host`, `port`,
+  `secure`, `user` and the no-reply app password `password`, updates the live
+  realm's `smtpServer` through the Keycloak Admin API, wires `sites-mail` into
+  Forgejo (`GITEA__mailer__PASSWD`) and Nextcloud
+  (`TALOS_CLOUD_SMTP_PASSWORD_FILE`), drops any residual Argo tracking metadata
+  from the Secret so a sync cannot prune or revert it, and rolls those
+  deployments when it rotates. `keycloak-realm` and
+  `forgejo-config` render without any sender password. See
   `src/apps/inbuxa/README.md` for the values and the operator steps.
 
   Pick `INBUXA_ADMIN_PASSWORD` and `INBUXA_SMTP_PASSWORD` to pass Inbuxa's
   password policy (8–128 characters, zxcvbn score ≥ 3): the seed checks it on
   its last call, and a rejected first seed leaves the store refusing to seed
-  again until the `inbuxa` database is cleared. `INBUXA_MAIL_DERIVATION_KEY` is
-  the platform key every member's mailbox password is derived from
-  (base64url(HMAC-SHA256(key, Keycloak user id))); no shared mailbox password is
-  stored, and changing the key changes every derived password. Both secrets must
-  carry the same value: the seeder checks they agree and rolls the Nextcloud
-  pod when the key changes, then converges both Inbuxa and Nextcloud Mail.
+  again until the `inbuxa` database is cleared. `INBUXA_SMTP_PASSWORD` only
+  seeds the no-reply account's initial password; the seeder then mints app
+  passwords for members' Nextcloud Mail and every sender. The old
+  `INBUXA_MAIL_DERIVATION_KEY` in `seeder-env` and `mail-derivation-key` in
+  `nextcloud-credentials` are retired and ignored — remove them from those
+  secrets when convenient; existing mailboxes keep their primary password and
+  converge to an app password on the next seeder pass.
 
 - `manifests/talos-cloud/backup/` — the daily off-site backup CronJob: it runs
   the same `src/scripts/backup.sh` as `make backup` inside the cluster and

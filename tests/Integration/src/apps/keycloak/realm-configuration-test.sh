@@ -285,7 +285,6 @@ render_for() { # <env> <out>
     FORGEJO_OIDC_CLIENT_SECRET=forgejo-secret \
     OAUTH2_PROXY_CLIENT_SECRET=oauth2-secret \
     NEXTCLOUD_OIDC_CLIENT_SECRET=nextcloud-secret \
-    INBUXA_SMTP_PASSWORD=smtp-secret \
     "$RENDER" "$2"
 }
 
@@ -377,11 +376,19 @@ for env_realm in "$prod_realm" "$staging_realm"; do
     [ "$(jq -r '.smtpServer.auth' "$env_realm")" != "true" ]; then
     fail "staging and prod must submit over implicit TLS on 465 with authentication"
   fi
-  if [ "$(jq -r '.smtpServer.user' "$env_realm")" != "no-reply@talos-cloud.local" ] ||
-    [ "$(jq -r '.smtpServer.password' "$env_realm")" != "smtp-secret" ]; then
-    fail "the realm's mail transport must use the no-reply sender's credentials"
+  if [ "$(jq -r '.smtpServer.user' "$env_realm")" != "no-reply@talos-cloud.local" ]; then
+    fail "the realm's mail transport must use the no-reply sender's address"
+  fi
+  if [ "$(jq -r '.smtpServer.password // ""' "$env_realm")" != "" ]; then
+    fail "the realm template must not embed an operator sender password; the seeder reconciles its app password"
   fi
 done
+if grep -Fq 'INBUXA_SMTP_PASSWORD' src/apps/keycloak/scripts/realm-attributes.sh; then
+  fail "the realm attributes must not read the retired sender password"
+fi
+grep -Fq 'keycloak_reconcile_smtp_password' src/scripts/seed-platform.sh &&
+  grep -Fq 'smtpServer' src/scripts/seed-platform.sh ||
+  fail "the seeder must reconcile the realm's smtpServer password through the Admin API"
 if [ "$(jq -r '.passwordPolicy' "$prod_realm")" != "length(12) and notUsername and notEmail" ]; then
   fail "prod must carry the password policy"
 fi
@@ -428,8 +435,12 @@ if ! grep -Fq "realm-attributes.sh" src/apps/keycloak/scripts/bootstrap.sh; then
 fi
 # Naming the flags is not the same as handing over the values: a -s with an empty
 # operand is silently accepted and changes nothing.
-if ! grep -Fq 'bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON"' src/apps/keycloak/scripts/bootstrap.sh; then
-  fail "bootstrap.sh must pass the four values into the pod, not only name the flags"
+if ! grep -Fq 'bash "$REALM_BRUTE_FORCE" "$REALM_RESET_PASSWORD" "$REALM_PASSWORD_POLICY" "$REALM_SMTP_JSON" "$REALM_SMTP_UPDATE"' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must pass the values into the pod, not only name the flags"
+fi
+if ! grep -Fq 'if [ "$5" = yes ]; then' src/apps/keycloak/scripts/bootstrap.sh ||
+  ! grep -Fq 'REALM_SMTP_UPDATE="no"' src/apps/keycloak/scripts/realm-attributes.sh; then
+  fail "bootstrap must leave smtpServer to the seeder where Inbuxa runs"
 fi
 # The password grant verifies a member's current password; the direct grant
 # flow's conditional OTP step would refuse a correct password for TOTP users.
