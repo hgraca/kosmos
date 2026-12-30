@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # The mail edge proxy runs in kube-system: the workload namespace enforces
 # PodSecurity baseline, which forbids the hostNetwork and hostPort listeners
-# the firewall needs on 25/465/993. It dials the headless
+# the firewall needs on 25/465/993/995. It dials the headless
 # inbuxa-mail-headless Service directly and re-resolves it through kube-dns as
 # the server pod rolls.
 namespace: kube-system

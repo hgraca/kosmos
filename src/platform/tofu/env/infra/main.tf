@@ -93,7 +93,7 @@ resource "hcloud_firewall" "this" {
   }
 
   dynamic "rule" {
-    for_each = local.profile.mail ? toset(["25", "465", "587", "993"]) : toset([])
+    for_each = local.profile.mail ? toset(["25", "465", "587", "993", "995"]) : toset([])
     content {
       direction   = "in"
       protocol    = "tcp"
