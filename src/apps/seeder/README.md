@@ -50,18 +50,20 @@ the sign-in broker work in local and e2e without a third-party application.
 
 ## Inbuxa and console clients
 
-The seed reconciles the Keycloak clients the mail console and the seeder will
-use: the `oauth2-proxy` admin-panel client gains the `mail-admin.<domain>`
-callback and origin, the public PKCE `inbuxa-admin` client prepares the
-console's sign-in, and the confidential service-account `inbuxa-seeder` client
-prepares the seeder's later authentication. Both Inbuxa clients carry the custom
-`inbuxa` audience on access tokens. When `OAUTH2_PROXY_CLIENT_SECRET` is absent
-from the seeder env the existing client secret is read from the Keycloak Admin
-API and kept (or from the `oauth2-proxy-secrets` Secret when the client is
-missing); if neither yields one the seed warns and leaves the client alone. The
-`inbuxa-seeder` client secret is left to Keycloak and written to the
-`inbuxa-seeder` Secret (`client-id`, `client-secret`, `issuer`) for the later
-Inbuxa SSO task to consume.
+The seed reconciles the Keycloak clients the mail console and the seeder use:
+the `oauth2-proxy` admin-panel client gains the `mail-admin.<domain>` callback
+and origin, the public PKCE `inbuxa-admin` client prepares the console's
+sign-in, and the confidential service-account `inbuxa-seeder` client lets the
+seeder mint a client-credentials token for Inbuxa. Both Inbuxa clients carry
+the custom `inbuxa` audience on access tokens. When
+`OAUTH2_PROXY_CLIENT_SECRET` is absent from the seeder env the existing client
+secret is read from the Keycloak Admin API and kept (or from the
+`oauth2-proxy-secrets` Secret when the client is missing); if neither yields
+one the seed warns and leaves the client alone. The `inbuxa-seeder` client
+secret is left to Keycloak and written to the `inbuxa-seeder` Secret
+(`client-id`, `client-secret`, `issuer`), which the Inbuxa reconcile consumes
+as its JMAP bearer token (falling back to Inbuxa password PKCE while the domain
+keeps the internal directory).
 
 ## Account data exports
 
@@ -221,22 +223,35 @@ captcha are still owed before a public deployment.
 ## Mailboxes
 
 In the environments that run Inbuxa (staging and prod), the seed reconciles one
-Inbuxa mailbox per realm member through its admin API as `admin@<domain>`,
-signing in at `/api/auth` for a bearer token (JMAP and `/api` never take HTTP
-Basic; this is Inbuxa's own auth server, whose `inbuxa-admin` client it
-registers from `INBUXA_ADMIN_URL`, not the Keycloak `inbuxa-admin` client),
-creating missing accounts with a random primary password nobody holds. Each
-member's provisioned Nextcloud Mail account authenticates with an Inbuxa app
-password (`x:AppPassword`): the server generates the secret once, the seeder
-tags the credential with a description fingerprint of the stored value, and
-stores the secret encrypted in the member's provisioned Mail account. A rerun
-converges on the matching credential or rotates when the stored value cannot be
-verified, then destroys stale credentials with the same label. The old
-derivation-key scheme (`INBUXA_MAIL_DERIVATION_KEY`) is retired; existing
-mailboxes keep their primary password and converge to an app password on the
-next pass. It also reconciles the domain's `publishRecords` on every pass,
-because `--seed` only runs against a new store. Account removal deletes the
-mailbox before the Keycloak user.
+Inbuxa mailbox per realm member through its admin API (`/jmap`, bearer tokens
+only). It authenticates with the `inbuxa-seeder` Keycloak service-account token
+and falls back to Inbuxa's own password PKCE sign-in at `/api/auth` as
+`admin@<domain>` while the domain keeps the internal directory; an
+already-issued token stays valid in the pass that switches the directory
+(Inbuxa DIR-8). It reconciles the Keycloak OIDC directory (`x:Directory` of
+type `Oidc`, audience `inbuxa`, claims `preferred_username`/`name`/`groups`
+with `usernameDomain=<domain>`), pre-creates the passwordless Admin
+`service-account-inbuxa-seeder@<domain>` account, and only points
+`Domain.directoryId` at the directory when `INBUXA_DIRECTORY_SSO=1` is set
+(default `0`/off; `0` restores `directoryId` to `null` as rollback). It creates
+missing member accounts on the internal directory with a random primary
+password nobody holds, and without a password credential on an OIDC domain
+(Inbuxa refuses one on an external directory, DIR-13), and reconciles each
+member's role from `talos-cloud-admins` membership (Admin for its members, User
+for others; only `roles` is patched, app-password credentials are untouched).
+An unreadable Keycloak admin token or group list leaves existing roles
+unchanged, creates any missing mailboxes as `User`, and lets the mailbox pass
+continue with a warning naming the failure. Each member's provisioned Nextcloud Mail account authenticates
+with an Inbuxa app password (`x:AppPassword`): the server generates the secret
+once, the seeder tags the credential with a description fingerprint of the
+stored value, and stores the secret encrypted in the member's provisioned Mail
+account. A rerun converges on the matching credential or rotates when the
+stored value cannot be verified, then destroys stale credentials with the same
+label. The old derivation-key scheme (`INBUXA_MAIL_DERIVATION_KEY`) is retired;
+existing mailboxes keep their primary password and converge to an app password
+on the next pass. It also reconciles the domain's `publishRecords` on every
+pass, because `--seed` only runs against a new store. Account removal deletes
+the mailbox before the Keycloak user.
 
 The same app-password helper creates the no-reply sender credential and
 distributes it: the seeder writes the `sites-mail` Secret (host, port, secure,

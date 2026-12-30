@@ -216,9 +216,11 @@ The remote overlays are rendered from `gitops/remote-template/` (see
 
 The environment's `seeder-env` gains `INBUXA_URL` (default
 `http://inbuxa-admin-api:8080`; the legacy `http://inbuxa:8080` and
-`http://inbuxa-admin:8080` are mapped to it) and `INBUXA_ADMIN_PASSWORD`; its
-`postgresql-consumers` secret gains
-`INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`. `sites-mail` is no longer an
+`http://inbuxa-admin:8080` are mapped to it), `INBUXA_ADMIN_PASSWORD` and
+`INBUXA_DIRECTORY_SSO` (default `0`, off); its `postgresql-consumers` secret
+gains `INBUXA_POSTGRESQL_{DATABASE,USERNAME,PASSWORD}`. The `inbuxa-seeder`
+Secret (`client-id`, `client-secret`, `issuer`) is published by the seeder's
+Keycloak client reconciliation. `sites-mail` is no longer an
 operator SOPS secret: the seeder owns it and writes `host`/`port`/`secure`/
 `user`/`password`, where the password is the no-reply sender's app password.
 `keycloak-realm` and `forgejo-config` are rendered with `TALOS_CLOUD_ENV=<env>`
@@ -243,28 +245,97 @@ first apply.
 Staging and prod point every app's mail transport at Inbuxa's mail host
 (`mail.<domain>`, port 465, implicit TLS) as `no-reply@<domain>`:
 
-| App            | Transport                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| Keycloak       | realm `smtpServer` → `mail.<domain>:465`, SSL, auth, no-reply app password (Admin API)       |
-| Forgejo        | `[mailer]` → `PROTOCOL = smtps`, `mail.<domain>:465`, `GITEA__mailer__PASSWD` from `sites-mail` |
-| Nextcloud      | `zz-talos-cloud-smtp.config.php` reads `TALOS_CLOUD_SMTP_PASSWORD_FILE` from the seeder-owned `sites-mail` secret         |
-| Sites          | `sites-mail` secret → `mail.<domain>:465`, TLS + AUTH PLAIN in `mail.js`                     |
-| Nextcloud Mail | every member's mailbox provisioned with IMAPS 993 / submissions 465 (SSL)                    |
+| App            | Transport                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Keycloak       | realm `smtpServer` → `mail.<domain>:465`, SSL, auth, no-reply app password (Admin API)                            |
+| Forgejo        | `[mailer]` → `PROTOCOL = smtps`, `mail.<domain>:465`, `GITEA__mailer__PASSWD` from `sites-mail`                   |
+| Nextcloud      | `zz-talos-cloud-smtp.config.php` reads `TALOS_CLOUD_SMTP_PASSWORD_FILE` from the seeder-owned `sites-mail` secret |
+| Sites          | `sites-mail` secret → `mail.<domain>:465`, TLS + AUTH PLAIN in `mail.js`                                          |
+| Nextcloud Mail | every member's mailbox provisioned with IMAPS 993 / submissions 465 (SSL)                                         |
 
 Local keeps `smtp4dev`; the demo has no transport and no mail server.
+
+## Sign-in directory, roles and the Keycloak cutover
+
+Inbuxa signs users in through a per-domain `x:Directory` of `@type: "Oidc"` for
+the platform's Keycloak realm:
+
+- `description` is non-empty, `issuerUrl` is
+  `https://auth.<domain>/realms/talos-cloud`, `requireAudience` is `inbuxa`,
+  `requireScopes` is `{"openid": true, "email": true}`, `claimUsername` is
+  `preferred_username`, `usernameDomain` is `<domain>`, `claimName` is `name`
+  and `claimGroups` is `groups`. `opaqueTokens` stays unset (the default
+  rejects opaque tokens; every consumer sends a Keycloak JWT with the `inbuxa`
+  audience). These fields and the `requireAudience`/`opaqueTokens` validation
+  were checked against the pinned server image `27.1-rc.65` registry schema.
+- `seed.json` creates the directory and a passwordless
+  `service-account-inbuxa-seeder@<domain>` account with the `Admin` role on a
+  new store, but leaves `Domain.directoryId` unset so the store starts on the
+  internal directory. The seeder reconciles the directory on every pass by
+  listing `x:Directory/get {"ids": null}` and matching the issuer (the object
+  has no queryable index beyond `memberTenantId`), ensures the seeder account
+  exists with `Admin` (never a password credential), and only then points the
+  domain's `directoryId` at it.
+
+**The switch and rollback (operator-gated).** The directory is off by default.
+Flip the two operator settings together: `INBUXA_DIRECTORY_SSO=1` in
+`seeder-env` (default `0`) and `INBUXA_ADMIN_AUTH_MODE=keycloak` on the Inbuxa
+Admin console (`src/apps/inbuxa-admin/README.md`). With the domain's directory
+OIDC, Inbuxa refuses password sign-in (DIR-29) and the console has no password
+page, while app passwords/API keys and already-issued server tokens keep
+working (DIR-3, DIR-8). Roll back by setting `INBUXA_DIRECTORY_SSO=0` and the
+console back to `inbuxa`: the seeder sets `Domain.directoryId` to `null`, which
+restores the internal directory without a restart (DIR-17); existing
+server-issued tokens are not revoked. An operator can also set
+`Domain.directoryId` to `null` directly over the admin API.
+
+**Seeder sign-in.** The seeder prefers a Keycloak client-credentials token for
+the `inbuxa-seeder` client, minted from the `inbuxa-seeder` Secret
+(`client-id`, `client-secret`, `issuer`) the Keycloak reconciliation publishes,
+and uses it as the JMAP bearer token. The `inbuxa-seeder` client requests the
+`profile` scope and carries a hardcoded `upn` claim
+`service-account-inbuxa-seeder@<domain>`, so its token names the mail domain's
+address (Inbuxa selects the domain's directory by address claim, DIR-2) and
+DIR-28 resolves the account. Do not set an `email` attribute on
+`service-account-inbuxa-seeder`: Inbuxa reads `email` before `upn` when
+choosing a domain's directory (DIR-2). While the domain is internal the server refuses
+that token, so the seeder falls back to its password PKCE sign-in at
+`/api/auth` as `admin@<domain>` (the `inbuxa-admin` client, redirect
+`https://mail-admin.<domain>/oauth/callback`). The token obtained before a
+directory switch stays valid after it (DIR-8), so the run that flips the
+directory finishes with the token it authenticated with; the next run
+authenticates with the service token because the seeder account already exists
+with `Admin`.
+
+**Admin role mapping.** On every pass the seeder reads
+`talos-cloud-admins` membership through the Keycloak Admin API
+(`/groups` → `/groups/<id>/members`) and reconciles each member's Inbuxa
+account role: admins get `{"@type": "Admin"}`, other members `User`. Existing
+accounts are updated when membership changes; the role patch touches only
+`roles`, leaving the app-password credentials untouched. The seeded
+`admin@<domain>` (Admin) and `no-reply@<domain>` (User) accounts are never
+touched by the member loop.
+
+**Break-glass.** A domain whose directory is unreachable has no fallback
+(DIR-4) — sign-in fails while app passwords keep mail working, and a Keycloak
+outage has no keyless fallback. Set `INBUXA_RECOVERY_MODE=1` and
+`INBUXA_RECOVERY_ADMIN=<user>:<password>` (or
+`INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
+pre-directory recovery administrator, which holds every permission even when
+the OIDC directory is broken; use it to set the domain's `directoryId` back to
+`null` or repair the directory. Recovery mode disables the mail listeners, so
+remove those variables and roll back to the normal Deployment afterwards.
 
 ## Mailboxes and the seeder
 
 `src/scripts/seed-platform.sh` reconciles one Inbuxa `User` account per realm
-member through the admin API (`http://inbuxa-admin-api:8080/jmap`), signing in at
-`/api/auth` as `admin@<domain>` with PKCE for a bearer token (the
-`inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`, now
-`https://mail-admin.<domain>`, with the seeder's redirect
-`https://mail-admin.<domain>/oauth/callback`), creating
-missing accounts while matching by name and domain. Account removal deletes the
-Inbuxa mailbox before the realm user (the last step), keeping erasure complete;
-realm logins whose local part is `admin` or `no-reply` are skipped because those
-are the seed's own accounts.
+member through the admin API (`http://inbuxa-admin-api:8080/jmap`), using the
+`inbuxa-seeder` Keycloak service token with the integrated password PKCE
+fallback described above, creating missing accounts while matching by name and
+domain (the role comes from `talos-cloud-admins` membership). Account removal
+deletes the Inbuxa mailbox before the realm user (the last step), keeping
+erasure complete; realm logins whose local part is `admin` or `no-reply` are
+skipped because those are the seed's own accounts.
 
 **App passwords, not a derivation key.** Every member and the `no-reply` sender
 authenticate with an Inbuxa app password (`x:AppPassword`). The server generates
@@ -278,8 +349,11 @@ and only then destroys the stale ones. A fingerprint is not the secret.
 
 Members' app passwords are stored encrypted in their provisioned Nextcloud Mail
 account through Mail's provisioning manager; the seeder reads the stored value
-back before deciding. New Inbuxa member accounts get a random, never-published
-primary password because app passwords are the authentication path. **Existing
+back before deciding. On the internal directory new Inbuxa member accounts get a random,
+never-published primary password because app passwords are the authentication
+path; on an OIDC domain Inbuxa refuses password credentials on the external
+directory (DIR-13), so the account is created without one and its app password
+is still the credential. **Existing
 mailboxes keep working**: their primary password is left untouched, and the next
 seeder run creates a member app password, replaces the stored Nextcloud Mail
 password, and records the credential marker; there is no manual migration. The
@@ -300,11 +374,12 @@ all four consumers have the new value.
 
 ## Not here yet
 
-- SSO sign-in to Inbuxa's webmail/console and a member-facing app-password UI
-  (the seeder provisions members' app passwords onto Nextcloud Mail).
-  The administration console is deployed at `mail-admin.<domain>`
-  (`src/apps/inbuxa-admin/`) but until the cutover it signs in with the seeded
-  Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth; webmail is
-  not deployed and the HTTPS front serves only the server's own endpoints.
+- Webmail and a member-facing app-password UI (the seeder provisions members'
+  app passwords onto Nextcloud Mail). The administration console is deployed
+  at `mail-admin.<domain>` (`src/apps/inbuxa-admin/`): it signs in with the
+  seeded Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth while
+  the operator cutover flags are off, and with Keycloak SSO once both
+  `INBUXA_DIRECTORY_SSO=1` and `INBUXA_ADMIN_AUTH_MODE=keycloak` are on; the
+  HTTPS front serves only the server's own endpoints.
 - MTA-STS enforced delivery; the policy stays in testing mode by default.
 - DANE and a logger/monitoring integration.

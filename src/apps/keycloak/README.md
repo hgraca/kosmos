@@ -75,12 +75,12 @@ runs, and both consumers source it — so a fresh cluster and an existing one
 cannot disagree. Two different axes decide them, which a single "dev and staging"
 column used to hide:
 
-| Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                                  |
-| ---------------------- | ------------------------------------- | -------------------------------------- | --------------------------------------------------- |
+| Attribute              | `local` (a developer's own cluster)   | `demo` (the ephemeral public box)      | `staging` / `prod`                                                              |
+| ---------------------- | ------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------- |
 | `smtpServer`           | `smtp4dev:1025`, no auth              | unset — there is no MTA                | `mail.<domain>:465`, SSL + auth (`no-reply` sender; password set by the seeder) |
-| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `true`, Inbuxa can send                             |
-| `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail`           |
-| `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                              |
+| `resetPasswordAllowed` | `true`, since mail can be sent        | `false`, so no link that cannot send   | `true`, Inbuxa can send                                                         |
+| `passwordPolicy`       | none — a dev password is the username | none — a demo password is the username | `length(12) and notUsername and notEmail`                                       |
+| `bruteForceProtected`  | `true`                                | `true`                                 | `true`                                                                          |
 
 The mail pair follows _whether a transport exists_ — the developer's cluster
 runs smtp4dev, staging and prod run Inbuxa — while the policy follows _whether the credentials are disposable_,
@@ -259,11 +259,18 @@ Add it to `config/realm.json` — client id, redirect URIs, and the
 `groups` protocol mapper when the client needs group membership in its tokens.
 A client secret belongs in `.env`, never in the template.
 
-The `inbuxa-admin` public PKCE client prepares the mail console's sign-in at
-`mail-admin.<domain>`; the `inbuxa-seeder` confidential service account prepares
-the seeder's later sign-in to Inbuxa. Both carry the custom `inbuxa` audience
-access tokens must have, and `src/scripts/seed-platform.sh` reconciles them
-(plus the `mail-admin` callback on `oauth2-proxy`) on a realm imported before
-they existed. The seeder reads the Keycloak-minted `inbuxa-seeder` client secret
-and publishes it, with the issuer, in the `inbuxa-seeder` Secret (`client-id`,
-`client-secret`, `issuer`) for the Inbuxa SSO task to consume.
+The `inbuxa-admin` public PKCE client serves the mail console's sign-in at
+`mail-admin.<domain>`; the `inbuxa-seeder` confidential service account lets
+the seeder sign in to Inbuxa with a client-credentials token. The seeder client
+requests `profile` and carries a hardcoded `upn` claim
+`service-account-inbuxa-seeder@<domain>` so its token names the domain's
+address and Inbuxa selects the domain's OIDC directory (DIR-2/DIR-28). Do not
+set an `email` attribute on `service-account-inbuxa-seeder`: Inbuxa reads
+`email` before `upn` when choosing a domain's directory. Both
+carry the custom `inbuxa` audience access tokens must have, and
+`src/scripts/seed-platform.sh` reconciles them (plus the `mail-admin` callback
+on `oauth2-proxy`) on a realm imported before they existed. The seeder reads
+the Keycloak-minted `inbuxa-seeder` client secret and publishes it, with the
+issuer, in the `inbuxa-seeder` Secret (`client-id`, `client-secret`,
+`issuer`), which it then uses as the bearer token for Inbuxa's admin API (with
+password PKCE fallback while the mail domain keeps the internal directory).

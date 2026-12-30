@@ -146,6 +146,30 @@ jq -e '.methodCalls[6][1].create
   "$SEED_OVERLAY" >/dev/null ||
   fail "the seed must create the administrator and the no-reply sender"
 jq -e '
+  .methodCalls[2][1].create.d
+  | (.directoryId // null) == null
+' "$SEED_OVERLAY" >/dev/null ||
+  fail "a new store must start on the internal directory; the operator switch turns OIDC on"
+jq -e '
+  .methodCalls[6][1].create.seeder
+  | ."@type" == "User" and .name == "service-account-inbuxa-seeder"
+    and .domainId == "#d" and .roles."@type" == "Admin"
+    and ((.credentials // {}) | length) == 0
+' "$SEED_OVERLAY" >/dev/null ||
+  fail "the seed must pre-create the seeder service-account mailbox with Admin and no password"
+jq -e '
+  [.methodCalls[] | select(.[0] == "x:Directory/set") | .[1].create.keycloak]
+  | length == 1 and .[0]."@type" == "Oidc"
+    and (.[0].description | length > 0)
+    and .[0].issuerUrl == "https://auth.demo.talos-cloud.eu/realms/talos-cloud"
+    and .[0].requireAudience == "inbuxa"
+    and .[0].requireScopes == {"openid": true, "email": true}
+    and .[0].claimUsername == "preferred_username"
+    and .[0].usernameDomain == "demo.talos-cloud.eu"
+    and .[0].claimName == "name" and .[0].claimGroups == "groups"
+' "$SEED_OVERLAY" >/dev/null ||
+  fail "the seed must create the Keycloak OIDC directory with the audience, scopes and claims"
+jq -e '
   (.methodCalls | any(.[]; .[0] == "x:Http/set" and
     .[1].update.singleton.useXForwarded == true))
   and ([.methodCalls[] | select(.[0] == "x:AllowedIp/set")
@@ -178,6 +202,17 @@ for env in staging prod; do
   jq -e '.methodCalls[2][1].create.d.dnsManagement.publishRecords | (.spf // false) == false' \
     "$rendered" >/dev/null ||
     fail "$env's rendered seed must not publish SPF: the infra root owns the apex TXT rrset"
+  jq -e --arg domain "$domain" '
+    [.methodCalls[] | select(.[0] == "x:Directory/set") | .[1].create.keycloak][0]
+    | .issuerUrl == "https://auth.\($domain)/realms/talos-cloud"
+      and .usernameDomain == $domain
+  ' "$rendered" >/dev/null ||
+    fail "$env's rendered seed must point the OIDC directory at its own Keycloak realm and domain"
+  jq -e --arg domain "$domain" '
+    .methodCalls[6][1].create.seeder.name == "service-account-inbuxa-seeder"
+    and .methodCalls[6][1].create.seeder.roles."@type" == "Admin"
+  ' "$rendered" >/dev/null ||
+    fail "$env's rendered seed must carry the seeder service-account mailbox"
   grep -Fq "value: https://mail.$domain" "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" ||
     fail "$env must publish mail.$domain as the server's public URL"
   grep -Fq 'INBUXA_MAIL_PROXY_TRUSTED_NETWORKS' "gitops/$env/manifests/talos-cloud/inbuxa/env-patch.yaml" &&

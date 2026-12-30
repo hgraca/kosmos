@@ -180,8 +180,11 @@ api() {
 # description carrying a fingerprint of the secret a consumer holds, so a
 # re-run converges on that credential or rotates it when the value cannot be
 # verified. The seeder also reconciles the domain's publishRecords on
-# already-seeded stores, and signs in at /api/auth because JMAP and the admin
-# API take bearer tokens, not HTTP Basic.
+# already-seeded stores. JMAP and the admin API take bearer tokens, not HTTP
+# Basic: the seeder signs in with the inbuxa-seeder Keycloak service-account
+# token (it survives the domain's switch to the OIDC directory) and falls back
+# to Inbuxa's own password PKCE sign-in at /api/auth while the domain is
+# internal.
 # The seed talks to the admin API through the pod-publishing admin Service, not
 # the readiness-gated public one: a banned readiness probe would hide the pod
 # from http://inbuxa:8080 and the seeder could never add the allowed IP. Map
@@ -194,8 +197,27 @@ http://inbuxa:8080 | http://inbuxa | http://inbuxa-admin:8080)
     ;;
 esac
 INBUXA_ACCESS_TOKEN="${INBUXA_ACCESS_TOKEN:-}"
+# Operator switch for the domain's sign-in directory; off keeps the internal
+# directory and is also the rollback path. `1`/`true`/`yes`/`on` turns it on.
+INBUXA_DIRECTORY_SSO="${INBUXA_DIRECTORY_SSO:-0}"
 
-# Inbuxa's own auth server, not Keycloak.
+inbuxa_password_configured() {
+    [ -n "${INBUXA_ADMIN_PASSWORD:-}" ] && [[ "${INBUXA_ADMIN_PASSWORD}" != CHANGE_ME* ]]
+}
+
+inbuxa_has_credentials() {
+    if inbuxa_password_configured; then
+        return 0
+    fi
+    if declare -F secret_present_or_fail >/dev/null 2>&1 &&
+        secret_present_or_fail inbuxa-seeder; then
+        return 0
+    fi
+    return 1
+}
+
+# Inbuxa's own auth server, not Keycloak. This is the sign-in while the domain
+# keeps the internal directory (and after a rollback to it).
 inbuxa_sign_in() {
     local redirect verifier challenge pw_file body_file code
     redirect="https://mail-admin.${TALOS_CLOUD_DOMAIN}/oauth/callback"
@@ -239,12 +261,45 @@ inbuxa_sign_in() {
         jq -re '.access_token // empty'
 }
 
-inbuxa_jmap() { # <methodCalls json array>
-    local calls="$1" request cfg body token
-    token="${INBUXA_ACCESS_TOKEN:-}"
-    if [ -z "${token}" ]; then
-        token="$(inbuxa_sign_in)" || return 1
+# The inbuxa-seeder Keycloak client is a confidential service account: a
+# client-credentials token carries the inbuxa audience and preferred_username
+# "service-account-inbuxa-seeder". The Secret is published by the keycloak
+# client reconciliation in this script.
+inbuxa_seeder_token() {
+    local client_id client_secret issuer token
+    declare -F secret_present_or_fail >/dev/null 2>&1 || {
+        echo "inbuxa-seeder Secret support is unavailable" >&2
+        return 1
+    }
+    if ! secret_present_or_fail inbuxa-seeder; then
+        echo "inbuxa-seeder Secret is absent" >&2
+        return 1
     fi
+    client_id="$(secret_value_or_fail inbuxa-seeder client-id)" || return 1
+    client_secret="$(secret_value_or_fail inbuxa-seeder client-secret)" || return 1
+    issuer="$(secret_value_or_fail inbuxa-seeder issuer)" || return 1
+    if [ -z "${client_id}" ] || [ -z "${client_secret}" ] || [ -z "${issuer}" ]; then
+        echo "inbuxa-seeder Secret is incomplete" >&2
+        return 1
+    fi
+    if ! token="$(curl -fsS --max-time 20 -X POST \
+        --data-urlencode 'grant_type=client_credentials' \
+        --data-urlencode "client_id=${client_id}" \
+        --data-urlencode "client_secret=${client_secret}" \
+        "${issuer%/}/protocol/openid-connect/token" 2>/dev/null |
+        jq -re '.access_token // empty')"; then
+        echo "Keycloak client_credentials exchange for inbuxa-seeder failed" >&2
+        return 1
+    fi
+    if [ -z "${token}" ]; then
+        echo "Keycloak returned no token for inbuxa-seeder" >&2
+        return 1
+    fi
+    printf '%s' "${token}"
+}
+
+inbuxa_jmap_request() { # <bearer token> <methodCalls json array>
+    local token="$1" calls="$2" request cfg body
     request="$(printf '%s' "${calls}" |
         jq -nc '{using: ["urn:ietf:params:jmap:core", "urn:inbuxa:jmap:registry"], methodCalls: input}')" || return 1
     cfg="$(mktemp)"
@@ -260,6 +315,63 @@ inbuxa_jmap() { # <methodCalls json array>
     fi
     rm -f "${cfg}"
     printf '%s' "${body}"
+}
+
+inbuxa_token_accepted() { # <bearer token>; the server accepts it for a JMAP read
+    local token="$1" resp detail
+    [ -n "${token}" ] || return 1
+    if ! resp="$(inbuxa_jmap_request "${token}" '[["x:Domain/query", {}, "probe"]]')"; then
+        echo "JMAP rejected the bearer token (HTTP or validation error)" >&2
+        return 1
+    fi
+    if ! inbuxa_response_ok x:Domain/query <<<"${resp}"; then
+        detail="$(jq -r '
+            [.[] | select(.[0] == "error")][0][1]
+            | if . == null then empty
+              else ((.type // "error") + (if .description then ": " + .description else "" end))
+              end
+        ' <<<"${resp}" 2>/dev/null | head -n1)"
+        echo "JMAP token probe refused: ${detail:-no x:Domain/query response}" >&2
+        return 1
+    fi
+}
+
+# A server-issued token stays valid after the domain switches directory (Inbuxa
+# DIR-8), so the flip run keeps using the token it authenticated with. Later
+# runs prefer the Keycloak service token (the OIDC directory only accepts it)
+# and fall back to the internal password sign-in until the directory is OIDC.
+inbuxa_authenticate() {
+    local token kc_err pw_err kc_note pw_note
+    kc_err="$(mktemp)"
+    pw_err="$(mktemp)"
+    if token="$(inbuxa_seeder_token 2>"${kc_err}")" &&
+        inbuxa_token_accepted "${token}" 2>>"${kc_err}"; then
+        rm -f "${kc_err}" "${pw_err}"
+        printf '%s' "${token}"
+        return 0
+    fi
+    kc_note="$(tr '\n' ' ' <"${kc_err}" | sed 's/[[:space:]]*$//')"
+    [ -n "${kc_note}" ] || kc_note="service token refused"
+    if token="$(inbuxa_sign_in 2>"${pw_err}")" &&
+        inbuxa_token_accepted "${token}" 2>>"${pw_err}"; then
+        rm -f "${kc_err}" "${pw_err}"
+        printf '%s' "${token}"
+        return 0
+    fi
+    pw_note="$(tr '\n' ' ' <"${pw_err}" | sed 's/[[:space:]]*$//')"
+    [ -n "${pw_note}" ] || pw_note="password sign-in refused"
+    rm -f "${kc_err}" "${pw_err}"
+    echo "WARN: Inbuxa sign-in failed: inbuxa-seeder (${kc_note}); password (${pw_note})" >&2
+    return 1
+}
+
+inbuxa_jmap() { # <methodCalls json array>
+    local calls="$1" token
+    token="${INBUXA_ACCESS_TOKEN:-}"
+    if [ -z "${token}" ]; then
+        token="$(inbuxa_authenticate)" || return 1
+    fi
+    inbuxa_jmap_request "${token}" "${calls}"
 }
 
 inbuxa_response_ok() { # <method name>; a valid response for that method, no error call
@@ -380,13 +492,138 @@ inbuxa_reconcile_pop3s_listener() {
         <<<"${resp}" >/dev/null 2>&1
 }
 
+# The domain's sign-in directory switch. Off (the default) keeps the internal
+# directory, which is also the rollback path; the directory itself is always
+# reconciled so an operator only has to flip the flag.
+inbuxa_directory_sso_enabled() {
+    case "${INBUXA_DIRECTORY_SSO:-0}" in
+    1 | true | TRUE | yes | YES | on | ON) return 0 ;;
+    0 | false | FALSE | no | NO | off | OFF | "") return 1 ;;
+    *)
+        echo "WARN: INBUXA_DIRECTORY_SSO must be 1/0, true/false, yes/no or on/off; treating '${INBUXA_DIRECTORY_SSO}' as off" >&2
+        return 1
+        ;;
+    esac
+}
+
+# x:Directory has no queryable index beyond memberTenantId, so the reconciler
+# lists every directory and matches the Keycloak OIDC one by issuer.
+inbuxa_directory_payload() {
+    jq -nc --arg issuer "${ISSUER}" --arg domain "${TALOS_CLOUD_DOMAIN}" '{
+        "@type": "Oidc",
+        description: "Talos Cloud Keycloak",
+        issuerUrl: $issuer,
+        requireAudience: "inbuxa",
+        requireScopes: {openid: true, email: true},
+        claimUsername: "preferred_username",
+        usernameDomain: $domain,
+        claimName: "name",
+        claimGroups: "groups"
+    }'
+}
+
+inbuxa_directory_json() { # matching Oidc directory object or empty
+    local resp
+    resp="$(inbuxa_jmap '[
+        ["x:Directory/get", {"ids": null}, "dg"]
+    ]')" || return 1
+    inbuxa_response_ok x:Directory/get <<<"${resp}" || return 1
+    jq -c --arg issuer "${ISSUER}" '
+        [.[] | select(.[0] == "x:Directory/get")][0][1].list[]?
+        | select((."@type" // "") == "Oidc" and (.issuerUrl // "") == $issuer)
+        | select(.id != null)' <<<"${resp}" | head -n1
+}
+
+inbuxa_reconcile_directory() { # prints the directory id
+    local payload existing dir_id current desired resp
+    payload="$(inbuxa_directory_payload)" || return 1
+    existing="$(inbuxa_directory_json)" || return 1
+    if [ -z "${existing}" ]; then
+        resp="$(inbuxa_jmap "$(jq -nc --argjson dir "${payload}" '[
+            ["x:Directory/set", {create: {keycloak: $dir}}, "dc"]
+        ]')")" || return 1
+        if ! jq -e '
+            [.[] | select(.[0] == "x:Directory/set")][0][1]
+            | ((.created // {}) | has("keycloak")) and ((.notCreated // {}) | length) == 0' \
+            <<<"${resp}" >/dev/null 2>&1; then
+            return 1
+        fi
+        dir_id="$(jq -r '[.[] | select(.[0] == "x:Directory/set")][0][1].created.keycloak.id // empty' <<<"${resp}")"
+        [ -n "${dir_id}" ] || return 1
+        echo "    directory created (Keycloak OIDC)" >&2
+        printf '%s\n' "${dir_id}"
+        return 0
+    fi
+    dir_id="$(jq -r '.id // empty' <<<"${existing}")"
+    [ -n "${dir_id}" ] || return 1
+    current="$(jq -Sc '{description,issuerUrl,requireAudience,requireScopes,claimUsername,usernameDomain,claimName,claimGroups}' <<<"${existing}")" || return 1
+    desired="$(jq -Sc '{description,issuerUrl,requireAudience,requireScopes,claimUsername,usernameDomain,claimName,claimGroups}' <<<"${payload}")" || return 1
+    if [ "${current}" != "${desired}" ]; then
+        resp="$(inbuxa_jmap "$(jq -nc --arg id "${dir_id}" --argjson dir "${payload}" '[
+            ["x:Directory/set", {update: {($id): ($dir | del(."@type"))}}, "du"]
+        ]')")" || return 1
+        if ! jq -e --arg id "${dir_id}" '
+            [.[] | select(.[0] == "x:Directory/set")][0][1]
+            | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+            <<<"${resp}" >/dev/null 2>&1; then
+            return 1
+        fi
+        echo "    directory current (Keycloak OIDC updated)" >&2
+    fi
+    printf '%s\n' "${dir_id}"
+}
+
+inbuxa_domain_directory_id() { # <domainId>; current directory id or empty
+    local domain_id="$1" resp
+    resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" '[
+        ["x:Domain/get", {ids: [$id], properties: ["name", "directoryId"]}, "dg"]
+    ]')")" || return 1
+    inbuxa_response_ok x:Domain/get <<<"${resp}" || return 1
+    jq -r --arg id "${domain_id}" '
+        [.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
+        | select(.id == $id) | (.directoryId // "")' <<<"${resp}" | head -n1
+}
+
+inbuxa_reconcile_domain_directory() { # <domainId> <directoryId>
+    local domain_id="$1" directory_id="$2" desired current resp
+    if inbuxa_directory_sso_enabled; then
+        desired="${directory_id}"
+    else
+        desired=""
+    fi
+    current="$(inbuxa_domain_directory_id "${domain_id}")" || return 1
+    if [ "${current}" = "${desired}" ]; then
+        return 0
+    fi
+    if [ -n "${desired}" ]; then
+        resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" --arg dir "${desired}" '[
+            ["x:Domain/set", {update: {($id): {directoryId: $dir}}}, "ds"]
+        ]')")" || return 1
+    else
+        resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" '[
+            ["x:Domain/set", {update: {($id): {directoryId: null}}}, "ds"]
+        ]')")" || return 1
+    fi
+    if ! jq -e --arg id "${domain_id}" '
+        [.[] | select(.[0] == "x:Domain/set")][0][1]
+        | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1; then
+        return 1
+    fi
+    if [ -n "${desired}" ]; then
+        echo "    directory switched to Keycloak OIDC" >&2
+    else
+        echo "    directory restored to internal" >&2
+    fi
+}
+
 inbuxa_reconcile_domain() {
-    local domain_id
-    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
+    local domain_id directory_id
+    if ! inbuxa_has_credentials; then
         echo "WARN: Inbuxa credentials are missing; DNS records not reconciled yet" >&2
         return 1
     fi
-    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     if [ -z "${domain_id}" ]; then
         echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; DNS records not reconciled" >&2
@@ -408,6 +645,22 @@ inbuxa_reconcile_domain() {
         echo "WARN: Inbuxa could not add the pop3s listener to the store" >&2
         return 1
     fi
+    directory_id="$(inbuxa_reconcile_directory)" || {
+        echo "WARN: Inbuxa could not reconcile the Keycloak OIDC directory" >&2
+        return 1
+    }
+    # The service account must exist with Admin before the directory is
+    # switched: on an OIDC domain a JIT account from the Keycloak token only
+    # gets User, which could not administer the store.
+    if ! inbuxa_ensure_seeder_account "${domain_id}"; then
+        echo "WARN: Inbuxa could not reconcile the seeder service-account mailbox" >&2
+        return 1
+    fi
+    # The token obtained before the switch stays valid after it (DIR-8).
+    if ! inbuxa_reconcile_domain_directory "${domain_id}" "${directory_id}"; then
+        echo "WARN: Inbuxa could not reconcile the domain's sign-in directory" >&2
+        return 1
+    fi
 }
 
 inbuxa_account() { # <login> <domainId>; JSON account object or empty
@@ -415,7 +668,7 @@ inbuxa_account() { # <login> <domainId>; JSON account object or empty
     name="$(printf '%s' "${login%%@*}" | tr '[:upper:]' '[:lower:]')"
     calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" '[
         ["x:Account/query", {filter: {name: $name, domainId: $domain_id}, limit: 2}, "aq"],
-        ["x:Account/get", {"#ids": {resultOf: "aq", name: "x:Account/query", path: "/ids"}, properties: ["name", "domainId", "description", "credentials"]}, "ag"]
+        ["x:Account/get", {"#ids": {resultOf: "aq", name: "x:Account/query", path: "/ids"}, properties: ["name", "domainId", "description", "credentials", "roles"]}, "ag"]
     ]')" || return 1
     resp="$(inbuxa_jmap "${calls}")" || return 1
     inbuxa_response_ok x:Account/get <<<"${resp}" || return 1
@@ -423,6 +676,48 @@ inbuxa_account() { # <login> <domainId>; JSON account object or empty
         ([[.[] | select(.[0] == "x:Account/get")][0][1].list[]?
           | select(.name == $name and .domainId == $domain_id)
          ] | .[0]) // empty' <<<"${resp}"
+}
+
+# The Keycloak service-account token resolves to
+# service-account-inbuxa-seeder@<domain> through the directory's usernameDomain.
+# It is created without any password credential and with the Admin role so the
+# seeder can administer the store while the domain's directory is OIDC.
+inbuxa_ensure_seeder_account() { # <domainId>
+    local domain_id="$1" login name account_json account_id role resp
+    login="service-account-inbuxa-seeder@${TALOS_CLOUD_DOMAIN}"
+    name="service-account-inbuxa-seeder"
+    account_json="$(inbuxa_account "${login}" "${domain_id}")" || return 1
+    if [ -n "${account_json}" ]; then
+        account_id="$(jq -r '.id // empty' <<<"${account_json}")"
+        [ -n "${account_id}" ] || return 1
+        role="$(jq -r '.roles["@type"] // "User"' <<<"${account_json}")" || return 1
+        if [ "${role}" = "Admin" ]; then
+            return 0
+        fi
+        resp="$(inbuxa_jmap "$(jq -nc --arg id "${account_id}" '[
+            ["x:Account/set", {update: {($id): {roles: {"@type": "Admin"}}}}, "sr"]
+        ]')")" || return 1
+        if ! jq -e --arg id "${account_id}" '
+            [.[] | select(.[0] == "x:Account/set")][0][1]
+            | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+            <<<"${resp}" >/dev/null 2>&1; then
+            return 1
+        fi
+        echo "    seeder service account promoted to Admin" >&2
+        return 0
+    fi
+    resp="$(inbuxa_jmap "$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" '[
+        ["x:Account/set", {create: {seeder: {"@type": "User", name: $name, domainId: $domain_id,
+            description: "Talos Cloud seeder service account",
+            roles: {"@type": "Admin"}}}}, "sc"]
+    ]')")" || return 1
+    if ! jq -e '
+        [.[] | select(.[0] == "x:Account/set")][0][1]
+        | ((.created // {}) | has("seeder")) and ((.notCreated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1; then
+        return 1
+    fi
+    echo "    seeder service account created (Admin)" >&2
 }
 
 inbuxa_account_id() { # <login> <domainId>
@@ -523,18 +818,74 @@ inbuxa_create_app_password() { # <account id> <label>; prints "<credential id>\t
     printf '%s\t%s\n' "${new_id}" "${secret}"
 }
 
+# Realm members of <platform>-admins become Inbuxa Admin accounts; every other
+# member becomes User. The Keycloak Admin API holds the authoritative list (the
+# usernames are the full addresses the accounts match on).
+inbuxa_admin_logins() {
+    local group="${PLATFORM_NAME:-talos-cloud}-admins" gid
+    if [ -z "${KADMIN_TOKEN:-}" ]; then
+        echo "the Keycloak admin token is unavailable" >&2
+        return 1
+    fi
+    if ! declare -F kc >/dev/null 2>&1 || ! declare -F kc_all >/dev/null 2>&1; then
+        echo "the Keycloak admin API helpers are unavailable" >&2
+        return 1
+    fi
+    if ! gid="$(kc_all "${KADMIN}/groups" |
+        jq -r --arg name "${group}" '.[] | select(.name == $name) | .id' 2>/dev/null |
+        head -n1)"; then
+        echo "listing Keycloak groups failed" >&2
+        return 1
+    fi
+    if [ -z "${gid}" ]; then
+        echo "Keycloak group ${group} was not found" >&2
+        return 1
+    fi
+    if ! kc_all "${KADMIN}/groups/${gid}/members" |
+        jq -r '.[] | .username // empty' 2>/dev/null; then
+        echo "reading members of ${group} failed" >&2
+        return 1
+    fi
+}
+
+# Patches only `roles`: credentials and the app-password markers the member
+# reconcile owns stay untouched.
+inbuxa_reconcile_account_role() { # <account json> <role>
+    local account_json="$1" desired="$2" account_id current resp
+    account_id="$(jq -r '.id // empty' <<<"${account_json}")" || return 1
+    [ -n "${account_id}" ] || return 1
+    current="$(jq -r '.roles["@type"] // "User"' <<<"${account_json}")" || return 1
+    if [ "${current}" = "${desired}" ]; then
+        return 0
+    fi
+    resp="$(inbuxa_jmap "$(jq -nc --arg id "${account_id}" --arg role "${desired}" '[
+        ["x:Account/set", {update: {($id): {roles: {"@type": $role}}}}, "r"]
+    ]')")" || return 1
+    jq -e --arg id "${account_id}" '
+        [.[] | select(.[0] == "x:Account/set")][0][1]
+        | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1
+}
+
 inbuxa_ensure_accounts() {
-    local domain_id resp calls login user_id name password pwfile account_json
-    if [ -z "${INBUXA_ADMIN_PASSWORD:-}" ] || [[ "${INBUXA_ADMIN_PASSWORD}" == CHANGE_ME* ]]; then
+    local domain_id domain_directory_id resp calls login user_id name password pwfile account_json
+    local role admin_logins roles_ok=yes
+    if ! inbuxa_has_credentials; then
         echo "WARN: Inbuxa credentials are missing; mailboxes not provisioned yet" >&2
         return 1
     fi
-    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     if [ -z "${domain_id}" ]; then
         echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; mailboxes not provisioned" >&2
         return 1
     fi
+    admin_logins=""
+    if ! admin_logins="$(inbuxa_admin_logins)"; then
+        echo "WARN: could not read ${PLATFORM_NAME:-talos-cloud}-admins from Keycloak; Inbuxa roles left unchanged, new mailboxes get User" >&2
+        roles_ok=no
+    fi
+    domain_directory_id="$(inbuxa_domain_directory_id "${domain_id}")" || return 1
     pwfile="$(mktemp)"
     while IFS=$'\t' read -r login user_id; do
         [ -n "${login}" ] || continue
@@ -545,20 +896,40 @@ inbuxa_ensure_accounts() {
             echo "WARN: ${name}@${TALOS_CLOUD_DOMAIN} collides with the server's own account; skipped" >&2
             continue
         fi
+        if [ "${roles_ok}" = yes ] && grep -Fxiq -- "${login}" <<<"${admin_logins}"; then
+            role="Admin"
+        else
+            role="User"
+        fi
         account_json="$(inbuxa_account "${login}" "${domain_id}")" || { rm -f "${pwfile}"; return 1; }
         if [ -n "${account_json}" ]; then
+            if [ "${roles_ok}" = yes ] &&
+                ! inbuxa_reconcile_account_role "${account_json}" "${role}"; then
+                echo "WARN: could not reconcile the Inbuxa role for ${login}" >&2
+                rm -f "${pwfile}"
+                return 1
+            fi
             continue
         fi
-        # The primary password is random and never handed out: the member's
-        # Nextcloud Mail account authenticates with the app password instead.
-        password="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" ||
-            { rm -f "${pwfile}"; return 1; }
-        (umask 077 && printf '%s' "${password}" > "${pwfile}")
-        calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --rawfile pw "${pwfile}" '[
-            ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
-                description: "Talos Cloud member mailbox",
-                credentials: {"0": {"@type": "Password", secret: $pw}}, roles: {"@type": "User"}}}}, "c"]
-        ]')" || { rm -f "${pwfile}"; return 1; }
+        if [ -n "${domain_directory_id}" ]; then
+            # Inbuxa refuses password credentials on an external (OIDC)
+            # directory (DIR-13); the app password is the member's credential.
+            calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --arg role "${role}" '[
+                ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
+                    description: "Talos Cloud member mailbox", roles: {"@type": $role}}}}, "c"]
+            ]')" || { rm -f "${pwfile}"; return 1; }
+        else
+            # The primary password is random and never handed out: the member's
+            # Nextcloud Mail account authenticates with the app password instead.
+            password="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" ||
+                { rm -f "${pwfile}"; return 1; }
+            (umask 077 && printf '%s' "${password}" > "${pwfile}")
+            calls="$(jq -nc --arg name "${name}" --arg domain_id "${domain_id}" --arg role "${role}" --rawfile pw "${pwfile}" '[
+                ["x:Account/set", {create: {a: {"@type": "User", name: $name, domainId: $domain_id,
+                    description: "Talos Cloud member mailbox",
+                    credentials: {"0": {"@type": "Password", secret: $pw}}, roles: {"@type": $role}}}}, "c"]
+            ]')" || { rm -f "${pwfile}"; return 1; }
+        fi
         if ! resp="$(inbuxa_jmap "${calls}")"; then
             rm -f "${pwfile}"
             return 1
@@ -582,7 +953,7 @@ inbuxa_delete_account() { # <login>
         echo "WARN: refusing to delete the server's own ${name} account" >&2
         return 0
     fi
-    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     [ -n "${domain_id}" ] || return 0
     account_id="$(inbuxa_account_id "${login}" "${domain_id}")" || return 1
@@ -710,7 +1081,7 @@ inbuxa_reconcile_sender() {
     local domain_id account_json account_id label stored current rotated=no
     local create_out new_id new_secret keep stale_id workload
     if inbuxa_available; then
-        INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+        INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)" || return 1
         domain_id="$(inbuxa_domain_id)" || return 1
         if [ -z "${domain_id}" ]; then
             echo "WARN: Inbuxa has no ${TALOS_CLOUD_DOMAIN} domain yet; sender not reconciled" >&2
@@ -3391,17 +3762,25 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
         echo "    WARN: the inbuxa-admin default scopes are incomplete" >&2
 
     seeder_id="$(kc "${KADMIN}/clients?clientId=inbuxa-seeder" | jq -r '.[0].id // empty')"
-    seeder_body="$(jq -nc '{
+    seeder_body="$(jq -nc --arg domain "${TALOS_CLOUD_DOMAIN}" '{
         clientId: "inbuxa-seeder", name: "Inbuxa seeder", enabled: true,
         protocol: "openid-connect", publicClient: false,
         serviceAccountsEnabled: true, standardFlowEnabled: false,
         directAccessGrantsEnabled: false,
-        defaultClientScopes: ["openid", "email"],
+        defaultClientScopes: ["openid", "email", "profile"],
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",
             protocolMapper: "oidc-audience-mapper",
             config: {"included.custom.audience": "inbuxa",
                      "id.token.claim": "true", "access.token.claim": "true"}
+        }, {
+            name: "service account address", protocol: "openid-connect",
+            protocolMapper: "oidc-hardcoded-claim-mapper",
+            config: {"claim.name": "upn",
+                     "claim.value": "service-account-inbuxa-seeder@\($domain)",
+                     "jsonType.label": "String",
+                     "id.token.claim": "true", "access.token.claim": "true",
+                     "userinfo.token.claim": "true"}
         }]
     }')"
     if [ -z "${seeder_id}" ]; then
@@ -3426,7 +3805,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
             echo "    WARN: updating the inbuxa-seeder client answered ${seeder_status}" >&2
         fi
     fi
-    keycloak_attach_default_scopes "${seeder_id}" openid email ||
+    keycloak_attach_default_scopes "${seeder_id}" openid email profile ||
         echo "    WARN: the inbuxa-seeder default scopes are incomplete" >&2
 
     if [ -n "${seeder_id}" ]; then
@@ -4521,7 +4900,7 @@ nextcloud_reconcile_member_mail_passwords() {
         return 1
     fi
     local domain_id
-    INBUXA_ACCESS_TOKEN="$(inbuxa_sign_in)" || return 1
+    INBUXA_ACCESS_TOKEN="$(inbuxa_authenticate)" || return 1
     domain_id="$(inbuxa_domain_id)" || return 1
     [ -n "${domain_id}" ] || return 1
     label="${INBUXA_APP_PASSWORD_LABEL_MEMBER}"

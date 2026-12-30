@@ -150,6 +150,13 @@
               }
             },
             "roles": { "@type": "User" }
+          },
+          "seeder": {
+            "@type": "User",
+            "name": "service-account-inbuxa-seeder",
+            "domainId": "#d",
+            "description": "Talos Cloud seeder service account",
+            "roles": { "@type": "Admin" }
           }
         }
       },
@@ -177,6 +184,26 @@
         }
       },
       "allowedIp"
+    ],
+
+    [
+      "x:Directory/set",
+      {
+        "create": {
+          "keycloak": {
+            "@type": "Oidc",
+            "description": "Talos Cloud Keycloak",
+            "issuerUrl": "https://auth.demo.talos-cloud.eu/realms/talos-cloud",
+            "requireAudience": "inbuxa",
+            "requireScopes": { "openid": true, "email": true },
+            "claimUsername": "preferred_username",
+            "usernameDomain": "demo.talos-cloud.eu",
+            "claimName": "name",
+            "claimGroups": "groups"
+          }
+        }
+      },
+      "directory"
     ]
   ]
 }
