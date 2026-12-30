@@ -1,0 +1,139 @@
+# Filtering resolver for the repo-server and applicationset:
+# cluster names only, every external query NXDOMAIN.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-dns-filter-config
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+    app.kubernetes.io/component: dns-filter
+data:
+  # Two server blocks: template sorts before forward in CoreDNS, so a
+  # zone-"." template would swallow cluster.local as well.
+  Corefile: |
+    cluster.local:53 {
+        bind 0.0.0.0
+        forward . /etc/resolv.conf
+        errors
+    }
+    .:53 {
+        bind 0.0.0.0
+        template ANY ANY . {
+            rcode NXDOMAIN
+        }
+        errors
+        ready :8181
+        health :8080
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-dns-filter
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+    app.kubernetes.io/component: dns-filter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd
+      app.kubernetes.io/component: dns-filter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: argocd
+        app.kubernetes.io/component: dns-filter
+      annotations:
+        talos-cloud-config-hash: "1188e3191e21d209"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: coredns
+          image: coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+          imagePullPolicy: IfNotPresent
+          command: ["/coredns"]
+          args: ["-conf", "/etc/coredns/Corefile"]
+          ports:
+            - name: dns-udp
+              containerPort: 53
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 53
+              protocol: TCP
+            - name: ready
+              containerPort: 8181
+              protocol: TCP
+            - name: health
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: ready
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
+          volumeMounts:
+            - name: config
+              mountPath: /etc/coredns/Corefile
+              subPath: Corefile
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: argocd-dns-filter-config
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-dns-filter
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+    app.kubernetes.io/component: dns-filter
+spec:
+  # dnsConfig nameservers need an IP; reserved high in the service range.
+  clusterIP: ${TALOS_CLOUD_DNS_FILTER_IP}
+  selector:
+    app.kubernetes.io/name: argocd
+    app.kubernetes.io/component: dns-filter
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP

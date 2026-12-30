@@ -50,6 +50,7 @@ placeholder_value() { # <name>
     TALOS_CLOUD_API_CIDR) printf '%s' '10.43.0.1/32' ;;
     TALOS_CLOUD_NODE_CIDR) printf '%s' '172.31.0.0/16' ;;
     TALOS_CLOUD_EDGE_CIDR) printf '%s' '198.18.0.0/15' ;;
+    TALOS_CLOUD_DNS_FILTER_IP) printf '%s' '10.43.254.53' ;;
     K3D_API_HOST) printf '%s' '127.0.0.2' ;;
     TALOS_CLOUD_ISSUER) printf '%s' 'https://auth.talos-cloud.local/realms/talos-cloud' ;;
     TALOS_CLOUD_ISSUER_REALM) printf '%s' 'talos-cloud' ;;

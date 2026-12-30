@@ -24,12 +24,16 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
 - `k8s/network-policy.yaml` — the namespace is default-deny: Traefik reaches only
   the theme proxy, the theme proxy only the server, and the chart's own
   NetworkPolicies are disabled (`global.networkPolicy.create: false`) so every
-  edge lives in this one file. The repo-server reaches only DNS, Redis and the
-  egress proxy — no Kubernetes API and no direct public internet.
+  edge lives in this one file. The repo-server reaches only the DNS filter,
+  Redis and the egress proxy — no Kubernetes API and no direct public internet.
 - `k8s/egress-proxy.yaml` — a Squid forward proxy that is the repo-server's and
   the applicationset-controller's only public egress: `CONNECT` on 443 to
   GitHub (`.github.com`, `.githubusercontent.com`) and the Helm chart host
   (`traefik.github.io`) only, every other destination denied.
+- `k8s/dns-filter.yaml` — a CoreDNS stub resolver on a reserved Service IP
+  (`10.43.254.53`) that the repo-server and applicationset-controller use as
+  their nameserver: it forwards `cluster.local` to the cluster resolver and
+  answers every other name NXDOMAIN, so neither can exfiltrate through DNS.
 - `k8s/theme-proxy.yaml` — a small nginx proxy in front of `argo-cd-server`. It
   serves the theme files from the `argocd-theme` ConfigMap and injects the
   pre-paint script into the SPA's `index.html` before `</head>`. Everything
