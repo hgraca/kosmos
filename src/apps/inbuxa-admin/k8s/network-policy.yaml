@@ -1,6 +1,7 @@
-# The console is a static SPA: no egress, and ingress only from its own
-# proxy-mode gate. The gate admits Traefik on 4180 and reaches the console,
-# Traefik for the Keycloak issuer, and DNS only.
+# The console admits only its own proxy-mode gate; its same-origin layer reaches
+# the Inbuxa Service and the Keycloak issuer through Traefik, plus DNS. The gate
+# admits Traefik on 4180 and reaches the console, Traefik for the Keycloak
+# issuer, and DNS only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -36,6 +37,69 @@ spec:
               app.kubernetes.io/name: oauth2-proxy-mail-admin
       ports:
         - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-admin-allow-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa-admin
+  policyTypes:
+    - Egress
+  egress:
+    # The same-origin API proxy in keycloak mode reaches the Inbuxa Service.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa
+      ports:
+        - port: 8080
+          protocol: TCP
+    # Keycloak's authorize, token and end-session endpoints go through Traefik,
+    # like every other OIDC client on the platform. Public hostnames in the
+    # remote cluster hit the k3s serviceLB pod first; it forwards them to the
+    # Traefik pod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
           protocol: TCP
 ---
 apiVersion: networking.k8s.io/v1

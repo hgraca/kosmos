@@ -1,5 +1,7 @@
-# The console talks to the environment's Inbuxa mail server. The renderer
-# replaces the demo domain with staging's or prod's.
+# The console origin and the environment's Inbuxa/Keycloak endpoints. The
+# renderer replaces the demo domain with staging's or prod's. The default
+# inbuxa auth mode keeps the current Inbuxa-OAuth sign-in at the mail host;
+# flip INBUXA_ADMIN_AUTH_MODE to keycloak at the S3 cutover.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,4 +14,10 @@ spec:
         - name: inbuxa-admin
           env:
             - name: API_BASE_URL
+              value: https://mail-admin.demo.talos-cloud.eu
+            - name: INBUXA_PUBLIC_URL
               value: https://mail.demo.talos-cloud.eu
+            - name: INBUXA_ADMIN_AUTH_MODE
+              value: inbuxa
+            - name: KEYCLOAK_ISSUER
+              value: https://auth.demo.talos-cloud.eu/realms/talos-cloud

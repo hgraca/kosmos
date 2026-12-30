@@ -20,12 +20,16 @@ spec:
           protocol: TCP
         - port: 10995
           protocol: TCP
-    # The seeder's admin API, and the kubelet's probes from the node's pinned
-    # address (cloud-init's talos-node-address).
+    # The seeder's admin API, the Inbuxa Admin console's same-origin API proxy,
+    # and the kubelet's probes from the node's pinned address (cloud-init's
+    # talos-node-address).
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: seeder
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa-admin
         - ipBlock:
             cidr: 10.200.0.12/32
       ports:
