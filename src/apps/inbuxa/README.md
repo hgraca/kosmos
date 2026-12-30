@@ -55,14 +55,17 @@ store is seeded once before the server starts, and probes use
   `ua-auto-config` under the domain — routed through Traefik with the platform
   security headers. It leaves entrypoints and TLS unpinned so Traefik serves
   its wildcard `*.<domain>` certificate, which covers all five. HTTP Basic
-  stays on DAV only: JMAP and the admin API take bearer tokens. No webmail or
-  console is deployed: the HTTPS front serves only the server's own endpoints
-  (JMAP, the admin API, and the anonymous discovery and MTA-STS endpoints).
-- `inbuxa-admin` — a headless Service on **8080** with
+  stays on DAV only: JMAP and the admin API take bearer tokens. The HTTPS
+  front serves the server's own endpoints (JMAP, the admin API, and the
+  anonymous discovery and MTA-STS endpoints); the administration console is
+  the separate Inbuxa Admin app at `mail-admin.<domain>`, behind the Talos
+  Cloud admin SSO gate (`src/apps/inbuxa-admin/`).
+- `inbuxa-admin-api` — a headless Service on **8080** with
   `publishNotReadyAddresses: true`, used by the seeder. A banned front door
   fails the readiness probe, so publishing unready addresses lets the seed pass
   still reach the admin API and add the allowed IP; the public `inbuxa` Service
-  stays readiness-gated for Traefik.
+  stays readiness-gated for Traefik. The name keeps clear of the Inbuxa Admin
+  console's `inbuxa-admin` Service.
 - `config.json` (ConfigMap `inbuxa-config`): PostgreSQL on the shared
   `postgresql` Service, database/role `inbuxa`, password as a `File` reference.
 - `seed.json` (ConfigMap `inbuxa-seed`): the rendered seed — the environment's
@@ -173,8 +176,8 @@ stores:
 
 Because `--seed` only runs once, `src/scripts/seed-platform.sh` converges both
 through the admin API on every pass, beside `publishRecords`. The seeder uses
-the `inbuxa-admin` Service, which publishes the pod even when it is not ready,
-so it can create the Allowed IP even after a ban has already failed the
+the `inbuxa-admin-api` Service, which publishes the pod even when it is not
+ready, so it can create the Allowed IP even after a ban has already failed the
 readiness probe.
 
 - **Hetzner blocks outbound port 25 by default.** Before the environment's
@@ -195,7 +198,8 @@ The remote overlays are rendered from `gitops/remote-template/` (see
 | `inbuxa-seed`        | `admin-password` (`INBUXA_ADMIN_PASSWORD`), `sender-password` (`INBUXA_SMTP_PASSWORD`), `s3-access-key` (`TALOS_CLOUD_<ENV>_S3_ACCESS_KEY`)    |
 
 The environment's `seeder-env` gains `INBUXA_URL` (default
-`http://inbuxa-admin:8080`; the legacy `http://inbuxa:8080` is mapped to it),
+`http://inbuxa-admin-api:8080`; the legacy `http://inbuxa:8080` and
+`http://inbuxa-admin:8080` are mapped to it),
 `INBUXA_ADMIN_PASSWORD` and
 `INBUXA_MAIL_DERIVATION_KEY` (the platform key member mailbox passwords are
 derived from); its `postgresql-consumers` secret gains
@@ -233,9 +237,11 @@ Local keeps `smtp4dev`; the demo has no transport and no mail server.
 ## Mailboxes and the seeder
 
 `src/scripts/seed-platform.sh` reconciles one Inbuxa `User` account per realm
-member through the admin API (`http://inbuxa-admin:8080/jmap`), signing in at
+member through the admin API (`http://inbuxa-admin-api:8080/jmap`), signing in at
 `/api/auth` as `admin@<domain>` with PKCE for a bearer token (the
-`inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`), creating
+`inbuxa-admin` client the server registers from `INBUXA_ADMIN_URL`, now
+`https://mail-admin.<domain>`, with the seeder's redirect
+`https://mail-admin.<domain>/oauth/callback`), creating
 missing accounts and converging existing ones (password and description marker)
 while matching by name and domain. Account removal deletes the Inbuxa mailbox
 before the realm user (the last step), keeping erasure complete; realm logins
@@ -270,8 +276,10 @@ and Nextcloud account.
 
 ## Not here yet
 
-- SSO sign-in to Inbuxa's webmail/console and member-owned app passwords;
-  Inbuxa's own web UI is not deployed and the HTTPS front serves only the
-  server's own endpoints.
+- SSO sign-in to Inbuxa's webmail/console and member-owned app passwords.
+  The administration console is deployed at `mail-admin.<domain>`
+  (`src/apps/inbuxa-admin/`) but until the cutover it signs in with the seeded
+  Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth; webmail is
+  not deployed and the HTTPS front serves only the server's own endpoints.
 - MTA-STS enforced delivery; the policy stays in testing mode by default.
 - DANE and a logger/monitoring integration.

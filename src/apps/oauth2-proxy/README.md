@@ -1,7 +1,10 @@
 # oauth2-proxy
 
-Puts the platform's admin surfaces behind Keycloak: Traefik's dashboard and the
-Garage Web UI answer only to members of the `talos-cloud-admins` group.
+Puts the platform's admin surfaces behind Keycloak: Traefik's dashboard, the
+Garage Web UI and the Inbuxa Admin console (`mail-admin.<domain>`) answer only
+to members of the `talos-cloud-admins` group. The Inbuxa Admin gate is
+remote-only and lives with its app in `src/apps/inbuxa-admin/k8s/oauth2-proxy.yaml`
+and the `gitops/remote-template/manifests/talos-cloud/inbuxa-admin/` overlay.
 
 Image: `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` (MIT)
 
@@ -30,9 +33,12 @@ protected host. The realm declares it (see `src/apps/keycloak`).
 Add a second instance, or point the new host's IngressRoute at an existing one:
 the route must name the proxy as its **service**. There is no `forwardAuth`
 middleware to annotate a route with — one existed and was never referenced by a
-route, which is why it is gone (2026-11-29). A new host also needs its `/oauth2`
-path in `k8s/ingress-auth.yaml` and its callback URI on the Keycloak client —
-otherwise the login loops.
+route, which is why it is gone (2026-11-29). A new local host also needs its
+`/oauth2` path in `k8s/ingress-auth.yaml`, a remote-only host carries both paths
+in its overlay Ingress (like
+`gitops/remote-template/manifests/talos-cloud/inbuxa-admin/ingress.yaml`), and
+every protected host needs its callback URI on the Keycloak client — otherwise
+the login loops.
 
 ## Configuration
 

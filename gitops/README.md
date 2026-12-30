@@ -6,7 +6,8 @@ One directory per environment, reconciled by the Argo CD instance that
 - `gitops/demo/` — the template every remote environment is rendered from, and
   the demo's live tree (a SOPS-encrypted secrets set included).
 - `gitops/remote-template/` — overlays only staging and prod run (the Inbuxa
-  mail server; the Hetzner Object Storage gateway will live here too). The
+  mail server and the Inbuxa Admin console with its admin gate; the Hetzner
+  Object Storage gateway will live here too). The
   demo never gets these, and `gitops-env-render.sh` renders them alongside the
   demo template into staging and prod. Their `NOTES.md` names the secrets and
   keys each needs.

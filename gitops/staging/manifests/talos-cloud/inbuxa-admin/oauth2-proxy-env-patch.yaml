@@ -1,0 +1,37 @@
+# The issuer and callback for the environment's public domain; the renderer
+# replaces the demo domain with staging's or prod's.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy-mail-admin
+  namespace: talos-cloud
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-issuer
+          command:
+            - sh
+            - -c
+            - >-
+              until wget -q -O /dev/null --no-check-certificate
+              https://auth.stg.talos-cloud.eu/realms/talos-cloud/.well-known/openid-configuration;
+              do echo "waiting for the issuer"; sleep 3; done
+      containers:
+        - name: oauth2-proxy
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url=https://auth.stg.talos-cloud.eu/realms/talos-cloud
+            - --client-id=oauth2-proxy
+            - --email-domain=*
+            - --http-address=0.0.0.0:4180
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+            - --cookie-secure=true
+            - --cookie-expire=30m
+            - --cookie-refresh=10m
+            - --cookie-name=_mail_admin_oauth2
+            - --redirect-url=https://mail-admin.stg.talos-cloud.eu/oauth2/callback
+            - --upstream=http://inbuxa-admin.talos-cloud.svc.cluster.local:8080/
+            - --keycloak-group=talos-cloud-admins
+            - --allowed-group=talos-cloud-admins

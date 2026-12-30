@@ -251,15 +251,16 @@ spec:
 # The seeder's admin path. It publishes the pod regardless of readiness so a
 # banned front door's failed readiness probe cannot hide the admin API that
 # adds the allowed IP and recovers the pod. The public `inbuxa` Service stays
-# readiness-gated for Traefik.
+# readiness-gated for Traefik. The name is distinct from the Inbuxa Admin
+# console's `inbuxa-admin` Service in the same namespace.
 apiVersion: v1
 kind: Service
 metadata:
-  name: inbuxa-admin
+  name: inbuxa-admin-api
   namespace: talos-cloud
   labels:
     app.kubernetes.io/name: inbuxa
-    app.kubernetes.io/component: inbuxa-admin
+    app.kubernetes.io/component: inbuxa-admin-api
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
