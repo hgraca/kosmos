@@ -139,6 +139,75 @@ if [ "$(jq -r '[.clients[] | select(.clientId == "signup")] | length' "$REALM")"
   fail "there is no signup client: nothing creates one and nothing reads one"
 fi
 
+echo "      - checking the Inbuxa clients contract"
+if [ "$(jq -r '.clients[] | select(.clientId == "oauth2-proxy") | .redirectUris | index("https://mail-admin.talos-cloud.local/oauth2/callback") // empty' "$REALM")" = "" ]; then
+  fail "the oauth2-proxy client must accept the console's callback at mail-admin"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "oauth2-proxy") | .webOrigins | index("https://mail-admin.talos-cloud.local") // empty' "$REALM")" = "" ]; then
+  fail "the oauth2-proxy client must allow the console origin"
+fi
+if [ "$(jq -r '[.clientScopes[]? | select(.name == "openid")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must declare the openid client scope so Inbuxa clients carry it by default"
+fi
+if [ "$(jq -r '[.clients[] | select(.clientId == "inbuxa-admin")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must declare the inbuxa-admin client"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .publicClient' "$REALM")" != "true" ]; then
+  fail "the inbuxa-admin client must be public"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .standardFlowEnabled' "$REALM")" != "true" ]; then
+  fail "the inbuxa-admin client must enable the authorization code flow"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .directAccessGrantsEnabled' "$REALM")" != "false" ]; then
+  fail "the inbuxa-admin client must not allow the password grant"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .redirectUris | index("https://mail-admin.talos-cloud.local/oauth/callback") // empty' "$REALM")" = "" ]; then
+  fail "the inbuxa-admin client must accept the console's callback"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .webOrigins | index("https://mail-admin.talos-cloud.local") // empty' "$REALM")" = "" ]; then
+  fail "the inbuxa-admin client must allow the console origin"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-admin") | .attributes["pkce.code.challenge.method"]' "$REALM")" != "S256" ]; then
+  fail "the inbuxa-admin client must require PKCE (S256)"
+fi
+if ! jq -e '.clients[] | select(.clientId == "inbuxa-admin") | .attributes["post.logout.redirect.uris"] | contains("https://mail-admin.talos-cloud.local")' "$REALM" >/dev/null; then
+  fail "the inbuxa-admin client must allow post-logout redirects to the console"
+fi
+for scope in profile email groups openid offline_access; do
+  if [ "$(jq -r --arg n "$scope" '.clients[] | select(.clientId == "inbuxa-admin") | .defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
+    fail "the inbuxa-admin client must include the $scope scope by default"
+  fi
+done
+if [ "$(jq -r '[.clients[] | select(.clientId == "inbuxa-admin") | .protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper" and .config["included.custom.audience"] == "inbuxa" and .config["access.token.claim"] == "true")] | length' "$REALM")" -ne 1 ]; then
+  fail "the inbuxa-admin client must add the inbuxa audience to access tokens"
+fi
+if [ "$(jq -r '[.clients[] | select(.clientId == "inbuxa-seeder")] | length' "$REALM")" -ne 1 ]; then
+  fail "the realm must declare the inbuxa-seeder client"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-seeder") | .publicClient' "$REALM")" != "false" ]; then
+  fail "the inbuxa-seeder client must be confidential"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-seeder") | .serviceAccountsEnabled' "$REALM")" != "true" ]; then
+  fail "the inbuxa-seeder client must be a service account"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-seeder") | .standardFlowEnabled' "$REALM")" != "false" ]; then
+  fail "the inbuxa-seeder client must not sign a person in"
+fi
+if [ "$(jq -r '.clients[] | select(.clientId == "inbuxa-seeder") | .directAccessGrantsEnabled' "$REALM")" != "false" ]; then
+  fail "the inbuxa-seeder client must not allow the password grant"
+fi
+for scope in openid email; do
+  if [ "$(jq -r --arg n "$scope" '.clients[] | select(.clientId == "inbuxa-seeder") | .defaultClientScopes | index($n) // empty' "$REALM")" = "" ]; then
+    fail "the inbuxa-seeder client must include the $scope scope by default"
+  fi
+done
+if [ "$(jq -r '[.clients[] | select(.clientId == "inbuxa-seeder") | .protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper" and .config["included.custom.audience"] == "inbuxa" and .config["access.token.claim"] == "true")] | length' "$REALM")" -ne 1 ]; then
+  fail "the inbuxa-seeder client must add the inbuxa audience to access tokens"
+fi
+if [ "$(jq -r '[.clients[] | select(.clientId == "inbuxa-seeder") | select(.secret != null)] | length' "$REALM")" -ne 0 ]; then
+  fail "the committed realm must carry no secret for the Inbuxa seeder — Keycloak mints one at import"
+fi
+
 echo "      - checking the groups client scope is declared and requested"
 if [ "$(jq -r '[.clientScopes[]? | select(.name == "groups")] | length' "$REALM")" -ne 1 ]; then
   fail "the realm must declare a groups client scope"

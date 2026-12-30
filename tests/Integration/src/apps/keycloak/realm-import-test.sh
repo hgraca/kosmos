@@ -59,7 +59,7 @@ code="$(admin -o /dev/null -w '%{http_code}' -X POST "${ISSUER}/admin/realms" \
 [ "$code" = "201" ] || fail "importing the realm answered ${code}, not 201"
 
 echo "      - checking every client the platform signs in with arrived"
-for client in forgejo oauth2-proxy sites sites-sessions nextcloud; do
+for client in forgejo oauth2-proxy sites sites-sessions nextcloud inbuxa-admin inbuxa-seeder; do
   count="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=${client}" | jq 'length')"
   [ "$count" -eq 1 ] || fail "an imported realm must declare ${client}; found ${count}"
 done
@@ -70,6 +70,54 @@ cms="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites" | jq '.[0]'
   fail "the imported CMS client must carry its back-channel logout URL"
 [ "$(jq -r '.redirectUris | map(select(endswith("/login/callback"))) | length' <<<"$cms")" -gt 0 ] ||
   fail "the imported CMS client must serve the portal's callback too"
+
+echo "      - checking the Inbuxa clients arrived with their audience"
+admin_panel="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=oauth2-proxy" | jq '.[0]')"
+[ "$(jq -r '.redirectUris | index("https://mail-admin.talos-cloud.local/oauth2/callback") // empty' <<<"$admin_panel")" != "" ] ||
+  fail "the imported oauth2-proxy client must accept the console's callback"
+console="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=inbuxa-admin" | jq '.[0]')"
+[ "$(jq -r '.publicClient' <<<"$console")" = "true" ] ||
+  fail "the imported inbuxa-admin client must be public"
+[ "$(jq -r '.attributes["pkce.code.challenge.method"]' <<<"$console")" = "S256" ] ||
+  fail "the imported inbuxa-admin client must require PKCE (S256)"
+[ "$(jq -r '.redirectUris | index("https://mail-admin.talos-cloud.local/oauth/callback") // empty' <<<"$console")" != "" ] ||
+  fail "the imported inbuxa-admin client must accept the console's callback"
+for scope in profile email groups openid offline_access; do
+  [ "$(jq -r --arg n "$scope" '.defaultClientScopes | index($n) // empty' <<<"$console")" != "" ] ||
+    fail "the imported inbuxa-admin client must include the $scope scope by default"
+done
+jq -e '[.protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper" and .config["included.custom.audience"] == "inbuxa")] | length == 1' <<<"$console" >/dev/null ||
+  fail "the imported inbuxa-admin client must add the inbuxa audience"
+seeder="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=inbuxa-seeder" | jq '.[0]')"
+[ "$(jq -r '.serviceAccountsEnabled' <<<"$seeder")" = "true" ] ||
+  fail "the imported inbuxa-seeder client must be a service account"
+[ "$(jq -r '.standardFlowEnabled' <<<"$seeder")" = "false" ] ||
+  fail "the imported inbuxa-seeder client must not sign a person in"
+for scope in openid email; do
+  [ "$(jq -r --arg n "$scope" '.defaultClientScopes | index($n) // empty' <<<"$seeder")" != "" ] ||
+    fail "the imported inbuxa-seeder client must include the $scope scope by default"
+done
+jq -e '[.protocolMappers[]? | select(.protocolMapper == "oidc-audience-mapper" and .config["included.custom.audience"] == "inbuxa")] | length == 1' <<<"$seeder" >/dev/null ||
+  fail "the imported inbuxa-seeder client must add the inbuxa audience"
+seeder_uuid="$(jq -r '.id // empty' <<<"$seeder")"
+seeder_secret="$(admin "${ISSUER}/admin/realms/${NAME}/clients/${seeder_uuid}/client-secret" | jq -r '.value // empty')"
+[ -n "$seeder_secret" ] ||
+  fail "the imported inbuxa-seeder client must have a minted client secret"
+seeder_token="$(curl -sS -X POST "${ISSUER}/realms/${NAME}/protocol/openid-connect/token" \
+  -d grant_type=client_credentials -d client_id=inbuxa-seeder \
+  -d "client_secret=${seeder_secret}")"
+for scope in openid email; do
+  jq -e --arg n "$scope" '(.scope // "" | split(" ") | index($n)) != null' <<<"$seeder_token" >/dev/null ||
+    fail "the inbuxa-seeder service token must carry the $scope scope by default"
+done
+seeder_claims="$(jq -r '.access_token // empty' <<<"$seeder_token" | cut -d. -f2 | tr '_-' '/+')"
+case $(( ${#seeder_claims} % 4 )) in
+  2) seeder_claims="${seeder_claims}==" ;;
+  3) seeder_claims="${seeder_claims}=" ;;
+esac
+seeder_claims="$(printf '%s' "$seeder_claims" | base64 -d 2>/dev/null)"
+jq -e '([.aud] | flatten | index("inbuxa")) != null' <<<"$seeder_claims" >/dev/null ||
+  fail "the inbuxa-seeder service token must carry the inbuxa audience"
 
 echo "      - checking the session service is a service account"
 sessions="$(admin "${ISSUER}/admin/realms/${NAME}/clients?clientId=sites-sessions" | jq '.[0]')"
