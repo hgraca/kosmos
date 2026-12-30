@@ -93,3 +93,56 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+---
+# The bootstrap and provisioning Jobs carry the bootstrap admin and pods/exec,
+# so they get their own egress fence: DNS and the Kubernetes API only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-bootstrap-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - keycloak-bootstrap
+          - provision-argocd
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_API_CIDR}
+      ports:
+        - port: 443
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_NODE_CIDR}
+        - ipBlock:
+            cidr: ${TALOS_CLOUD_EDGE_CIDR}
+      ports:
+        - port: 6443
+          protocol: TCP

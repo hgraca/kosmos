@@ -39,10 +39,13 @@ Argo CD reconciles the environment's cluster from this directory. OpenTofu
   - `manifests/talos-cloud/keycloak/` — identity at `auth.stg.talos-cloud.eu`: issuer
     env and Ingress host patches, SOPS credentials, the realm ConfigMap
     (rendered from `src/apps/keycloak/config/realm.json` by
-    `src/scripts/demo-keycloak-realm.sh`), and the theme ConfigMap built from
-    `src/apps/keycloak/theme` plus the generated `theme/tokens.css`. The
-    portal's account-console redirect (`ingressroute-account.yaml`) is not part
-    of this tree yet.
+    `src/scripts/demo-keycloak-realm.sh`), the theme ConfigMap built from
+    `src/apps/keycloak/theme` plus the generated `theme/tokens.css`, and two
+    `PostSync` Jobs: the bootstrap Job that converges an existing realm (theme
+    pointer, realm attributes, signup attribute policy, direct-grant OTP) via
+    `src/apps/keycloak/scripts/bootstrap.sh`, and the argocd client
+    provisioning. The portal's account-console redirect
+    (`ingressroute-account.yaml`) is not part of this tree yet.
   - `manifests/talos-cloud/forgejo/` — the forge at `git.stg.talos-cloud.eu`: host and
     annotation patches, the mkcert CA mount dropped (the environment uses public
     TLS), the data path, SOPS-encrypted `app.ini` (rendered by
@@ -200,10 +203,13 @@ is rejected with no clue beyond a connection failure.
 The Keycloak realm is imported once, when the realm does not exist yet
 (`--import-realm`): a fresh cluster imports the rendered template with the
 environment's values, while an existing realm keeps what it has — its policies
-and passwords included. A realm change reaches a running environment only when
-the box is re-provisioned (`make purge-staging` then `make up-staging`), or by resetting the
-realm's attributes and declared users' passwords through the Keycloak admin
-API. Locally, the keycloak overlay runs `src/apps/keycloak/scripts/bootstrap.sh`
-as a PostSync Job after the realm import (theme pointer, realm attributes, the
-signup attribute policy and the direct-grant OTP step); the remote overlays
-still rely on the re-provision path above for a realm that already exists.
+and passwords included. Every overlay runs `src/apps/keycloak/scripts/bootstrap.sh`
+as a PostSync Job after the realm import: it sets the theme pointer and realm
+attributes, the signup attribute policy, disables the direct-grant OTP step for
+`sites-sessions` and the direct grant on every other client, and rolls the
+Deployment when the theme ConfigMap content changes, so an existing realm
+converges after a realm template change. Declared users, client definitions and
+passwords are still the import's, the argocd provisioning Job's and the
+seeder's: a realm change to those reaches a running environment only when the
+box is re-provisioned (`make purge-staging` then `make up-staging`), or through the
+Keycloak admin API.
