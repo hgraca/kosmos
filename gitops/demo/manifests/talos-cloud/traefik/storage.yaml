@@ -26,6 +26,7 @@ metadata:
   labels:
     app.kubernetes.io/name: traefik
 spec:
+  volumeName: traefik-data-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual

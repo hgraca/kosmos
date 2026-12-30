@@ -24,6 +24,7 @@ metadata:
   labels:
     app.kubernetes.io/name: openbao
 spec:
+  volumeName: openbao-data-pv
   storageClassName: manual
   accessModes:
     - ReadWriteOnce

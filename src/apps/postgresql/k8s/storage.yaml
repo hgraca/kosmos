@@ -23,6 +23,7 @@ metadata:
   labels:
     app.kubernetes.io/name: postgresql
 spec:
+  volumeName: postgresql-data-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual

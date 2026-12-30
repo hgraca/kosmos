@@ -31,6 +31,7 @@ metadata:
   labels:
     app.kubernetes.io/name: maps-routing
 spec:
+  volumeName: maps-routing-data-pv
   storageClassName: manual
   accessModes:
     - ReadWriteOnce

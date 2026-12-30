@@ -37,6 +37,13 @@ grep -q "namespace: ${NS}$" "$work/network-policy.yaml" ||
 echo "      - checking the cluster-scoped volume is the instance's own"
 grep -q "name: sites-data-pv-${SLUG}$" "$work/storage.yaml" ||
     fail "a PersistentVolume name is cluster-scoped and must not collide"
+for pv in sites-data-pv sites-sessions-pv sites-storage-state-pv; do
+    grep -q "volumeName: ${pv}-${SLUG}$" "$work/storage.yaml" ||
+        fail "the ${pv} claim must follow its renamed PersistentVolume, not the shared one"
+done
+if grep -Eq "volumeName: [a-z0-9-]+-pv$" "$work/storage.yaml"; then
+    fail "a claim still names the shared instance's PersistentVolume"
+fi
 grep -q "path: \${TALOS_CLOUD_PROJECT_ROOT}/storage/qa/${SLUG}/sites$" "$work/storage.yaml" ||
     fail "the instance must keep its data outside the shared tree"
 

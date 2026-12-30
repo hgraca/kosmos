@@ -46,6 +46,8 @@ awk -v ns="$NAMESPACE" -v pns="$PLATFORM_NS" -v slug="$SLUG" -v image="$IMAGE" '
 
   # A PersistentVolume is cluster-scoped, so its name is per instance.
   $0 ~ /^[ \t]*name: [a-z0-9-]+-pv[ \t]*$/ { sub(/[ \t]*$/, "-" slug) }
+  # The claim that names the PV has to move with it.
+  $0 ~ /^[ \t]*volumeName: [a-z0-9-]+-pv[ \t]*$/ { sub(/[ \t]*$/, "-" slug) }
 
   # Data lands outside the shared instance tree, whether the root is still a
   # placeholder or was substituted before this ran.
