@@ -555,5 +555,18 @@ for env in staging prod; do
   grep -Fq 'INBUXA_DIRECTORY_SSO' "gitops/$env/NOTES.md" ||
     fail "gitops/$env/NOTES.md must be re-rendered with the operator flags"
 done
+RUNBOOK="docs/runbooks/inbuxa-sso-cutover.md"
+[ -f "$RUNBOOK" ] || fail "the Inbuxa SSO cutover runbook must exist at $RUNBOOK"
+for doc in src/apps/inbuxa/README.md src/apps/inbuxa-admin/README.md src/apps/seeder/README.md \
+  gitops/remote-template/NOTES.md; do
+  grep -Fq 'docs/runbooks/inbuxa-sso-cutover.md' "$doc" ||
+    fail "$doc must link the Inbuxa SSO cutover runbook"
+done
+for needle in INBUXA_DIRECTORY_SSO INBUXA_ADMIN_AUTH_MODE INBUXA_RECOVERY_MODE \
+  INBUXA_RECOVERY_ADMIN INBUXA_MAIL_DERIVATION_KEY mail-derivation-key \
+  smtp-password 'GITEA__mailer__PASSWD'; do
+  grep -Fq "$needle" "$RUNBOOK" ||
+    fail "the Inbuxa SSO cutover runbook must document $needle"
+done
 
 echo "    - Inbuxa OIDC directory contract is valid"

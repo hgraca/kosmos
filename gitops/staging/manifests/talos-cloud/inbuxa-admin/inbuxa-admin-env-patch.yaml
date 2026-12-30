@@ -1,7 +1,8 @@
 # The console origin and the environment's Inbuxa/Keycloak endpoints. The
 # renderer replaces the demo domain with staging's or prod's. The default
 # inbuxa auth mode keeps the current Inbuxa-OAuth sign-in at the mail host;
-# flip INBUXA_ADMIN_AUTH_MODE to keycloak at the S3 cutover.
+# set INBUXA_ADMIN_AUTH_MODE to keycloak at the operator SSO cutover (see
+# docs/runbooks/inbuxa-sso-cutover.md).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -41,7 +41,7 @@ spec:
             - name: API_BASE_URL
               value: https://mail-admin.${PLATFORM_DOMAIN}
             # The mail server, used directly while the default inbuxa mode is
-            # on (current Inbuxa-OAuth sign-in until the S3 cutover).
+            # on (Inbuxa-OAuth sign-in until the SSO cutover).
             - name: INBUXA_PUBLIC_URL
               value: https://mail.${PLATFORM_DOMAIN}
             # The in-cluster Inbuxa Service the same-origin layer proxies the

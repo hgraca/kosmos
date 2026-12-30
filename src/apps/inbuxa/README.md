@@ -278,16 +278,21 @@ the platform's Keycloak realm:
   domain's `directoryId` at it.
 
 **The switch and rollback (operator-gated).** The directory is off by default.
-Flip the two operator settings together: `INBUXA_DIRECTORY_SSO=1` in
-`seeder-env` (default `0`) and `INBUXA_ADMIN_AUTH_MODE=keycloak` on the Inbuxa
-Admin console (`src/apps/inbuxa-admin/README.md`). With the domain's directory
-OIDC, Inbuxa refuses password sign-in (DIR-29) and the console has no password
-page, while app passwords/API keys and already-issued server tokens keep
-working (DIR-3, DIR-8). Roll back by setting `INBUXA_DIRECTORY_SSO=0` and the
-console back to `inbuxa`: the seeder sets `Domain.directoryId` to `null`, which
-restores the internal directory without a restart (DIR-17); existing
-server-issued tokens are not revoked. An operator can also set
-`Domain.directoryId` to `null` directly over the admin API.
+Flip the two operator settings in order: `INBUXA_DIRECTORY_SSO=1` in
+`seeder-env` (default `0`) so the seeder points `Domain.directoryId` at the OIDC
+directory, then `INBUXA_ADMIN_AUTH_MODE=keycloak` on the Inbuxa Admin console
+(`src/apps/inbuxa-admin/README.md`). With the domain's directory OIDC, Inbuxa
+refuses password sign-in (DIR-29) and the console has no password page, while
+app passwords/API keys and already-issued server tokens keep working (DIR-3,
+DIR-8). Roll back by setting `INBUXA_DIRECTORY_SSO=0` and the console back to
+`inbuxa`: the seeder sets `Domain.directoryId` to `null`, which restores the
+internal directory without a restart (DIR-17); existing server-issued tokens are
+not revoked. An operator can also set `Domain.directoryId` to `null` directly
+over the admin API.
+
+The full operator procedure — preconditions, staging-then-prod steps,
+verification, rollback, break-glass and the retired SOPS values cleanup — is
+[`docs/runbooks/inbuxa-sso-cutover.md`](../../../docs/runbooks/inbuxa-sso-cutover.md).
 
 **Seeder sign-in.** The seeder prefers a Keycloak client-credentials token for
 the `inbuxa-seeder` client, minted from the `inbuxa-seeder` Secret
@@ -323,8 +328,13 @@ outage has no keyless fallback. Set `INBUXA_RECOVERY_MODE=1` and
 `INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
 pre-directory recovery administrator, which holds every permission even when
 the OIDC directory is broken; use it to set the domain's `directoryId` back to
-`null` or repair the directory. Recovery mode disables the mail listeners, so
-remove those variables and roll back to the normal Deployment afterwards.
+`null` or repair the directory. The recovery listener uses
+`INBUXA_RECOVERY_MODE_BIND` (default `[::]`), `INBUXA_RECOVERY_MODE_PORT`
+(default `8080`) and `INBUXA_RECOVERY_MODE_URL` (upstream Inbuxa 27.1-rc server
+settings, repository `https://git.coffeylabs.org/inbuxa/inbuxa-server`; this
+platform pins that server image (`27.1-rc.65`) in
+`src/apps/inbuxa/k8s/inbuxa.yaml`). Recovery mode disables the mail listeners,
+so remove those variables and roll back to the normal Deployment afterwards.
 
 ## Mailboxes and the seeder
 
@@ -375,11 +385,15 @@ all four consumers have the new value.
 ## Not here yet
 
 - Webmail and a member-facing app-password UI (the seeder provisions members'
-  app passwords onto Nextcloud Mail). The administration console is deployed
-  at `mail-admin.<domain>` (`src/apps/inbuxa-admin/`): it signs in with the
-  seeded Inbuxa `admin@<domain>` credential through Inbuxa's own OAuth while
-  the operator cutover flags are off, and with Keycloak SSO once both
-  `INBUXA_DIRECTORY_SSO=1` and `INBUXA_ADMIN_AUTH_MODE=keycloak` are on; the
-  HTTPS front serves only the server's own endpoints.
+  app passwords onto Nextcloud Mail).
 - MTA-STS enforced delivery; the policy stays in testing mode by default.
 - DANE and a logger/monitoring integration.
+
+The administration console is **here**, not on the list above: it is deployed at
+`mail-admin.<domain>` in staging and prod (`src/apps/inbuxa-admin/`), behind the
+`talos-cloud-admins` gate. It signs in with the seeded Inbuxa `admin@<domain>`
+credential through Inbuxa's own OAuth while the operator cutover flags are off,
+and with Keycloak SSO once both `INBUXA_DIRECTORY_SSO=1` and
+`INBUXA_ADMIN_AUTH_MODE=keycloak` are on; the HTTPS front serves only the
+server's own endpoints. Operator steps are in
+[`docs/runbooks/inbuxa-sso-cutover.md`](../../../docs/runbooks/inbuxa-sso-cutover.md).

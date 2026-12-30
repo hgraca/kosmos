@@ -35,6 +35,30 @@ target="$repo_root/gitops/$env_name"
 roots=("$template")
 [ -d "$remote_template" ] && roots+=("$remote_template")
 
+# The Inbuxa Admin console's auth mode is the one operator-gated cutover switch
+# that lives in a rendered environment patch rather than a SOPS secret. Each
+# environment's rendered patch is its source of truth for that one value: the
+# renderer carries the existing value (inbuxa or keycloak) forward, so an
+# unrelated re-render cannot undo a staging or prod cutover, and `--check`
+# accepts either value while still comparing every other line with the template.
+auth_mode_rel="manifests/talos-cloud/inbuxa-admin/inbuxa-admin-env-patch.yaml"
+
+rendered_auth_mode() { # <rendered patch file>
+  local file="$1" line inauth=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*INBUXA_ADMIN_AUTH_MODE[[:space:]]*$ ]]; then
+      inauth=1
+      continue
+    fi
+    if [ "$inauth" = 1 ] && [[ "$line" =~ ^[[:space:]]*value:[[:space:]]*([^[:space:]]+)[[:space:]]*$ ]]; then
+      printf '%s' "${BASH_REMATCH[1]}"
+      return 0
+    fi
+    inauth=0
+  done < "$file"
+  return 1
+}
+
 # The rendered file: the demo's domain becomes the environment's, and the
 # environment name replaces demo where the template spells it (the
 # TALOS_CLOUD_ENV value, the root Application, the ApplicationSet and the
@@ -42,8 +66,23 @@ roots=("$template")
 # are replaced: a Traefik regex writes `git\.demo\.talos-cloud\.eu`.
 render_file() { # <source file> <relative path>
   local src="$1" rel="$2" content esc_demo esc_env line inenv=0
+  local auth_mode="" inauth=0
   esc_demo="$(printf '%s' "$demo_domain" | sed 's/\./\\./g')"
   esc_env="$(printf '%s' "$env_domain" | sed 's/\./\\./g')"
+  if [ "$rel" = "$auth_mode_rel" ] && [ -f "$target/$rel" ]; then
+    auth_mode="$(rendered_auth_mode "$target/$rel")" || {
+      printf 'ERROR: gitops/%s/%s does not set INBUXA_ADMIN_AUTH_MODE\n' "$env_name" "$rel" >&2
+      return 1
+    }
+    case "$auth_mode" in
+      inbuxa | keycloak) ;;
+      *)
+        printf 'ERROR: gitops/%s/%s sets INBUXA_ADMIN_AUTH_MODE to %s; expected inbuxa or keycloak\n' \
+          "$env_name" "$rel" "${auth_mode:-<empty>}" >&2
+        return 1
+        ;;
+    esac
+  fi
   content="$(cat "$src")"
   content="${content//"$esc_demo"/$esc_env}"
   content="${content//"$demo_domain"/$env_domain}"
@@ -61,6 +100,19 @@ render_file() { # <source file> <relative path>
       continue
     fi
     inenv=0
+    if [ -n "$auth_mode" ] &&
+      [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*INBUXA_ADMIN_AUTH_MODE[[:space:]]*$ ]]; then
+      printf '%s\n' "$line"
+      inauth=1
+      continue
+    fi
+    if [ "$inauth" = 1 ] &&
+      [[ "$line" =~ ^([[:space:]]*value:[[:space:]]*)(inbuxa|keycloak)([[:space:]]*)$ ]]; then
+      printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$auth_mode" "${BASH_REMATCH[3]}"
+      inauth=0
+      continue
+    fi
+    inauth=0
     printf '%s\n' "$line"
   done <<<"$content"
 }

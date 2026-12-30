@@ -6,14 +6,17 @@ environments run the ones in `gitops/remote-template`:
 - `manifests/talos-cloud/inbuxa-admin/` — the Inbuxa Admin console at
   `mail-admin.<domain>` and its oauth2-proxy admin gate. The console signs in
   with the seeded Inbuxa `admin@<domain>` credential through Inbuxa's own
-  OAuth until the SSO cutover; the host itself is admitted only to members of
-  `talos-cloud-admins`. The overlay ships the same-origin Keycloak layer behind
-  `INBUXA_ADMIN_AUTH_MODE` (default `inbuxa`; flip to `keycloak` together with
-  `INBUXA_DIRECTORY_SSO=1` in `seeder-env` at the cutover — and back to
-  `inbuxa`/`0` to roll back — see `src/apps/inbuxa-admin/README.md`). Once the
-  directory is OIDC the console has no password page and Inbuxa refuses
-  password sign-in; app passwords keep mail working. If the Keycloak directory
-  is unreachable there is no fallback (DIR-4): use Inbuxa break-glass
+  OAuth until the operator flips the SSO cutover; the host itself is admitted
+  only to members of `talos-cloud-admins`. The overlay ships the same-origin
+  Keycloak layer behind `INBUXA_ADMIN_AUTH_MODE` (default `inbuxa`; set it to
+  `keycloak` after `INBUXA_DIRECTORY_SSO=1` in `seeder-env` — and back to
+  `inbuxa`/`0` to roll back). The renderer carries each environment's rendered
+  `INBUXA_ADMIN_AUTH_MODE` value forward, so a re-render keeps a cut-over
+  environment's flag. The full operator runbook is
+  [`docs/runbooks/inbuxa-sso-cutover.md`](../../docs/runbooks/inbuxa-sso-cutover.md).
+  Once the directory is OIDC the console has no password page and Inbuxa
+  refuses password sign-in; app passwords keep mail working. If the Keycloak
+  directory is unreachable there is no fallback (DIR-4): use Inbuxa break-glass
   `INBUXA_RECOVERY_MODE=1` + `INBUXA_RECOVERY_ADMIN` on the mail server to
   clear `Domain.directoryId` to `null`. The Keycloak `oauth2-proxy` client
   needs the callback `https://mail-admin.<domain>/oauth2/callback`. The
@@ -63,11 +66,14 @@ environments run the ones in `gitops/remote-template`:
   The same environment's `seeder-env` secret gains `INBUXA_URL` (the default
   `http://inbuxa-admin-api:8080` when unset; the legacy `http://inbuxa:8080`
   and `http://inbuxa-admin:8080` are mapped to it),
-  `INBUXA_ADMIN_PASSWORD` and `INBUXA_DIRECTORY_SSO` (default `0`/off — set
-  `INBUXA_DIRECTORY_SSO=1` together with the console's
-  `INBUXA_ADMIN_AUTH_MODE=keycloak` at the cutover, and `0` to restore the
-  internal directory by setting `Domain.directoryId` to `null`), and its
-  `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*` keys.
+  `INBUXA_ADMIN_PASSWORD` and `INBUXA_DIRECTORY_SSO` (default `0`/off — at
+  the cutover set `INBUXA_DIRECTORY_SSO=1`, wait for a seeder pass and verify
+  the domain's `directoryId` before setting the console's
+  `INBUXA_ADMIN_AUTH_MODE=keycloak`; `0` restores the internal directory by
+  setting `Domain.directoryId` to `null`; see
+  [`docs/runbooks/inbuxa-sso-cutover.md`](../../docs/runbooks/inbuxa-sso-cutover.md)),
+  and its `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*`
+  keys.
   The seeder reconciles the Keycloak OIDC directory (audience `inbuxa`,
   `preferred_username`, `usernameDomain=<domain>`, groups claim) on every
   pass, pre-creates the passwordless Admin service account
@@ -91,7 +97,9 @@ environments run the ones in `gitops/remote-template`:
   from the Secret so a sync cannot prune or revert it, and rolls those
   deployments when it rotates. `keycloak-realm` and
   `forgejo-config` render without any sender password. See
-  `src/apps/inbuxa/README.md` for the values and the operator steps.
+  `src/apps/inbuxa/README.md` for the values and
+  [`docs/runbooks/inbuxa-sso-cutover.md`](../../docs/runbooks/inbuxa-sso-cutover.md)
+  for the cutover, rollback, break-glass and retired-values cleanup.
 
   Pick `INBUXA_ADMIN_PASSWORD` and `INBUXA_SMTP_PASSWORD` to pass Inbuxa's
   password policy (8–128 characters, zxcvbn score ≥ 3): the seed checks it on
@@ -101,8 +109,10 @@ environments run the ones in `gitops/remote-template`:
   passwords for members' Nextcloud Mail and every sender. The old
   `INBUXA_MAIL_DERIVATION_KEY` in `seeder-env` and `mail-derivation-key` in
   `nextcloud-credentials` are retired and ignored — remove them from those
-  secrets when convenient; existing mailboxes keep their primary password and
-  converge to an app password on the next seeder pass.
+  secrets when convenient (the runbook lists every retired value, including the
+  old static `smtp-password` and printed Forgejo `[mailer] PASSWD`); existing
+  mailboxes keep their primary password and converge to an app password on the
+  next seeder pass.
 
 - `manifests/talos-cloud/backup/` — the daily off-site backup CronJob: it runs
   the same `src/scripts/backup.sh` as `make backup` inside the cluster and

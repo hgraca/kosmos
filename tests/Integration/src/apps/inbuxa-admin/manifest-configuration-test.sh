@@ -209,8 +209,8 @@ for env in staging prod; do
   grep -Fq "value: https://auth.$domain/realms/talos-cloud" \
     "$tree/inbuxa-admin-env-patch.yaml" ||
     fail "$env must set its own Keycloak issuer for the console"
-  grep -Fq 'value: inbuxa' "$tree/inbuxa-admin-env-patch.yaml" ||
-    fail "$env must keep the console on the Inbuxa-OAuth default"
+  grep -Eq 'value: (inbuxa|keycloak)' "$tree/inbuxa-admin-env-patch.yaml" ||
+    fail "$env must set the console auth mode explicitly (inbuxa or keycloak)"
   grep -Fq "https://auth.$domain/realms/talos-cloud" "$tree/oauth2-proxy-env-patch.yaml" ||
     fail "$env must use its own issuer"
   grep -Fq "https://mail-admin.$domain/oauth2/callback" "$tree/oauth2-proxy-env-patch.yaml" ||
