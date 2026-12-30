@@ -23,6 +23,7 @@ metadata:
   labels:
     app.kubernetes.io/name: sites
 spec:
+  volumeName: sites-data-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual
@@ -55,6 +56,7 @@ metadata:
   labels:
     app.kubernetes.io/name: sites-sessions
 spec:
+  volumeName: sites-sessions-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual
@@ -87,6 +89,7 @@ metadata:
   labels:
     app.kubernetes.io/name: sites-storage
 spec:
+  volumeName: sites-storage-state-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual
