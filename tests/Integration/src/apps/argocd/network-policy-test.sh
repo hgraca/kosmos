@@ -82,7 +82,7 @@ for component in argocd-server argocd-application-controller \
 done
 grep -Fq 'port: 8081' <<<"$doc" || fail "repo-server egress must name 8081"
 
-echo "      - checking the API, issuer and git-remote egress"
+echo "      - checking the API, issuer and egress-proxy edges"
 doc="$(policy_doc argocd-allow-api-egress)"
 for component in argocd-server argocd-application-controller \
   argocd-applicationset-controller argocd-notifications-controller \
@@ -109,16 +109,36 @@ grep -Fq 'app.kubernetes.io/name: traefik' <<<"$doc" ||
   fail "the issuer is reached through Traefik"
 grep -Fq 'port: 443' <<<"$doc" || fail "the issuer is reached on 443"
 
-doc="$(policy_doc argocd-allow-git-egress)"
+doc="$(policy_doc argocd-allow-egress-proxy-clients)"
 grep -Fq 'argocd-repo-server' <<<"$doc" &&
   grep -Fq 'argocd-applicationset-controller' <<<"$doc" ||
-  fail "the repo-server and applicationset-controller must reach the git remote"
-grep -Fq 'port: 443' <<<"$doc" || fail "the git remote is reached on 443"
+  fail "the repo-server and applicationset-controller must reach the egress proxy"
+grep -Fq 'app.kubernetes.io/name: argocd' <<<"$doc" &&
+  grep -Fq 'component: egress-proxy' <<<"$doc" && grep -Fq 'port: 3128' <<<"$doc" ||
+  fail "their egress must target the egress proxy on 3128"
+if grep -Fq '0.0.0.0/0' <<<"$doc" || grep -Fq 'port: 443' <<<"$doc"; then
+  fail "the repo-server and applicationset-controller must not reach public hosts directly"
+fi
+
+doc="$(policy_doc argocd-allow-egress-proxy-ingress)"
+grep -Fq 'app.kubernetes.io/name: argocd' <<<"$doc" &&
+  grep -Fq 'component: egress-proxy' <<<"$doc" ||
+  fail "the ingress rule must select the egress proxy"
+grep -Fq 'argocd-repo-server' <<<"$doc" &&
+  grep -Fq 'argocd-applicationset-controller' <<<"$doc" &&
+  grep -Fq 'port: 3128' <<<"$doc" ||
+  fail "only the repo-server and applicationset-controller may reach the proxy"
+
+doc="$(policy_doc argocd-allow-egress-proxy-egress)"
+grep -Fq 'app.kubernetes.io/name: argocd' <<<"$doc" &&
+  grep -Fq 'component: egress-proxy' <<<"$doc" ||
+  fail "the egress rule must select the egress proxy"
+grep -Fq 'port: 443' <<<"$doc" || fail "the proxy reaches the approved hosts on 443"
 grep -Fq 'TALOS_CLOUD_CLUSTER_CIDR' <<<"$doc" &&
   grep -Fq 'TALOS_CLOUD_SERVICE_CIDR' <<<"$doc" &&
   grep -Fq 'TALOS_CLOUD_NODE_CIDR' <<<"$doc" &&
   grep -Fq 'TALOS_CLOUD_EDGE_CIDR' <<<"$doc" ||
-  fail "the git egress must exclude the cluster, service and node ranges"
+  fail "the proxy egress must exclude the cluster, service and node ranges"
 
 doc="$(policy_doc argocd-allow-dns-egress)"
 grep -Fq 'k8s-app: kube-dns' <<<"$doc" && grep -Fq 'app.kubernetes.io/name: coredns' <<<"$doc" ||
@@ -130,7 +150,8 @@ for name in argocd-allow-ingress-from-traefik argocd-allow-theme-proxy-egress \
   argocd-allow-server-ingress argocd-allow-repo-server-ingress argocd-allow-redis-ingress \
   argocd-allow-dex-ingress argocd-allow-redis-egress argocd-allow-callers-to-repo-server \
   argocd-allow-dex-egress argocd-allow-issuer-egress argocd-allow-api-egress \
-  argocd-allow-git-egress; do
+  argocd-allow-egress-proxy-clients argocd-allow-egress-proxy-ingress \
+  argocd-allow-egress-proxy-egress; do
   doc="$(policy_doc "$name")"
   [ -n "$doc" ] || fail "missing $name"
   if grep -Fq 'podSelector: {}' <<<"$doc"; then
@@ -168,6 +189,84 @@ for f in \
     fail "$f must disable the chart's per-component NetworkPolicies"
 done
 
+echo "      - checking the egress proxy allowlist and wiring"
+PROXY="src/apps/argocd/k8s/egress-proxy.yaml"
+[ -f "$PROXY" ] || fail "missing $PROXY"
+grep -Fq 'acl allowed_hosts dstdomain .github.com .githubusercontent.com traefik.github.io' "$PROXY" ||
+  fail "the proxy allowlist must name only the Git and Helm hosts"
+grep -Fq 'acl CONNECT method CONNECT' "$PROXY" ||
+  fail "the proxy must define the CONNECT method ACL"
+grep -Fq 'acl allowed_ports port 443' "$PROXY" ||
+  fail "the proxy must allow CONNECT on 443 only"
+grep -Fq 'http_access allow CONNECT allowed_hosts allowed_ports' "$PROXY" ||
+  fail "the proxy must allow CONNECT to the allowlisted hosts"
+grep -Fq 'http_access deny all' "$PROXY" ||
+  fail "the proxy must deny every other destination"
+if grep -Fq 'http_access allow all' "$PROXY"; then
+  fail "the proxy must not allow every destination"
+fi
+grep -Fq 'cache_dir null /tmp' "$PROXY" ||
+  fail "the proxy must not need a writable cache directory"
+grep -Eq 'image: ubuntu/squid:7\.2-26\.04@sha256:[0-9a-f]{64}' "$PROXY" ||
+  fail "the proxy image must be pinned by tag and digest"
+for line in 'runAsNonRoot: true' 'readOnlyRootFilesystem: true' \
+  'allowPrivilegeEscalation: false' 'automountServiceAccountToken: false' \
+  'containerPort: 3128' 'port: 3128'; do
+  grep -Fq "$line" "$PROXY" || fail "the proxy manifest is missing $line"
+done
+proxy_labels="$(awk '
+  /^kind: Deployment/ { d = 1 }
+  d && /^  template:/ { t = 1; next }
+  t && /^      labels:/ { l = 1; next }
+  l && /^        / { print; next }
+  l { exit }
+' "$PROXY")"
+grep -Fq 'app.kubernetes.io/name: argocd' <<<"$proxy_labels" &&
+  grep -Fq 'app.kubernetes.io/component: egress-proxy' <<<"$proxy_labels" ||
+  fail "the proxy pod labels must match the policy and Service selectors"
+service_selector="$(awk '
+  /^kind: Service/ { s = 1 }
+  s && /^  selector:/ { l = 1; next }
+  l && /^    / { print; next }
+  l { exit }
+' "$PROXY")"
+[ "$(sed 's/^ *//' <<<"$proxy_labels" | sort)" = "$(sed 's/^ *//' <<<"$service_selector" | sort)" ] ||
+  fail "the proxy Service selector must match the Deployment pod labels"
+config_hash="$(awk '
+  /^  squid\.conf: \|/ { f = 1; next }
+  f && /^    / { sub(/^    /, ""); print; next }
+  f { exit }
+' "$PROXY" | sha256sum | cut -c1-16)"
+grep -Fq "talos-cloud-config-hash: \"${config_hash}\"" "$PROXY" ||
+  fail "the proxy Deployment config hash must match squid.conf, or allowlist edits never roll it"
+for env in local demo staging prod; do
+  overlay="gitops/$env/manifests/argocd/argocd"
+  grep -Fq 'src/apps/argocd/k8s/egress-proxy.yaml' "$overlay/kustomization.yaml" ||
+    fail "$env argocd overlay must deploy the egress proxy"
+  values="$overlay/helmchart-values.yaml"
+  for section_key in repoServer applicationSet; do
+    section="$(awk -v key="$section_key" '
+      $0 ~ "^    " key ":" { f = 1; next }
+      f && /^    [A-Za-z][A-Za-z0-9]*:/ { exit }
+      f { print }
+    ' "$values")"
+    [ -n "$section" ] || fail "$env helmchart values has no $section_key section"
+    for env_name in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy NO_PROXY no_proxy; do
+      grep -Fq "name: ${env_name}" <<<"$section" ||
+        fail "$env $section_key must set ${env_name}"
+    done
+    grep -Fq 'argocd-egress-proxy.argocd.svc.cluster.local:3128' <<<"$section" ||
+      fail "$env $section_key must point at the egress proxy"
+    [ "$(grep -Fc '10.43.0.1' <<<"$section")" -eq 2 ] ||
+      fail "$env $section_key NO_PROXY must include the API Service address"
+    [ "$(grep -Fc 'argo-cd-repo-server' <<<"$section")" -eq 2 ] ||
+      fail "$env $section_key NO_PROXY must exclude the repo-server name"
+  done
+done
+if grep -Fq 'HTTPS_PROXY' src/apps/argocd/k8s/helmchart.yaml; then
+  fail "the bootstrap chart values must not point at a proxy that does not exist yet"
+fi
+
 echo "      - checking every overlay carries the policy and resolves its ranges"
 for env in local demo staging prod; do
   overlay="gitops/$env/manifests/argocd/argocd"
@@ -181,7 +280,7 @@ for placeholder in TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_API_CIDR TALOS_CLOUD_NOD
 done
 for env in local demo; do
   kfile="gitops/$env/manifests/argocd/argocd/kustomization.yaml"
-  for identity in 'name: argocd-allow-api-egress' 'name: argocd-allow-git-egress'; do
+  for identity in 'name: argocd-allow-api-egress' 'name: argocd-allow-egress-proxy-egress'; do
     grep -Fq "$identity" "$kfile" || fail "$env overlay must patch $identity"
   done
   for pointer in \

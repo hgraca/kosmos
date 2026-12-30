@@ -1,7 +1,7 @@
 # The argocd namespace's own policies: the GitOps overlay disables the chart's
 # NetworkPolicies so this file owns every allowed edge once Argo CD syncs it.
 # The repo-server holds the SOPS age key and runs exec kustomize plugins, so
-# its egress is DNS, Redis and public HTTPS for the git remote — no API.
+# its egress is DNS, Redis and the egress proxy — no public internet, no API.
 # kubelet probes arrive from the node and need no ingress rule on kube-router.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -345,7 +345,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: argocd-allow-git-egress
+  name: argocd-allow-egress-proxy-clients
   namespace: argocd
   labels:
     app.kubernetes.io/name: argocd
@@ -360,7 +360,58 @@ spec:
   policyTypes:
     - Egress
   egress:
-    # The git remote is public; the cluster's own ranges are excluded.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: argocd
+              app.kubernetes.io/component: egress-proxy
+      ports:
+        - port: 3128
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-allow-egress-proxy-ingress
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd
+      app.kubernetes.io/component: egress-proxy
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - argocd-repo-server
+                  - argocd-applicationset-controller
+      ports:
+        - port: 3128
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-allow-egress-proxy-egress
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd
+      app.kubernetes.io/component: egress-proxy
+  policyTypes:
+    - Egress
+  egress:
+    # Public Git and Helm hosts; no cluster ranges.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
