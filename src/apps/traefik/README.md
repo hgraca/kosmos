@@ -19,7 +19,9 @@ created with `--k3s-arg "--disable=traefik@server:0"` and this module owns the i
   `sites-usage-ingest` Service (`:8092/v1/logs`), while `dualOutput: true` keeps the
   stdio JSON log CrowdSec parses. It declares the pinned plugins and mounts
   `crowdsec-bouncer-key` read-only at `/etc/traefik/crowdsec`. `scripts/set-secrets.sh`
-  writes that key for both namespaces and `.wait-traefik` runs it before the chart.
+  writes that key for both namespaces; in GitOps it is the SOPS-encrypted
+  `crowdsec-bouncer-key` secret in `gitops/local/manifests/kube-system/traefik/`
+  (and in `crowdsec-keys` for the remote environments).
 - `k8s/network-policy.yaml` — the fence around the pod: public entrypoints open, the API on 8080
   reachable only by the two proxies and the kubelet's probes. Applied through `envsubst`, because
   the cluster ranges are Make variables.

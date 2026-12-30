@@ -1,0 +1,16 @@
+# The same headers the platform's own routes carry. The middleware lives in
+# the argocd namespace because Traefik resolves a middleware from its route's
+# namespace unless cross-namespace CRD references are enabled.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+    app.kubernetes.io/part-of: talos-cloud
+spec:
+  headers:
+    stsSeconds: 86400
+    contentTypeNosniff: true
+    referrerPolicy: "no-referrer"

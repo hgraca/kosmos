@@ -24,10 +24,13 @@ rebuilt without losing data; the demo is ephemeral and keeps nothing.
   volume), Hetzner Cloud DNS records, the storage volume, and the kubeconfig
   fetch. A profile's `delete_protection` holds unless `TF_VAR_delete_protection=false`
   is passed (the purge does that before destroying).
-- `argocd/` — cluster bootstrap: the `argo-cd` Helm release, the `traefik`
-  namespace and its Hetzner-DNS-token secret, the repository read secret, the
-  namespace baseline, and the `talos-cloud-<env>-root` app-of-apps Application
-  with the `<env>-manifests` ApplicationSet over `gitops/<env>/manifests/*/*`.
+- `argocd/` — cluster bootstrap: the `src/apps/argocd` HelmChart CR (applied
+  once, k3s's HelmController installs the release), the `traefik` namespace and
+  its Hetzner-DNS-token secret, the repository read secret, the namespace
+  baseline, and the `talos-cloud-<env>-root` app-of-apps Application with the
+  `<env>-manifests` ApplicationSet over `gitops/<env>/manifests/*/*`. The
+  overlay `gitops/<env>/manifests/argocd/argocd/` reconciles the same HelmChart
+  CR afterwards, with the environment's values.
 
 State is local and per environment: run a root through
 `src/scripts/env-common.sh`'s `env_tofu_init`, which selects the environment's
@@ -35,7 +38,7 @@ workspace.
 
 ## Prerequisites
 
-- `tofu` (OpenTofu >= 1.7), `ssh`/`scp` and `kubectl` on the operator machine.
+- `tofu` (OpenTofu >= 1.10 for the `argocd` root's `removed` lifecycle; `infra` needs >= 1.7, `s3` >= 1.6), `ssh`/`scp` and `kubectl` on the operator machine.
 - An SSH key pair per environment; its public half is installed on the server
   and its private half fetches `/etc/rancher/k3s/k3s.yaml`.
 - A Hetzner Cloud API token that can manage servers **and** Cloud DNS zones
@@ -90,8 +93,8 @@ tag the root application tracks (default `main`).
 
 ## What runs today
 
-After `make up-<env>`, Argo CD reconciles itself and Traefik from
-`gitops/<env>/apps/`. Traefik is the ingress controller (k3s's bundled one is
+After `make up-<env>`, Argo CD reconciles Traefik from `gitops/<env>/apps/` and
+itself from `gitops/<env>/manifests/argocd/argocd/`. Traefik is the ingress controller (k3s's bundled one is
 disabled) and bootstrap routers request a wildcard certificate for the
 environment's domain through the Hetzner DNS-01 challenge and the apex through
 TLS-ALPN-01; every host the environment routes matches one of them. For demo,

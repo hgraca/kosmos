@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Every environment's GitOps tree carries an overlay exactly for the apps its
+# ENVIRONMENTS/DISABLED markers admit, through the shared app_applies rule.
 
 set -euo pipefail
 
@@ -7,7 +9,7 @@ fail() {
   exit 1
 }
 
-echo "    - validating that an explicit apply cannot bypass an app's markers"
+echo "    - validating that the GitOps trees honour every app's markers"
 
 HELPER="src/scripts/app-applies.sh"
 [ -f "$HELPER" ] || fail "Missing the shared rule: $HELPER"
@@ -29,36 +31,40 @@ if applies openbao local; then
   fail "a DISABLED app must not apply anywhere"
 fi
 
-echo "      - checking the public apply path is guarded before any setup"
-# The check must come before certificates and the shared cluster secret, or a
-# refused app still changes the cluster on its way out.
-guard_line="$(grep -n 'require-app-applies APP=' Makefile | cut -d: -f1 | head -1 || true)"
-cert_line="$(grep -n '! -f .certs/$(PLATFORM_DOMAIN)-cert.pem' Makefile | cut -d: -f1 | head -1 || true)"
-if [ -z "$guard_line" ] || [ -z "$cert_line" ]; then
-  fail "the apply target must check the app and set up the certificates"
-fi
-if [ "$guard_line" -ge "$cert_line" ]; then
-  fail "an explicit apply must be refused before the certificates are set up"
+echo "      - checking a parked app has no overlay in any GitOps tree"
+if find gitops -type d -path '*/manifests/*/openbao' | grep -q .; then
+  fail "a DISABLED app must not appear in a GitOps tree"
 fi
 
-echo "      - checking the apply target refuses a parked app"
-# The environment is a command-line variable so a checkout's .env cannot
-# disagree with the value under test.
-refused() { # <app> <env> <file>
-  if out="$(make --no-print-directory TALOS_CLOUD_ENV="$2" .apply APP="$1" 2>&1)"; then
-    fail "make apply APP=$1 must be refused in $2"
+echo "      - checking an environment-gated app appears only where its marker admits it"
+[ -d gitops/local/manifests/talos-cloud/smtp4dev ] ||
+  fail "local must carry the smtp4dev overlay"
+for env in demo staging prod; do
+  if [ -d "gitops/$env/manifests/talos-cloud/smtp4dev" ]; then
+    fail "gitops/$env must not carry smtp4dev (ENVIRONMENTS is local only)"
   fi
-  case "$out" in
-    *"refused: $1"*) ;;
-    *) fail "the refusal must name $1, got: $out" ;;
-  esac
-  case "$out" in
-    *"Applying manifests"*) fail "a refused app must not start applying, got: $out" ;;
-    *"$3"*) ;;
-    *) fail "the refusal must point at $3, got: $out" ;;
-  esac
-}
-refused smtp4dev staging ENVIRONMENTS
-refused openbao local DISABLED
+done
+[ -d gitops/local/manifests/talos-cloud/garage ] && [ -d gitops/demo/manifests/talos-cloud/garage ] ||
+  fail "garage applies in local and demo, so both trees must carry it"
+for env in staging prod; do
+  if [ -d "gitops/$env/manifests/talos-cloud/garage" ]; then
+    fail "gitops/$env must not carry garage (ENVIRONMENTS is local and demo)"
+  fi
+done
 
-echo "    - an explicit apply cannot bypass an app's markers"
+echo "      - checking every app admitted by local has an overlay"
+missing=""
+for app_dir in src/apps/*/k8s; do
+  app="$(basename "$(dirname "$app_dir")")"
+  [ "$app" = "_template" ] && continue
+  ( . "$HELPER"; app_applies "$app" ) || continue
+  if find gitops/local/manifests -type d -name "$app" | grep -q .; then
+    continue
+  fi
+  missing="$missing $app"
+done
+[ -z "$missing" ] || fail "the local GitOps tree is missing overlays for:$missing"
+[ -d gitops/local/manifests/kube-system/coredns ] ||
+  fail "coredns has no manifests of its own; its in-cluster hosts refresh uses its own overlay"
+
+echo "    - the GitOps trees honour every app's markers"

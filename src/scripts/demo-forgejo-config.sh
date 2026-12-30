@@ -28,9 +28,9 @@ dir="$1"
 # The overlay's environment decides the domain (default demo: the template).
 env_name="${TALOS_CLOUD_ENV:-demo}"
 case "$env_name" in
-    demo | staging | prod) ;;
+    local | demo | staging | prod) ;;
     *)
-        echo "demo-forgejo-config.sh: TALOS_CLOUD_ENV must be demo, staging or prod: ${env_name}" >&2
+        echo "demo-forgejo-config.sh: TALOS_CLOUD_ENV must be local, demo, staging or prod: ${env_name}" >&2
         exit 1
         ;;
 esac

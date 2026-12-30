@@ -41,7 +41,7 @@ spec:
     # against.
     limits.memory: 22Gi
     pods: "40"
-    count/jobs.batch: "10"
+    count/jobs.batch: "16"
 ---
 # A container that declares no resources would be rejected by the quota above,
 # so the defaults are here in the same document set: a workload is admitted

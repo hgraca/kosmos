@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: talk-janus-config
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    janus.jcfg: ENC[AES256_GCM,data:nzE9uQOpMaqexvLtNfUI+3Bk3afpPcFAYSdyrEv8pK9+e0WSpNHmNJ4g9QATCZkIjJ8+DXanwdmUvM/J/Ep3zEXdxx7Hd/sdowlU73Med4WygxuPloWWYk9RVXRBMS/Ccy+LwbQLqD6LB/tseBLsKs49NPlXkTQFc1TA/ASxpZIqu18iLm8ao20S3Mg6MM54cL/SLD+nC7AA9+oJDkQXfxFkN7zflGXXz9H30J2zWzQjndz49tjvsUisXVPgcPAIw0PRyuupVzWCFeuSoEUYiscUQjs6xtBGlxLKQzdb058abAqXqCshQD4IB3TpLywOhKiB0uIp9oE1r9+dxfsrzkEQGHeR422+ralcA3O+sQecKWZS2RT2uvb9O762uYFKe96B6vyRW5e878A2w8ht23jUJ3B+tRtWXxvgL3Iyll3Gwu/Bm+Opb2TQyiupLsSwHmyntVSH1OkyLjn2bi6oLJf5T96WxNKoTl+c4iGj+bKInfZder1p/In+yfpMNd4w6pMdzOpuUMJjReH8CWKRc2QTxKB9/A2mXTTcaI6BEoSu1pQ2IICvB22XPkLIDcHnRGsIasJ5A2TP/DScQzQjCGMZHotMpEeQm8Q5sBHxswgLu4jZ/d45yTL/O/LydfpdMf5xFzoB1gwwec/jw34MC+0Y/RDF2zrvgfy9ne18UJuU+7G7651kdytGuKU0PyZ+yDrB1u2y2nxtvkkwPj+lz89VLbpbsmDObdNMYilAQimbnXFHfj4SYzUtofgzh7rT7VgVscyEh8q9l3y607MKlm3Y5+Zz2eIT4IVbuPV6zyvATnKdILIttEHIqclbKN8W5MnJQQ4OwC4A+rEXRxxRnPdwwVXbJzXLi4qHiWtkeN/nlLYBtbOLlkUwuEVud3QXw0tvs1kgEOEbxTPXufnDhvrbRXALb4po1L8UcZxA8ymGzC3aQFS791ZjFh8WU/+Cpx4pa4P5nal30Yy14O75ad/4J3xIvf1UJLHdbugU858Y/zzNTQevCTrr9ZPoBaVxQnZNG2EQYrmc9w88YHLDB0fpnuLHmQuMDZ1W2oKtEF7MscA1YPSlqplRv/mVY7G29BKeAHzj+BqLaRruXcdMTroMqDd+vPq1Rk6ewiTOQpcG2GrfoazNduxTfjfJwjzAZ5hzku2b6PP9FI7u7QokRdrhVAWtT4r0CW9UaUsLzZ2HXObrxVBwmRSf3jmO9amWN5evGYDoK6SWvxChdtz7D+ecHMlSE7uRAQQ2PLuYWLoqdgJTVkDP9QeYhVXGUupZTMzUzHNm1vUZ9MyD4H/oIZbMFb4k2iIJKrpLuCqiZ1Nh/HaTsCbfbSw5LXUyKWSU3wnxpxCCXt40IQmUVyu7OmvK2vt0eSpJVKfB4SJlULV1ysaJXGiaMlda3JDvekOjN4G2jA94UAr+8uC3jFD+ZSVHMIyj4441sJ0ihHFJvsBAZkll7GlxJXQHlr0Mmbb/ldea5hQkxDg3pg86mV3RATXwvj70J1kIsX/UnY9SNvpmJRmzJ4voj+x04NmO+ieNHTFWXev4Omp0dAJ8LiYugWEcL5qLDN8dWN6VUIcQf79/47++jmESo61wzeffJdf4sZo8wG/kLlcIy5yC+aLprwNgYQhIWddThQGB8VuMy8tq,iv:2nEGIRvQdb6DNxLpIxAqy5NYrhTCSewSpkGL0TQJJpg=,tag:hmvx3xuie50BthIqk7hRvA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBQK1QwNnhEeC9DaWRPUDFH
+            ci81TVB1UnZuMFNtdWQzR3RlcmFDTWtqNVQwCkhTUHMxMXhGV1pJWXl5SnlNQWZZ
+            NWJKSk9WVElsdlM5QWdRcmlHeDJwcmcKLS0tIDBBc1BaeHo3RE9Fb2RzRWdpSHRy
+            cmlaS1pLbW9lNEgwRVlUU1FZSFJlWk0KTT0qI30KbPcAamxKnNo+ea+ILmepx3Cf
+            VQP8G/mHFE0+EIo6UNkL9UD7OVAnNprKwZxmO2d0hu9/mD+S6CsatQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:37Z"
+    mac: ENC[AES256_GCM,data:jDmPWz6nrM01xF8HK4hZ4VP5bYJCS8yusCHfqIdCVk9qtCFplbRrsWRHuT7LvfbzArWOu4bnf59v48u1ApJ0qhjTddU3LAlv3+kMqSy1D/W8/7MjOgtCtxRXvwLmfsikJ/7o0IMRlr7z1K3OJvSCezdPar5hbxTHDx/wol9Kf1Y=,iv:lrnLV6PfO5l8Z9nTD+IQvJroJE2Q+pKF4S7ubEN1Yv0=,tag:+3KyMbJLyTSsKV1RC5/+/g==,type:str]
+    version: 3.13.3

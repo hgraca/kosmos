@@ -1,19 +1,27 @@
 # App Modules
 
-Each application is self-contained in `src/apps/<app>/`, applied by the loop in
-`make apply` — not by a controller, an operator or a GitOps setup.
+Each application is self-contained in `src/apps/<app>/`: its base manifests,
+its configuration templates and its theme. Every environment reconciles the app
+through its GitOps tree (`gitops/<env>/manifests/<namespace>/<app>/`) with Argo
+CD — the local cluster included, after a bootstrap that installs Argo CD and
+hands it `gitops/local`.
 
 ## Layout
 
-An app folder holds a `README.md` and a `k8s/` directory — `make apply` refuses
-an app without one — plus any of:
+An app folder holds a `README.md` and a `k8s/` directory — an app without one is
+not an app — plus any of:
 
-- `k8s/` — the manifests. Files named `helmchart*.yaml` are applied as-is as k3s
-  `HelmChart` custom resources; every other `*.yaml`/`*.yml` is piped through
-  `envsubst` and applied with `kubectl`.
-- `scripts/` — the lifecycle hooks `make apply` looks for: `set-secrets.sh`,
-  `set-config.sh` (or `set-configs.sh`, `set-php-config.sh`), `bootstrap.sh`,
-  `seed.sh`, `build-image.sh`. An executable hook runs; a missing one is skipped.
+- `k8s/` — the base manifests. Files named `helmchart*.yaml` are applied as-is
+  as k3s `HelmChart` custom resources (no envsubst placeholders); every other
+  `*.yaml`/`*.yml` is an envsubst template whose placeholders each environment's
+  overlay resolves with a Kustomize patch.
+- `scripts/` — the app's tooling: `build-image.sh` builds and imports the local
+  image; the other hooks (`set-secrets.sh`, `set-config.sh`, `bootstrap.sh`,
+  `seed.sh`) remain callable by hand (`make set-secrets APP=<app>`,
+  `make set-configs APP=<app>`) while the GitOps overlays carry the same steps
+  as in-cluster Jobs and SOPS-encrypted secrets. `src/scripts/local-secrets.sh`
+  renders the local tree's secrets, and `demo-keycloak-realm.sh` /
+  `demo-forgejo-config.sh` the rendered ConfigMaps.
 - `config/` — templates a hook renders into a ConfigMap. They are never applied
   as-is.
 - `theme/` — server-rendered theme files, for the apps that have a look to share.
@@ -21,14 +29,15 @@ an app without one — plus any of:
 
 Two optional marker files decide where an app is applied:
 
-- `ENVIRONMENTS` — the environments it belongs to (`local staging`). `make apply`
-  skips it anywhere else, which is how a development-only app never ships.
-- `DISABLED` — parks the app out of every apply.
+- `ENVIRONMENTS` — the environments it belongs to (`local staging`). Only those
+  environments' GitOps trees carry an overlay for it (`app_applies` is the rule
+  the renderer and the local overlay tree follow), so a development-only app
+  never ships elsewhere.
+- `DISABLED` — parks the app out of every tree.
 
-Neither can be bypassed: `make apply APP=<app>` refuses an app the environment
-does not declare, so the files are the only way to change where it runs. The
-single-step targets (`make set-secrets APP=<app>`, `set-configs`, `seed`) are
-tools, not deployments, and still act on the app they are given.
+The single-step targets (`make set-secrets APP=<app>`, `set-configs`,
+`make seed`) are tools, not deployments, and still act on the app they are
+given. To change an app's deployment, change its overlay under `gitops/<env>`.
 
 `tofu/` and `migration/` are empty placeholders from the compose era; no target
 reads them, so a new app does not need them.
@@ -36,12 +45,15 @@ reads them, so a new app does not need them.
 ## Applying one
 
 ```sh
-make apply                 # every app, in directory order
-make apply APP=<app>       # one app: secrets → configs → HelmCharts → manifests
-                           # → bootstrap.sh → seed.sh
+make bootstrap             # install Argo CD and hand the local cluster to GitOps
+make apply                 # alias for the bootstrap (no per-app loop remains)
 make test                  # integration + e2e
 make integration FILE=<path>
 ```
+
+App changes live in `gitops/<env>/manifests/...` — the overlay builds from
+`src/apps/<app>/k8s` and carries the environment's values, secrets and Jobs —
+and Argo CD syncs them.
 
 The tests mirror this folder under `tests/Integration/src/apps/<app>/`.
 

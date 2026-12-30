@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: traefik-dashboard-basic-auth
+    namespace: kube-system
+type: Opaque
+stringData:
+    users: ENC[AES256_GCM,data:Tc6DAG5JQAFSw2B+RULvrL+8IFpHmDflgOs9ORLUZzL+nl4qepDuwC2EtR4fVsvJ+cgp5hoLQmEuQuQyBbXLHpik,iv:MgGLXgKf63FTRgtujUffkiW6cHCy16eY6LNMbHMikeU=,tag:rvCZ9UfuZ754WCGP16bjFQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB4bEdnOTJhMHJycmNBbVdM
+            ei9tbWFrOXJ3eXBIaGM3M3k5dmMzZHlTMW0wClBaajlMSWpjTjczMi9IQ0E1Y3pq
+            akE4NFBManhGYjMwdjhWTEpQd3FyeW8KLS0tIFY1cEordVhMUDhFc2t5R0JRRG0x
+            elQ2OEFVU1RPY2FSS2Vsb3NWUnFHbHMK6YObrFpGTXm53zCG1oH/y1/MNdyJYStc
+            2ctaNETYTq8MPMMYet3GtDXccm0Jm/xQ464jxxaXpffwCU2B0Bu10Q==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:37Z"
+    mac: ENC[AES256_GCM,data:N/OnDnczE6aqAe2E77BfTzNh6g4Ytuv2QxXO51jK+6Teo7Gc+ku0VMDunx45VQK0debUb9ssT5gHrTAZb12caBZ25ITDSqv7CROYAZTv3Yb/zMMgaCv1ZCKj/G1qY5k7hYnlIFo5fZmMQI9jjWK1zp81mldUd2k2rHaHDrx0UsM=,iv:94yrneZ/q2brYSY75kjKzGw+9nNG6WPSgWEiMaKLFwQ=,tag:acfyxadItrQYDDHClvkQpw==,type:str]
+    version: 3.13.3

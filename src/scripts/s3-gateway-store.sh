@@ -92,7 +92,7 @@ s3_gateway_stop() {
             fi
             return 0
         fi
-        fail "the S3 gateway is scaled to 0; start it before copying it (make apply APP=s3-gateway or kubectl --kubeconfig .kube/config -n talos-cloud scale deployment/s3-gateway --replicas=1)"
+        fail "the S3 gateway is scaled to 0; start it before copying it (kubectl --kubeconfig .kube/config -n talos-cloud scale deployment/s3-gateway --replicas=1)"
     fi
     if [ -n "${recorded}" ]; then
         s3_gateway_stop_record_clear ||

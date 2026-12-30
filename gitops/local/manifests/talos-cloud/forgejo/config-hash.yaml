@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: talos-cloud
+spec:
+  template:
+    metadata:
+      annotations:
+        talos-cloud-config-hash: "b2b90b4256a25450"

@@ -33,8 +33,8 @@ echo "Added ${APP} Valkey credentials as a secret"
 
 # The credentials are only half of it: `users.acl` is what admits this consumer's
 # username and key patterns, and only `set-secrets.sh` regenerates it. Without
-# this an `apply APP=<consumer>` — the documented single-app path — hands the app
-# a password the server answers NOPERM to.
+# this a rotated credential would hand the app a password the server answers
+# NOPERM to.
 acl_script="src/apps/valkey/scripts/set-secrets.sh"
 if [ -x "$acl_script" ] && [ -n "${VALKEY_ADMIN_PASSWORD:-}" ]; then
     TALOS_CLOUD_NAMESPACE="$TALOS_CLOUD_NAMESPACE" "$acl_script" >/dev/null

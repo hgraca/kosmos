@@ -1,0 +1,65 @@
+# argocd
+
+Argo CD is the platform's GitOps controller and a first-class app module in
+every environment: `local` (`gitops/local`), `demo`, `staging` and `prod`. It
+serves at `argocd.<domain>` and only members of the `talos-cloud-admins` group
+can use it.
+
+Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
+`v3.6.6`), installed from `k8s/helmchart.yaml`.
+
+## How it is deployed
+
+- `k8s/helmchart.yaml` — the `HelmChart` CR in `kube-system` that installs the
+  `argo-cd` release into the `argocd` namespace. The bootstrap (`make bootstrap`
+  locally, the OpenTofu `argocd` root remotely) applies it once; the GitOps
+  overlay at `gitops/<env>/manifests/argocd/argocd/` replaces its
+  `valuesContent` with the environment's values and from then on reconciles
+  the same CR.
+- `k8s/ingress.yaml` — `argocd.<domain>` through Traefik. The route lands on
+  the theme proxy; `k8s/security-headers.yaml` is the per-host Traefik
+  middleware (the platform's HSTS/nosniff/referrer policy).
+- `k8s/theme-proxy.yaml` — a small nginx proxy in front of `argo-cd-server`. It
+  serves the theme files from the `argocd-theme` ConfigMap and injects the
+  pre-paint script into the SPA's `index.html` before `</head>`. Everything
+  else (the REST API, gRPC-Web, websockets and response streams) passes
+  through untouched; native HTTP/2 gRPC from the CLI is not proxied (use
+  `--grpc-web` or a port-forward).
+- `theme/` — `talos-cloud.css` maps argo-ui's classes onto the design-system
+  tokens, `talos-cloud-theme.js` sets the variant and mode on the root element
+  before first paint, and `scripts/render-theme.sh` regenerates the committed
+  `tokens.css` in every overlay from `src/design-system`.
+
+## Sign-in and RBAC
+
+Argo CD signs in through Keycloak: the realm declares the confidential
+`argocd` client (`https://argocd.<domain>/auth/callback`, `groups` scope) and
+the overlay points `configs.cm.oidc.config` at the environment's issuer, with
+the client secret kept in the SOPS-encrypted `argocd-oidc` Secret (`$argocd-oidc:clientSecret`,
+labelled `app.kubernetes.io/part-of: argocd`). RBAC is deny-by-default:
+`policy.default: ""` and `g, talos-cloud-admins, role:admin` — only the platform
+admin group gets any access. The local `admin` account Argo CD generates stays
+as break-glass; its password lives in the `argocd-secret` Secret.
+
+Because the realm import runs only for a realm that does not exist yet, the
+keycloak overlay also carries a `PostSync` Job that runs
+`src/apps/keycloak/scripts/provision-client.sh argocd`, so the client is
+provisioned into an existing realm too.
+
+## Theme
+
+The `argocd-theme` ConfigMap carries `tokens.css`, `talos-cloud.css` and
+`talos-cloud-theme.js`; the server mounts it at `/shared/app/theme` and
+`argocd-cm` sets `ui.cssurl: "./theme/talos-cloud.css"`. The script reads
+`?talos-cloud-theme=<variant>[:<mode>]` first, then the `talos-cloud-theme`
+cookie the site mirrors onto the parent domain, and otherwise defaults to Slate
+with the operating system choosing light or dark. A query choice is mirrored
+back into the cookie so it survives following a link.
+
+## Local specifics
+
+The local overlay mounts the mkcert CA into the server and sets `SSL_CERT_FILE`
+so OIDC discovery trusts `https://auth.talos-cloud.local`; the remote overlays
+use the public chain. KSOPS is mounted into the repo-server in every
+environment with the `sops-age` Secret the bootstrap writes from the
+environment's age key.

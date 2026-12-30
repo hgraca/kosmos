@@ -13,18 +13,22 @@
 # *.server files create a separate server block, avoiding this conflict.
 #
 # The script is idempotent: safe to run multiple times.
-# Called from the host machine via: make apply
+# Called from the in-cluster CronJob (gitops/local, kube-system/coredns)
 
 set -euo pipefail
 
-KUBECONFIG_PATH=".kube/config"
+# Called from the host with the checkout kubeconfig, or from the in-cluster
+# CronJob with KUBECONFIG_PATH empty so kubectl uses its ServiceAccount.
+KUBECONFIG_PATH="${KUBECONFIG_PATH-.kube/config}"
+KUBECTL=(kubectl)
+if [ -n "$KUBECONFIG_PATH" ]; then KUBECTL=(kubectl --kubeconfig "$KUBECONFIG_PATH"); fi
 
 # ============================================================================
 # Step 1: Discover Traefik ClusterIP
 # ============================================================================
 printf "  [coredns] Discovering Traefik ClusterIP...\n"
 
-TRAEFIK_CLUSTER_IP="$(kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system get svc traefik -o jsonpath='{.spec.clusterIP}')"
+TRAEFIK_CLUSTER_IP="$("${KUBECTL[@]}" -n kube-system get svc traefik -o jsonpath='{.spec.clusterIP}')"
 
 if [ -z "$TRAEFIK_CLUSTER_IP" ]; then
   printf "  [coredns] ERROR: Could not discover Traefik ClusterIP\n" >&2
@@ -38,12 +42,12 @@ printf "  [coredns] Traefik ClusterIP: %s\n" "$TRAEFIK_CLUSTER_IP"
 # ============================================================================
 printf "  [coredns] Discovering ingress hostnames...\n"
 
-raw_hosts="$(kubectl --kubeconfig "$KUBECONFIG_PATH" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[*].host}{" "}{end}')"
+raw_hosts="$("${KUBECTL[@]}" get ingress -A -o jsonpath='{range .items[*]}{.spec.rules[*].host}{" "}{end}')"
 
 # IngressRoutes carry their host inside the match rule, and Traefik serves more
 # than one thing that way (the dashboards, for instance) — those hosts need
 # resolution inside the cluster too.
-raw_router_hosts="$(kubectl --kubeconfig "$KUBECONFIG_PATH" get ingressroutes.traefik.io \
+raw_router_hosts="$("${KUBECTL[@]}" get ingressroutes.traefik.io \
   -A -o jsonpath='{range .items[*]}{.spec.routes[*].match}{" "}{end}' 2>/dev/null \
   | grep -oE 'Host\(`[^`]+`\)' | sed -e 's/^Host(`//' -e 's/`)$//' | tr '\n' ' ' || true)"
 
@@ -101,25 +105,35 @@ ${hosts_entries}    fallthrough
 # ============================================================================
 printf "  [coredns] Applying coredns-custom ConfigMap to kube-system...\n"
 
-kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system create configmap coredns-custom \
+previous_block="$("${KUBECTL[@]}" -n kube-system get configmap coredns-custom \
+  --ignore-not-found -o go-template='{{index .data "talos-cloud.server"}}' 2>/dev/null || true)"
+
+"${KUBECTL[@]}" -n kube-system create configmap coredns-custom \
   --from-literal="talos-cloud.server=${server_block}" \
   --dry-run=client -o yaml \
-  | kubectl --kubeconfig "$KUBECONFIG_PATH" apply -f -
+  | "${KUBECTL[@]}" apply -f -
 
 printf "  [coredns] ConfigMap coredns-custom applied\n"
+
+# A steady cluster renders the same block on every CronJob run; only a change
+# needs the CoreDNS rollout below.
+if [ "$previous_block" = "$server_block" ]; then
+  printf "  [coredns] Hosts block unchanged; not restarting CoreDNS\n"
+  exit 0
+fi
 
 # ============================================================================
 # Step 5: Restart CoreDNS to pick up the new configuration
 # ============================================================================
 printf "  [coredns] Restarting CoreDNS deployment...\n"
 
-kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system rollout restart deployment/coredns
+"${KUBECTL[@]}" -n kube-system rollout restart deployment/coredns
 
 # ============================================================================
 # Step 6: Wait for CoreDNS rollout to complete
 # ============================================================================
 printf "  [coredns] Waiting for CoreDNS rollout to complete...\n"
 
-kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system rollout status deployment/coredns --timeout=60s
+"${KUBECTL[@]}" -n kube-system rollout status deployment/coredns --timeout=60s
 
 printf "  [coredns] CoreDNS custom hosts configuration applied successfully\n"

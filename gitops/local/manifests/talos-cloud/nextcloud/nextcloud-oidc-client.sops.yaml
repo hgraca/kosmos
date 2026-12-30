@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: nextcloud-oidc-client
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    client-id: ENC[AES256_GCM,data:hs7lNO/KLtSZ,iv:gEr49LBnDqydal3iULM0YJSQ7baMyNYpoWdwX7bqmuM=,tag:G6xvNGJFEUaMTzTMqM1wtQ==,type:str]
+    client-secret: ENC[AES256_GCM,data:hVvdPN4c7W4PPzVrVQJYQ2AWbVXVVQ==,iv:AnooqPdHWkRKKzNeZOpczj1nkk87KyLknzUdli4S598=,tag:AmzrjkIuy7Oq7xVcykWVWw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0ZUU5UWRURHNVMmFvT1l3
+            T0VGR0lMUlBQdzBUTlJZNlhMREpaMmtDdHowCmJNelc1WUNQdzE5dk9jNm54UmJE
+            V2xrR1N5YlF0a3RUazZjS2kzQ05hMzgKLS0tIDc2WE9XOGpIbk80c0hEN1JLNXRw
+            MkZSM2IyS1dBOTV6dklONW54dm00VFkKnC9c0Qf14Zf3Q0lqI7ThPSp25G0mMVX7
+            4V5jzpslse7mbnQrocsAJPiA+0PxkSnr5pqXXeTMmA5jmKhhnQO/WA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:36Z"
+    mac: ENC[AES256_GCM,data:C8OxaO4I9LV38L0MegruFYz49+twmdmMqyqb0YKMXoLmr2hUbL8/MjFr/fBB/cOImxX7qcFcCV2suJLhavmoBIZc3m36IG6uGh/qy9wn2zQDDZYWP47uydpCxi8PeCDS+81zU1w9M6n5n7jcTdYWuuYzbx7PEsjLYoEs0stusoU=,iv:XpKTxhTFJn4cU+lXOEoyjKPMCZcol4xYPLqZa3RFEjY=,tag:PgNOARhFlihzpzQfdvpCJg==,type:str]
+    version: 3.13.3

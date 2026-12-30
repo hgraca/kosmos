@@ -12,9 +12,13 @@ Create them with `prod`'s key pair:
 
 Then regenerate the rendered realm and forge configuration for `prod`
 (neither embeds the mail sender credential; the seeder reconciles the no-reply
-app password into the live realm and the `sites-mail` Secret):
+app password into the live realm and the `sites-mail` Secret). The realm
+render also needs `ARGOCD_OIDC_CLIENT_SECRET` set for the Argo CD client —
+re-render the realm after any change to `src/apps/keycloak/config/realm.json`,
+such as a new client, and create `argocd-oidc.sops.yaml` with the same
+`clientSecret`:
 
-    TALOS_CLOUD_ENV=prod src/scripts/demo-keycloak-realm.sh gitops/prod/manifests/talos-cloud/keycloak
+    ARGOCD_OIDC_CLIENT_SECRET=... TALOS_CLOUD_ENV=prod src/scripts/demo-keycloak-realm.sh gitops/prod/manifests/talos-cloud/keycloak
     TALOS_CLOUD_ENV=prod src/scripts/demo-forgejo-config.sh gitops/prod/manifests/talos-cloud/forgejo
 
 **Commit and push** the created `*.sops.yaml` files (they are encrypted, so
@@ -27,29 +31,30 @@ Application whose kustomization lists it fails to render. A later
 The remote-only overlays (and the keys their secrets need) are described in
 `NOTES.md`.
 
-| Secret |
-| ------ |
-| `backup-s3` (`backup`) |
-| `forgejo-config` (`forgejo`) |
-| `forgejo-db-credentials` (`forgejo`) |
-| `forgejo-oidc-client` (`forgejo`) |
-| `oauth2-proxy-secrets` (`inbuxa-admin`) |
-| `inbuxa-credentials` (`inbuxa`) |
-| `inbuxa-seed` (`inbuxa`) |
+| Secret                                        |
+| --------------------------------------------- |
+| `argocd-oidc` (`argocd`)                      |
+| `backup-s3` (`backup`)                        |
+| `forgejo-config` (`forgejo`)                  |
+| `forgejo-db-credentials` (`forgejo`)          |
+| `forgejo-oidc-client` (`forgejo`)             |
+| `oauth2-proxy-secrets` (`inbuxa-admin`)       |
+| `inbuxa-credentials` (`inbuxa`)               |
+| `inbuxa-seed` (`inbuxa`)                      |
 | `keycloak-bootstrap-credentials` (`keycloak`) |
-| `keycloak-db-credentials` (`keycloak`) |
-| `keycloak-realm` (`keycloak`) |
-| `nextcloud-credentials` (`nextcloud`) |
-| `nextcloud-db-credentials` (`nextcloud`) |
-| `nextcloud-oidc-client` (`nextcloud`) |
-| `postgresql-consumers` (`postgresql`) |
-| `postgresql-credentials` (`postgresql`) |
-| `s3-gateway-hetzner` (`s3-gateway-hetzner`) |
-| `seeder-env` (`seeder`) |
-| `sites-core-db` (`sites`) |
-| `sites-import` (`sites`) |
-| `sites-social` (`sites`) |
-| `sites-usage` (`sites`) |
+| `keycloak-db-credentials` (`keycloak`)        |
+| `keycloak-realm` (`keycloak`)                 |
+| `nextcloud-credentials` (`nextcloud`)         |
+| `nextcloud-db-credentials` (`nextcloud`)      |
+| `nextcloud-oidc-client` (`nextcloud`)         |
+| `postgresql-consumers` (`postgresql`)         |
+| `postgresql-credentials` (`postgresql`)       |
+| `s3-gateway-hetzner` (`s3-gateway-hetzner`)   |
+| `seeder-env` (`seeder`)                       |
+| `sites-core-db` (`sites`)                     |
+| `sites-import` (`sites`)                      |
+| `sites-social` (`sites`)                      |
+| `sites-usage` (`sites`)                       |
 
 For `s3-gateway-hetzner`, set `access-key` and `secret-key` to this
 environment's Hetzner Object Storage key pair

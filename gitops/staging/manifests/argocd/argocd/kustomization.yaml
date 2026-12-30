@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Argo CD as an app module: the chart values for the demo, the Ingress at
+# argocd.<domain>, the theme proxy and the theme ConfigMap. No `namespace:`
+# field here: the HelmChart custom resource must keep its kube-system
+# namespace, which a transformer would rewrite; every other resource carries
+# its namespace already.
+# Argo CD builds with --load-restrictor LoadRestrictionsNone so the files
+# outside this directory can be read.
+resources:
+  - ../../../../../src/apps/argocd/k8s/helmchart.yaml
+  - ../../../../../src/apps/argocd/k8s/ingress.yaml
+  - ../../../../../src/apps/argocd/k8s/security-headers.yaml
+  - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - path: helmchart-values.yaml
+  # Argo CD only reads an external Secret's keys when it carries this label.
+  - target:
+      kind: Secret
+      name: argocd-oidc
+    patch: |-
+      - op: add
+        path: /metadata/labels
+        value:
+          app.kubernetes.io/part-of: argocd
+  # Without the pinning annotations the host matches the wildcard certificate
+  # the acme-bootstrap router requested.
+  - target:
+      kind: Ingress
+      name: argocd
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: argocd.stg.talos-cloud.eu
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.entrypoints
+      - op: remove
+        path: /metadata/annotations/traefik.ingress.kubernetes.io~1router.tls
+configMapGenerator:
+  - name: argocd-theme
+    files:
+      # tokens.css is generated from src/design-system:
+      # src/apps/argocd/scripts/render-theme.sh
+      - tokens.css=theme/tokens.css
+      - talos-cloud.css=../../../../../src/apps/argocd/theme/talos-cloud.css
+      - talos-cloud-theme.js=../../../../../src/apps/argocd/theme/talos-cloud-theme.js
+generatorOptions:
+  disableNameSuffixHash: true

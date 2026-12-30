@@ -33,6 +33,8 @@ COPY src/scripts/export-accounts.sh /app/src/scripts/export-accounts.sh
 # read these scripts by repository-relative path from the working directory.
 COPY src/scripts/wait-for-workload.sh /app/src/scripts/wait-for-workload.sh
 COPY src/apps/keycloak/scripts/provision-client.sh /app/src/apps/keycloak/scripts/provision-client.sh
+COPY src/apps/keycloak/scripts/bootstrap.sh /app/src/apps/keycloak/scripts/bootstrap.sh
+COPY src/apps/keycloak/scripts/realm-attributes.sh /app/src/apps/keycloak/scripts/realm-attributes.sh
 COPY src/apps/nextcloud/scripts/bootstrap.sh /app/src/apps/nextcloud/scripts/bootstrap.sh
 COPY src/apps/nextcloud/scripts/seed.sh /app/src/apps/nextcloud/scripts/seed.sh
 # The shared rule reads ENVIRONMENTS/DISABLED from the module directory; without

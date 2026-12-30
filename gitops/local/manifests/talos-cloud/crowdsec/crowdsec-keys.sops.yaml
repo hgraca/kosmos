@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: crowdsec-keys
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    BOUNCER_KEY_traefik: ENC[AES256_GCM,data:1UBCcoP0ktkZSxlyY9hyW6v1zm57HJYSDItq+e8t7Xa4emmKdM2NdwmDOzQD0W/LvMEcmkyeqbXQQ0CmytXQDQ==,iv:38MqVqmmKnjGgxEV+iqz56PzWea4LARtySb4dc87Dyg=,tag:DdThh6sduTpvzML6dLWHrA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNU0tPM0JFUVRGMDFEMWl6
+            VzJTd3Rkai9IR2RQeURsbjdibmZoQnlNWHlRCkxzQVRVQzR0aGhlQVd2WmNCdWpF
+            MjVJZGpIaVk0WVh2VjJOaXJPYXZzTU0KLS0tIEdldDBpMjEyTnBBRE13Nm1nR3lQ
+            Tkl3aFNRZitJSGU1c2U2VFFPTmFJa0kKpTpemX7HnJTZhFq3XTazCAZn0/YEa1Y2
+            Lu/C2G8pdwJzY4uA9790lvwHkbSeKqFSmpV/+yKQhjXYKJu0Rna3ig==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:37Z"
+    mac: ENC[AES256_GCM,data:QIiIohNWkiEWoWWPzWrjm5+BAQtKMChJSf1hYLSiYgizc8AU8y7d+Ou3GDibyuQbNUT/JOuAk+Key8z9vPLmObSy9xjCHW5CbZcO4hQhUbgwQMtPdqwb6IecjYZ1MVOiP1pENPQ6Tz36vjVuiS0WazDzcRV2FoIMgolrmW23Xas=,iv:2YVKwvhMMJFpESXivG4XRBCJRJ0ATO4k93WfyV9lzSE=,tag:9E0UDUQO9quipQd6S0Skwg==,type:str]
+    version: 3.13.3

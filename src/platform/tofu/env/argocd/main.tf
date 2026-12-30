@@ -1,5 +1,8 @@
 locals {
   argocd_namespace = "argocd"
+  # The app module's bootstrap HelmChart CR, relative to this module. The
+  # release it names (`argo-cd`) is the one the GitOps overlay later reconciles.
+  argocd_chart_manifest = "${path.module}/../../../../../src/apps/argocd/k8s/helmchart.yaml"
 }
 
 provider "helm" {
@@ -16,26 +19,48 @@ provider "kubectl" {
   config_path = var.kubeconfig_path
 }
 
-# Argo CD is installed once here; from then on the `argocd` Application in
-# gitops/<env>/apps reconciles the same release and manages Argo CD itself.
-resource "helm_release" "argo_cd" {
-  name             = "argo-cd"
-  namespace        = local.argocd_namespace
-  create_namespace = true
-  repository       = "https://argoproj.github.io/argo-helm"
-  chart            = "argo-cd"
-  version          = var.argo_cd_chart_version
-  wait             = true
-  timeout          = 600
+# The helm provider used to install Argo CD directly. The app module's
+# HelmChart CR in kube-system does that now (k3s's own HelmController), so the
+# release is left installed and only the tofu ownership of it is dropped.
+removed {
+  from = helm_release.argo_cd
 
-  values = [yamlencode({
-    configs = {
-      params = {
-        # Traefik terminates TLS in front of Argo CD.
-        "server.insecure" = true
-      }
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Argo CD is installed once here from src/apps/argocd/k8s/helmchart.yaml, the
+# same HelmChart CR the GitOps overlay carries. On a fresh environment the CR
+# does not exist yet, so it is applied and k3s's HelmController installs the
+# release; on an existing one the overlay already owns the CR and this is a
+# no-op. Nothing tracks the CR in tofu state afterwards — Argo CD manages
+# itself from the overlay.
+resource "terraform_data" "argocd_bootstrap" {
+  # A rebuilt server brings a new kubeconfig; replacing this resource reruns
+  # the bootstrap against the fresh cluster.
+  triggers_replace = sha256(try(file(var.kubeconfig_path), ""))
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      kubectl --kubeconfig "$KUBECONFIG_PATH" create namespace ${local.argocd_namespace} --dry-run=client -o yaml | kubectl --kubeconfig "$KUBECONFIG_PATH" apply -f -
+      if ! kubectl --kubeconfig "$KUBECONFIG_PATH" -n kube-system get helmchart.helm.cattle.io argo-cd >/dev/null 2>&1 &&
+        ! kubectl --kubeconfig "$KUBECONFIG_PATH" -n ${local.argocd_namespace} get deployment argo-cd-server >/dev/null 2>&1; then
+        kubectl --kubeconfig "$KUBECONFIG_PATH" apply -f "$CHART_MANIFEST"
+      fi
+      for _ in $(seq 1 120); do
+        kubectl --kubeconfig "$KUBECONFIG_PATH" get crd applications.argoproj.io >/dev/null 2>&1 && break
+        sleep 2
+      done
+      kubectl --kubeconfig "$KUBECONFIG_PATH" -n ${local.argocd_namespace} rollout status deployment/argo-cd-server --timeout=300s
+    EOT
+    environment = {
+      KUBECONFIG_PATH = var.kubeconfig_path
+      CHART_MANIFEST  = local.argocd_chart_manifest
     }
-  })]
+  }
 }
 
 # Traefik's ACME DNS-01 challenge reads its dedicated DNS token from this
@@ -73,7 +98,7 @@ resource "kubernetes_secret" "repo_talos_cloud" {
     password = var.repo_token
   }
 
-  depends_on = [helm_release.argo_cd]
+  depends_on = [terraform_data.argocd_bootstrap]
 }
 
 # The shared workload namespace baseline (Pod Security labels, quota, limits)
@@ -158,7 +183,7 @@ resource "kubectl_manifest" "manifests_appset" {
     }
   })
 
-  depends_on = [helm_release.argo_cd, kubectl_manifest.namespace_policy]
+  depends_on = [terraform_data.argocd_bootstrap, kubectl_manifest.namespace_policy]
 }
 
 # The app-of-apps root: everything below it is reconciled by Argo CD.
@@ -190,5 +215,5 @@ resource "kubectl_manifest" "root_app" {
     }
   })
 
-  depends_on = [helm_release.argo_cd, kubernetes_secret.repo_talos_cloud, kubectl_manifest.namespace_policy]
+  depends_on = [terraform_data.argocd_bootstrap, kubernetes_secret.repo_talos_cloud, kubectl_manifest.namespace_policy]
 }

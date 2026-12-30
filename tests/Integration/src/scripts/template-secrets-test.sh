@@ -239,7 +239,8 @@ done
 echo "      - checking the realm, the OIDC source and the seed refuse the placeholder"
 for secret in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD \
   KEYCLOAK_USER_PASSWORD KEYCLOAK_USER2_PASSWORD \
-  FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET; do
+  FORGEJO_OIDC_CLIENT_SECRET OAUTH2_PROXY_CLIENT_SECRET NEXTCLOUD_OIDC_CLIENT_SECRET \
+  ARGOCD_OIDC_CLIENT_SECRET; do
   (
     export KEYCLOAK_ADMIN_USERNAME=admin KEYCLOAK_ADMIN_PASSWORD=real KEYCLOAK_ADMIN_EMAIL=a@b.c
     export KEYCLOAK_REALM_ADMIN_USERNAME=talos-cloud-admin KEYCLOAK_REALM_ADMIN_EMAIL=ra@b.c
@@ -247,6 +248,7 @@ for secret in KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_REALM_ADMIN_PASSWORD \
     export KEYCLOAK_USER_USERNAME=user1 KEYCLOAK_USER_PASSWORD=real KEYCLOAK_USER_EMAIL=u1@b.c
     export KEYCLOAK_USER2_USERNAME=user2 KEYCLOAK_USER2_PASSWORD=real KEYCLOAK_USER2_EMAIL=u2@b.c
     export FORGEJO_OIDC_CLIENT_SECRET=real OAUTH2_PROXY_CLIENT_SECRET=real NEXTCLOUD_OIDC_CLIENT_SECRET=real
+    export ARGOCD_OIDC_CLIENT_SECRET=real
     export "${secret}=CHANGE_ME_${secret}"
     export TALOS_CLOUD_ENV=staging
     check_app_refuses src/apps/keycloak/scripts/render-realm.sh "keycloak realm render (${secret})" \
@@ -413,10 +415,11 @@ grep -Fq 'TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" "$$script_path"' Makefile ||
   fail "the config hooks must be handed TALOS_CLOUD_ENV"
 grep -Fq 'TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/valkey/scripts/set-app-secrets.sh' Makefile ||
   fail "the valkey per-consumer hook must be handed TALOS_CLOUD_ENV"
-grep -Fq 'TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/seed-platform.sh' Makefile ||
-  fail "the seed pass must be handed TALOS_CLOUD_ENV"
-grep -Fq 'TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/forgejo/scripts/register-oidc.sh' Makefile ||
-  fail "the Forgejo OIDC registration must be handed TALOS_CLOUD_ENV"
+grep -Fq '"TALOS_CLOUD_ENV=${TALOS_CLOUD_ENV}"' src/scripts/local-secrets.sh ||
+  fail "the local seeder-env secret must carry TALOS_CLOUD_ENV"
+grep -Fq 'https://auth.talos-cloud.local/realms/talos-cloud' \
+  gitops/local/manifests/talos-cloud/forgejo/register-oidc-job.yaml ||
+  fail "the Forgejo OIDC registration Job must carry the environment's issuer"
 grep -Fq 'TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/reset-credentials.sh' Makefile ||
   fail "the reset script must be handed TALOS_CLOUD_ENV"
 

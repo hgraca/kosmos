@@ -114,6 +114,19 @@
       "defaultClientScopes": ["profile", "email", "groups"]
     },
     {
+      "clientId": "argocd",
+      "name": "Argo CD",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "__ARGOCD_OIDC_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://argocd.__DOMAIN__/auth/callback"],
+      "webOrigins": ["https://argocd.__DOMAIN__"],
+      "defaultClientScopes": ["profile", "email", "groups"]
+    },
+    {
       "clientId": "oauth2-proxy",
       "name": "Admin panels",
       "enabled": true,

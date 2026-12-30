@@ -1,0 +1,73 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/traefik/k8s/api-service.yaml
+  - ../../../../../src/apps/traefik/k8s/ingressroute-fallback.yaml
+  - ../../../../../src/apps/traefik/k8s/ingressroute-web-redirect.yaml
+  - ../../../../../src/apps/traefik/k8s/middleware.yaml
+  - ../../../../../src/apps/traefik/k8s/network-policy.yaml
+  - ../../../../../src/apps/traefik/k8s/security-middlewares.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: traefik-dashboard-fallback
+      namespace: kube-system
+    patch: |-
+      - op: replace
+        path: "/spec/routes/0/match"
+        value: "Host(`traefik-fallback.talos-cloud.local`)"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: traefik-ingress
+      namespace: kube-system
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/2/from/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/ingress/2/from/1/ipBlock/cidr"
+        value: "198.18.0.0/15"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: Middleware
+      name: security-reputation
+      namespace: kube-system
+    patch: |-
+      - op: replace
+        path: "/spec/plugin/threatdb/allowList/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/plugin/threatdb/allowList/1"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/plugin/threatdb/allowList/2"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/plugin/threatdb/allowList/3"
+        value: "198.18.0.0/15"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: Middleware
+      name: security-crowdsec
+      namespace: kube-system
+    patch: |-
+      - op: replace
+        path: "/spec/plugin/bouncer/clientTrustedIPs/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/plugin/bouncer/clientTrustedIPs/1"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/plugin/bouncer/clientTrustedIPs/2"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/plugin/bouncer/clientTrustedIPs/3"
+        value: "198.18.0.0/15"

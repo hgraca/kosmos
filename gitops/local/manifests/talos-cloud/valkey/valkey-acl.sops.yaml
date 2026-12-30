@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: valkey-acl
+    namespace: talos-cloud
+type: Opaque
+stringData:
+    users.acl: ENC[AES256_GCM,data:GFmUJK1RqCse+pIvnBbKacJub0aYTCRGSbLqq3T+XLbXO/OnSAjRTMIeFNPUaFFspEtkQ7Svh0Wnc4bHCiKpnmKFcxhUduNeVXQkUQ7wYKeGSk+SYeT96AgZWTEKGDLl3wUydQzd4Z4gu1rJcUtVQw0EMwQCvNW00tUIsWfG6eHlcdQydLap5AornvfQDnM7F+I+spn2NFPU3R95O4hU6X46+WYw5zgH0jqo3O5KEYwB7tOdRm3Vad1Q8sHpnkHdjoCKug6aO9gG2bpcGeU=,iv:mBhgogCk9oNrEfTUqxlan4PLnToeTt7NfFyf22Y7xcs=,tag:3kbvfkWXhL1XNlfD4zHmNQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpWUQ4QTlNK2xmVmc4Sno0
+            UmRpM3MrYXVLa1hFL0pueTNlY2VaUjBVSkdVCmlrVDJLMkkvdHhJNDFKMjZQZ2xu
+            SURKVjdBTHljMDZYMTgzc1B2U2Joa2MKLS0tICtxQWxlUk9zeUdCQjB0cGJjME5u
+            V2hFQ3gvVXNJODdVMGlRak8vUFFpWEEKcbS+zHUO2i9w2FuskNN3pAORVIz6X9AM
+            QMPoLJ7QLpyHrYZiIpltg2dhC8CPvXcWBeKrluiY58WSNXjNiithXg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:36Z"
+    mac: ENC[AES256_GCM,data:tnERFR9qmauTb8V5lsLyKENLzLqVJgE0Od1g+k/zWCH0GC8IUC+XxxhxSIli+eS6FKpmukMk5Z/VafR2/PwWoUFxbs9+1bcQluAcXsw7Ew0AzasVKwvHVxtEiGFx8YoeCPtVfO6iRb3/wirC3UI+u769NENzLBckxGd466+kAUk=,iv:vHx+nILslv58UYLWTRXrVSrLH7y9hRkgvZVrz4KqDBo=,tag:FEFXnKzApSMgwHQXBiHaQQ==,type:str]
+    version: 3.13.3

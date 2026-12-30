@@ -1,0 +1,175 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/sites/k8s/sites.yaml
+  - ../../../../../src/apps/sites/k8s/sessions.yaml
+  - ../../../../../src/apps/sites/k8s/storage-service.yaml
+  - ../../../../../src/apps/sites/k8s/importer.yaml
+  - ../../../../../src/apps/sites/k8s/importer-converter.yaml
+  - ../../../../../src/apps/sites/k8s/importer-rbac.yaml
+  - ../../../../../src/apps/sites/k8s/sync.yaml
+  - ../../../../../src/apps/sites/k8s/storage.yaml
+  - ../../../../../src/apps/sites/k8s/network-policy.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sites
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/0/value"
+        value: "https://git.talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/2/value"
+        value: "local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/3/value"
+        value: "talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/8/value"
+        value: "https://auth.talos-cloud.local/realms/talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/24/value"
+        value: "Talos Cloud <no-reply@talos-cloud.local>"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/34/value"
+        value: "talos-cloud-admin@talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/36/value"
+        value: "talos-cloud-admins"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/37/value"
+        value: "talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/38/value"
+        value: "talos-cloud.local,www.talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/39/value"
+        value: "hallo@talos-cloud.eu"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/40/value"
+        value: "privacy@talos-cloud.eu"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sites-sessions
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/1/value"
+        value: "https://auth.talos-cloud.local/realms/talos-cloud"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sites-importer
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/6/value"
+        value: "talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/24/value"
+        value: "Talos Cloud <no-reply@talos-cloud.local>"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sites-sync
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/0/value"
+        value: "https://git.talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/4/value"
+        value: "talos-cloud.local"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/6/value"
+        value: "talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/8/value"
+        value: "hallo@talos-cloud.eu"
+      - op: replace
+        path: "/spec/template/spec/containers/0/env/9/value"
+        value: "privacy@talos-cloud.eu"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: sites-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/sites"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: sites-sessions-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/sites-sessions"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: sites-storage-state-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/sites-storage-state"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: sites-builder
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/egress/0/to/0/ipBlock/except/1"
+        value: "10.43.0.0/16"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: sites-sync
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/egress/1/to/0/ipBlock/cidr"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/egress/2/to/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/egress/2/to/1/ipBlock/cidr"
+        value: "198.18.0.0/15"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: sites-importer
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/egress/6/to/0/ipBlock/except/0"
+        value: "10.42.0.0/16"
+      - op: replace
+        path: "/spec/egress/6/to/0/ipBlock/except/1"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/egress/7/to/0/ipBlock/cidr"
+        value: "10.43.0.0/16"
+      - op: replace
+        path: "/spec/egress/8/to/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/egress/8/to/1/ipBlock/cidr"
+        value: "198.18.0.0/15"

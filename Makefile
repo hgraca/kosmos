@@ -10,9 +10,8 @@ PROJECT_TARGETS := reset up rebuild bootstrap wait-ready test unit integration e
 	reset-credentials certificates set-certificates-secret set-secrets set-configs $(REMOTE_TARGETS)
 
 .PHONY: $(PROJECT_TARGETS) \
-	seed .wait-traefik .apply .delete .cluster-health-check .ensure-talos-cloud-namespace \
-	.apply-app-secrets .apply-app-configs .apply-app-bootstrap .apply-app-seed .run-app-script \
-	.require-app-applies .require-real-secrets
+	seed .cluster-health-check .ensure-talos-cloud-namespace \
+	.run-app-script .require-real-secrets
 
 .SILENT:
 MAKEFLAGS += --no-print-directory
@@ -50,6 +49,8 @@ $(foreach v,PLATFORM_DOMAIN TALOS_CLOUD_PUBLIC_DOMAIN TALOS_CLOUD_ISSUER TALOS_C
 endif
 # local | demo | staging | prod — an app's ENVIRONMENTS file limits where it is applied.
 TALOS_CLOUD_ENV ?= local
+# The revision the local root Application and ApplicationSet track.
+TALOS_CLOUD_LOCAL_REVISION ?= main
 # An empty value means the default, as it does in the scripts; override so a
 # command-line `TALOS_CLOUD_ENV=` arrives at the same default.
 ifeq ($(strip $(TALOS_CLOUD_ENV)),)
@@ -180,6 +181,11 @@ up:
 			printf "Cluster %s predates the kubelet image-GC fix; run 'make purge && make up' to recreate it\n" "$(K3D_CLUSTER)"; \
 			exit 1; \
 		fi; \
+		mounts="$$(docker inspect "k3d-$(K3D_CLUSTER)-server-0" --format '{{range .Mounts}}{{.Destination}} {{end}}' 2>/dev/null || true)"; \
+		if ! grep -Fq -- '/var/lib/talos-cloud/storage' <<< "$$mounts"; then \
+			printf "Cluster %s predates the fixed storage mount (/var/lib/talos-cloud/storage); run 'make purge && make up' to recreate it\n" "$(K3D_CLUSTER)"; \
+			exit 1; \
+		fi; \
 		k3d cluster start "$(K3D_CLUSTER)"; \
 		# A cluster created before the SSH mapping existed gets it added here; \
 		# a duplicate add is refused and harmless. \
@@ -205,7 +211,7 @@ up:
 			$(K3D_LAN_PORT_MAPS) \
 			--port "$(K3D_API_HOST):2222:22@loadbalancer" \
 			$(foreach mapping,$(TALK_TURN_PORT_MAPS),--port "$(K3D_API_HOST):$(mapping)") \
-			--volume "$(TALOS_CLOUD_PROJECT_ROOT)/storage:$(TALOS_CLOUD_PROJECT_ROOT)/storage@server:0" \
+			--volume "$(TALOS_CLOUD_PROJECT_ROOT)/storage:/var/lib/talos-cloud/storage@server:0" \
 			--k3s-arg "--disable=traefik@server:0" \
 			--k3s-arg "--kubelet-arg=image-gc-high-threshold=95@server:0" \
 			--k3s-arg "--kubelet-arg=image-gc-low-threshold=90@server:0" \
@@ -231,8 +237,6 @@ up:
 	# The namespace needs a live API, so it comes after the wait: on a restart the
 	# API takes a few seconds longer than the container reports "started".
 	$(MAKE) .ensure-talos-cloud-namespace
-	$(MAKE) .wait-traefik
-	$(MAKE) wait-ready
 	@if ! (cd tests/e2e && node -e "require('playwright')" ) 2>/dev/null; then printf "e2e: run \"cd tests/e2e && npm ci && npx playwright install chromium\"\n"; fi
 	# Images built on the host do not survive a purge: the cluster's image store
 	# goes with it, so every app that ships a build script is re-imported here.
@@ -242,50 +246,35 @@ up:
 			src/apps/$$app/scripts/build-image.sh; \
 		fi; \
 	done
-	# A cluster created from nothing holds no pods, so up finishes the job; a
-	# restarted cluster keeps them and skips this. A probe that fails must fail
-	# up, or an unreachable API would read as an empty cluster.
+	# A cluster created from nothing holds no pods, so up bootstraps Argo CD
+	# and hands the cluster to GitOps; a restarted cluster keeps them and skips
+	# this. A probe that fails must fail up, or an unreachable API would read
+	# as an empty cluster.
 	@workloads="$$(kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" get pods --no-headers 2>/dev/null)" \
 		|| { printf "Cannot read the cluster's workloads\n"; exit 1; }; \
 	if [ -z "$$workloads" ]; then \
-		printf "\n==> Cluster is empty; applying manifests and seeding\n"; \
+		printf "\n==> Cluster is empty; bootstrapping Argo CD and handing over to GitOps\n"; \
 		$(MAKE) bootstrap; \
 	fi
+	$(MAKE) wait-ready
+	$(MAKE) seed
 	@printf "Cluster is up and all services are ready\n"
 
-# postgresql and valkey come before the rest in the apply loop too, so a plain
-# `make apply` reaches them first; this pass applies them before anything is
-# seeded, and asserts readiness again before the loop reads them.
-bootstrap:
-	$(MAKE) apply APP=postgresql
-	$(MAKE) apply APP=valkey
-	$(MAKE) apply
-	$(MAKE) seed
-	$(MAKE) wait-ready
-
-.wait-traefik:
-	# k3s ships Traefik 2.x, so the cluster is created with it disabled and the
-	# app's own HelmChart is the only ingress controller. Installing it here keeps
-	# `make up` self-sufficient: a fresh cluster has an ingress before any apply.
-	# The pod mounts the CrowdSec bouncer key, so the secret must exist before the
-	# chart does — a fresh cluster has no apply loop before this point.
-	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/traefik/scripts/set-secrets.sh
-	kubectl --kubeconfig ".kube/config" apply -f src/apps/traefik/k8s/helmchart.yaml
-	# HelmController must pull the chart, render templates, and create the
-	# Deployment. This polling loop (up to 180s) is necessary for boot resilience.
-	for i in {1..90}; do \
-		if kubectl --kubeconfig ".kube/config" -n kube-system get deployment traefik >/dev/null 2>&1; then \
-			break; \
-		fi; \
-		sleep 2; \
-	done
-	kubectl --kubeconfig ".kube/config" -n kube-system get deployment traefik >/dev/null 2>&1 || (printf "Traefik deployment did not appear in time\n"; exit 1)
-	kubectl --kubeconfig ".kube/config" wait --for=condition=Available -n kube-system deployment/traefik --timeout=180s
-	kubectl --kubeconfig ".kube/config" rollout status -n kube-system deployment/traefik --timeout=180s
+# The local bootstrap: installs Argo CD from src/apps/argocd/k8s/helmchart.yaml,
+# hands it the repository and the local SOPS age key, and applies the root
+# Application and manifests ApplicationSet. After this Argo CD reconciles
+# gitops/local for every app; `make apply` is this bootstrap, nothing more.
+bootstrap: .require-real-secrets
+	@if [ ! -f .certs/$(PLATFORM_DOMAIN)-cert.pem ]; then $(MAKE) certificates; fi
+	$(MAKE) set-certificates-secret
+	src/apps/maps-routing/scripts/build-data.sh
+	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" \
+		TALOS_CLOUD_LOCAL_REVISION="$(TALOS_CLOUD_LOCAL_REVISION)" \
+		src/scripts/local-bootstrap.sh
 
 wait-ready:
 	@printf "Waiting for cluster health checks to pass...\n"
-	for i in {1..60}; do \
+	for i in {1..120}; do \
 		if $(MAKE) .cluster-health-check >/dev/null 2>&1; then \
 			printf "Cluster health checks passed\n"; \
 			exit 0; \
@@ -397,38 +386,7 @@ $(foreach env,$(REMOTE_ENVS),$(eval $(call REMOTE_ENV_RULES,$(env))))
 		fi; \
 	fi
 
-apply: .require-real-secrets
-	@printf "\n==> Applying manifests to the cluster\n"
-ifneq ($(strip $(APP)),)
-	$(MAKE) .require-app-applies APP="$(APP)"
-endif
-	if [[ ! -f .certs/$(PLATFORM_DOMAIN)-cert.pem ]]; then $(MAKE) certificates; fi
-	$(MAKE) set-certificates-secret
-ifeq ($(strip $(APP)),)
-	# postgresql, valkey, talk and whiteboard are named before the glob because
-	# every consumer reads a Secret or a database this loop creates: the glob
-	# alone sorts euro-office and nextcloud ahead of them.
-	seen=""; for app_k8s_dir in src/apps/postgresql/k8s src/apps/valkey/k8s src/apps/talk/k8s src/apps/whiteboard/k8s src/apps/*/k8s; do \
-		[ -d "$$app_k8s_dir" ] || continue; \
-		app="$${app_k8s_dir#src/apps/}"; \
-		app="$${app%/k8s}"; \
-		case "$$seen " in *" $$app "*) continue ;; esac; \
-		seen="$$seen$$app "; \
-		if [ "$$app" = "_template" ]; then continue; fi; \
-		. src/scripts/app-applies.sh; \
-		if ! app_applies "$$app"; then continue; fi; \
-		$(MAKE) .apply APP="$$app" || exit 1; \
-	done
-else
-	$(MAKE) .apply APP="$(APP)"
-endif
-	$(MAKE) .wait-traefik
-	if [ -x "src/apps/coredns/scripts/set-coredns-hosts.sh" ]; then log_file="storage/logs/apply-coredns.log"; if ! src/apps/coredns/scripts/set-coredns-hosts.sh >> "$$log_file" 2>&1; then printf "CoreDNS hosts update failed (check %s)\n" "$$log_file"; exit 1; fi; fi
-	# Forgejo's OIDC source needs the CoreDNS hosts block above: its discovery
-	# URL is the public Keycloak host, which only resolves after that refresh.
-	if { [ -z "$(APP)" ] || [ "$(APP)" = "forgejo" ]; } && [ -x "src/apps/forgejo/scripts/register-oidc.sh" ]; then log_file="storage/logs/apply-forgejo-oidc.log"; if ! TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/forgejo/scripts/register-oidc.sh >> "$$log_file" 2>&1; then printf "Forgejo OIDC registration failed (check %s)\n" "$$log_file"; exit 1; fi; fi
-	@printf "Talos Cloud configs applied\n"
-	$(MAKE) creds
+apply: bootstrap
 
 host-dns:
 	@printf "Teaching the host to resolve *.$(PLATFORM_DOMAIN) needs root, so run:\n"
@@ -487,31 +445,6 @@ reset-credentials: .require-real-secrets
 	@if [ ! -x "src/scripts/reset-credentials.sh" ]; then printf "Missing reset credentials script\n"; exit 1; fi; \
 	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/reset-credentials.sh
 
-.require-app-applies:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	if ! ( . src/scripts/app-applies.sh && app_applies "$(APP)" ); then printf "refused: %s is not applied in %s (see src/apps/%s/DISABLED and ENVIRONMENTS)\n" "$(APP)" "$(TALOS_CLOUD_ENV)" "$(APP)"; exit 1; fi
-
-.apply: .require-app-applies
-	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
-	@printf "Applying manifests for $(APP)... "
-	$(MAKE) .ensure-talos-cloud-namespace
-	mkdir -p storage/logs
-	log_file="storage/logs/apply-$(APP).log"; : > "$$log_file"
-	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-secrets APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-configs APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; helm_crds=("src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml); for hc in "$${helm_crds[@]}"; do kubectl --kubeconfig ".kube/config" apply -f "$$hc"; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! (shopt -s nullglob; raw_manifests=(); for f in "src/apps/$(APP)/k8s"/*.yaml "src/apps/$(APP)/k8s"/*.yml; do case "$${f##*/}" in helmchart*) ;; *) raw_manifests+=("$$f") ;; esac; done; helm_crd_count=0; for _hc in "src/apps/$(APP)/k8s"/helmchart*.yaml "src/apps/$(APP)/k8s"/helmchart*.yml; do helm_crd_count=1; break; done; if [ "$${#raw_manifests[@]}" -eq 0 ] && [ "$$helm_crd_count" -eq 0 ]; then printf "No manifests found under src/apps/$(APP)/k8s\n"; exit 1; fi; for manifest in "$${raw_manifests[@]}"; do TALOS_CLOUD_PROJECT_ROOT="$(TALOS_CLOUD_PROJECT_ROOT)" TALOS_CLOUD_CLUSTER_CIDR="$(TALOS_CLOUD_CLUSTER_CIDR)" TALOS_CLOUD_SERVICE_CIDR="$(TALOS_CLOUD_SERVICE_CIDR)" TALOS_CLOUD_NODE_CIDR="$(TALOS_CLOUD_NODE_CIDR)" TALOS_CLOUD_EDGE_CIDR="$(TALOS_CLOUD_EDGE_CIDR)" K3D_API_HOST="$(K3D_API_HOST)" TALOS_CLOUD_ISSUER="$(TALOS_CLOUD_ISSUER)" TALOS_CLOUD_ISSUER_REALM="$(TALOS_CLOUD_ISSUER_REALM)" TALOS_CLOUD_ISSUER_ORIGIN="$(TALOS_CLOUD_ISSUER_ORIGIN)" TALOS_CLOUD_ISSUER_HOST="$(TALOS_CLOUD_ISSUER_HOST)" TALOS_CLOUD_ISSUER_PREFIX="$(TALOS_CLOUD_ISSUER_PREFIX)" TALOS_CLOUD_ISSUER_HTTP_PATH="$(TALOS_CLOUD_ISSUER_HTTP_PATH)" PLATFORM_NAME="$(PLATFORM_NAME)" PLATFORM_DOMAIN="$(PLATFORM_DOMAIN)" PLATFORM_DOMAIN_RE="$(PLATFORM_DOMAIN_RE)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" FORGEJO_IDENTITY_NAME="$(FORGEJO_IDENTITY_NAME)" PUBLIC_CONTROLLER_CONTACT="$(PUBLIC_CONTROLLER_CONTACT)" PUBLIC_PRIVACY_CONTACT="$(PUBLIC_PRIVACY_CONTACT)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" KEYCLOAK_REALM_ADMIN_USERNAME="$(KEYCLOAK_REALM_ADMIN_USERNAME)" envsubst '$$TALOS_CLOUD_PROJECT_ROOT $$TALOS_CLOUD_CLUSTER_CIDR $$TALOS_CLOUD_SERVICE_CIDR $$TALOS_CLOUD_NODE_CIDR $$TALOS_CLOUD_EDGE_CIDR $$K3D_API_HOST $$TALOS_CLOUD_ISSUER $$TALOS_CLOUD_ISSUER_REALM $$TALOS_CLOUD_ISSUER_ORIGIN $$TALOS_CLOUD_ISSUER_HOST $$TALOS_CLOUD_ISSUER_PREFIX $$TALOS_CLOUD_ISSUER_HTTP_PATH $$PLATFORM_NAME $$PLATFORM_DOMAIN $$PLATFORM_DOMAIN_RE $$TALOS_CLOUD_NAMESPACE $$FORGEJO_IDENTITY_NAME $$PUBLIC_CONTROLLER_CONTACT $$PUBLIC_PRIVACY_CONTACT $$TALOS_CLOUD_ENV $$KEYCLOAK_REALM_ADMIN_USERNAME' < "$$manifest" | kubectl --kubeconfig ".kube/config" apply -f -; done) >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-bootstrap APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	log_file="storage/logs/apply-$(APP).log"; if ! $(MAKE) .apply-app-seed APP="$(APP)" >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	@printf "done\n"
-.delete:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	@printf "Deleting manifests for $(APP)... "
-	if [ ! -d "src/apps/$(APP)/k8s" ]; then printf "Missing app k8s directory: src/apps/$(APP)/k8s\n"; exit 1; fi
-	mkdir -p storage/logs
-	log_file="storage/logs/delete-$(APP).log"; : > "$$log_file"; if ! kubectl --kubeconfig ".kube/config" delete -f "src/apps/$(APP)/k8s" --ignore-not-found=true >> "$$log_file" 2>&1; then printf "failed (check %s)\n" "$$log_file"; exit 1; fi
-	@printf "done\n"
-
 certificates:
 	mkdir -p ".certs"
 	rm -f .certs/*.pem
@@ -528,31 +461,17 @@ set-certificates-secret:
 .ensure-talos-cloud-namespace:
 	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" envsubst '$$TALOS_CLOUD_NAMESPACE' < src/platform/k8s/namespace.yaml | kubectl --kubeconfig ".kube/config" apply -f - >/dev/null
 
-.apply-app-secrets:
+set-secrets: .require-real-secrets
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
 	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="set-secrets.sh"
 	if [ "$(APP)" != "valkey" ] && [ ! -f "src/apps/valkey/DISABLED" ] && [ -x "src/apps/valkey/scripts/set-app-secrets.sh" ]; then APP="$(APP)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/apps/valkey/scripts/set-app-secrets.sh; fi
 
-set-secrets: .require-real-secrets
-	$(MAKE) .apply-app-secrets APP="$(APP)"
-
-.apply-app-configs:
+set-configs: .require-real-secrets
 	@if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi; \
 	for script_name in set-config.sh set-configs.sh set-php-config.sh; do \
 		script_path="src/apps/$(APP)/scripts/$$script_name"; \
 		if [ -x "$$script_path" ]; then APP="$(APP)" TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" "$$script_path"; break; fi; \
 	done
-
-set-configs: .require-real-secrets
-	$(MAKE) .apply-app-configs APP="$(APP)"
-
-.apply-app-bootstrap:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="bootstrap.sh"
-
-.apply-app-seed:
-	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi
-	$(MAKE) .run-app-script APP="$(APP)" SCRIPT="seed.sh"
 
 # Publishes the platform project and the design system into talos-cloud/website. Seeding
 # runs once per site, so this is the path a later site change takes to the cluster.
@@ -646,13 +565,17 @@ endif
 endif
 endif
 
-seed: .require-real-secrets
-ifeq ($(strip $(APP)),)
-	@if [ ! -x "src/scripts/seed-platform.sh" ]; then printf "Missing platform seed script\n"; exit 1; fi; \
-	TALOS_CLOUD_NAMESPACE="$(TALOS_CLOUD_NAMESPACE)" DELETION_DIR="$(TALOS_CLOUD_PROJECT_ROOT)/storage/sites/deletions" TALOS_CLOUD_ENV="$(TALOS_CLOUD_ENV)" src/scripts/seed-platform.sh
-else
-	$(MAKE) .apply-app-seed APP="$(APP)"
-endif
+seed:
+	@if [ ! -f .kube/config ]; then printf "Missing .kube/config; run make up first\n"; exit 1; fi; \
+	for i in $$(seq 1 150); do \
+		kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" get cronjob seeder >/dev/null 2>&1 && break; \
+		sleep 2; \
+	done; \
+	job="seeder-manual-$$(date +%s)"; \
+	kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" create job --from=cronjob/seeder "$$job" >/dev/null || exit 1; \
+	printf "Seed job %s started; waiting for it to finish\n" "$$job"; \
+	kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" wait --for=condition=complete "job/$$job" --timeout=600s || \
+		{ kubectl --kubeconfig ".kube/config" -n "$(TALOS_CLOUD_NAMESPACE)" logs "job/$$job" || true; exit 1; }
 
 .run-app-script:
 	if [ -z "$(APP)" ]; then printf "APP is required\n"; exit 1; fi

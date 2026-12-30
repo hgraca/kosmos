@@ -40,12 +40,15 @@ for env in staging prod dev; do
   fi
 done
 
-echo "      - checking the Makefile honours ENVIRONMENTS"
-if ! grep -Fq 'app_applies' Makefile; then
-  fail "the apply loop must decide with the shared app_applies rule"
-fi
+echo "      - checking the GitOps tree honours ENVIRONMENTS"
 if [ ! -f "src/scripts/app-applies.sh" ]; then
   fail "the shared rule lives in src/scripts/app-applies.sh"
+fi
+if [ ! -d gitops/local/manifests/talos-cloud/smtp4dev ]; then
+  fail "the local GitOps tree must carry smtp4dev (local admits it)"
+fi
+if [ -d gitops/demo/manifests/talos-cloud/smtp4dev ]; then
+  fail "the demo overlay tree must omit smtp4dev (ENVIRONMENTS is local only)"
 fi
 if ! grep -Fq 'TALOS_CLOUD_ENV' Makefile; then
   fail "the Makefile must define TALOS_CLOUD_ENV"

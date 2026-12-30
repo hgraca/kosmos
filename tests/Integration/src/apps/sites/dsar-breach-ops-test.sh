@@ -49,7 +49,12 @@ for var in PUBLIC_PRIVACY_CONTACT PUBLIC_CONTROLLER_CONTACT; do
     fail "the sites Deployment must render ${var} through envsubst"
   grep -Fq "value: \${${var}}" src/apps/sites/k8s/sync.yaml ||
     fail "the sync Deployment must render ${var} through envsubst"
-  grep -Fq "$var" Makefile || fail "the Makefile must pass ${var} through envsubst"
+  case "$var" in
+    PUBLIC_PRIVACY_CONTACT) value="privacy@talos-cloud.eu" ;;
+    PUBLIC_CONTROLLER_CONTACT) value="hallo@talos-cloud.eu" ;;
+  esac
+  grep -Fq "$value" gitops/local/manifests/talos-cloud/sites/kustomization.yaml ||
+    fail "the local GitOps overlay must resolve ${var}"
   grep -Fq "$var" src/scripts/qa-branch.sh ||
     fail "branch preview rendering must pass ${var} through envsubst"
 done

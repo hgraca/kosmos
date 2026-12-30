@@ -1,0 +1,68 @@
+# Runs every minute; the script compares the rendered server block with the
+# existing ConfigMap and restarts CoreDNS only when it changed, so a steady
+# cluster sees no restarts.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: coredns-hosts
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: coredns-hosts
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 30
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 120
+      ttlSecondsAfterFinished: 120
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: coredns-hosts
+        spec:
+          serviceAccountName: coredns-hosts
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: coredns-hosts
+              image: talos-cloud-seeder:local
+              imagePullPolicy: Never
+              command: ["bash", "/scripts/set-coredns-hosts.sh"]
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: KUBECONFIG_PATH
+                  value: ""
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: 200m
+                  memory: 256Mi
+          volumes:
+            - name: script
+              configMap:
+                name: coredns-hosts-script
+            - name: tmp
+              emptyDir: {}

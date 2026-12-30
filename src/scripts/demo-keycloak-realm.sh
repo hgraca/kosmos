@@ -27,12 +27,13 @@ dir="$1"
 
 # The overlay's environment decides the domain (default demo: the template):
 # the realm's logins and issuer derive under it, not the platform's local
-# suffix. TALOS_CLOUD_ENV=staging|prod renders an environment's own overlay.
+# suffix. TALOS_CLOUD_ENV=local|staging|prod renders that environment's own
+# overlay.
 env_name="${TALOS_CLOUD_ENV:-demo}"
 case "$env_name" in
-    demo | staging | prod) ;;
+    local | demo | staging | prod) ;;
     *)
-        echo "demo-keycloak-realm.sh: TALOS_CLOUD_ENV must be demo, staging or prod: ${env_name}" >&2
+        echo "demo-keycloak-realm.sh: TALOS_CLOUD_ENV must be local, demo, staging or prod: ${env_name}" >&2
         exit 1
         ;;
 esac

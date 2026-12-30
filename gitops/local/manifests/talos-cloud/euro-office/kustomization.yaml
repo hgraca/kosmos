@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/euro-office/k8s/ingress.yaml
+  - ../../../../../src/apps/euro-office/k8s/network-policy.yaml
+  - ../../../../../src/apps/euro-office/k8s/storage.yaml
+  - ../../../../../src/apps/euro-office/k8s/workload.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: euro-office
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "office.talos-cloud.local"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: euro-office-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/euro-office"

@@ -1,0 +1,72 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/oauth2-proxy/k8s/ingress-auth.yaml
+  - ../../../../../src/apps/oauth2-proxy/k8s/ingressroute-dashboard.yaml
+  - ../../../../../src/apps/oauth2-proxy/k8s/network-policy.yaml
+  - ../../../../../src/apps/oauth2-proxy/k8s/oauth2-proxy-traefik.yaml
+  - ../../../../../src/apps/oauth2-proxy/k8s/oauth2-proxy.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: oauth2-proxy
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "garage.talos-cloud.local"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: traefik-dashboard-sso
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/routes/0/match"
+        value: "Host(`traefik.talos-cloud.local`)"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: oauth2-proxy-traefik
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/initContainers/0/command/2"
+        value: "until wget -q -O /dev/null --no-check-certificate https://auth.talos-cloud.local/realms/talos-cloud/.well-known/openid-configuration; do echo \"waiting for the issuer\"; sleep 3; done"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/1"
+        value: "--oidc-issuer-url=https://auth.talos-cloud.local/realms/talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/11"
+        value: "--redirect-url=https://traefik.talos-cloud.local/oauth2/callback"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/13"
+        value: "--keycloak-group=talos-cloud-admins"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/14"
+        value: "--allowed-group=talos-cloud-admins"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: oauth2-proxy
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/template/spec/initContainers/0/command/2"
+        value: "until wget -q -O /dev/null --no-check-certificate https://auth.talos-cloud.local/realms/talos-cloud/.well-known/openid-configuration; do echo \"waiting for the issuer\"; sleep 3; done"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/1"
+        value: "--oidc-issuer-url=https://auth.talos-cloud.local/realms/talos-cloud"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/12"
+        value: "--keycloak-group=talos-cloud-admins"
+      - op: replace
+        path: "/spec/template/spec/containers/0/args/13"
+        value: "--allowed-group=talos-cloud-admins"

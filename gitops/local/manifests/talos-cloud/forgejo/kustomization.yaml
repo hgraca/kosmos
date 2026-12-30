@@ -1,0 +1,71 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../src/apps/forgejo/k8s/forgejo.yaml
+  - ../../../../../src/apps/forgejo/k8s/ingress.yaml
+  - ../../../../../src/apps/forgejo/k8s/login-redirect.yaml
+  - ../../../../../src/apps/forgejo/k8s/network-policy.yaml
+  - ../../../../../src/apps/forgejo/k8s/storage.yaml
+  - register-oidc-job.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: forgejo
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "git.talos-cloud.local"
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: Middleware
+      name: forgejo-login-redirect
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/redirectRegex/regex"
+        value: "^https://git\\.talos-cloud\\.local/user/login/?(\\?.*)?$"
+      - op: replace
+        path: "/spec/redirectRegex/replacement"
+        value: "https://git.talos-cloud.local/user/oauth2/TalosCloud$1"
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: forgejo-allow-http-from-ingress
+      namespace: talos-cloud
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/1/from/0/ipBlock/cidr"
+        value: "172.31.0.0/16"
+      - op: replace
+        path: "/spec/ingress/1/from/1/ipBlock/cidr"
+        value: "10.42.0.0/16"
+  - target:
+      version: v1
+      kind: PersistentVolume
+      name: forgejo-data-pv
+    patch: |-
+      - op: replace
+        path: "/spec/hostPath/path"
+        value: "/var/lib/talos-cloud/storage/databases/forgejo"
+  - path: config-hash.yaml
+configMapGenerator:
+  - name: forgejo-theme
+    files:
+      - header.tmpl=../../../../../src/apps/forgejo/theme/header.tmpl
+      - talos-cloud.css=../../../../../src/apps/forgejo/theme/talos-cloud.css
+      - talos-cloud-tokens.css=theme/tokens.css
+      - logo.svg=../../../../../src/design-system/assets/brand/icon/favicon.svg
+      - favicon.svg=../../../../../src/design-system/assets/brand/icon/favicon.svg
+      - favicon.png=../../../../../src/design-system/assets/brand/icon/apple-touch-icon-180.png
+      - apple-touch-icon.png=../../../../../src/design-system/assets/brand/icon/apple-touch-icon-180.png
+      - logo.png=../../../../../src/design-system/assets/brand/icon/icon-512.png
+      - avatar_default.png=../../../../../src/design-system/assets/brand/icon/icon-192.png
+generatorOptions:
+  disableNameSuffixHash: true

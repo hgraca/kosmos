@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: crowdsec-bouncer-key
+    namespace: kube-system
+type: Opaque
+stringData:
+    BOUNCER_KEY_traefik: ENC[AES256_GCM,data:OugCjt7PzzpAURwuGYJQ6O8cwakz3D6KL19zhR4AzS/8hnx4jRhH8GgkJNuxAQ1EBW0v/q/v+RFc4BCoEcRS5g==,iv:0t/QH3HM/WMfxR9zPkTAwAPUt8BJYCqwUeze+PGlE/4=,tag:LSLjHJWylMvjt4pkZBpJLg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBpd1dlUEZGYXk3WHNvZnBZ
+            YUtyQ2dyYTBHWEYxMklPbHZianJCYnlLaUVRCkFQQXhQUHYycjNGWHpRTlo0YXpI
+            UHJyTmNPV1RvYmFjeHJYbk0vcVQ4UkkKLS0tIHVVTnd3bzR0WWVEbzh4Z2VST3Ux
+            bG5xTDRaazhCU1JZM2pkK2huUGZlRFkKWIZld50zvkcMSMDyogwz+GUVo2DAtMrd
+            ClmGbTj9iJnNitpIlVuukYJQGBlk2fK28iZ1C0Mu5ZD6pn5iUS/mUw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1nvpvnuffpfxkprhj68ng7wz4y2ghq7vun260dgj6r73gsu6xt49qa595kv
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-30T08:55:37Z"
+    mac: ENC[AES256_GCM,data:rQ4KQA2MHEhlrJEMLvv1fvRCThjOxxXeeQIkmJKPl01OQI72ygCoiL989nP6kaJCJvyg9IG6Jd8uIxRJ/g7FlgLHbT88QA2BUDOxN7d1kgczKC2z9nNdXw9n6UX3IViQg10Le05mn7hZRslWIHGCskfMZt8eBNKg+JN1WBWrb/o=,iv:KX1rVVC/b7FY0ZxL18G2YT3HSRKS/Nz/MEXoQhGMdyw=,tag:BuXMO0T+q+kOG+uVsFd6Tw==,type:str]
+    version: 3.13.3

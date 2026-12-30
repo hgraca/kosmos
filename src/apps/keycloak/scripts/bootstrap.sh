@@ -10,7 +10,10 @@
 set -euo pipefail
 
 TALOS_CLOUD_NAMESPACE="${TALOS_CLOUD_NAMESPACE:-${PLATFORM_NAME:-talos-cloud}}"
-KUBECTL=(kubectl --kubeconfig ".kube/config")
+# A workstation reaches the cluster through the checkout's kubeconfig; the
+# in-cluster Job that runs this reaches it through its ServiceAccount.
+KUBECTL=(kubectl)
+if [ -f .kube/config ]; then KUBECTL=(kubectl --kubeconfig ".kube/config"); fi
 THEME="${TALOS_CLOUD_ISSUER_REALM:-${PLATFORM_NAME:-talos-cloud}}"
 
 fail() {

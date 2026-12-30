@@ -16,13 +16,16 @@ MAKEFILE="Makefile"
 INFRA="src/platform/tofu/env/infra"
 ARGOCD="src/platform/tofu/env/argocd"
 GITOPS="gitops/demo/apps"
+ARGOCD_OVERLAY="gitops/demo/manifests/argocd/argocd"
 DOMAIN="demo.talos-cloud.eu"
 
 for f in \
   "$INFRA/versions.tf" "$INFRA/variables.tf" "$INFRA/main.tf" "$INFRA/outputs.tf" \
   "$INFRA/cloud-init.yaml.tftpl" \
   "$ARGOCD/versions.tf" "$ARGOCD/variables.tf" "$ARGOCD/main.tf" "$ARGOCD/outputs.tf" \
-  "$GITOPS/argocd.yaml" "$GITOPS/traefik.yaml" \
+  "$GITOPS/traefik.yaml" "$ARGOCD_OVERLAY/kustomization.yaml" \
+  "$ARGOCD_OVERLAY/helmchart-values.yaml" "$ARGOCD_OVERLAY/secret-generator.yaml" \
+  "$ARGOCD_OVERLAY/argocd-oidc.sops.yaml" "$ARGOCD_OVERLAY/theme/tokens.css" \
   ".sops.yaml" \
   "src/platform/tofu/env/README.md" "gitops/demo/README.md"; do
   [ -f "$f" ] || fail "missing $f"
@@ -157,8 +160,10 @@ if grep -Fq 'UserKnownHostsFile=/dev/null' "$INFRA/main.tf"; then
 fi
 
 echo "      - checking the argocd root bootstraps Argo CD and the root Application"
-grep -Eq 'chart[[:space:]]*=[[:space:]]*"argo-cd"' "$ARGOCD/main.tf" ||
-  fail "the argocd root must install the argo-cd chart"
+grep -Fq 'src/apps/argocd/k8s/helmchart.yaml' "$ARGOCD/main.tf" ||
+  fail "the argocd root must bootstrap from the app module's HelmChart CR"
+grep -Fq 'removed {' "$ARGOCD/main.tf" ||
+  fail "the argocd root must drop the old helm_release without uninstalling it"
 grep -Eq 'name[[:space:]]*=[[:space:]]*"traefik-hetzner-dns"' "$ARGOCD/main.tf" ||
   fail "the Traefik ACME DNS token secret is missing"
 grep -Eq 'HETZNER_API_TOKEN[[:space:]]*=[[:space:]]*var\.hetzner_dns_token' "$ARGOCD/main.tf" ||
@@ -174,12 +179,18 @@ grep -Eq 'path[[:space:]]*=[[:space:]]*var\.apps_path' "$ARGOCD/main.tf" ||
   fail "the root Application must read the app-of-apps path variable"
 
 echo "      - checking the GitOps applications"
-grep -Fq 'chart: argo-cd' "$GITOPS/argocd.yaml" ||
-  fail "argocd.yaml must self-manage Argo CD from its Helm chart"
-grep -Fq "hostname: argocd.$DOMAIN" "$GITOPS/argocd.yaml" ||
-  fail "argocd.yaml must publish Argo CD on argocd.$DOMAIN"
-grep -Fq 'ingressClassName: traefik' "$GITOPS/argocd.yaml" ||
+grep -Fq 'src/apps/argocd/k8s/helmchart.yaml' "$ARGOCD_OVERLAY/kustomization.yaml" ||
+  fail "the Argocd overlay must build from the app module's HelmChart CR"
+grep -Fq "value: argocd.$DOMAIN" "$ARGOCD_OVERLAY/kustomization.yaml" ||
+  fail "the Argo CD overlay must publish Argo CD on argocd.$DOMAIN"
+grep -Fq 'ingressClassName: traefik' src/apps/argocd/k8s/ingress.yaml ||
   fail "the Argo CD ingress must use the traefik ingress class"
+grep -Fq "issuer: https://auth.$DOMAIN/realms/talos-cloud" "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
+  fail "the Argo CD overlay must point OIDC at the environment's issuer"
+grep -Fq 'g, talos-cloud-admins, role:admin' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
+  fail "the Argo CD RBAC must grant admin to talos-cloud-admins only"
+grep -Fq 'policy.default: ""' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
+  fail "the Argo CD RBAC must deny by default"
 grep -Fq 'chart: traefik' "$GITOPS/traefik.yaml" ||
   fail "traefik.yaml must reconcile the Traefik Helm chart"
 grep -Fq 'provider: hetzner' "$GITOPS/traefik.yaml" ||
@@ -198,16 +209,15 @@ grep -Fq 'chmod 600 /data/acme.json' "$GITOPS/traefik.yaml" ||
 if grep -Fq 'chown' "$GITOPS/traefik.yaml"; then
   fail "the non-root init container cannot chown the ACME file"
 fi
-if grep -Fq 'resources-finalizer.argocd.argoproj.io' "$GITOPS/argocd.yaml" \
-    "$GITOPS/traefik.yaml" "$ARGOCD/main.tf"; then
+if grep -Fq 'resources-finalizer.argocd.argoproj.io' "$GITOPS/traefik.yaml" "$ARGOCD/main.tf"; then
   fail "teardown must not cascade-delete through Argo CD finalizers"
 fi
 
-argo_version="$(grep -E 'default[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"' "$ARGOCD/variables.tf" |
-  sed -nE 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' | head -1)"
-[ -n "$argo_version" ] || fail "argo_cd_chart_version must be pinned"
-grep -Fq "targetRevision: $argo_version" "$GITOPS/argocd.yaml" ||
-  fail "the argo-cd chart version must match between OpenTofu and GitOps"
+argo_version="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' \
+  src/apps/argocd/k8s/helmchart.yaml | head -1)"
+[ -n "$argo_version" ] || fail "the argo-cd chart version must be pinned in the app module"
+grep -Fq "argo-cd-$argo_version.tgz" src/apps/argocd/k8s/helmchart.yaml ||
+  fail "the HelmChart URL and version must name the same argo-cd release"
 
 echo "      - checking the SOPS secret plumbing and the PostgreSQL overlay"
 grep -Fq 'ApplicationSet' "$ARGOCD/main.tf" ||
@@ -229,17 +239,17 @@ grep -Eq 'revision[[:space:]]*=[[:space:]]*var\.revision' "$ARGOCD/main.tf" ||
   fail "the ApplicationSet generator must follow the selected revision"
 grep -Eq 'targetRevision[[:space:]]*=[[:space:]]*var\.revision' "$ARGOCD/main.tf" ||
   fail "the generated Applications must follow the selected revision"
-grep -Fq 'viaductoss/ksops' "$GITOPS/argocd.yaml" ||
+grep -Fq 'viaductoss/ksops' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "the repo-server must install KSOPS to decrypt the SOPS secrets"
-grep -Fq 'runAsUser: 65532' "$GITOPS/argocd.yaml" ||
+grep -Fq 'runAsUser: 65532' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "the KSOPS init container must pin a numeric uid for runAsNonRoot"
-grep -Fq -- '--enable-alpha-plugins --enable-exec' "$GITOPS/argocd.yaml" ||
+grep -Fq -- '--enable-alpha-plugins --enable-exec' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "kustomize must be run with the plugin flags KSOPS needs"
-grep -Fq -- '--load-restrictor LoadRestrictionsNone' "$GITOPS/argocd.yaml" ||
+grep -Fq -- '--load-restrictor LoadRestrictionsNone' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "kustomize must read the base manifests outside the overlay directory"
-grep -Fq 'SOPS_AGE_KEY_FILE' "$GITOPS/argocd.yaml" ||
+grep -Fq 'SOPS_AGE_KEY_FILE' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "the repo-server must read the age key from the sops-age secret"
-grep -Fq 'name: sops-age' "$GITOPS/argocd.yaml" ||
+grep -Fq 'name: sops-age' "$ARGOCD_OVERLAY/helmchart-values.yaml" ||
   fail "the repo-server must mount the sops-age secret"
 if grep -Fq '"sops_age"' "$ARGOCD/main.tf" "$ARGOCD/variables.tf"; then
   fail "the age key must stay out of OpenTofu state (it is written by up-demo)"

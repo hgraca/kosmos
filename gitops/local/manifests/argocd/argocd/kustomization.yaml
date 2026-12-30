@@ -1,0 +1,39 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No namespace transformer: the HelmChart custom resource must keep its kube-system namespace.
+resources:
+  - ../../../../../src/apps/argocd/k8s/helmchart.yaml
+  - ../../../../../src/apps/argocd/k8s/ingress.yaml
+  - ../../../../../src/apps/argocd/k8s/security-headers.yaml
+  - ../../../../../src/apps/argocd/k8s/theme-proxy.yaml
+generators:
+  - secret-generator.yaml
+patches:
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: argocd
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/rules/0/host"
+        value: "argocd.talos-cloud.local"
+  - path: helmchart-values.yaml
+  # Argo CD only reads an external Secret's keys when it carries this label.
+  - target:
+      kind: Secret
+      name: argocd-oidc
+    patch: |-
+      - op: add
+        path: /metadata/labels
+        value:
+          app.kubernetes.io/part-of: argocd
+configMapGenerator:
+  - name: argocd-theme
+    files:
+      - tokens.css=theme/tokens.css
+      - talos-cloud.css=../../../../../src/apps/argocd/theme/talos-cloud.css
+      - talos-cloud-theme.js=../../../../../src/apps/argocd/theme/talos-cloud-theme.js
+generatorOptions:
+  disableNameSuffixHash: true
