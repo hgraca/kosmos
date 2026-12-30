@@ -286,11 +286,11 @@ rather than the service. A new app with an Ingress gets coverage within a minute
 
 ## Where to look next
 
-| Question                                  | Go to                                                       |
-| ----------------------------------------- | ----------------------------------------------------------- |
-| what an app deploys and needs             | `src/apps/<app>/README.md`                                  |
-| apply order, hooks, per-app special cases | `Makefile`                                                  |
-| routing, TLS, ingress contracts           | `src/apps/traefik/`                                         |
-| demo server provisioning and GitOps       | `src/platform/tofu/env/README.md`, `gitops/demo/README.md`  |
-| users, groups, SSO contracts              | `src/apps/keycloak/README.md`, `src/apps/forgejo/README.md` |
-| test conventions                          | `tests/Integration/` (mirrors `src/`), `tests/e2e/`         |
+| Question                            | Go to                                                       |
+| ----------------------------------- | ----------------------------------------------------------- |
+| what an app deploys and needs       | `src/apps/<app>/README.md`                                  |
+| bootstrap order, hooks              | `Makefile`                                                  |
+| routing, TLS, ingress contracts     | `src/apps/traefik/`                                         |
+| demo server provisioning and GitOps | `src/platform/tofu/env/README.md`, `gitops/demo/README.md`  |
+| users, groups, SSO contracts        | `src/apps/keycloak/README.md`, `src/apps/forgejo/README.md` |
+| test conventions                    | `tests/Integration/` (mirrors `src/`), `tests/e2e/`         |
