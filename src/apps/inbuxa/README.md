@@ -196,7 +196,7 @@ readiness probe.
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the server. Inbound mail and in-cluster submission work
   meanwhile; outbound delivery waits in the queue. The firewall profile
-  already opens 25/465/587/993/995.
+  already opens 25/465/993/995.
 
 ## Secrets
 

@@ -81,7 +81,7 @@ for port in 22 6443 80 443; do
   grep -Eq "port[[:space:]]*=[[:space:]]*\"$port\"" "$INFRA/main.tf" ||
     fail "firewall rule for port $port is missing"
 done
-grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993", "995"])' "$INFRA/main.tf" ||
+grep -Fq 'local.profile.mail ? toset(["25", "465", "993", "995"])' "$INFRA/main.tf" ||
   fail "the mail ports must open only in the environments with mail"
 
 grep -Fq -- '- traefik' "$INFRA/cloud-init.yaml.tftpl" ||

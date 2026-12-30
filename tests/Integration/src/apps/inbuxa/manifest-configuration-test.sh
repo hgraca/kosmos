@@ -307,7 +307,7 @@ for host in mail mta-sts autoconfig autodiscover ua-auto-config; do
   grep -Fq "host: $host.demo.talos-cloud.eu" "$INGRESS" ||
     fail "the overlay must route $host.<domain> to the inbuxa Service"
 done
-grep -Fq 'local.profile.mail ? toset(["25", "465", "587", "993", "995"])' src/platform/tofu/env/infra/main.tf ||
+grep -Fq 'local.profile.mail ? toset(["25", "465", "993", "995"])' src/platform/tofu/env/infra/main.tf ||
   fail "the firewall must already open the mail ports"
 grep -Fq 'hcloud_rdns" "mail"' src/platform/tofu/env/infra/main.tf ||
   fail "the primary IP's reverse DNS must be the mail host"
