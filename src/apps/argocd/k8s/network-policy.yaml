@@ -73,7 +73,14 @@ metadata:
   labels:
     app.kubernetes.io/name: argocd
 spec:
-  podSelector: {}
+  # The repo-server and applicationset resolve through the dns-filter instead.
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+          - argocd-repo-server
+          - argocd-applicationset-controller
   policyTypes:
     - Egress
   egress:
@@ -90,6 +97,64 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-allow-dns-filter-clients
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - argocd-repo-server
+          - argocd-applicationset-controller
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: argocd
+              app.kubernetes.io/component: dns-filter
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: argocd-allow-dns-filter-ingress
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd
+      app.kubernetes.io/component: dns-filter
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - argocd-repo-server
+                  - argocd-applicationset-controller
       ports:
         - port: 53
           protocol: UDP

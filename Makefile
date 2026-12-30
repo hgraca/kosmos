@@ -161,6 +161,9 @@ TALOS_CLOUD_SERVICE_CIDR ?= 10.43.0.0/16
 TALOS_CLOUD_API_CIDR ?= 10.43.0.1/32
 TALOS_CLOUD_NODE_CIDR ?= 172.31.0.0/16
 TALOS_CLOUD_EDGE_CIDR ?= 198.18.0.0/15
+# The service address the argocd DNS filter holds. It must lie inside
+# TALOS_CLOUD_SERVICE_CIDR, and the pods that query it carry the same address.
+TALOS_CLOUD_DNS_FILTER_IP ?= 10.43.254.53
 
 # The Talk TURN server's host port mappings: its UDP listener and a bounded
 # relay range, one mapping each because every relay port also needs a Service
