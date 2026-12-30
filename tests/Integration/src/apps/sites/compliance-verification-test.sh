@@ -118,6 +118,15 @@ grep -Eq '^\| *Mail .*Inbuxa.*mail\.<domain>:465' "$LEGAL/retention-schedule.md"
 if grep -Eq '^\| *Mail .*pending' "$LEGAL/retention-schedule.md"; then
   fail "the Mail retention row must not say the production transport is pending"
 fi
+for register in "$LEGAL/retention-schedule.md" "$LEGAL/ropa.md" \
+  "$LEGAL/processors-and-transfers.md"; do
+  grep -Fq 'talos-cloud-<env>-inbuxa-blobs' "$register" ||
+    fail "$(basename "$register") must place Inbuxa message blobs in their bucket"
+done
+grep -Eq '^\| *PostgreSQL \(shared\).*`inbuxa`' "$LEGAL/processors-and-transfers.md" ||
+  fail "the shared PostgreSQL row must list the inbuxa database"
+grep -Fq '`inbuxa` database' "$LEGAL/processors-and-transfers.md" ||
+  fail "the Inbuxa row must name its inbuxa database"
 grep -Fq 'const ACTIONS = new Set' src/apps/sites/audit.js ||
   fail "audit module must declare the action whitelist"
 grep -Fq "'deletion.request'" src/apps/sites/audit.js ||
