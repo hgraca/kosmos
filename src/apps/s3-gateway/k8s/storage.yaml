@@ -23,6 +23,7 @@ metadata:
   labels:
     app.kubernetes.io/name: s3-gateway
 spec:
+  volumeName: s3-gateway-state-pv
   accessModes:
     - ReadWriteOnce
   storageClassName: manual

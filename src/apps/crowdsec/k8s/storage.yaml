@@ -28,6 +28,7 @@ metadata:
   labels:
     app.kubernetes.io/name: crowdsec
 spec:
+  volumeName: crowdsec-agent-logs-pv
   storageClassName: manual
   accessModes:
     - ReadWriteOnce

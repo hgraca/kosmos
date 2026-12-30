@@ -24,6 +24,7 @@ metadata:
   labels:
     app.kubernetes.io/name: valkey
 spec:
+  volumeName: valkey-data-pv
   storageClassName: manual
   accessModes:
     - ReadWriteOnce
