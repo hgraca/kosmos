@@ -48,6 +48,21 @@ accounts (`social1@example.com`, `social2@example.com`, password = the
 address), and points every provider at it. That is how the social buttons and
 the sign-in broker work in local and e2e without a third-party application.
 
+## Inbuxa and console clients
+
+The seed reconciles the Keycloak clients the mail console and the seeder will
+use: the `oauth2-proxy` admin-panel client gains the `mail-admin.<domain>`
+callback and origin, the public PKCE `inbuxa-admin` client prepares the
+console's sign-in, and the confidential service-account `inbuxa-seeder` client
+prepares the seeder's later authentication. Both Inbuxa clients carry the custom
+`inbuxa` audience on access tokens. When `OAUTH2_PROXY_CLIENT_SECRET` is absent
+from the seeder env the existing client secret is read from the Keycloak Admin
+API and kept (or from the `oauth2-proxy-secrets` Secret when the client is
+missing); if neither yields one the seed warns and leaves the client alone. The
+`inbuxa-seeder` client secret is left to Keycloak and written to the
+`inbuxa-seeder` Secret (`client-id`, `client-secret`, `issuer`) for the later
+Inbuxa SSO task to consume.
+
 ## Account data exports
 
 A member can ask the account page for a copy of their data. The portal writes an
@@ -179,8 +194,9 @@ run, and it is recorded here rather than narrowed (2026-11-29):
   which is a read by name, not a list.
 - The set is not stable. The seed writes `keycloak-db-credentials`,
   `keycloak-bootstrap-credentials`, `oauth2-proxy-secrets`, `decap-oauth`,
-  `sites-sessions`, `sites-sync`, `sites-users`, `postgresql-credentials` and the
-  Traefik basic-auth Secret, and reads several more. A `resourceNames` allowlist
+  `inbuxa-seeder`, `sites-sessions`, `sites-sync`, `sites-users`,
+  `postgresql-credentials` and the Traefik basic-auth Secret, and reads several
+  more. A `resourceNames` allowlist
   would fail **closed** the next time an app adds one — and it would fail inside a
   CronJob whose output nobody is watching, which is how a seed stops silently.
 - The failure a `resourceNames` list prevents is already prevented elsewhere: the
@@ -207,7 +223,9 @@ captcha are still owed before a public deployment.
 In the environments that run Inbuxa (staging and prod), the seed reconciles one
 Inbuxa mailbox per realm member through its admin API as `admin@<domain>`,
 signing in at `/api/auth` for a bearer token (JMAP and `/api` never take HTTP
-Basic), creating missing accounts with a per-member password derived as
+Basic; this is Inbuxa's own auth server, whose `inbuxa-admin` client it
+registers from `INBUXA_ADMIN_URL`, not the Keycloak `inbuxa-admin` client),
+creating missing accounts with a per-member password derived as
 base64url(HMAC-SHA256(`INBUXA_MAIL_DERIVATION_KEY`, Keycloak user id)). There is
 no shared mailbox password and no per-member secret kept as platform
 configuration; an existing mailbox carrying a stale fingerprint of its derived

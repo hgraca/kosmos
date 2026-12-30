@@ -138,6 +138,58 @@ if grep -Fq 'INBUXA_MAIL_PASSWORD' "$SECRETS"; then
   fail "the seeder secret must not carry a shared mailbox password"
 fi
 
+echo "      - checking the seed reconciles the Inbuxa and console clients"
+panel_block="$(awk '/panel_body=/{found=1} found{print} found && /\}.*\)"/{exit}' "$SEED")"
+console_block="$(awk '/console_body=/{found=1} found{print} found && /\}.*\)"/{exit}' "$SEED")"
+seeder_block="$(awk '/seeder_body=/{found=1} found{print} found && /\}.*\)"/{exit}' "$SEED")"
+[ -n "$panel_block" ] || fail "the seed must declare the oauth2-proxy client body"
+[ -n "$console_block" ] || fail "the seed must declare the inbuxa-admin client body"
+[ -n "$seeder_block" ] || fail "the seed must declare the inbuxa-seeder client body"
+printf '%s\n' "$panel_block" | grep -Fq 'https://mail-admin.\($domain)/oauth2/callback' ||
+  fail "the seed must extend the oauth2-proxy client with the console's callback"
+printf '%s\n' "$panel_block" | grep -Fq '"https://mail-admin.\($domain)"' ||
+  fail "the seed must allow the console origin on the oauth2-proxy client"
+grep -Fq 'clients/${panel_id}/client-secret' "$SEED" ||
+  fail "the seed must preserve an existing oauth2-proxy secret when the env omits it"
+grep -Fq 'secret_value oauth2-proxy-secrets client-secret' "$SEED" ||
+  fail "the seed must fall back to the proxies' secret when creating a missing client"
+printf '%s\n' "$console_block" | grep -Fq 'clientId: "inbuxa-admin"' ||
+  fail "the seed must reconcile the public inbuxa-admin client"
+printf '%s\n' "$console_block" | grep -Fq 'publicClient: true' ||
+  fail "the seed must keep inbuxa-admin a public client"
+printf '%s\n' "$console_block" | grep -Fq 'directAccessGrantsEnabled: false' ||
+  fail "the seed must not allow the password grant on inbuxa-admin"
+printf '%s\n' "$console_block" | grep -Fq 'https://mail-admin.\($domain)/oauth/callback' ||
+  fail "the seed must give inbuxa-admin its console callback"
+printf '%s\n' "$console_block" | grep -Fq '"pkce.code.challenge.method": "S256"' ||
+  fail "the seed must require PKCE S256 on inbuxa-admin"
+printf '%s\n' "$console_block" | grep -Fq 'defaultClientScopes: ["profile", "email", "groups", "openid", "offline_access"]' ||
+  fail "the seed must attach the console client's default scopes"
+printf '%s\n' "$console_block" | grep -Fq 'included.custom.audience": "inbuxa"' ||
+  fail "the seed must add the inbuxa audience to inbuxa-admin"
+printf '%s\n' "$seeder_block" | grep -Fq 'clientId: "inbuxa-seeder"' ||
+  fail "the seed must reconcile the inbuxa-seeder service account"
+printf '%s\n' "$seeder_block" | grep -Fq 'publicClient: false' ||
+  fail "the seed must keep inbuxa-seeder a confidential client"
+printf '%s\n' "$seeder_block" | grep -Fq 'serviceAccountsEnabled: true' ||
+  fail "the seed must keep the inbuxa-seeder client a service account"
+printf '%s\n' "$seeder_block" | grep -Fq 'standardFlowEnabled: false' ||
+  fail "the seed must keep inbuxa-seeder out of the sign-in flow"
+printf '%s\n' "$seeder_block" | grep -Fq 'directAccessGrantsEnabled: false' ||
+  fail "the seed must not allow the password grant on inbuxa-seeder"
+printf '%s\n' "$seeder_block" | grep -Fq 'defaultClientScopes: ["openid", "email"]' ||
+  fail "the seed must attach the seeder client's default scopes"
+printf '%s\n' "$seeder_block" | grep -Fq 'included.custom.audience": "inbuxa"' ||
+  fail "the seed must add the inbuxa audience to inbuxa-seeder"
+grep -Fq 'created the openid client scope' "$SEED" ||
+  fail "the seed must ensure an imported realm has the openid client scope"
+grep -Fq 'WARN: attaching ${scope} to client' "$SEED" &&
+  grep -Fq 'creating the inbuxa-admin client answered' "$SEED" ||
+  fail "the seed must report a failed Keycloak client reconcile"
+grep -Fq 'create secret generic inbuxa-seeder' "$SEED" &&
+  grep -Fq 'from-literal=client-secret="${seeder_secret}"' "$SEED" ||
+  fail "the seed must publish the inbuxa-seeder client secret for the SSO task"
+
 echo "      - checking the privilege stays in the namespace and stays small"
 for resource in 'pods/exec' 'secrets' 'configmaps' 'ingresses' 'deployments'; do
   if ! grep -Fq "\"$resource\"" "$RBAC"; then

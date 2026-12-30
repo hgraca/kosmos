@@ -164,6 +164,7 @@ http://inbuxa:8080 | http://inbuxa) INBUXA_URL="http://inbuxa-admin:8080" ;;
 esac
 INBUXA_ACCESS_TOKEN="${INBUXA_ACCESS_TOKEN:-}"
 
+# Inbuxa's own auth server, not Keycloak.
 inbuxa_sign_in() {
     local redirect verifier challenge pw_file body_file code
     redirect="https://mail.${TALOS_CLOUD_DOMAIN}/oauth/callback"
@@ -2923,6 +2924,29 @@ if [ -n "${KADMIN_TOKEN}" ]; then
         printf '%s\n' "${out}"
     }
 
+    # Attach scopes the realm has, by id.
+    keycloak_attach_default_scopes() {
+        local client_uuid="$1" scope sid status rc=0
+        [ -n "${client_uuid}" ] || return 0
+        shift
+        for scope in "$@"; do
+            sid="$(kc "${KADMIN}/client-scopes" |
+                jq -r --arg n "${scope}" '.[] | select(.name==$n) | .id // empty' 2>/dev/null || true)"
+            if [ -z "${sid}" ]; then
+                echo "    WARN: client scope ${scope} is missing; not attached to ${client_uuid}" >&2
+                rc=1
+                continue
+            fi
+            status="$(kc -o /dev/null -w '%{http_code}' -X PUT \
+                "${KADMIN}/clients/${client_uuid}/default-client-scopes/${sid}" 2>/dev/null || true)"
+            if [[ "${status}" != 2?? ]]; then
+                echo "    WARN: attaching ${scope} to client ${client_uuid} answered ${status}" >&2
+                rc=1
+            fi
+        done
+        return "${rc}"
+    }
+
     if [ -z "$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')" ]; then
         kc -X POST "${KADMIN}/client-scopes" -o /dev/null -d '{"name":"roles","protocol":"openid-connect","attributes":{"include.in.token.scope":"true","display.on.consent.screen":"false"}}'
         rid="$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="roles") | .id')"
@@ -2931,15 +2955,20 @@ if [ -n "${KADMIN_TOKEN}" ]; then
         echo "    created the roles client scope"
     fi
 
+    if [ -z "$(kc "${KADMIN}/client-scopes" | jq -r '.[] | select(.name=="openid") | .id')" ]; then
+        openid_status="$(kc -o /dev/null -w '%{http_code}' -X POST "${KADMIN}/client-scopes" \
+            -d '{"name":"openid","protocol":"openid-connect","attributes":{"include.in.token.scope":"true","display.on.consent.screen":"false"}}' 2>/dev/null || true)"
+        if [[ "${openid_status}" == 2?? ]]; then
+            echo "    created the openid client scope"
+        else
+            echo "    WARN: creating the openid client scope answered ${openid_status}" >&2
+        fi
+    fi
+
     for client in account account-console; do
         cid="$(kc "${KADMIN}/clients?clientId=${client}" | jq -r '.[0].id // empty')"
         [ -n "${cid}" ] || continue
-        for scope in roles profile email; do
-            sid="$(kc "${KADMIN}/client-scopes" | jq -r --arg n "${scope}" '.[] | select(.name==$n) | .id')"
-            if [ -n "${sid}" ]; then
-                kc -X PUT "${KADMIN}/clients/${cid}/default-client-scopes/${sid}" -o /dev/null
-            fi
-        done
+        keycloak_attach_default_scopes "${cid}" roles profile email || true
     done
 
     echo "==> account console scopes attached"
@@ -2948,37 +2977,165 @@ else
 fi
 
 # --- 7. the oauth2-proxy client, for the admin panels ---------------------
-#
-# Confidential, one redirect URI per protected host. The realm template carries
-# it too; this reconciles a realm that was imported before it existed.
-if [ -n "${OAUTH2_PROXY_CLIENT_SECRET:-}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
-    # One front-channel URL per client, and both proxies share this one: it names
-    # a page here that iframes each proxy sign-out endpoint.
-    panel_body="$(jq -nc --arg secret "${OAUTH2_PROXY_CLIENT_SECRET}" --arg domain "${TALOS_CLOUD_DOMAIN}" '{
-        clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
-        protocol: "openid-connect", publicClient: false, secret: $secret,
+# Proxy gate shares this client; callback is added.
+# Reuse its secret when env omits it.
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    panel_id="$(kc "${KADMIN}/clients?clientId=oauth2-proxy" | jq -r '.[0].id // empty')"
+    panel_secret="${OAUTH2_PROXY_CLIENT_SECRET:-}"
+    if [ -z "${panel_secret}" ] && [ -n "${panel_id}" ]; then
+        panel_secret="$(kc "${KADMIN}/clients/${panel_id}/client-secret" |
+            jq -r '.value // empty' 2>/dev/null || true)"
+    fi
+    if [ -z "${panel_secret}" ]; then
+        panel_secret="$(secret_value oauth2-proxy-secrets client-secret)"
+    fi
+    if [ -z "${panel_secret}" ]; then
+        echo "    WARN: oauth2-proxy client secret is unavailable; leaving the client alone" >&2
+    else
+        # One front-channel URL per client, and both proxies share this one: it names
+        # a page here that iframes each proxy sign-out endpoint.
+        panel_body="$(jq -nc --arg secret "${panel_secret}" --arg domain "${TALOS_CLOUD_DOMAIN}" '{
+            clientId: "oauth2-proxy", name: "Admin panels", enabled: true,
+            protocol: "openid-connect", publicClient: false, secret: $secret,
+            standardFlowEnabled: true, directAccessGrantsEnabled: false,
+            redirectUris: ["https://garage.\($domain)/oauth2/callback",
+                           "https://traefik.\($domain)/oauth2/callback",
+                           "https://mail-admin.\($domain)/oauth2/callback"],
+            webOrigins: ["https://garage.\($domain)", "https://traefik.\($domain)",
+                         "https://mail-admin.\($domain)"],
+            defaultClientScopes: ["profile", "email", "groups", "roles"],
+            attributes: {
+                "frontchannel.logout.url": "https://\($domain)/sso/signout"
+            },
+            protocolMappers: [{
+                name: "audience", protocol: "openid-connect",
+                protocolMapper: "oidc-audience-mapper",
+                config: {"included.custom.audience": "oauth2-proxy",
+                         "id.token.claim": "true", "access.token.claim": "true"}
+            }]
+        }')"
+        if [ -z "${panel_id}" ]; then
+            panel_status="$(kc -o /dev/null -w '%{http_code}' -X POST "${KADMIN}/clients" \
+                -d "${panel_body}" 2>/dev/null || true)"
+            if [[ "${panel_status}" == 2?? ]]; then
+                echo "    created the oauth2-proxy client"
+            else
+                echo "    WARN: creating the oauth2-proxy client answered ${panel_status}" >&2
+            fi
+        else
+            panel_status="$(kc -o /dev/null -w '%{http_code}' -X PUT "${KADMIN}/clients/${panel_id}" \
+                -d "${panel_body}" 2>/dev/null || true)"
+            if [[ "${panel_status}" == 2?? ]]; then
+                echo "    oauth2-proxy client current"
+            else
+                echo "    WARN: updating the oauth2-proxy client answered ${panel_status}" >&2
+            fi
+        fi
+    fi
+fi
+
+# --- 7b. the Inbuxa console and seeder clients -----------------------------
+# Console: public PKCE. Seeder: service account.
+# Both add the inbuxa audience; secret is published.
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    console_id="$(kc "${KADMIN}/clients?clientId=inbuxa-admin" | jq -r '.[0].id // empty')"
+    console_body="$(jq -nc --arg domain "${TALOS_CLOUD_DOMAIN}" '{
+        clientId: "inbuxa-admin", name: "Inbuxa Admin", enabled: true,
+        protocol: "openid-connect", publicClient: true,
         standardFlowEnabled: true, directAccessGrantsEnabled: false,
-        redirectUris: ["https://garage.\($domain)/oauth2/callback",
-                       "https://traefik.\($domain)/oauth2/callback"],
-        webOrigins: ["https://garage.\($domain)", "https://traefik.\($domain)"],
-        defaultClientScopes: ["profile", "email", "groups", "roles"],
+        redirectUris: ["https://mail-admin.\($domain)/oauth/callback"],
+        webOrigins: ["https://mail-admin.\($domain)"],
         attributes: {
-            "frontchannel.logout.url": "https://\($domain)/sso/signout"
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "https://mail-admin.\($domain)/##https://mail-admin.\($domain)/*"
         },
+        defaultClientScopes: ["profile", "email", "groups", "openid", "offline_access"],
         protocolMappers: [{
             name: "audience", protocol: "openid-connect",
             protocolMapper: "oidc-audience-mapper",
-            config: {"included.custom.audience": "oauth2-proxy",
+            config: {"included.custom.audience": "inbuxa",
                      "id.token.claim": "true", "access.token.claim": "true"}
         }]
     }')"
-    panel_id="$(kc "${KADMIN}/clients?clientId=oauth2-proxy" | jq -r '.[0].id // empty')"
-    if [ -z "${panel_id}" ]; then
-        kc -X POST "${KADMIN}/clients" -o /dev/null -d "${panel_body}"
-        echo "    created the oauth2-proxy client"
+    if [ -z "${console_id}" ]; then
+        console_status="$(kc -o /dev/null -w '%{http_code}' -X POST "${KADMIN}/clients" \
+            -d "${console_body}" 2>/dev/null || true)"
+        if [[ "${console_status}" == 2?? ]]; then
+            console_id="$(kc "${KADMIN}/clients?clientId=inbuxa-admin" | jq -r '.[0].id // empty')"
+            if [ -n "${console_id}" ]; then
+                echo "    created the inbuxa-admin client"
+            else
+                echo "    WARN: the inbuxa-admin client is unreadable after creation" >&2
+            fi
+        else
+            echo "    WARN: creating the inbuxa-admin client answered ${console_status}" >&2
+        fi
     else
-        kc -X PUT "${KADMIN}/clients/${panel_id}" -o /dev/null -d "${panel_body}"
-        echo "    oauth2-proxy client current"
+        console_status="$(kc -o /dev/null -w '%{http_code}' -X PUT "${KADMIN}/clients/${console_id}" \
+            -d "${console_body}" 2>/dev/null || true)"
+        if [[ "${console_status}" == 2?? ]]; then
+            echo "    inbuxa-admin client current"
+        else
+            echo "    WARN: updating the inbuxa-admin client answered ${console_status}" >&2
+        fi
+    fi
+    keycloak_attach_default_scopes "${console_id}" profile email groups openid offline_access ||
+        echo "    WARN: the inbuxa-admin default scopes are incomplete" >&2
+
+    seeder_id="$(kc "${KADMIN}/clients?clientId=inbuxa-seeder" | jq -r '.[0].id // empty')"
+    seeder_body="$(jq -nc '{
+        clientId: "inbuxa-seeder", name: "Inbuxa seeder", enabled: true,
+        protocol: "openid-connect", publicClient: false,
+        serviceAccountsEnabled: true, standardFlowEnabled: false,
+        directAccessGrantsEnabled: false,
+        defaultClientScopes: ["openid", "email"],
+        protocolMappers: [{
+            name: "audience", protocol: "openid-connect",
+            protocolMapper: "oidc-audience-mapper",
+            config: {"included.custom.audience": "inbuxa",
+                     "id.token.claim": "true", "access.token.claim": "true"}
+        }]
+    }')"
+    if [ -z "${seeder_id}" ]; then
+        seeder_status="$(kc -o /dev/null -w '%{http_code}' -X POST "${KADMIN}/clients" \
+            -d "${seeder_body}" 2>/dev/null || true)"
+        if [[ "${seeder_status}" == 2?? ]]; then
+            seeder_id="$(kc "${KADMIN}/clients?clientId=inbuxa-seeder" | jq -r '.[0].id // empty')"
+            if [ -n "${seeder_id}" ]; then
+                echo "    created the inbuxa-seeder client"
+            else
+                echo "    WARN: the inbuxa-seeder client is unreadable after creation" >&2
+            fi
+        else
+            echo "    WARN: creating the inbuxa-seeder client answered ${seeder_status}" >&2
+        fi
+    else
+        seeder_status="$(kc -o /dev/null -w '%{http_code}' -X PUT "${KADMIN}/clients/${seeder_id}" \
+            -d "${seeder_body}" 2>/dev/null || true)"
+        if [[ "${seeder_status}" == 2?? ]]; then
+            echo "    inbuxa-seeder client current"
+        else
+            echo "    WARN: updating the inbuxa-seeder client answered ${seeder_status}" >&2
+        fi
+    fi
+    keycloak_attach_default_scopes "${seeder_id}" openid email ||
+        echo "    WARN: the inbuxa-seeder default scopes are incomplete" >&2
+
+    if [ -n "${seeder_id}" ]; then
+        seeder_secret="$(kc "${KADMIN}/clients/${seeder_id}/client-secret" |
+            jq -r '.value // empty' 2>/dev/null || true)"
+        if [ -n "${seeder_secret}" ]; then
+            "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" create secret generic inbuxa-seeder \
+                --from-literal=client-id=inbuxa-seeder \
+                --from-literal=client-secret="${seeder_secret}" \
+                --from-literal=issuer="${ISSUER}" \
+                --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f - >/dev/null
+            echo "    inbuxa-seeder secret current"
+        else
+            echo "    WARN: could not read the inbuxa-seeder client secret" >&2
+        fi
+    else
+        echo "    WARN: the inbuxa-seeder client is unavailable; its secret was not stored" >&2
     fi
 fi
 
