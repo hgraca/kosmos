@@ -124,9 +124,14 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "https://garage.__DOMAIN__/oauth2/callback",
-        "https://traefik.__DOMAIN__/oauth2/callback"
+        "https://traefik.__DOMAIN__/oauth2/callback",
+        "https://mail-admin.__DOMAIN__/oauth2/callback"
       ],
-      "webOrigins": ["https://garage.__DOMAIN__", "https://traefik.__DOMAIN__"],
+      "webOrigins": [
+        "https://garage.__DOMAIN__",
+        "https://traefik.__DOMAIN__",
+        "https://mail-admin.__DOMAIN__"
+      ],
       "defaultClientScopes": ["profile", "email", "groups", "roles"],
       "protocolMappers": [
         {
@@ -177,9 +182,76 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
       "defaultClientScopes": ["kc-admin-api", "roles"]
+    },
+    {
+      "clientId": "inbuxa-admin",
+      "name": "Inbuxa Admin",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://mail-admin.__DOMAIN__/oauth/callback"],
+      "webOrigins": ["https://mail-admin.__DOMAIN__"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://mail-admin.__DOMAIN__/##https://mail-admin.__DOMAIN__/*"
+      },
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "groups",
+        "openid",
+        "offline_access"
+      ],
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "inbuxa",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "inbuxa-seeder",
+      "name": "Inbuxa seeder",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["openid", "email"],
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "inbuxa",
+            "id.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "clientScopes": [
+    {
+      "name": "openid",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
     {
       "name": "profile",
       "protocol": "openid-connect",

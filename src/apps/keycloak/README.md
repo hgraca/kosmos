@@ -15,7 +15,7 @@ offers a login is an OIDC client of this realm.
 | `talos-cloud-users`  | regular users; must not reach any admin backoffice   |
 
 The realm, both groups, the admin user and the `forgejo` client are declared in
-`config/talos-cloud-realm.json` and imported at startup (`--import-realm`).
+`config/realm.json` and imported at startup (`--import-realm`).
 
 `scripts/set-config.sh` renders that template with the real secrets into the
 `keycloak-realm` ConfigMap — the template is committed, the rendered JSON is
@@ -193,7 +193,7 @@ Consequences worth knowing:
   already visited.
 
 **Applying one.** The realm import only runs for a realm that does not exist, so
-`config/talos-cloud-realm.json` carries `loginTheme` and `accountTheme` for a fresh
+`config/realm.json` carries `loginTheme` and `accountTheme` for a fresh
 install and `scripts/bootstrap.sh` sets both through the admin API on an existing
 one. Keycloak also caches themes in memory, so `bootstrap.sh` stamps the deployment
 with a hash of the ConfigMap and rolls it when the theme files change. That restart
@@ -202,15 +202,20 @@ out.
 
 ## Client scopes
 
-A realm imported from JSON does **not** get Keycloak's built-in client scopes, so
-`config/talos-cloud-realm.json` declares the ones this platform needs: `profile`
-(`preferred_username`, full name), `email` (`email`, `email_verified`) and `groups`
-(group membership). The `forgejo` client lists all three as default scopes.
+`config/realm.json` declares the client scopes this platform needs: `openid`
+(so a token's `scope` carries it by default, which Inbuxa requires), `profile`
+(`preferred_username`, full name), `email` (`email`, `email_verified`), `groups`
+(group membership) and `roles` (realm and client roles). `offline_access` and
+`kc-admin-api` remain Keycloak's built-ins on the pinned 26.8.2 and resolve on
+import without a declaration. The `forgejo` client lists `profile`, `email` and
+`groups` as default scopes; `inbuxa-admin` lists `profile`, `email`, `groups`,
+`openid` and `offline_access`.
 
 Two import traps worth remembering:
 
-- Declaring `clientScopes` replaces the built-ins: anything a client requests and
-  the realm does not declare comes back as `invalid_scope`.
+- Declaring `clientScopes` supplies the scope definitions the realm needs: a scope
+  a client requests and the realm neither declares nor ships built in comes back
+  as `invalid_scope`.
 - A group-membership mapper must set `claim.name` explicitly. Imported without it,
   the mapper runs but emits no claim at all.
 
@@ -244,6 +249,15 @@ login` first-login flow.
 
 ## Adding a client
 
-Add it to `config/talos-cloud-realm.json` — client id, redirect URIs, and the
+Add it to `config/realm.json` — client id, redirect URIs, and the
 `groups` protocol mapper when the client needs group membership in its tokens.
 A client secret belongs in `.env`, never in the template.
+
+The `inbuxa-admin` public PKCE client prepares the mail console's sign-in at
+`mail-admin.<domain>`; the `inbuxa-seeder` confidential service account prepares
+the seeder's later sign-in to Inbuxa. Both carry the custom `inbuxa` audience
+access tokens must have, and `src/scripts/seed-platform.sh` reconciles them
+(plus the `mail-admin` callback on `oauth2-proxy`) on a realm imported before
+they existed. The seeder reads the Keycloak-minted `inbuxa-seeder` client secret
+and publishes it, with the issuer, in the `inbuxa-seeder` Secret (`client-id`,
+`client-secret`, `issuer`) for the Inbuxa SSO task to consume.
