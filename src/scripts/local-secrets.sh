@@ -331,6 +331,25 @@ INTERNAL_SECRET="$internal_secret" envsubst '${INTERNAL_SECRET}' \
     < src/apps/talk/config/janus.jcfg >"$janus_config"
 write_secret "$ROOT/talos-cloud/talk" talk-janus-config "$TALOS_CLOUD_NAMESPACE" \
     "janus.jcfg=$(cat "$janus_config")"
+# Both mounts need a pod-template hash to roll.
+janus_hash="$(sha256sum "$janus_config" | cut -c1-16)"
+credentials_hash="$(printf '%s\n%s\n%s\n' "$signaling_secret" "$turn_secret" "$internal_secret" |
+    sha256sum | cut -c1-16)"
+hash_patch="$ROOT/talos-cloud/talk/config-hash.yaml"
+{
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: talk\n'
+    printf '  namespace: %s\nspec:\n  template:\n    metadata:\n' "$TALOS_CLOUD_NAMESPACE"
+    printf '      annotations:\n        talos-cloud-config-hash: "%s"\n' "$janus_hash"
+    printf '        talos-cloud-credentials-hash: "%s"\n' "$credentials_hash"
+} > "$hash_patch"
+printf 'hashed %s\n' "$hash_patch"
+turn_hash_patch="$ROOT/talos-cloud/talk/turn-credentials-hash.yaml"
+{
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: talk-turn\n'
+    printf '  namespace: %s\nspec:\n  template:\n    metadata:\n' "$TALOS_CLOUD_NAMESPACE"
+    printf '      annotations:\n        talos-cloud-credentials-hash: "%s"\n' "$credentials_hash"
+} > "$turn_hash_patch"
+printf 'hashed %s\n' "$turn_hash_patch"
 
 whiteboard_jwt="${WHITEBOARD_JWT_SECRET:-}"
 case "$whiteboard_jwt" in
