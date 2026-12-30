@@ -7,11 +7,11 @@ root is shared; each environment's shape is one row of the `profiles` table in
 `infra/main.tf` and its state is its own OpenTofu workspace
 (`terraform.tfstate.d/<env>/`, gitignored).
 
-| environment | domain                | server | records in `talos-cloud.eu` | backups | protection | mail ports         | data volume |
-| ----------- | --------------------- | ------ | --------------------------- | ------- | ---------- | ------------------ | ----------- |
-| `demo`      | `demo.talos-cloud.eu` | cpx32  | `demo`, `*.demo`            | no      | off        | closed             | none        |
-| `staging`   | `stg.talos-cloud.eu`  | cpx32  | `stg`, `*.stg`              | yes     | on         | 25/465/587/993/995 | 50 GB       |
-| `prod`      | `talos-cloud.eu`      | cpx42  | `@`, `*`                    | yes     | on         | 25/465/587/993/995 | 50 GB       |
+| environment | domain                | server | records in `talos-cloud.eu` | backups | protection | mail ports     | data volume |
+| ----------- | --------------------- | ------ | --------------------------- | ------- | ---------- | -------------- | ----------- |
+| `demo`      | `demo.talos-cloud.eu` | cpx32  | `demo`, `*.demo`            | no      | off        | closed         | none        |
+| `staging`   | `stg.talos-cloud.eu`  | cpx32  | `stg`, `*.stg`              | yes     | on         | 25/465/993/995 | 50 GB       |
+| `prod`      | `talos-cloud.eu`      | cpx42  | `@`, `*`                    | yes     | on         | 25/465/993/995 | 50 GB       |
 
 The domains come from `src/scripts/env-domain.sh`. `staging` and `prod` keep
 `/var/lib/talos-cloud/storage` on an `hcloud_volume`, so the server can be
@@ -162,7 +162,7 @@ provisioning inputs: nothing else is planned against the placeholder values.
 
 - The firewall allows SSH (22) and the k3s API (6443) only from the
   environment's `TALOS_CLOUD_<ENV>_OPERATOR_CIDRS`; 80 and 443 are public;
-  staging and prod also open 25/465/587/993/995 for the mail server.
+  staging and prod also open 25/465/993/995 for the mail server.
 - Staging and prod own a `mail` A record and the primary IP's PTR
   (`hcloud_rdns`), both pointing at `mail.<environment domain>`. The mail
   records inside the domain (MX, SPF, DKIM, DMARC and the SRV/autoconfig
@@ -175,7 +175,7 @@ provisioning inputs: nothing else is planned against the placeholder values.
   first outgoing delivery, ask Hetzner (Cloud Console support request) to
   unblock port 25 for the environment's server; until then the MTA cannot
   reach other mail servers, though inbound mail and in-cluster submission
-  still work. Ports 25/465/587/993/995 are opened by the firewall profile
+  still work. Ports 25/465/993/995 are opened by the firewall profile
   above; a change to it reaches a running server when `tofu apply` runs in that
   environment's workspace.
 - `talos-cloud.eu` is the platform's own zone (no unrelated services): each
