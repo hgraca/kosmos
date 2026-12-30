@@ -25,6 +25,7 @@ COPY src/scripts/drive-fence.sh /app/src/scripts/drive-fence.sh
 COPY src/scripts/garage-store.sh /app/src/scripts/garage-store.sh
 COPY src/scripts/s3-gateway-store.sh /app/src/scripts/s3-gateway-store.sh
 COPY src/scripts/object-backup.sh /app/src/scripts/object-backup.sh
+COPY src/scripts/backup-requests.sh /app/src/scripts/backup-requests.sh
 COPY src/apps/s3-gateway/k8s/deployment.yaml /app/src/apps/s3-gateway/k8s/deployment.yaml
 # The restore Job's helper pods take their pinned busybox from these manifests.
 COPY src/apps/garage/k8s/garage.yaml /app/src/apps/garage/k8s/garage.yaml

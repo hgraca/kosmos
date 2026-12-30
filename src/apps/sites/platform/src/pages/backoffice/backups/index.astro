@@ -1,0 +1,344 @@
+---
+import '../../../styles/app.css';
+import { BackofficeLayout } from '@design-system/components/templates/BackofficeLayout';
+import { Notice } from '@design-system/components/molecules/Notice';
+import { Card } from '@design-system/components/atoms/Card';
+import { Button } from '@design-system/components/atoms/Button';
+import type { IconName } from '@design-system/components/atoms/Icon';
+
+type Item = { label: string; href: string; icon: IconName; current?: boolean };
+
+const items: Item[] = [
+  { label: 'Vouchers', href: '/backoffice', icon: 'admin' },
+  { label: 'Compliance', href: '/backoffice/compliance', icon: 'document' },
+  { label: 'Usage', href: '/backoffice/usage', icon: 'chart' },
+  { label: 'Backups', href: '/backoffice/backups', icon: 'storage', current: true },
+];
+---
+
+<BackofficeLayout
+  title="Backups — Talos Cloud backoffice"
+  description="List the environment's backup snapshots, take one now, verify, restore, download or delete."
+  section="Backoffice"
+  items={items}
+>
+  <div data-backups-page>
+    <h1 class="text-2xl font-semibold tracking-[-0.01em] sm:text-3xl">Backups</h1>
+    <p class="mt-2 max-w-prose text-foreground-muted">
+      The daily off-site snapshots in the environment's backups bucket. A request is carried out by the
+      backup runner within a minute; restore and delete need the snapshot stamp typed in. A download is
+      the snapshot's files — the object buckets stay in Object Storage.
+    </p>
+    <p class="mt-1 text-sm text-foreground-muted" data-retention></p>
+
+    <Notice class="mt-6" tone="info" data-forbidden hidden></Notice>
+    <Notice class="mt-6" tone="info" data-unconfigured hidden>
+      This environment has no backups bucket, so there is nothing to list or request.
+    </Notice>
+
+    <div data-backups-content hidden>
+      <div class="mt-6 flex flex-wrap items-center gap-3">
+        <Button type="button" variant="small" data-backup-now>Back up now</Button>
+        <p class="text-sm text-foreground-muted" data-status role="status"></p>
+      </div>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Snapshots</h2>
+        <div class="mt-3 overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <caption class="sr-only">Backup snapshots in this environment's bucket</caption>
+            <thead class="text-foreground-muted">
+              <tr>
+                <th class="py-2 pr-3 font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em]">Snapshot</th>
+                <th class="py-2 pr-3 font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em]">Size</th>
+                <th class="py-2 pr-3 font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em]">Age</th>
+                <th class="py-2 pr-3 font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em]">State</th>
+                <th class="py-2 font-mono text-[0.7rem] font-medium uppercase tracking-[0.16em]">Actions</th>
+              </tr>
+            </thead>
+            <tbody data-snapshots></tbody>
+          </table>
+        </div>
+        <p class="mt-3 text-sm text-foreground-muted" data-empty hidden>No snapshot in the bucket yet.</p>
+      </Card>
+
+      <Card as="section" class="mt-6 p-5">
+        <h2 class="text-lg font-semibold tracking-[-0.01em]">Recent requests</h2>
+        <ul class="mt-3 space-y-2 text-sm" data-requests></ul>
+        <p class="mt-3 text-sm text-foreground-muted" data-no-requests hidden>No request yet.</p>
+      </Card>
+    </div>
+  </div>
+
+  <script>
+    import { watchSession } from '../../../lib/portal-session.mjs';
+
+    const q = (sel: string) => document.querySelector(sel) as HTMLElement | null;
+    const forbidden = q('[data-forbidden]');
+    const unconfigured = q('[data-unconfigured]');
+    const content = q('[data-backups-content]');
+    const statusLine = q('[data-status]');
+    const snapshotsBody = q('[data-snapshots]');
+    const requestsList = q('[data-requests]');
+    const empty = q('[data-empty]');
+    const noRequests = q('[data-no-requests]');
+    const retentionText = q('[data-retention]');
+
+    type Snapshot = { stamp: string; size: number; objects: number; complete: boolean; manifest: string };
+    type Request = {
+      id: string;
+      action: string;
+      stamp: string;
+      state: string;
+      error: string;
+      createdAt: string;
+      downloadUrl?: string;
+    };
+
+    let clearance = 0;
+    let ask = 0;
+    let currentLogin = '';
+    let timer: number | undefined;
+
+    const say = (el: HTMLElement | null, text: string | null) => {
+      if (el) el.textContent = text || '';
+    };
+    const stopTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const clearAll = () => {
+      ask += 1;
+      clearance += 1;
+      stopTimer();
+      snapshotsBody?.replaceChildren();
+      requestsList?.replaceChildren();
+      if (empty) empty.hidden = true;
+      if (noRequests) noRequests.hidden = true;
+      say(statusLine, null);
+    };
+
+    const showForbidden = (message: string) => {
+      clearAll();
+      currentLogin = '';
+      if (content) content.hidden = true;
+      if (unconfigured) unconfigured.hidden = true;
+      if (forbidden) {
+        forbidden.hidden = false;
+        say(forbidden, message);
+      }
+    };
+
+    async function call(path: string, init?: RequestInit) {
+      const response = await fetch(path, { credentials: 'same-origin', ...init });
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        showForbidden('Sign in as a Talos Cloud administrator to use the backoffice.');
+        return null;
+      }
+      if (response.status === 403 && body.error === 'administrators only') {
+        showForbidden('This page is only available to members of talos-cloud-admins.');
+        return null;
+      }
+      if (!response.ok) throw new Error(body.error || `the request failed (${response.status})`);
+      return body;
+    }
+
+    const post = async (action: string, stamp = '') => {
+      const form = new URLSearchParams({ action, stamp });
+      const answer = await call('/backoffice/backups/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form.toString(),
+      });
+      if (answer) say(statusLine, `Queued ${action}${stamp ? ` of ${stamp}` : ''}.`);
+      return answer;
+    };
+
+    const act = (work: () => Promise<void>) => {
+      void work().catch((error) => say(statusLine, (error as Error).message));
+    };
+
+    function formatSize(bytes: number) {
+      if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
+      if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+      if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+      return `${bytes} B`;
+    }
+
+    function formatAge(stamp: string) {
+      const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(stamp || '');
+      if (!m) return '';
+      const at = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+      const hours = Math.max(0, Math.floor((Date.now() - at) / 3600000));
+      if (hours < 24) return `${hours} h ago`;
+      return `${Math.floor(hours / 24)} d ago`;
+    }
+
+    function cell(text: string, extra?: HTMLElement) {
+      const td = document.createElement('td');
+      td.className = 'border-t border-border py-2 pr-3 font-mono text-xs align-top';
+      td.textContent = text;
+      if (extra) td.appendChild(extra);
+      return td;
+    }
+
+    function button(label: string, subject: string, onClick: () => void) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className =
+        'mr-2 rounded border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-surface-raised';
+      el.textContent = label;
+      el.setAttribute('aria-label', `${label} ${subject}`);
+      el.addEventListener('click', onClick);
+      return el;
+    }
+
+    function renderSnapshots(snapshots: Snapshot[]) {
+      if (!snapshotsBody) return;
+      snapshotsBody.replaceChildren();
+      empty?.toggleAttribute('hidden', snapshots.length > 0);
+      for (const snap of snapshots) {
+        const row = document.createElement('tr');
+        const manifest = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.className = 'cursor-pointer text-foreground-muted';
+        summary.textContent = 'MANIFEST';
+        const pre = document.createElement('pre');
+        pre.className = 'mt-1 whitespace-pre-wrap text-[0.65rem] text-foreground-muted';
+        pre.textContent = snap.manifest || '(none)';
+        manifest.append(summary, pre);
+        const stampCell = cell(snap.stamp, manifest);
+        stampCell.className = 'border-t border-border py-2 pr-3 align-top';
+        row.append(
+          stampCell,
+          cell(formatSize(snap.size)),
+          cell(formatAge(snap.stamp)),
+          cell(snap.complete ? 'complete' : 'incomplete upload'),
+        );
+        const actions = document.createElement('td');
+        actions.className = 'border-t border-border py-2 align-top';
+        actions.append(
+          button('Verify', snap.stamp, () =>
+            act(async () => {
+              await post('verify', snap.stamp);
+              await refresh();
+            }),
+          ),
+          button('Download', snap.stamp, () =>
+            act(async () => {
+              await post('download', snap.stamp);
+              await refresh();
+            }),
+          ),
+          button('Restore', snap.stamp, () =>
+            act(async () => {
+              const typed = window.prompt(
+                `Restoring replaces the platform's data. Type the snapshot stamp to confirm:\n${snap.stamp}`,
+              );
+              if (typed !== snap.stamp) return;
+              await post('restore', snap.stamp);
+              await refresh();
+            }),
+          ),
+          button('Delete', snap.stamp, () =>
+            act(async () => {
+              const typed = window.prompt(
+                `Deleting removes the snapshot from the bucket for good. Type the snapshot stamp to confirm:\n${snap.stamp}`,
+              );
+              if (typed !== snap.stamp) return;
+              await post('delete', snap.stamp);
+              await refresh();
+            }),
+          ),
+        );
+        row.appendChild(actions);
+        snapshotsBody.appendChild(row);
+      }
+    }
+
+    function renderRequests(requests: Request[]) {
+      if (!requestsList) return;
+      requestsList.replaceChildren();
+      noRequests?.toggleAttribute('hidden', requests.length > 0);
+      for (const entry of requests) {
+        const item = document.createElement('li');
+        item.className = 'border-t border-border pt-2 first:border-0 first:pt-0';
+        const text = document.createElement('span');
+        text.textContent =
+          `${entry.action}${entry.stamp ? ` ${entry.stamp}` : ''} — ${entry.state}` +
+          (entry.error ? `: ${entry.error}` : '');
+        item.appendChild(text);
+        if (entry.downloadUrl) {
+          const link = document.createElement('a');
+          link.href = entry.downloadUrl;
+          link.className = 'ml-2 font-medium underline';
+          link.textContent = 'Download archive';
+          item.appendChild(link);
+        }
+        requestsList.appendChild(item);
+      }
+    }
+
+    async function refresh() {
+      const mine = ++ask;
+      const generation = clearance;
+      try {
+        const listing = await call('/backoffice/backups/list');
+        if (mine !== ask || generation !== clearance) return;
+        if (!listing) return;
+        if (forbidden) forbidden.hidden = true;
+        say(forbidden, null);
+        if (retentionText) retentionText.textContent = `The bucket keeps the newest ${listing.retention} snapshots.`;
+        if (!listing.configured) {
+          if (unconfigured) unconfigured.hidden = false;
+          return;
+        }
+        if (content) content.hidden = false;
+        renderSnapshots(listing.snapshots || []);
+        const state = await call('/backoffice/backups/state');
+        if (mine !== ask || generation !== clearance) return;
+        if (state) renderRequests(state.requests || []);
+        const pending = (state?.requests || []).some(
+          (r: Request) => r.state === 'queued' || r.state === 'running',
+        );
+        stopTimer();
+        if (pending) timer = window.setTimeout(() => void refresh(), 5000) as unknown as number;
+      } catch (error) {
+        if (mine !== ask || generation !== clearance) return;
+        say(statusLine, (error as Error).message);
+      }
+    }
+
+    q('[data-backup-now]')?.addEventListener('click', () =>
+      act(async () => {
+        await post('backup');
+        await refresh();
+      }),
+    );
+
+    const show = (session: { signedIn?: boolean; user?: string; admin?: boolean } | null) => {
+      if (!session) {
+        showForbidden('Sign in as a Talos Cloud administrator to use the backoffice.');
+        return;
+      }
+      if (!session.admin) {
+        showForbidden('This page is only available to members of talos-cloud-admins.');
+        return;
+      }
+      const login = String(session.user || '');
+      if (login !== currentLogin) {
+        clearAll();
+        currentLogin = login;
+      }
+      if (forbidden) forbidden.hidden = true;
+      say(forbidden, null);
+      void refresh();
+    };
+
+    watchSession(show, () => showForbidden('The session could not be read. Reload the page.'));
+  </script>
+</BackofficeLayout>

@@ -210,6 +210,26 @@ spec:
             # The export request is written here for the seeder to drain.
             - name: EXPORT_DIR
               value: /data/export
+            # The backups bucket the backoffice lists and prunes; the backup-s3
+            # Secret exists only where the backup CronJob runs.
+            - name: BACKUP_S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: backup-s3
+                  key: bucket
+                  optional: true
+            - name: BACKUP_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-s3
+                  key: access-key
+                  optional: true
+            - name: BACKUP_S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-s3
+                  key: secret-key
+                  optional: true
             # Cloud import requests are written here for the importer service to
             # drain; the key seals the provider token until the worker opens it.
             - name: IMPORT_DIR
