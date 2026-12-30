@@ -164,6 +164,21 @@ grep -Fq 'EXPORT_MAX_BYTES' "$CRONJOB" ||
   fail "the CronJob must set the export size limit"
 grep -Fq 'export_archive_room' "$SEEDER_SCRIPT" ||
   fail "the archive must check shared space before publishing"
+grep -Fq 'export_archive_lock' "$SEEDER_SCRIPT" &&
+  grep -Fq 'exec 9>"${1}/.archive-space.lock"' "$SEEDER_SCRIPT" &&
+  grep -Fq 'export_archive_lock "$(dirname "$(dirname "${archive}")")"' "$SEEDER_SCRIPT" &&
+  grep -Fq 'flock 9' "$SEEDER_SCRIPT" ||
+  fail "the archive's room check and copy must hold the export dir's lock the backup download shares"
+# export_dir is ${EXPORT_DIR}: the lock is <export_dir>/.archive-space.lock,
+# the same file backup-requests.sh opens as ${EXPORT_DIR}/.archive-space.lock.
+grep -Fq 'local export_dir="${EXPORT_DIR:-}"' "$SEEDER_SCRIPT" &&
+  grep -Fq 'local archive="${export_dir}/archives/${slug}-${request_id}.zip"' "$SEEDER_SCRIPT" ||
+  fail "the export archive lives under ${EXPORT_DIR}/archives"
+if grep -Fq 'flock -w' "$SEEDER_SCRIPT"; then
+  fail "the seeder image's BusyBox flock has no -w"
+fi
+grep -Fq 'FROM alpine' "$SEEDER_DOCKERFILE" ||
+  fail "the seeder image is Alpine, whose BusyBox provides flock"
 grep -Fq 'mktemp -d "/tmp/talos-cloud-export-' "$SEEDER_SCRIPT" ||
   fail "staging must live in the bounded pod temp directory"
 grep -Fq 'umask 077' "$SEEDER_SCRIPT" ||

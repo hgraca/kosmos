@@ -55,7 +55,7 @@ grep -Fq 'slug="backup-$(printf' "$RUNNER" && grep -Fq -- '-${request_id}"' "$RU
   fail "each download request needs its own export slug"
 grep -Fq '&request=${encodeURIComponent(row.id)}' "$SERVER" ||
   fail "the download link must name the request"
-grep -Fc 'TMPDIR=/backup env -u KUBECONFIG src/scripts/restore.sh' "$RUNNER" | grep -q '^2$' ||
+grep -Fc 'TMPDIR="${BACKUP_STAGE_DIR}" env -u KUBECONFIG src/scripts/restore.sh' "$RUNNER" | grep -q '^2$' ||
   fail "restore must stage on the sized /backup volume, not the 1 GiB tmp"
 if grep -Fq 'stat -c %s "${archive}" 2>/dev/null || echo 0' "$RUNNER"; then
   fail "an unreadable archive size must fail the download, not read as zero"
@@ -65,8 +65,30 @@ grep -Fq 'backup_requests_live_one' "$SERVER" || fail "the live-row rule must be
 grep -Fq "error.code === '23505'" "$SERVER" || fail "the unique violation must answer 409"
 grep -Fq -- '-mmin +1440 -delete' "$RUNNER" ||
   fail "the backup download area must age out like the account export"
-grep -Fq 'stat -c %s' "$RUNNER" || fail "the archive itself must be measured after zipping"
-grep -Fq 'mktemp -d /backup/' "$RUNNER" || fail "the download stages on the sized backup volume"
+grep -Fq 'stat -c %s "${staged_zip}"' "$RUNNER" || fail "the archive itself must be measured after zipping"
+grep -Fq 'download_archive_room "${EXPORT_BACKUPS}/archives" "${bytes}"' "$RUNNER" ||
+  fail "the room check must use the completed archive's size"
+[ "$(grep -Fc 'download_archive_room "${EXPORT_BACKUPS}/archives"' "$RUNNER")" -ge 2 ] ||
+  fail "room is checked before staging and again for the completed archive"
+grep -Fq 'cp "${staged_zip}" "${archive}.part" && mv "${archive}.part" "${archive}"' "$RUNNER" ||
+  fail "the archive must be zipped on the staging volume, copied when it fits, and published by rename"
+grep -Fq 'exec 9>"${EXPORT_DIR}/.archive-space.lock"' "$RUNNER" && grep -Fq 'flock 9' "$RUNNER" ||
+  fail "the room check and copy must hold the lock shared with the export builder"
+if grep -Fq 'flock -w' "$RUNNER"; then
+  fail "the runner runs on BusyBox flock, which has no -w"
+fi
+# The seeder's export_cleanup only globs ${export_dir}/archives and work; the
+# backup download area is under ${export_dir}/backups and ages out in the
+# runner itself (see the find above), so cleanup cannot touch a backup part.
+if grep -Fq 'backups' src/scripts/export-accounts.sh; then
+  fail "the seeder's cleanup must not reach into ${EXPORT_DIR}/backups"
+fi
+grep -Fq 'mktemp -d "${BACKUP_STAGE_DIR}/download.XXXXXX"' "$RUNNER" ||
+  fail "the download stages on the sized backup volume"
+grep -Fq 'download_archive_room "${EXPORT_BACKUPS}/archives"' "$RUNNER" ||
+  fail "the download must check the shared volume has room before staging"
+grep -Fq 'EXPORT_HEADROOM' "$RUNNER" || fail "the archive keeps the seeder's 256 MiB headroom"
+grep -Fq 'df -Pk' "$RUNNER" || fail "the room check reads the filesystem's free space"
 grep -Fq 'rc=0' "$RUNNER" && grep -Fq 'run_request || rc=$?' "$RUNNER" ||
   fail "the runner must not run its worker in a test position (errexit would be lost)"
 if grep -Fq 'CREATE TABLE IF NOT EXISTS backup_requests' "$RUNNER"; then
