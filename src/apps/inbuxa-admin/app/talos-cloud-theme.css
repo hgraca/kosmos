@@ -1,0 +1,79 @@
+/*
+ * Draws the Inbuxa Admin console from the Talos Cloud tokens.
+ *
+ * The console paints itself from the same CSS custom-property names the design
+ * system uses for many roles (--background, --foreground, --primary, ...), so
+ * the generated token sheet also carries --tc-* aliases with the raw values.
+ * This file points every console variable at those aliases, including the
+ * roles the token contract names differently (card, content background, muted,
+ * secondary, highlight, destructive). No palette colour is written out here.
+ *
+ * The selector includes the console's own .dark and data-palette shapes and is
+ * linked after the console stylesheet, so it outranks the console's palette
+ * blocks; the sync script also clears data-palette and mirrors the mode onto
+ * .dark. The console's own theme toggle and palette picker are neutralised.
+ */
+
+:root,
+:root[data-talos-cloud],
+:root[data-palette],
+:root.dark,
+:root.dark[data-palette],
+:root[data-talos-cloud][data-mode="dark"],
+:root[data-talos-cloud][data-mode="light"],
+:root[data-contrast="high"],
+:root[data-contrast="high"]:not(.dark),
+:root.dark[data-contrast="high"],
+:root[data-talos-cloud][data-contrast="high"] {
+  /* Surfaces and ink */
+  --background: var(--tc-background);
+  --foreground: var(--tc-foreground);
+  --card: var(--tc-surface-raised);
+  --card-foreground: var(--tc-foreground);
+  --popover: var(--tc-surface-raised);
+  --popover-foreground: var(--tc-foreground);
+  --content-background: var(--tc-surface);
+  --secondary: var(--tc-surface);
+  --secondary-foreground: var(--tc-foreground);
+  --muted: var(--tc-surface);
+  --muted-foreground: var(--tc-foreground-muted);
+
+  /* Brand and actions */
+  --primary: var(--tc-primary);
+  --primary-foreground: var(--tc-primary-foreground);
+  --accent: var(--tc-primary-muted);
+  --accent-foreground: var(--tc-foreground);
+  --ring: var(--tc-ring);
+
+  /* Status and chart accents */
+  --highlight: var(--tc-warning);
+  --highlight-soft: color-mix(in srgb, var(--tc-warning) 18%, var(--tc-surface));
+  --destructive: var(--tc-danger);
+  --destructive-foreground: var(--tc-danger-foreground);
+  --chart-1: var(--tc-chart-1);
+  --chart-2: var(--tc-chart-2);
+  --chart-3: var(--tc-chart-3);
+  --chart-4: color-mix(in oklab, var(--tc-chart-2) 55%, var(--tc-success));
+  --chart-5: color-mix(in oklab, var(--tc-chart-3) 55%, var(--tc-warning));
+
+  /* Lines, fields and shape */
+  --border: var(--tc-border);
+  --input: var(--tc-input);
+  --radius: var(--tc-radius-lg);
+  --shadow-soft: var(--tc-shadow-raised);
+}
+
+:root[data-talos-cloud] body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--tc-font-sans);
+}
+
+:root[data-talos-cloud] a {
+  color: var(--primary);
+}
+
+/* One product means one place the look is chosen: the console's toggle is gone. */
+[aria-label="Toggle theme"] {
+  display: none !important;
+}

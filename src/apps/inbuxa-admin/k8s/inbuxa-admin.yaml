@@ -1,0 +1,95 @@
+# The Inbuxa Admin console: nginx serving the static SPA on 8080, behind the
+# mail-admin oauth2-proxy instance. The derived image writes api-base-url and
+# the CSP under /tmp at container start, so only /tmp is writable.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inbuxa-admin
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa-admin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa-admin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: inbuxa-admin
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inbuxa-admin
+          image: docker.io/library/talos-cloud-inbuxa-admin:27.1-rc.32
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            # The entrypoint writes <meta name="api-base-url"> and the CSP from
+            # this address, so one image serves any installation.
+            - name: API_BASE_URL
+              value: https://mail.${PLATFORM_DOMAIN}
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inbuxa-admin
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa-admin
+spec:
+  selector:
+    app.kubernetes.io/name: inbuxa-admin
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

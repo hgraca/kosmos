@@ -85,7 +85,7 @@ echo "      - checking every pulled image names a digest"
 # A tag can be repointed without a commit; a digest cannot. The images built on
 # this machine keep their tag instead: sites/seeder/importer are pulled with `Never`,
 # smtp4dev with `IfNotPresent`, and a digest would name nothing a registry has.
-pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^talos-cloud-(sites|seeder|importer|s3-gateway):local$|^(docker\.io/library/)?talos-cloud-smtp4dev:[0-9]+\.[0-9]+\.[0-9]+$' | sort -u)"
+pulled="$(grep -rhoE 'image: +[^ ]+' src/apps/*/k8s/*.yaml | sed 's/^image: *//' | grep -vE '^talos-cloud-(sites|seeder|importer|s3-gateway):local$|^(docker\.io/library/)?talos-cloud-smtp4dev:[0-9]+\.[0-9]+\.[0-9]+$|^(docker\.io/library/)?talos-cloud-inbuxa-admin:[0-9]+\.[0-9]+-rc\.[0-9]+$' | sort -u)"
 [ -n "$pulled" ] || fail "expected third-party images under src/apps/*/k8s/"
 while IFS= read -r ref; do
   case "$ref" in

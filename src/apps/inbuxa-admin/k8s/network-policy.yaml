@@ -1,0 +1,141 @@
+# The console is a static SPA: no egress, and ingress only from its own
+# proxy-mode gate. The gate admits Traefik on 4180 and reaches the console,
+# Traefik for the Keycloak issuer, and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-admin-default-deny
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa-admin
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inbuxa-admin-allow-ingress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: inbuxa-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: inbuxa-admin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy-mail-admin
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oauth2-proxy-mail-admin-default-deny
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: oauth2-proxy-mail-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy-mail-admin
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oauth2-proxy-mail-admin-allow-ingress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: oauth2-proxy-mail-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy-mail-admin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 4180
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oauth2-proxy-mail-admin-allow-egress
+  namespace: talos-cloud
+  labels:
+    app.kubernetes.io/name: oauth2-proxy-mail-admin
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: oauth2-proxy-mail-admin
+  policyTypes:
+    - Egress
+  egress:
+    # The console the proxy forwards authenticated requests to.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: inbuxa-admin
+      ports:
+        - port: 8080
+          protocol: TCP
+    # The issuer and token endpoint go through Traefik, like every other OIDC
+    # client on the platform. Public hostnames in the remote cluster hit the
+    # k3s serviceLB pod first; it forwards them to the Traefik pod.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: coredns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
