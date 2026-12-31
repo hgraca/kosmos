@@ -70,6 +70,10 @@ labelled `app.kubernetes.io/part-of: argocd`). RBAC is deny-by-default:
 admin group gets any access. The local `admin` account Argo CD generates stays
 as break-glass; its password lives in the `argocd-secret` Secret.
 
+The chart's dex server is disabled (`dex.enabled: false` in the bootstrap
+values and every overlay): sign-in is direct OIDC, nothing uses dex, and its
+API informers have no egress path — only the DNS rule still selects it.
+
 Because the realm import runs only for a realm that does not exist yet, the
 keycloak overlay also carries a `PostSync` Job that runs
 `src/apps/keycloak/scripts/provision-client.sh argocd`, so the client is
