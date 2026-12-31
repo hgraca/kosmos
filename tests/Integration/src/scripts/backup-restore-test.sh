@@ -323,6 +323,24 @@ backup_unlock_line="$(grep -n '^lease_lock_cleanup' "$BACKUP" | tail -1 | cut -d
   [ "$backup_resume_line" -lt "$backup_unlock_line" ] ||
   fail "the backup must resume Argo CD before it lets the platform lock go"
 
+echo "      - checking every database owner stops before the dump is restored"
+# `pg_dumpall --clean` drops and recreates every database: a session left open
+# makes the restore fail on DROP DATABASE. EuroOffice holds `eurooffice`.
+grep -Fq 'for database_client in deployment/euro-office; do' "$RESTORE" ||
+  fail "the restore must stop deployment/euro-office before the dump drops its database"
+[ "$(grep -Fc '"${writer}" = "euro-office"' "$RESTORE")" -eq 2 ] &&
+  grep -Fq 'euro_office_deployed=1' "$RESTORE" ||
+  fail "both euro-office waits must skip the deployment when it is absent"
+[ "$(grep -Fc 'inbuxa euro-office; do' "$RESTORE")" -eq 2 ] ||
+  fail "the restore must wait for euro-office to stop with the other writers, in both wait lists"
+grep -A1 -F 'statefulset/garage deployment/s3-gateway deployment/inbuxa \' "$RESTORE" |
+  grep -Fq 'deployment/euro-office; do' ||
+  fail "a failed restore must stop euro-office with the other writers"
+grep -Fq 'deployment/forgejo deployment/keycloak deployment/euro-office; do' "$RESTORE" ||
+  fail "the restore must bring euro-office back with the other writers"
+grep -Fq 'could not ask whether ${database_client} is deployed' "$RESTORE" ||
+  fail "an unreadable euro-office lookup must fail closed, not skip stopping it"
+
 echo "      - checking a damaged backup is refused, not restored"
 grep -Fq 'the backup is incomplete' "$RESTORE" ||
   fail "a missing archive beside a deployed drive must fail"
