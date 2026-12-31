@@ -435,7 +435,8 @@ cleanup_restore_helpers() {
         for workload in deployment/keycloak deployment/forgejo deployment/nextcloud \
             deployment/sites deployment/sites-sync deployment/sites-sessions \
             deployment/sites-storage deployment/sites-importer deployment/garage-webui \
-            statefulset/garage deployment/s3-gateway deployment/inbuxa; do
+            statefulset/garage deployment/s3-gateway deployment/inbuxa \
+            deployment/euro-office; do
             if [ "${workload}" = "statefulset/garage" ] && [ "${garage_stop_safe}" = no ]; then
                 continue
             fi
@@ -445,12 +446,15 @@ cleanup_restore_helpers() {
             if [ "${workload}" = "deployment/inbuxa" ] && [ "${inbuxa_stop_safe:-yes}" = no ]; then
                 continue
             fi
+            if [ "${workload}" = "deployment/euro-office" ] && [ "${euro_office_deployed:-0}" -eq 0 ]; then
+                continue
+            fi
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
         done
         # Scaling is asynchronous: a terminating pod keeps writing until it goes,
         # and the lock must not pass to the next run before then.
         for writer in nextcloud forgejo keycloak sites sites-sync sites-sessions \
-            sites-storage sites-importer garage-webui garage s3-gateway inbuxa; do
+            sites-storage sites-importer garage-webui garage s3-gateway inbuxa euro-office; do
             if [ "${writer}" = "garage" ] && [ "${garage_stop_safe:-yes}" = no ]; then
                 continue
             fi
@@ -458,6 +462,9 @@ cleanup_restore_helpers() {
                 continue
             fi
             if [ "${writer}" = "inbuxa" ] && [ "${inbuxa_deployed:-0}" -eq 0 ]; then
+                continue
+            fi
+            if [ "${writer}" = "euro-office" ] && [ "${euro_office_deployed:-0}" -eq 0 ]; then
                 continue
             fi
             pods=""
@@ -642,6 +649,20 @@ for storage_client in deployment/sites-storage deployment/sites-importer; do
         stopped_workloads+=("${storage_client}")
     fi
 done
+# EuroOffice owns a database of its own, which the dump drops and recreates: a
+# session left open blocks the DROP DATABASE, so it stops with the writers.
+euro_office_deployed=0
+for database_client in deployment/euro-office; do
+    if ! database_client_err="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get "${database_client}" 2>&1 >/dev/null)"; then
+        case "${database_client_err}" in
+        *"not found"* | *NotFound*) ;;
+        *) fail "could not ask whether ${database_client} is deployed: ${database_client_err}" ;;
+        esac
+    else
+        euro_office_deployed=1
+        stopped_workloads+=("${database_client}")
+    fi
+done
 # Inbuxa writes its message blobs straight to the environment's Object Storage:
 # it stops with the gateway so the bucket is replaced with nothing reading it.
 inbuxa_deployed=0
@@ -742,10 +763,11 @@ done
 drive_fence_up --allow-stop
 # Every writer that was stopped is waited for: a Keycloak or sites pod still
 # committing while the dump is applied puts its rows back afterwards.
-for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway inbuxa; do
+for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway inbuxa euro-office; do
     if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
     if [ "${writer}" = "s3-gateway" ] && [ "$gateway_deployed" -eq 0 ]; then continue; fi
     if [ "${writer}" = "inbuxa" ] && [ "${inbuxa_deployed:-0}" -eq 0 ]; then continue; fi
+    if [ "${writer}" = "euro-office" ] && [ "${euro_office_deployed:-0}" -eq 0 ]; then continue; fi
     # Completed Job pods share the app label,
     # and are never deleted; wait on live pods.
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
@@ -1006,7 +1028,7 @@ for workload in deployment/sites-storage deployment/sites-importer deployment/in
     fi
 done
 for workload in deployment/sites-sync deployment/sites-sessions \
-    deployment/sites deployment/forgejo deployment/keycloak; do
+    deployment/sites deployment/forgejo deployment/keycloak deployment/euro-office; do
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=1 >/dev/null 2>&1 || true
 done
 for workload in statefulset/postgresql deployment/forgejo deployment/keycloak; do
