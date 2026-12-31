@@ -4,8 +4,8 @@ The overlays reference SOPS-encrypted secrets that are not committed for
 `staging`: they encrypt to the environment's rule in `.sops.yaml`.
 The `^gitops/staging/` creation rule in `.sops.yaml` encrypts them to
 `age1yrdxjxp5qvw40yyu7zxskaenx2ljnpeec3qnydrs5m6vq8fxgersx83z5k` — the public key the operator's `TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE` must hold.
-Replace that recipient on the rule and re-encrypt the environment's
-`*.sops.yaml` files to move the environment to its own key.
+To rotate to a new key, update the recipient on the rule and re-encrypt the
+environment's `*.sops.yaml` files with `sops updatekeys`.
 
 Create them with `staging`'s key pair:
 

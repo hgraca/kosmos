@@ -81,11 +81,32 @@ for secret in \
   grep -Fq 'ENC[AES256_GCM,' "$file" || fail "$file must be SOPS-encrypted"
 done
 if grep -rn 'ENC\[AES256_GCM' gitops/local/manifests >/dev/null; then
-  # A demo-encrypted file in the local tree would fail KSOPS in the local
-  # repo-server: each environment is encrypted to its own recipient.
-  if grep -rl 'recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh' gitops/local >/dev/null 2>&1; then
-    fail "gitops/local carries a secret encrypted to the demo key; re-run src/scripts/local-secrets.sh"
-  fi
+  # A file encrypted to another recipient would fail KSOPS in the local
+  # repo-server: every local secret must carry the local rule's recipient and
+  # no other.
+  local_rule_recipient="$(awk -v pat='^gitops/local/' '
+    /^[[:space:]]*#/ { next }
+    /path_regex:/ { active = index($0, pat) > 0; next }
+    active && /age:/ {
+      sub(/.*age:[[:space:]]*/, "")
+      gsub(/["'\''[:space:]]/, "")
+      print
+      exit
+    }
+  ' .sops.yaml)"
+  grep -Eq '^age1[0-9a-z]{20,}$' <<<"$local_rule_recipient" ||
+    fail "the gitops/local rule must carry an age recipient"
+  while IFS= read -r sops_file; do
+    [ -n "$sops_file" ] || continue
+    recipients="$(sed -n -E 's/^[[:space:]]*(-[[:space:]]+)?recipient:[[:space:]]*//p' "$sops_file" |
+      tr -d "\"'" | sed 's/[[:space:]]*$//' | sort -u)"
+    [ -n "$recipients" ] || fail "$sops_file has no age recipient"
+    while IFS= read -r recipient; do
+      [ -n "$recipient" ] || continue
+      [ "$recipient" = "$local_rule_recipient" ] ||
+        fail "$sops_file is encrypted to $recipient, not the local rule's recipient; re-run src/scripts/local-secrets.sh"
+    done <<<"$recipients"
+  done <<<"$(find gitops/local -name '*.sops.yaml')"
 fi
 
 echo "      - checking the committed local realm declares the argocd client when the key is present"

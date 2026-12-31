@@ -50,7 +50,7 @@ workspace.
 - A read-only GitHub token so Argo CD can read this repository
   (`ARGOCD_REPO_TOKEN`).
 - An age key pair per environment for the SOPS-encrypted app secrets
-  (`age-keygen -pq=false -o <file>`): the public key goes into `.sops.yaml` at
+  (`age-keygen -o <file>`): the public key goes into `.sops.yaml` at
   the repo root, the private key file into `TALOS_CLOUD_<ENV>_SOPS_AGE_KEY_FILE`
   (which `up-<env>` writes into the `sops-age` Secret — never into git or the
   OpenTofu state). Regenerate the environment's `*.sops.yaml` files with
