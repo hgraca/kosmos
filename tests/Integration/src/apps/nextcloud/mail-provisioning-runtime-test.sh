@@ -68,6 +68,17 @@ while IFS= read -r member; do
     fail "member ${member} has no provisioned Mail account"
 done <<<"${members}"
 
+# A provisioned account for a user who is not a member (the break-glass admin,
+# a uid without an address) is exactly what the seeder must not leave behind —
+# and what Mail's middleware used to re-create on any request.
+stray=""
+while IFS= read -r uid; do
+  [ -n "${uid}" ] || continue
+  grep -Fxq -- "${uid}" <<<"${members}" || stray="${stray} ${uid}"
+done <<<"${provisioned}"
+[ -z "${stray}" ] ||
+  fail "provisioned Mail accounts for non-members:${stray}"
+
 passwordless="$("${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE:-talos-cloud}" exec -i -c nextcloud deployment/nextcloud -- \
   runuser -u www-data -- php -r '
 require "/var/www/html/lib/base.php";

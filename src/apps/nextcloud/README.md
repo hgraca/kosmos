@@ -437,8 +437,11 @@ provisioning (`mail:provisioning:create`) for every member, backed by smtp4dev
 SSL) in staging and prod, with the issued Talos Cloud address as the account
 email and login. Provisioning uses `--no-master-password` because `user_oidc`
 members have no Nextcloud login password and no shared mailbox password exists.
-The seeder (`src/scripts/seed-platform.sh` §14) applies the configuration to
-every member. Under Inbuxa it reads each member's stored Mail password,
+The seeder (`src/scripts/seed-platform.sh` §14) provisions each member's
+account as it stores their password, one member at a time: a global apply
+matches the wildcard for every Nextcloud user, including the break-glass
+`admin`, and leaves it passwordless. It also removes any provisioned account
+left for a non-member. Under Inbuxa it reads each member's stored Mail password,
 reconciles an Inbuxa app password (`x:AppPassword`) with the seeder's
 description fingerprint, and stores the secret encrypted on the provisioned
 account through Mail's provisioning manager, destroying stale app passwords
@@ -446,7 +449,9 @@ afterwards; it never edits or deletes a member-added account. Under local
 smtp4dev, which accepts any credential, it stores the fixed development value
 `smtp4dev` so the account always has a credential. The image patches Mail
 v5.13.7's provisioning password sync so the empty login password `user_oidc`
-supplies leaves the seeder-store password untouched instead of overwriting it.
+supplies leaves the seeder-store password untouched instead of overwriting it,
+and its `ProvisioningMiddleware` so only member accounts (address usernames) are
+provisioned when Mail loads — the break-glass admin never gets one.
 The old derivation-key scheme (`INBUXA_MAIL_DERIVATION_KEY` /
 `mail-derivation-key`) is retired and ignored; existing accounts keep their old
 primary mailbox password in Inbuxa and converge to an app password on the next

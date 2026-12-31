@@ -4856,10 +4856,81 @@ while (($line = fgets(STDIN)) !== false) {
         $missing++;
         continue;
     }
+    // One member at a time: a global apply also
+    // matches the break-glass admin, passwordless.
+    if (!$manager->provisionSingleUser($configs, $user)) {
+        fwrite(STDERR, "could not provision the Mail account for " . $parts[0] . "\n");
+        $missing++;
+        continue;
+    }
     $manager->updatePassword($user, $parts[1], $configs);
 }
 if ($missing > 0) {
     exit(1);
+}'
+}
+
+# Every realm login, paged: deprovisioning must see
+# the members the provisioning projection hides.
+realm_member_usernames() {
+    local token first=0 page out='[]'
+    token="$(kadmin_token)" || return 1
+    [ -n "${token}" ] || return 1
+    while :; do
+        page="$(curl -sS -H "Authorization: Bearer ${token}" \
+            "${AUTH_ORIGIN}/admin/realms/${REALM}/users?briefRepresentation=true&first=${first}&max=200" 2>/dev/null)" || return 1
+        jq -e 'type == "array"' <<<"${page}" >/dev/null 2>&1 || return 1
+        out="$(jq -c --argjson page "${page}" '. + $page' <<<"${out}")" || return 1
+        if [ "$(jq 'length' <<<"${page}")" -lt 200 ]; then break; fi
+        first=$((first + 200))
+    done
+    jq -r '.[]? | select(.username) | .username' <<<"${out}"
+}
+
+# Drops provisioned Mail accounts of non-members.
+# Reads the member logins on stdin, one per line.
+nextcloud_deprovision_non_members() {
+    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i -c nextcloud deployment/nextcloud -- \
+        runuser -u www-data -- php -r '
+ini_set("display_errors", "stderr");
+error_reporting(E_ALL & ~E_DEPRECATED);
+require "/var/www/html/lib/base.php";
+$prefix = \OC::$server->get(\OCP\IConfig::class)->getSystemValueString("dbtableprefix", "oc_");
+$db = \OC::$server->get(\OCP\IDBConnection::class);
+$manager = \OCP\Server::get(\OCA\Mail\Service\Provisioning\Manager::class);
+$members = [];
+while (($line = fgets(STDIN)) !== false) {
+    $uid = rtrim($line, "\r\n");
+    if ($uid !== "") {
+        $members[$uid] = true;
+    }
+}
+if (count($members) === 0) {
+    fwrite(STDERR, "no realm members; refusing to unprovision any Mail account\n");
+    exit(1);
+}
+$dropped = [];
+foreach ($db->executeQuery("SELECT DISTINCT user_id FROM {$prefix}mail_accounts WHERE provisioning_id IS NOT NULL")->fetchAll() as $row) {
+    if (!isset($members[$row["user_id"]])) {
+        $manager->unprovisionSingleUser($row["user_id"]);
+        $dropped[] = $row["user_id"];
+    }
+}
+// unprovisionSingleUser() returns void and swallows database errors: the
+// account is only gone once a fresh read says so, or it would be reported
+// dropped and never retried.
+$stuck = [];
+foreach ($db->executeQuery("SELECT DISTINCT user_id FROM {$prefix}mail_accounts WHERE provisioning_id IS NOT NULL")->fetchAll() as $row) {
+    if (!isset($members[$row["user_id"]])) {
+        $stuck[] = $row["user_id"];
+    }
+}
+if (count($stuck) > 0) {
+    fwrite(STDERR, "could not unprovision the non-member Mail account of " . implode(", ", $stuck) . "\n");
+    exit(1);
+}
+foreach ($dropped as $uid) {
+    echo "    dropped non-member Mail account " . $uid . "\n";
 }'
 }
 
@@ -4871,13 +4942,27 @@ if ($missing > 0) {
 nextcloud_reconcile_member_mail_passwords() {
     local updates cleanup created account_json account_id label stored current
     local create_out new_id new_secret keep stale_id login name aid id failed=no
+    local nc_uids
+    if ! nc_uids="$(nextcloud_occ user:list --output=json --limit=0 2>/dev/null |
+        jq -r 'keys[]')"; then
+        echo "WARN: could not read Nextcloud's users; mail passwords not reconciled" >&2
+        return 1
+    fi
     if smtp4dev_available; then
         if ! { while IFS=$'\t' read -r login _; do
             [ -n "${login}" ] || continue
+            if ! grep -Fxq -- "${login}" <<<"${nc_uids}"; then
+                echo "WARN: ${login} has no Nextcloud user; Mail password skipped" >&2
+                continue
+            fi
             printf '%s\t%s\n' "${login}" "smtp4dev"
         done < <(jq -r '.[]? | [.username // empty, .id // empty] | @tsv' <<<"${users_json:-[]}"); } |
             nextcloud_set_mail_passwords; then
             echo "WARN: Nextcloud could not store the local mail credentials" >&2
+            return 1
+        fi
+        if ! realm_member_usernames | nextcloud_deprovision_non_members; then
+            echo "WARN: Nextcloud could not drop a non-member mail account; will retry next run" >&2
             return 1
         fi
         return 0
@@ -4909,8 +4994,8 @@ nextcloud_reconcile_member_mail_passwords() {
     created="$(mktemp)"
     while IFS=$'\t' read -r login _; do
         [ -n "${login}" ] || continue
-        if ! jq -e --arg uid "${login}" 'has($uid) and .[$uid] != null' \
-            <<<"${stored_json}" >/dev/null 2>&1; then
+        if ! grep -Fxq -- "${login}" <<<"${nc_uids}"; then
+            echo "WARN: ${login} has no Nextcloud user; Mail password skipped" >&2
             continue
         fi
         stored="$(jq -r --arg uid "${login}" '.[$uid] // ""' <<<"${stored_json}")"
@@ -4947,6 +5032,8 @@ nextcloud_reconcile_member_mail_passwords() {
             keep="${new_id}"
         else
             keep="${current}"
+            # Converged members still pass through provisioning.
+            printf '%s\t%s\n' "${login}" "${stored}" >> "${updates}"
         fi
         while IFS= read -r stale_id; do
             [ -n "${stale_id}" ] || continue
@@ -4975,6 +5062,10 @@ nextcloud_reconcile_member_mail_passwords() {
     done < "${cleanup}"
     rm -f "${updates}" "${cleanup}" "${created}"
     [ "${failed}" = no ] || return 1
+    if ! realm_member_usernames | nextcloud_deprovision_non_members; then
+        echo "WARN: Nextcloud could not drop a non-member mail account; will retry next run" >&2
+        return 1
+    fi
 }
 
 # Calls user_oidc's OCS provisioning API as the break-glass admin. The admin
@@ -5291,14 +5382,12 @@ else
             echo "    drive   ${nc_user} -> ${bucket}"
         done < <(jq -r '.[] | [.username, (.email // ""), ([.firstName, .lastName] | map(select(. != null and . != "")) | join(" ")), .id] | @tsv' <<<"${users_json}")
         if smtp4dev_available || inbuxa_available; then
+            # Members are provisioned one at a time;
+            # a global apply also matches the admin.
             if ! nextcloud_check_mail_provisioning; then
                 echo "WARN: Nextcloud mail provisioning is invalid; will retry next run" >&2
-            elif ! nextcloud_occ mail:provisioning:apply >/dev/null; then
-                echo "WARN: Nextcloud could not apply mail provisioning; will retry next run" >&2
-            else
-                if ! nextcloud_reconcile_member_mail_passwords; then
-                    echo "WARN: Nextcloud member mail passwords could not be reconciled; will retry next run" >&2
-                fi
+            elif ! nextcloud_reconcile_member_mail_passwords; then
+                echo "WARN: Nextcloud member mail passwords could not be reconciled; will retry next run" >&2
             fi
         fi
     fi
