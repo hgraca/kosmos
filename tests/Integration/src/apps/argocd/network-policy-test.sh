@@ -167,8 +167,8 @@ grep -Fq 'argocd-repo-server' <<<"$doc" &&
 echo "      - checking no policy admits every pod or every namespace"
 for name in argocd-allow-ingress-from-traefik argocd-allow-theme-proxy-egress \
   argocd-allow-server-ingress argocd-allow-repo-server-ingress argocd-allow-redis-ingress \
-  argocd-allow-dex-ingress argocd-allow-redis-egress argocd-allow-callers-to-repo-server \
-  argocd-allow-dex-egress argocd-allow-issuer-egress argocd-allow-api-egress \
+  argocd-allow-redis-egress argocd-allow-callers-to-repo-server \
+  argocd-allow-issuer-egress argocd-allow-api-egress \
   argocd-allow-egress-proxy-clients argocd-allow-egress-proxy-ingress \
   argocd-allow-egress-proxy-egress argocd-allow-dns-filter-clients \
   argocd-allow-dns-filter-ingress; do
@@ -211,6 +211,21 @@ for f in \
   grep -Fq 'networkPolicy:' "$f" && grep -Fq 'create: false' "$f" ||
     fail "$f must disable the chart's per-component NetworkPolicies"
 done
+
+echo "      - checking the unused dex server stays disabled"
+for f in \
+  src/apps/argocd/k8s/helmchart.yaml \
+  gitops/local/manifests/argocd/argocd/helmchart-values.yaml \
+  gitops/demo/manifests/argocd/argocd/helmchart-values.yaml \
+  gitops/staging/manifests/argocd/argocd/helmchart-values.yaml \
+  gitops/prod/manifests/argocd/argocd/helmchart-values.yaml; do
+  awk '/^    dex:/{f=1;next} f && /^    [A-Za-z]/{exit} f' "$f" |
+    grep -Fq 'enabled: false' ||
+    fail "$f must disable the unused dex server"
+done
+if grep -Fq 'argocd-dex-server' "$POLICY"; then
+  fail "the namespace policy must not open edges for the disabled dex server"
+fi
 
 echo "      - checking the egress proxy allowlist and wiring"
 PROXY="src/apps/argocd/k8s/egress-proxy.yaml"

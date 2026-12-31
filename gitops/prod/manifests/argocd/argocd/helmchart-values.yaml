@@ -6,6 +6,9 @@ metadata:
 spec:
   valuesContent: |-
     fullnameOverride: argo-cd
+    # Dex is unused: sign-in is direct OIDC.
+    dex:
+      enabled: false
     global:
       domain: argocd.talos-cloud.eu
       networkPolicy:

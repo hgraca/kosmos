@@ -242,30 +242,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: argocd-allow-dex-ingress
-  namespace: argocd
-  labels:
-    app.kubernetes.io/name: argocd
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: argocd-dex-server
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: argocd-server
-      ports:
-        - port: 5556
-          protocol: TCP
-        - port: 5557
-          protocol: TCP
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: argocd-allow-redis-egress
   namespace: argocd
   labels:
@@ -316,30 +292,6 @@ spec:
               app.kubernetes.io/name: argocd-repo-server
       ports:
         - port: 8081
-          protocol: TCP
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: argocd-allow-dex-egress
-  namespace: argocd
-  labels:
-    app.kubernetes.io/name: argocd
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: argocd-server
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: argocd-dex-server
-      ports:
-        - port: 5556
-          protocol: TCP
-        - port: 5557
           protocol: TCP
 ---
 apiVersion: networking.k8s.io/v1

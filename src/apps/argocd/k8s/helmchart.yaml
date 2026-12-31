@@ -26,6 +26,9 @@ spec:
     # disables them once k8s/network-policy.yaml is installed.
     # The theme proxy and the OpenTofu/bootstrap wait name argo-cd-server.
     fullnameOverride: argo-cd
+    # Dex is unused: sign-in is direct OIDC.
+    dex:
+      enabled: false
     configs:
       params:
         # Traefik terminates TLS in front of Argo CD.
