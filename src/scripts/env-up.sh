@@ -163,6 +163,18 @@ TF_VAR_environment="$env_name" \
   TF_VAR_revision="$env_revision" \
   env_tofu argocd apply -input=false -auto-approve
 
+# The fence goes in before the SOPS age key, with this cluster's ranges.
+node_cidr="$(env_node_cidr)" || {
+  printf 'ERROR: cannot read the node address from the infra cloud-init template\n' >&2
+  exit 1
+}
+printf '\n==> Applying the argocd egress fence\n'
+TALOS_CLOUD_NODE_CIDR="$node_cidr" \
+  TALOS_CLOUD_EDGE_CIDR="$node_cidr" \
+  TALOS_CLOUD_TRAEFIK_NAMESPACE=traefik \
+  KUBECONFIG_PATH="$env_kubeconfig" \
+  "$env_repo_root/src/apps/argocd/scripts/apply-bootstrap-fence.sh"
+
 # KSOPS in the repo-server reads the age private key from this secret. It is
 # written here, not by OpenTofu: a Kubernetes secret's data lands in the
 # state file, and the key must not.

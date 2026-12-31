@@ -41,6 +41,27 @@ patches:
         path: /metadata/labels
         value:
           app.kubernetes.io/part-of: argocd
+  # Local k3s runs Traefik in kube-system; remote overlays point at traefik.
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-ingress-from-traefik
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name"
+        value: kube-system
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: argocd-allow-issuer-egress
+      namespace: argocd
+    patch: |-
+      - op: replace
+        path: "/spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name"
+        value: kube-system
   - target:
       group: networking.k8s.io
       version: v1

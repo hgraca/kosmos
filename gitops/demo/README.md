@@ -135,7 +135,9 @@ Argo CD reconciles the environment's cluster from this directory. OpenTofu
    (`src/platform/k8s/namespace.yaml`), installs Argo CD, the Traefik namespace
    and the Hetzner DNS token secret, the repository read secret, the
    `talos-cloud-<env>-root` Application and the `<env>-manifests`
-   ApplicationSet; `up-demo` then writes the `sops-age` secret from the operator's
+   ApplicationSet; `up-demo` then applies the argocd egress fence
+   (`apply-bootstrap-fence.sh` with the node address and Traefik namespace)
+   and writes the `sops-age` secret from the operator's
    `TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE`.
 5. Argo CD syncs `apps/` (Traefik) and the generated Applications, which
    includes its own overlay (`manifests/argocd/argocd/`) and the

@@ -34,7 +34,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: ${TALOS_CLOUD_TRAEFIK_NAMESPACE}
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
@@ -359,7 +359,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kube-system
+              kubernetes.io/metadata.name: ${TALOS_CLOUD_TRAEFIK_NAMESPACE}
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
