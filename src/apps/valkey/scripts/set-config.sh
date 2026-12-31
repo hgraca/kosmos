@@ -33,7 +33,9 @@ fi
 if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
     -l 'app.kubernetes.io/name=valkey,app.kubernetes.io/instance=valkey' -o name 2>/dev/null)" ]; then
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-        -l 'app.kubernetes.io/name=valkey,app.kubernetes.io/instance=valkey' --timeout=180s >/dev/null ||
+        -l 'app.kubernetes.io/name=valkey,app.kubernetes.io/instance=valkey' \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        --timeout=180s >/dev/null ||
         { echo "ERROR: the chart's valkey pod did not terminate" >&2; exit 1; }
 fi
 

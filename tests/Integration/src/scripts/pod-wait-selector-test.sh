@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Label-based pod waits in src/scripts exclude completed Job pods, which share
-# the app label and never delete.
+# Label-based pod waits exclude completed Job pods.
 
 set -euo pipefail
 
@@ -54,22 +53,43 @@ scan_script() { # <path>
   ' "$1"
 }
 
+# Walks src's tracked scripts; fails on a bad wait.
+scan_all() {
+  local script_list script result waits bad scripts=0 waits_seen=0
+  if ! script_list="$(git ls-files 'src/*.sh' | sort)"; then
+    fail "could not list the repository's shell scripts"
+  fi
+  [ -n "${script_list}" ] || fail "the repository has no shell scripts under src"
+  grep -Fxq 'src/apps/valkey/scripts/set-config.sh' <<<"${script_list}" ||
+    fail "the scan must cover app scripts, not only src/scripts"
+  while IFS= read -r script; do
+    [ -n "${script}" ] || continue
+    scripts=$((scripts + 1))
+    result="$(scan_script "${script}")"
+    waits="${result%% *}"
+    bad="${result##* }"
+    [ "${bad}" = "0" ] ||
+      fail "${script}:${bad}: the label-based pod wait must exclude completed and failed Job pods"
+    waits_seen=$((waits_seen + waits))
+  done <<<"${script_list}"
+  [ "${scripts}" -gt 0 ] || fail "the scan found no shell scripts"
+  [ "${waits_seen}" -gt 0 ] ||
+    fail "the label-based pod wait scan found no waits; the pattern is stale"
+  [ "$(scan_script src/apps/valkey/scripts/set-config.sh)" = "1 0" ] ||
+    fail "the scan must count the valkey pod wait and find its selector"
+}
+
 echo "    - validating label-based pod waits exclude completed Job pods"
 
-scripts=0
-waits_seen=0
-for script in src/scripts/*.sh; do
-  scripts=$((scripts + 1))
-  result="$(scan_script "$script")"
-  waits="${result%% *}"
-  bad="${result##* }"
-  [ "${bad}" = "0" ] ||
-    fail "$(basename "$script"):${bad}: the label-based pod wait must exclude completed and failed Job pods"
-  waits_seen=$((waits_seen + waits))
-done
-[ "${scripts}" -gt 0 ] || fail "no scripts found under src/scripts"
-[ "${waits_seen}" -gt 0 ] ||
-  fail "the label-based pod wait scan found no waits; the pattern is stale"
+scan_all
+
+# A script listing that fails, or comes back empty, must fail the scan.
+if ( git() { return 128; }; scan_all ) >/dev/null 2>&1; then
+  fail "a failed script listing must fail the scan"
+fi
+if ( git() { return 0; }; scan_all ) >/dev/null 2>&1; then
+  fail "an empty script listing must fail the scan"
+fi
 
 # A wait without the selector must fail, even beside a selector in another
 # command or in a comment: prove the scan can fail.
