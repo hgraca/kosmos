@@ -276,12 +276,7 @@ grep -Fq 'delete pod "${helper}"' "$RESTORE" ||
 # to the next run before that.
 grep -Fq 'wait --for=delete pod' "$RESTORE" ||
   fail "a stopped drive must be waited for before the lock is released"
-# Completed Job pods share the app label
-# and are never deleted; skip them.
-delete_waits="$(grep -Fc 'wait --for=delete pod' "$RESTORE")"
-selected_waits="$(grep -Fc -- '--field-selector=status.phase!=Succeeded,status.phase!=Failed' "$RESTORE")"
-[ "${delete_waits}" -gt 0 ] && [ "${delete_waits}" -eq "${selected_waits}" ] ||
-  fail "every label-based pod wait must exclude completed and failed Job pods"
+# pod-wait-selector-test.sh scans the phase selector on every label-based wait.
 # The replacement pod is fenced before its rollout, not after: the database is
 # already open and its cron must not write to it.
 refence_line="$(grep -n 'drive_fence_up worker' "$RESTORE" | tail -1 | cut -d: -f1)"
