@@ -56,6 +56,9 @@ fi
 if ! grep -Fq '**/node_modules' "$IGNORE"; then
   fail "a root-context build must not carry every node_modules tree"
 fi
+if ! grep -Fq '.age' "$IGNORE"; then
+  fail "a root-context build must not carry the operator age keys"
+fi
 if ! grep -Fq 'docker build -f src/apps/seeder/Dockerfile' "$BUILD"; then
   fail "the image must be built from the repository root"
 fi
