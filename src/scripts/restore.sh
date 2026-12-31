@@ -59,6 +59,8 @@ esac
 . src/scripts/garage-store.sh
 # shellcheck source=src/scripts/s3-gateway-store.sh
 . src/scripts/s3-gateway-store.sh
+# shellcheck source=src/scripts/gitops-sync.sh
+. src/scripts/gitops-sync.sh
 
 # The lock comes before the snapshot is staged: a retention prune or a delete
 # must not take the s3:// source apart while it is being read.
@@ -313,6 +315,7 @@ cleanup_restore_helpers() {
             printf 'Writers this run had already restarted serve the restored data.\n' >&2
         fi
         printf 'Its fences stay as they are for whoever holds the platform now.\n' >&2
+        gitops_sync_held_note
         held="$(drive_fence_held)"
         for helper in "forgejo-restore-${HELPER_SUFFIX}" "nextcloud-restore-${HELPER_SUFFIX}" "garage-restore-${HELPER_SUFFIX}" "s3-gateway-restore-${HELPER_SUFFIX}" "sites-audit-restore-${HELPER_SUFFIX}"; do
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" delete pod "${helper}" --ignore-not-found >/dev/null 2>&1 || true
@@ -490,8 +493,12 @@ cleanup_restore_helpers() {
         fi
     fi
     if [ "${LEASE_HOLD}" = no ]; then
+        gitops_sync_resume ||
+            printf 'WARN: Argo CD auto-sync is still paused; clear the platform-lock sync window on AppProject %s/%s\n' \
+                "${ARGOCD_NAMESPACE}" "${ARGOCD_PROJECT}" >&2
         lease_lock_cleanup
     else
+        gitops_sync_held_note
         lease_lock_cleanup hold "${HOLD_REASON}"
     fi
 }
@@ -613,6 +620,10 @@ if [ -e "$SOURCE/s3-gateway-secrets.json" ]; then
     ' "$SOURCE/s3-gateway-secrets.json" >/dev/null 2>&1 ||
         fail "s3-gateway-secrets.json is not a valid list of S3 gateway Secrets for ${TALOS_CLOUD_NAMESPACE}"
 fi
+# Argo CD self-heals a stopped writer back to its manifest scale; the deny
+# sync window holds auto-sync until the platform is ready to serve again.
+gitops_sync_pause ||
+    fail "could not pause Argo CD's auto-sync; refusing to restore under it"
 drive_fence_check_database
 suspend_seeder
 WRITERS_STOPPED=yes
@@ -1043,6 +1054,9 @@ if [ "${SEEDER_SUSPENDED}" = yes ] && [ "${SEEDER_WAS_SUSPENDED}" = no ]; then
         fail "the seeder is still suspended; resume it with 'make seed'"
     fi
 fi
+gitops_sync_resume ||
+    printf 'WARN: Argo CD auto-sync is still paused; clear the platform-lock sync window on AppProject %s/%s\n' \
+        "${ARGOCD_NAMESPACE}" "${ARGOCD_PROJECT}" >&2
 lease_lock_cleanup
 trap - EXIT
 object_source_cleanup

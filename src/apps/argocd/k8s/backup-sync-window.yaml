@@ -1,0 +1,101 @@
+# The backup and restore runs hold the writers stopped under the platform lock
+# and pause Argo CD's automated sync (self-heal included) with a deny sync
+# window on the default AppProject — the controller would otherwise scale a
+# stopped writer back to its manifest scale within minutes. The in-cluster runs
+# use the backup ServiceAccount, so it gets exactly that one object: read and
+# patch, no other project.
+#
+# Kubernetes RBAC cannot limit a patch to one field, and a whole-object patch
+# would let that account rewrite destinations, source repositories or roles.
+# The policy below is the field-level half of the grant: the backup
+# ServiceAccount's AppProject update is admitted only when every spec field but
+# syncWindows is unchanged, every window without a `platform-lock:` description
+# survives untouched, and any `platform-lock:` window it leaves behind has the
+# one deny shape the helper writes. Which holder such a window belongs to is
+# not something admission can tell: runs serialise on the platform-lock lease
+# and the helper reclaims a stale window only while holding that lease. The
+# account can already scale the platform's writers in talos-cloud, so
+# restarting a stopped writer is not a power this guard grants. Other callers
+# (Argo CD itself, an operator) are not constrained.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: backup-sync-window
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["appprojects"]
+    resourceNames: ["default"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: backup-sync-window
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: backup-sync-window
+subjects:
+  - kind: ServiceAccount
+    name: backup
+    namespace: talos-cloud
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: backup-sync-window-only
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["appprojects"]
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: argocd
+  variables:
+    - name: isBackup
+      expression: "request.userInfo.username == 'system:serviceaccount:talos-cloud:backup'"
+    - name: oldWindows
+      expression: "has(oldObject.spec.syncWindows) ? oldObject.spec.syncWindows : []"
+    - name: newWindows
+      expression: "has(object.spec.syncWindows) ? object.spec.syncWindows : []"
+  validations:
+    - expression: >-
+        !variables.isBackup ||
+        (
+          oldObject.spec.all(k, k == 'syncWindows' || (k in object.spec && object.spec[k] == oldObject.spec[k])) &&
+          object.spec.all(k, k == 'syncWindows' || (k in oldObject.spec && oldObject.spec[k] == object.spec[k])) &&
+          variables.oldWindows.all(w, ('description' in w && w['description'].startsWith('platform-lock:')) || w in variables.newWindows) &&
+          variables.newWindows.all(w,
+            ('description' in w && w['description'].startsWith('platform-lock:'))
+              ? (size(w) == 7 &&
+                 'kind' in w && w['kind'] == 'deny' &&
+                 'schedule' in w && w['schedule'] == '* * * * *' &&
+                 'duration' in w && w['duration'] == '1h' &&
+                 'applications' in w && size(w['applications']) == 1 && w['applications'][0] == '*' &&
+                 'timeZone' in w && w['timeZone'] == 'UTC' &&
+                 'manualSync' in w && w['manualSync'] == false)
+              : w in variables.oldWindows)
+        )
+      message: "the backup ServiceAccount may change only spec.syncWindows, and only its own platform-lock: deny windows"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: backup-sync-window-only
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  policyName: backup-sync-window-only
+  validationActions: ["Deny"]

@@ -60,6 +60,8 @@ fi
 . src/scripts/s3-gateway-store.sh
 # shellcheck source=src/scripts/object-backup.sh
 . src/scripts/object-backup.sh
+# shellcheck source=src/scripts/gitops-sync.sh
+. src/scripts/gitops-sync.sh
 
 HELPER_SUFFIX="$(date +%s)-$$"
 GARAGE_HELPER_POD=""
@@ -285,6 +287,20 @@ else
 fi
 lease_lock_init
 
+# The sync window goes only when the lock does: a run that leaves the platform
+# held keeps its window too, so Argo CD cannot start what this run stopped.
+backup_release_lock() { # [hold <reason>]
+    if [ "${1:-}" = hold ]; then
+        gitops_sync_held_note
+        lease_lock_cleanup hold "${2:-}"
+        return 0
+    fi
+    gitops_sync_resume ||
+        printf 'WARN: Argo CD auto-sync is still paused; clear the platform-lock sync window on AppProject %s/%s\n' \
+            "${ARGOCD_NAMESPACE}" "${ARGOCD_PROJECT}" >&2
+    lease_lock_cleanup
+}
+
 # Whatever ends this run, the lease is released and the drive goes back to the
 # state it was found in. A drive a failed restore deliberately left fenced stays
 # fenced: this only undoes a fence this run took.
@@ -335,6 +351,7 @@ cleanup_backup() {
             printf 'WARN: a helper pod could not be removed; the next run cleans it up\n' >&2
         fi
         drive_fence_report best-effort
+        gitops_sync_held_note
         held="$(drive_fence_held)"
         if [ -n "${held}" ]; then
             lease_lock_cleanup hold "lease lost: ${held}"
@@ -356,7 +373,7 @@ cleanup_backup() {
         # stopped and the drive stays fenced until the pod is confirmed gone.
         printf 'WARN: a helper pod could not be removed; Garage and sites stay stopped and fenced\n' >&2
         drive_fence_report best-effort
-        lease_lock_cleanup hold "helper pod remains"
+        backup_release_lock hold "helper pod remains"
         return 0
     fi
     if [ "${GARAGE_STOPPED}" = yes ] && ! garage_start; then
@@ -364,13 +381,13 @@ cleanup_backup() {
         # lock is left to expire rather than starting the next run beside it.
         printf 'WARN: Garage did not come back; the drive stays fenced\n' >&2
         drive_fence_report best-effort
-        lease_lock_cleanup hold "Garage did not start"
+        backup_release_lock hold "Garage did not start"
         return 0
     fi
     if [ "${S3_GATEWAY_STOPPED}" = yes ] && ! s3_gateway_start; then
         printf 'WARN: the S3 gateway did not come back\n' >&2
         drive_fence_report best-effort
-        lease_lock_cleanup hold "the S3 gateway did not start"
+        backup_release_lock hold "the S3 gateway did not start"
         return 0
     fi
     drive_fence_down best-effort
@@ -379,15 +396,15 @@ cleanup_backup() {
         # A fence that could not be cleared is not a lock to hand on: the next
         # run would start beside it. The lease is left to expire instead.
         printf 'A fence could not be cleared (%s): the lock is left to expire.\n' "${held}" >&2
-        lease_lock_cleanup hold "${held}"
+        backup_release_lock hold "${held}"
         return 0
     fi
     if [ "${SITES_STOPPED}" = yes ]; then
         printf 'The sites writer could not be started: the lock is left to expire.\n' >&2
-        lease_lock_cleanup hold "sites did not start"
+        backup_release_lock hold "sites did not start"
         return 0
     fi
-    lease_lock_cleanup
+    backup_release_lock
 }
 trap cleanup_backup EXIT
 
@@ -412,6 +429,10 @@ mkdir -p "$DEST"
 chmod 700 "$DEST"
 DEST="$(cd "$DEST" && pwd)"
 
+# Argo CD self-heals a stopped writer back to its manifest scale; the deny
+# sync window holds auto-sync until the run has put the platform back.
+gitops_sync_pause ||
+    fail "could not pause Argo CD's auto-sync; refusing to take the backup under it"
 printf '==> Quiescing the drive\n'
 # The drive writes its own database and its own volume, so the dump and the copy
 # have to be taken while it accepts no writes. The fence is one operation: it
@@ -761,6 +782,9 @@ fi
 
 # The lock is held until the last file is written and the old runs are pruned:
 # a run that took it from here could be reading a directory this one removes.
+gitops_sync_resume ||
+    printf 'WARN: Argo CD auto-sync is still paused; clear the platform-lock sync window on AppProject %s/%s\n' \
+        "${ARGOCD_NAMESPACE}" "${ARGOCD_PROJECT}" >&2
 lease_lock_cleanup
 trap - EXIT
 printf '\nBackup written to %s\n' "$DEST"
