@@ -93,7 +93,9 @@ garage_stop() {
             fi
             if [ -n "${pods}" ]; then
                 "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" wait --for=delete pod \
-                    -l "${GARAGE_POD_LABEL}" --timeout=180s >/dev/null ||
+                    -l "${GARAGE_POD_LABEL}" \
+                    --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                    --timeout=180s >/dev/null ||
                     fail "Garage did not finish stopping; its volumes are not free to copy"
             fi
             return 0
@@ -117,7 +119,9 @@ garage_stop() {
     fi
     if [ -n "${pods}" ]; then
         "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" wait --for=delete pod \
-            -l "${GARAGE_POD_LABEL}" --timeout=180s >/dev/null ||
+            -l "${GARAGE_POD_LABEL}" \
+            --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+            --timeout=180s >/dev/null ||
             fail "Garage did not stop; its volumes are not free to copy"
     fi
 }

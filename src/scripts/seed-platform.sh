@@ -2478,7 +2478,9 @@ sites_pause_sync() {
     }
     if [ -n "${pods}" ]; then
         "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-            -l app.kubernetes.io/name=sites-sync --timeout=60s >/dev/null || return 1
+            -l app.kubernetes.io/name=sites-sync \
+            --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+            --timeout=60s >/dev/null || return 1
     fi
 }
 

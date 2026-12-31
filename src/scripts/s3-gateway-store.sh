@@ -87,7 +87,9 @@ s3_gateway_stop() {
             fi
             if [ -n "${pods}" ]; then
                 "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" wait --for=delete pod \
-                    -l "${S3_GATEWAY_POD_LABEL}" --timeout=180s >/dev/null ||
+                    -l "${S3_GATEWAY_POD_LABEL}" \
+                    --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                    --timeout=180s >/dev/null ||
                     fail "the S3 gateway did not finish stopping; its volume is not free to copy"
             fi
             return 0
@@ -110,7 +112,9 @@ s3_gateway_stop() {
     fi
     if [ -n "${pods}" ]; then
         "${KUBECTL[@]}" -n "${TALOS_CLOUD_NAMESPACE}" wait --for=delete pod \
-            -l "${S3_GATEWAY_POD_LABEL}" --timeout=180s >/dev/null ||
+            -l "${S3_GATEWAY_POD_LABEL}" \
+            --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+            --timeout=180s >/dev/null ||
             fail "the S3 gateway did not finish stopping; its volume is not free to copy"
     fi
 }

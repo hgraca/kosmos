@@ -119,7 +119,9 @@ sites_stop_writer() {
             fi
             if [ -n "${pods}" ]; then
                 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-                    -l app.kubernetes.io/name=sites --timeout=120s >/dev/null ||
+                    -l app.kubernetes.io/name=sites \
+                    --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                    --timeout=120s >/dev/null ||
                     fail "the sites writer did not finish stopping; its volume is not free to snapshot"
             fi
             return 0
@@ -141,7 +143,9 @@ sites_stop_writer() {
         --replicas=0 >/dev/null ||
         fail "could not stop the sites writer before snapshotting the audit trail"
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-        -l app.kubernetes.io/name=sites --timeout=120s >/dev/null ||
+        -l app.kubernetes.io/name=sites \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        --timeout=120s >/dev/null ||
         fail "the sites writer did not stop; refusing to snapshot the audit trail under it"
 }
 
@@ -171,7 +175,9 @@ sites_volume_helper_cleanup() {
         --ignore-not-found >/dev/null ||
         fail "could not remove a stale sites audit helper pod"
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-        -l app.kubernetes.io/name=sites-audit-backup-helper --timeout=120s >/dev/null ||
+        -l app.kubernetes.io/name=sites-audit-backup-helper \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        --timeout=120s >/dev/null ||
         fail "a stale sites audit helper pod did not go"
 }
 
@@ -235,7 +241,9 @@ inbuxa_stop_writer() {
         fi
         if [ -n "${pods}" ]; then
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-                -l app.kubernetes.io/name=inbuxa --timeout=120s >/dev/null ||
+                -l app.kubernetes.io/name=inbuxa \
+                --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                --timeout=120s >/dev/null ||
                 fail "inbuxa did not finish stopping; its blobs are not free to snapshot"
         fi
         return 0
@@ -253,7 +261,9 @@ inbuxa_stop_writer() {
         --replicas=0 >/dev/null ||
         fail "could not stop inbuxa before copying its blobs"
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-        -l app.kubernetes.io/name=inbuxa --timeout=120s >/dev/null ||
+        -l app.kubernetes.io/name=inbuxa \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        --timeout=120s >/dev/null ||
         fail "inbuxa did not stop; refusing to copy its blobs under it"
 }
 
