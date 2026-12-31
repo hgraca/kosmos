@@ -136,8 +136,15 @@ grep -Fq 'updatePassword($user, $parts[1], $configs)' "$SEED" ||
   fail "the seeder must apply each app password without login input"
 grep -Fq 'provisioning_id IS NOT NULL' "$SEED" ||
   fail "the seeder must only touch the provisioned Mail account"
-grep -Fq 'mail:provisioning:apply' "$SEED" ||
-  fail "the seeder must provision every member's Mail account"
+grep -Fq 'provisionSingleUser($configs, $user)' "$SEED" ||
+  fail "the seeder must provision each member's Mail account on its own"
+if grep -Fq 'mail:provisioning:apply' "$SEED"; then
+  fail "the seeder must not apply provisioning to every Nextcloud user"
+fi
+grep -Fq 'unprovisionSingleUser' "$SEED" ||
+  fail "the seeder must drop a provisioned account left for a non-member"
+[ "$(grep -Fc 'nextcloud_deprovision_non_members;' "$SEED")" -eq 2 ] ||
+  fail "the seeder must call the non-member cleanup in both mail branches"
 if grep -Eq 'hash_hmac|INBUXA_MAIL_DERIVATION_KEY|inbuxa_mail_password|inbuxa_mail_derivation_key|inbuxa_password_patch' "$SEED"; then
   fail "the seeder must not carry the retired derivation-key password scheme"
 fi

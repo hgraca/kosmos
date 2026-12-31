@@ -44,6 +44,25 @@ sed -i -f "$PATCH" "$fixture/Manager.php" ||
 cmp -s "$fixture/first" "$fixture/Manager.php" ||
   fail "applying the Mail empty-password patch twice must not change it again"
 rm -f "$fixture/Manager.php" "$fixture/first"
+
+echo "      - checking Mail's middleware provisions only member addresses"
+MPATCH="src/apps/nextcloud/app/patches/mail-provisioning-members-only.sed"
+[ -f "$MPATCH" ] || fail "missing the Mail members-only patch: $MPATCH"
+grep -Fq 'mail-provisioning-members-only.sed' src/apps/nextcloud/Dockerfile ||
+  fail "the Nextcloud image must apply the Mail members-only patch"
+grep -Fq 'apps/mail/lib/Http/Middleware/ProvisioningMiddleware.php' src/apps/nextcloud/Dockerfile ||
+  fail "the patch must target Mail's provisioning middleware"
+printf '\t\t$user = $this->userSession->getUser();\n' > "$fixture/ProvisioningMiddleware.php"
+sed -i -f "$MPATCH" "$fixture/ProvisioningMiddleware.php" ||
+  fail "the Mail members-only patch did not run"
+grep -Fq "strpos(\$user->getUID(), '@') === false" "$fixture/ProvisioningMiddleware.php" ||
+  fail "the middleware must skip a user whose uid is not an address"
+cp "$fixture/ProvisioningMiddleware.php" "$fixture/middleware-first"
+sed -i -f "$MPATCH" "$fixture/ProvisioningMiddleware.php" ||
+  fail "the Mail members-only patch must be idempotent"
+cmp -s "$fixture/middleware-first" "$fixture/ProvisioningMiddleware.php" ||
+  fail "applying the Mail members-only patch twice must not change it again"
+rm -f "$fixture/ProvisioningMiddleware.php" "$fixture/middleware-first"
 rmdir "$fixture"
 
 echo "      - checking the app arrives on an existing instance"
@@ -122,8 +141,13 @@ grep -Fq '. src/scripts/app-applies.sh' "$PLATFORM_SEED" ||
   fail "the seeder must use the shared app-applies rule to know when smtp4dev runs"
 grep -Fq 'smtp4dev_available' "$PLATFORM_SEED" ||
   fail "mail provisioning belongs to the environments that run smtp4dev"
-grep -Fq 'mail:provisioning:apply' "$PLATFORM_SEED" ||
-  fail "the seeder must provision every member's Mail account"
+grep -Fq 'provisionSingleUser($configs, $user)' "$PLATFORM_SEED" ||
+  fail "the seeder must provision each member's Mail account on its own"
+if grep -Fq 'mail:provisioning:apply' "$PLATFORM_SEED"; then
+  fail "the seeder must not apply provisioning to every Nextcloud user"
+fi
+grep -Fq 'unprovisionSingleUser' "$PLATFORM_SEED" ||
+  fail "the seeder must drop a provisioned account left for a non-member"
 grep -Fq 'nextcloud_reconcile_member_mail_passwords' "$PLATFORM_SEED" ||
   fail "the seeder must reconcile member Mail app passwords"
 grep -Fq 'nextcloud_read_mail_passwords' "$PLATFORM_SEED" ||
@@ -144,8 +168,19 @@ grep -Fq 'the mail provisioning still uses a master password' "$PLATFORM_SEED" |
 grep -Fq 'multiple wildcard mail provisioning configurations' "$PLATFORM_SEED" ||
   fail "the seeder must refuse an ambiguous wildcard provisioning config"
 if grep -Fq 'mail:account:delete' "$PLATFORM_SEED"; then
-  fail "the seeder must never delete a Mail account"
+  fail "the seeder must not delete a Mail account with the account CLI"
 fi
+[ "$(grep -Fc 'nextcloud_deprovision_non_members;' "$PLATFORM_SEED")" -eq 2 ] ||
+  fail "the seeder must call the non-member cleanup in both mail branches"
+grep -Fq 'refusing to unprovision any Mail account' "$PLATFORM_SEED" ||
+  fail "the non-member cleanup must refuse to act on an empty member list"
+grep -Fq 'could not unprovision the non-member Mail account of' "$PLATFORM_SEED" ||
+  fail "the non-member cleanup must verify the account is gone before reporting it dropped"
+grep -Fq '&first=${first}&max=200' "$PLATFORM_SEED" &&
+  grep -Fq 'first=$((first + 200))' "$PLATFORM_SEED" ||
+  fail "the realm member list must be read a page at a time, not one capped response"
+[ "$(grep -Fc 'realm_member_usernames | nextcloud_deprovision_non_members' "$PLATFORM_SEED")" -eq 2 ] ||
+  fail "deprovisioning must read the realm's own member list, not the provisioning projection"
 if grep -Fq 'mail:account:create-imap' "$PLATFORM_SEED"; then
   fail "the seeder must not create an editable Mail account directly"
 fi
