@@ -734,11 +734,12 @@ for workload in "${stopped_workloads[@]}"; do
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "$workload" --replicas=0 >/dev/null 2>&1 || true
 done
 # The drive is the one writer that stays up: the fence is the whole of its
-# safety — maintenance mode for the web side, the crontab for its worker, and a
-# closed database for the `DROP DATABASE` the dump carries. `--allow-stop` is
-# the lost-cluster path: a drive that cannot answer is stopped instead of
-# refusing a recovery it is the reason for.
-drive_fence_up --database --allow-stop
+# safety — maintenance mode for the web side and the crontab for its worker.
+# The database tier is taken later, before the dump: Nextcloud's `occ` needs
+# the database, and the extraction re-applies the web fence through it.
+# `--allow-stop` is the lost-cluster path: a drive that cannot answer is
+# stopped instead of refusing a recovery it is the reason for.
+drive_fence_up --allow-stop
 # Every writer that was stopped is waited for: a Keycloak or sites pod still
 # committing while the dump is applied puts its rows back afterwards.
 for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sites-importer garage-webui garage s3-gateway inbuxa; do
@@ -910,6 +911,7 @@ printf '==> Object data\n'
 # The member buckets and the Inbuxa blobs live in the environment's Object
 # Storage, not on a volume: each snapshot keeps them under objects/<bucket>/ and
 # goes straight back to the bucket it came from with the environment's S3 key.
+restore_written=1
 object_restore_copy "${SOURCE_ARG}" "$SOURCE/objects-inventory.json" || fail "restoring the object data failed"
 
 # The extraction replaced the drive's config.php, and with it the maintenance
@@ -924,11 +926,18 @@ if [ "${drive_deployed:-0}" -eq 1 ]; then
         fail "could not read the drive's state before its extraction"
 fi
 
+# The dump drops and recreates every database, so the fence's database tier
+# goes on now, after the extraction and its web re-fence are done: it needs
+# every session gone, and the drive must not reconnect while the dump runs.
+drive_fence_up --database
+
 printf '==> Postgres\n'
-# The database fence was taken with the drive's fence; the dump is what needs it:
-# it drops and recreates every database, and a surviving connection blocks the
-# drop.
+# The dump is what the closed database is for: it drops and recreates every
+# database, and a surviving connection blocks the drop.
 stage_dump
+# The dump drops and recreates databases: from what it touches on, a failure
+# leaves the writers stopped, however far the earlier steps got.
+restore_written=1
 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec statefulset/postgresql -- \
     psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f /tmp/restore.dump ||
     fail "restoring the dump failed"

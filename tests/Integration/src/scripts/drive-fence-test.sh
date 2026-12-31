@@ -130,6 +130,20 @@ up)
 up-only)
   drive_fence_up "$@"
   ;;
+restore-up)
+  # The restore's tier sequence: web and worker before the extraction, the web
+  # fence re-applied after it, the database closed before the dump, released
+  # alone by the partial inverse, then the final inverse. The drive's pod
+  # restart and the two worker re-fences between the last two calls are not
+  # modelled here.
+  # shellcheck disable=SC2086
+  drive_fence_up ${RESTORE_ARGV:-}
+  drive_fence_reapply_web
+  # shellcheck disable=SC2086
+  drive_fence_up ${RESTORE_DB_ARGV:-}
+  drive_fence_down fatal --partial database
+  drive_fence_down fatal
+  ;;
 up-best-effort)
   # What a failure path does: release what it can, report the rest.
   drive_fence_up "$@"
@@ -176,15 +190,19 @@ run() { # <scene> [fence args…]
 }
 
 echo "      - checking the restore fences all three writers"
-# The argument list is the restore's own, so a change there is tested here.
+# The argument lists are the restore's own, so a change there is tested here:
+# web and worker before the extraction, the database tier before the dump.
 restore_argv="$(sed -n 's/^drive_fence_up //p' "$RESTORE" | head -1)"
+restore_database_argv="$(sed -n 's/^drive_fence_up //p' "$RESTORE" | sed -n 2p)"
 [ -n "$restore_argv" ] ||
   fail "the restore must fence the drive through the shared operation"
-# shellcheck disable=SC2086  # the argv is a command line, read from the script
-out="$(run up $restore_argv)"
+[ -n "$restore_database_argv" ] ||
+  fail "the restore must fence the database through the shared operation"
+out="$(RESTORE_ARGV="${restore_argv}" RESTORE_DB_ARGV="${restore_database_argv}" \
+  bash "$work/harness.sh" "$FENCE" restore-up 2>&1)"
 for want in "maintenance:mode --on" "-c nextcloud-cron -- cat" "ALLOW_CONNECTIONS false"; do
   grep -Fq -- "$want" <<<"$out" ||
-    fail "the restore's fence never reaches '${want}' (argv: ${restore_argv})"
+    fail "the restore's fence never reaches '${want}' (argv: ${restore_argv} ${restore_database_argv})"
 done
 # And the inverse puts all three back: the web fence, the crontab, the database.
 for want in "maintenance:mode --off" "cat > ${CRON_FILE:-/var/spool/cron/crontabs/www-data}" "ALLOW_CONNECTIONS true"; do
@@ -205,8 +223,8 @@ if grep -Fq 'ALLOW_CONNECTIONS' <<<"$out"; then
 fi
 
 echo "      - checking a fence found up is left alone"
-# shellcheck disable=SC2086
-out="$(MAINT_INIT=enabled bash "$work/harness.sh" "$FENCE" up $restore_argv 2>&1)"
+out="$(MAINT_INIT=enabled RESTORE_ARGV="${restore_argv}" RESTORE_DB_ARGV="${restore_database_argv}" \
+  bash "$work/harness.sh" "$FENCE" restore-up 2>&1)"
 if grep -Fq 'maintenance:mode --off' <<<"$out"; then
   fail "a fence this run did not take must not be cleared"
 fi
@@ -296,7 +314,7 @@ echo "      - checking a database found closed refuses the run"
 # A fence somebody else put up is neither taken over nor unfenced: the operator,
 # not this run, decides to reopen it.
 # shellcheck disable=SC2086
-if out="$(DATABASE_CLOSED=1 bash "$work/harness.sh" "$FENCE" up-only $restore_argv 2>&1)"; then
+if out="$(DATABASE_CLOSED=1 bash "$work/harness.sh" "$FENCE" up-only $restore_database_argv 2>&1)"; then
   fail "a database found closed must refuse the run"
 fi
 grep -Fq 'already closed to connections' <<<"$out" ||
@@ -312,9 +330,8 @@ fi
 echo "      - checking a partial release releases only its tier"
 # The restore releases the database mid-run, before the drive restarts: the web
 # and worker fences have to stay up until the very last step.
-restore_argv_check="$(sed -n 's/^drive_fence_up //p' "$RESTORE" | head -1)"
 # shellcheck disable=SC2086
-out="$(bash "$work/harness.sh" "$FENCE" partial $restore_argv_check 2>&1)"
+out="$(bash "$work/harness.sh" "$FENCE" partial $restore_database_argv 2>&1)"
 if grep -Fq 'maintenance:mode --off' <<<"$out"; then
   fail "a partial release must not lift the web fence"
 fi
@@ -340,7 +357,7 @@ echo "      - checking a database that stays closed keeps the rest fenced"
 # The web and worker fences must not be lifted for a drive that would serve
 # beside a database that refuses connections.
 # shellcheck disable=SC2086
-out="$(DB_OPEN_FAIL=1 bash "$work/harness.sh" "$FENCE" up-best-effort $restore_argv 2>&1)"
+out="$(DB_OPEN_FAIL=1 bash "$work/harness.sh" "$FENCE" up-best-effort $restore_database_argv 2>&1)"
 if grep -Fq 'maintenance:mode --off' <<<"$out"; then
   fail "the web fence must stay up while the database is closed"
 fi
