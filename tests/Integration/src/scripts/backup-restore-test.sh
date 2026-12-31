@@ -152,6 +152,18 @@ if grep -Fq 'ALLOW_CONNECTIONS false' "$BACKUP"; then
   fail "a backup must not close the drive's database: the dump is a snapshot"
 fi
 grep -Fq -- '--database' "$RESTORE" || fail "the restore must fence the database with the drive"
+# Nextcloud's `occ` needs the database (it loads the app config from it), and
+# the extraction re-applies the web fence through it: closing the database
+# before that made the re-fence fail, so the tier goes on only before the dump.
+if grep -Fq 'drive_fence_up --database --allow-stop' "$RESTORE"; then
+  fail "the restore must not close the drive's database before the extraction and its web re-fence"
+fi
+reapply_web_line="$(grep -n 'drive_fence_reapply_web' "$RESTORE" | head -1 | cut -d: -f1)"
+database_tier_line="$(grep -n 'drive_fence_up --database' "$RESTORE" | head -1 | cut -d: -f1)"
+dump_section_line="$(grep -nE "^printf '==> Postgres" "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$reapply_web_line" ] && [ -n "$database_tier_line" ] && [ -n "$dump_section_line" ] &&
+  [ "$reapply_web_line" -lt "$database_tier_line" ] && [ "$database_tier_line" -lt "$dump_section_line" ] ||
+  fail "the database tier must close after the web fence is re-applied and before the dump"
 # What that flag selects is proved in drive-fence-test.sh, against a stub: a grep
 # cannot tell "all three tiers" from "the database alone".
 [ -f tests/Integration/src/scripts/drive-fence-test.sh ] ||
@@ -325,6 +337,8 @@ grep -Fq "CREATE ROLE postgres;" "$RESTORE" ||
   fail "each extraction must mark that data is about to be written"
 grep -B1 -A1 'restore_written=1' "$RESTORE" | grep -Fq 'exec -i' ||
   fail "the marker must sit beside the extraction it guards"
+grep -A3 'restore_written=1' "$RESTORE" | grep -Fq -- '-f /tmp/restore.dump' ||
+  fail "the database restore must mark data written before the dump is applied"
 grep -Fq 'trap - EXIT' "$RESTORE" || fail "a successful restore must disarm the failure trap"
 
 echo "      - checking the archive is extracted where the chart allows"
