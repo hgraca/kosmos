@@ -171,6 +171,36 @@ for env in staging prod; do
   [ -f "gitops/$env/manifests/talos-cloud/s3-gateway-hetzner/network-policy.yaml" ] ||
     fail "gitops/$env must allow the gateway egress to Hetzner Object Storage"
 done
+# The generic rule is the demo template's recipient, and every environment's
+# secrets are encrypted to its own key: demo's files to the generic rule,
+# distinct from local, staging and prod recipients.
+demo_recipient="$(awk '
+  /^[[:space:]]*#/ { next }
+  /path_regex:/ { active = index($0, "\\.sops\\.ya?ml$") > 0; next }
+  active && /age:/ {
+    sub(/.*age:[[:space:]]*/, "")
+    gsub(/["'\''[:space:]]/, "")
+    print
+    exit
+  }
+' .sops.yaml)"
+grep -Eq '^age1[0-9a-z]{20,}$' <<<"$demo_recipient" ||
+  fail ".sops.yaml must carry a generic (demo) creation rule with an age recipient"
+for other in local staging prod; do
+  [ "$demo_recipient" != "$(sops_rule_recipient "$other")" ] ||
+    fail ".sops.yaml's demo rule must not share the $other recipient"
+done
+while IFS= read -r sops_file; do
+  [ -n "$sops_file" ] || continue
+  recipients="$(sed -n -E 's/^[[:space:]]*(-[[:space:]]+)?recipient:[[:space:]]*//p' "$sops_file" |
+    tr -d "\"'" | sed 's/[[:space:]]*$//' | sort -u)"
+  [ -n "$recipients" ] || fail "$sops_file must carry the demo recipient in .sops.yaml"
+  while IFS= read -r recipient; do
+    [ -n "$recipient" ] || continue
+    [ "$recipient" = "$demo_recipient" ] ||
+      fail "$sops_file is encrypted to $recipient, not the demo recipient"
+  done <<<"$recipients"
+done <<<"$(find gitops/demo -name '*.sops.yaml')"
 [ ! -e gitops/demo/manifests/talos-cloud/s3-gateway-hetzner ] ||
   fail "the demo must not get the Hetzner gateway egress allowance"
 # The demo template renders the common overlays only: inbuxa is remote-only.

@@ -2,10 +2,8 @@
 # that owns its overlay. Each environment's rule precedes the generic (demo)
 # rule so the path matches first. Every environment's operator age key lives on
 # the operator host, never in git; the public recipient is named on the rule
-# and printed in that environment's rendered SECRETS.md.
-#
-# prod still shares the demo testing-launch recipient; swap in prod's own
-# recipient here (and re-encrypt its secrets) when prod gets its own key.
+# and printed in that environment's rendered SECRETS.md. The generic rule is
+# the demo template's; every environment has its own recipient.
 creation_rules:
   - path_regex: ^gitops/local/
     encrypted_regex: "^(data|stringData)$"
@@ -18,4 +16,4 @@ creation_rules:
     age: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
   - path_regex: \.sops\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
-    age: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
+    age: age12j59z94dxqjsugzmrarwtx4uk9ja8m9z6k32wf3ckeup5ej2wv4sr49y2l

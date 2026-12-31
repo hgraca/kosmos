@@ -3,9 +3,9 @@
 The overlays reference SOPS-encrypted secrets that are not committed for
 `prod`: they encrypt to the environment's rule in `.sops.yaml`.
 The `^gitops/prod/` creation rule in `.sops.yaml` encrypts them to
-`age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh` — the public key the operator's `TALOS_CLOUD_PROD_SOPS_AGE_KEY_FILE` must hold. This recipient is shared with the demo rule until the environment gets its own key.
-Replace that recipient on the rule and re-encrypt the environment's
-`*.sops.yaml` files to move the environment to its own key.
+`age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh` — the public key the operator's `TALOS_CLOUD_PROD_SOPS_AGE_KEY_FILE` must hold.
+To rotate to a new key, update the recipient on the rule and re-encrypt the
+environment's `*.sops.yaml` files with `sops updatekeys`.
 
 Create them with `prod`'s key pair:
 

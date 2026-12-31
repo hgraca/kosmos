@@ -215,8 +215,8 @@ The overlays reference SOPS-encrypted secrets that are not committed for
 \`$env_name\`: they encrypt to the environment's rule in \`.sops.yaml\`.
 The \`^gitops/$env_name/\` creation rule in \`.sops.yaml\` encrypts them to
 \`$recipient\` — the public key the operator's \`$env_var\` must hold.$shared_note
-Replace that recipient on the rule and re-encrypt the environment's
-\`*.sops.yaml\` files to move the environment to its own key.
+To rotate to a new key, update the recipient on the rule and re-encrypt the
+environment's \`*.sops.yaml\` files with \`sops updatekeys\`.
 
 Create them with \`$env_name\`'s key pair:
 
