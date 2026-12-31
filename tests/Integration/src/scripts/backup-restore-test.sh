@@ -250,6 +250,14 @@ grep -Fq 'WRITER_REPLICAS' "$RESTORE" ||
   fail "the cleanup must put back the scale it found"
 grep -Fq 'SEEDER_WAS_SUSPENDED' "$RESTORE" ||
   fail "the cleanup must not resume a seeder it did not suspend"
+# A failure between suspending the seeder and stopping a writer must still put
+# it back: the resume sits beside the writers-stopped branch, not inside it.
+seeder_resume_line="$(grep -n 'if \[ "${SEEDER_SUSPENDED}" = yes \] && \[ "${SEEDER_WAS_SUSPENDED}" = no \]; then' "$RESTORE" | head -1 | cut -d: -f1)"
+writers_if_line="$(grep -n 'if \[ "${WRITERS_STOPPED}" = yes \]; then' "$RESTORE" | head -1 | cut -d: -f1)"
+writers_close_line="$(awk -v start="${writers_if_line:-0}" 'NR > start && $0 == "            fi" { print NR; exit }' "$RESTORE")"
+[ -n "${writers_if_line}" ] && [ -n "${writers_close_line}" ] && [ -n "${seeder_resume_line}" ] &&
+  [ "${writers_if_line}" -lt "${writers_close_line}" ] && [ "${writers_close_line}" -lt "${seeder_resume_line}" ] ||
+  fail "the seeder resume must not be gated on writers having been stopped"
 # The writers come back only when every fence this run took is gone.
 grep -Fq 'drive_fence_held' "$RESTORE" ||
   fail "a failure path must keep its writers stopped while a fence remains"

@@ -366,13 +366,16 @@ cleanup_restore_helpers() {
             # lock is left to expire, and the fence is recorded on it.
             LEASE_HOLD=yes
             HOLD_REASON="${reason}"
-        elif [ "${WRITERS_STOPPED}" = yes ]; then
-            for entry in ${WRITER_REPLICAS}; do
-                "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "${entry%%=*}" \
-                    --replicas="${entry##*=}" >/dev/null 2>&1 || true
-            done
+        else
+            if [ "${WRITERS_STOPPED}" = yes ]; then
+                for entry in ${WRITER_REPLICAS}; do
+                    "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" scale "${entry%%=*}" \
+                        --replicas="${entry##*=}" >/dev/null 2>&1 || true
+                done
+            fi
             # The drive itself is the fence's to start, and the seeder goes back
-            # only if this run suspended a running one.
+            # only if this run suspended a running one — even when the failure
+            # came before any writer was stopped.
             if [ "${SEEDER_SUSPENDED}" = yes ] && [ "${SEEDER_WAS_SUSPENDED}" = no ]; then
                 if ! resume_seeder; then
                     printf 'WARN: the seeder is still suspended\n' >&2
