@@ -6,6 +6,7 @@
 .git
 .agents
 .certs
+.age
 storage
 no-vcs
 tests/e2e/node_modules

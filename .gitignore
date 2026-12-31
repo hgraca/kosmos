@@ -1,6 +1,7 @@
 .env
 .kube
 .certs/
+.age/
 /backups/
 storage/backups/
 .hosts

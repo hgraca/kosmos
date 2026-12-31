@@ -51,9 +51,10 @@ workspace.
   (`ARGOCD_REPO_TOKEN`).
 - An age key pair per environment for the SOPS-encrypted app secrets
   (`age-keygen -o <file>`): the public key goes into `.sops.yaml` at
-  the repo root, the private key file into `TALOS_CLOUD_<ENV>_SOPS_AGE_KEY_FILE`
-  (which `up-<env>` writes into the `sops-age` Secret — never into git or the
-  OpenTofu state). Regenerate the environment's `*.sops.yaml` files with
+  the repo root, the private key file into `TALOS_CLOUD_<ENV>_SOPS_AGE_KEY_FILE`.
+  Keep the key files in the checkout's gitignored `.age/` folder — `up-<env>`
+  writes the key into the `sops-age` Secret, never into git or the OpenTofu
+  state. Regenerate the environment's `*.sops.yaml` files with
   `src/scripts/demo-sops.sh` after choosing its key pair. `sops` is needed on the
   operator host for that.
 - The `talos-cloud.eu` zone already exists in Hetzner Cloud DNS.
@@ -67,7 +68,7 @@ TALOS_CLOUD_DEMO_DNS_TOKEN=...
 TALOS_CLOUD_DEMO_OPERATOR_CIDRS=<your-ip>/32
 TALOS_CLOUD_DEMO_SSH_PUBLIC_KEY_FILE=/home/<user>/.ssh/id_ed25519.pub
 TALOS_CLOUD_DEMO_SSH_PRIVATE_KEY_FILE=/home/<user>/.ssh/id_ed25519
-TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE=/home/<user>/.config/talos-cloud/demo-age.key
+TALOS_CLOUD_DEMO_SOPS_AGE_KEY_FILE=/path/to/checkout/.age/demo-age.key
 ```
 
 Use absolute paths in `.env`: the Makefile includes it as makefile syntax, so
