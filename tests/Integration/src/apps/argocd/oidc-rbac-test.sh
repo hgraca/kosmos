@@ -83,4 +83,60 @@ for env in demo local; do
     fail "$env: the argocd overlay must deploy the theme proxy"
 done
 
+echo "      - checking the backup ServiceAccount may pause auto-sync and nothing more"
+# Backup and restore hold the writers stopped under the platform lock; Argo's
+# self-heal would scale them back up, so those runs add and remove one deny
+# sync window on the default AppProject. The in-cluster runs are the backup
+# ServiceAccount: it gets get and patch on that one object only.
+SYNC_RBAC="src/apps/argocd/k8s/backup-sync-window.yaml"
+[ -f "$SYNC_RBAC" ] || fail "missing $SYNC_RBAC"
+grep -Fq 'kind: Role' "$SYNC_RBAC" && grep -Fq 'kind: RoleBinding' "$SYNC_RBAC" ||
+  fail "the sync window grant must be a Role and a RoleBinding"
+grep -Fq 'namespace: argocd' "$SYNC_RBAC" ||
+  fail "the AppProject Role lives in the argocd namespace"
+grep -Fq 'resources: ["appprojects"]' "$SYNC_RBAC" ||
+  fail "the Role must cover AppProjects, the object a sync window lives on"
+grep -Fq 'resourceNames: ["default"]' "$SYNC_RBAC" ||
+  fail "the Role must name the default project, not every project"
+grep -Fq 'verbs: ["get", "patch"]' "$SYNC_RBAC" ||
+  fail "the backup ServiceAccount needs only get and patch on the project"
+if grep -Eq 'verbs:.*\*' "$SYNC_RBAC"; then
+  fail "the sync window Role must not grant wildcard verbs"
+fi
+grep -Fq 'name: backup' "$SYNC_RBAC" && grep -Fq 'namespace: talos-cloud' "$SYNC_RBAC" ||
+  fail "the RoleBinding must bind the backup ServiceAccount in talos-cloud"
+# RBAC cannot restrict a patch to one field: the ValidatingAdmissionPolicy is
+# the half that admits the backup ServiceAccount's AppProject update only when
+# every spec field but syncWindows is unchanged.
+grep -Fq 'kind: ValidatingAdmissionPolicy' "$SYNC_RBAC" &&
+  grep -Fq 'kind: ValidatingAdmissionPolicyBinding' "$SYNC_RBAC" ||
+  fail "the sync window Role needs its field-level guard: a policy and a binding"
+grep -Fq 'failurePolicy: Fail' "$SYNC_RBAC" ||
+  fail "the AppProject guard must fail closed when its expression errors"
+grep -Fq 'operations: ["UPDATE"]' "$SYNC_RBAC" &&
+  grep -Fq 'resources: ["appprojects"]' "$SYNC_RBAC" ||
+  fail "the guard must cover AppProject updates"
+grep -Fq 'validationActions: ["Deny"]' "$SYNC_RBAC" ||
+  fail "the binding must deny an update outside syncWindows"
+grep -Fq "request.userInfo.username == 'system:serviceaccount:talos-cloud:backup'" "$SYNC_RBAC" &&
+  grep -Fq 'name: isBackup' "$SYNC_RBAC" ||
+  fail "the guard must single out the backup ServiceAccount"
+grep -Fq "k == 'syncWindows'" "$SYNC_RBAC" ||
+  fail "the guard must let only spec.syncWindows change"
+grep -Fq 'the backup ServiceAccount may change only spec.syncWindows' "$SYNC_RBAC" ||
+  fail "the refusal message must name the field the backup ServiceAccount may change"
+grep -Fq 'name: oldWindows' "$SYNC_RBAC" && grep -Fq 'name: newWindows' "$SYNC_RBAC" ||
+  fail "the guard must compare the windows the update removes with the ones it keeps"
+grep -Fq "startsWith('platform-lock:')" "$SYNC_RBAC" ||
+  fail "the guard must confine the backup ServiceAccount to its own platform-lock windows"
+grep -Fq "w['kind'] == 'deny'" "$SYNC_RBAC" ||
+  fail "the guard must allow the backup ServiceAccount to add only deny windows"
+grep -Fq 'size(w) == 7' "$SYNC_RBAC" &&
+  grep -Fq "w['duration'] == '1h'" "$SYNC_RBAC" ||
+  fail "the guard must require the exact deny window shape the helper writes"
+for env in local demo staging prod; do
+  grep -Fq 'src/apps/argocd/k8s/backup-sync-window.yaml' "gitops/$env/manifests/argocd/argocd/kustomization.yaml" ||
+    fail "$env: the argocd overlay must deploy the backup sync window RBAC"
+done
+
 echo "    - Argo CD's admin-only OIDC and RBAC are valid"

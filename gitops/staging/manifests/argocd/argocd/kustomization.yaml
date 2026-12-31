@@ -15,6 +15,7 @@ resources:
   - ../../../../../src/apps/argocd/k8s/egress-proxy.yaml
   - ../../../../../src/apps/argocd/k8s/dns-filter.yaml
   - ../../../../../src/apps/argocd/k8s/network-policy.yaml
+  - ../../../../../src/apps/argocd/k8s/backup-sync-window.yaml
 generators:
   - secret-generator.yaml
 patches:

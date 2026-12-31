@@ -21,6 +21,7 @@ COPY src/scripts/lease-lock.sh /app/lease-lock.sh
 COPY src/scripts/backup.sh /app/src/scripts/backup.sh
 COPY src/scripts/restore.sh /app/src/scripts/restore.sh
 COPY src/scripts/lease-lock.sh /app/src/scripts/lease-lock.sh
+COPY src/scripts/gitops-sync.sh /app/src/scripts/gitops-sync.sh
 COPY src/scripts/drive-fence.sh /app/src/scripts/drive-fence.sh
 COPY src/scripts/garage-store.sh /app/src/scripts/garage-store.sh
 COPY src/scripts/s3-gateway-store.sh /app/src/scripts/s3-gateway-store.sh

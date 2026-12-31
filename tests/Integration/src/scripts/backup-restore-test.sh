@@ -273,6 +273,44 @@ rollout_line="$(grep -n 'rollout status' "$RESTORE" | tail -1 | cut -d: -f1)"
 [ -n "$resume_line" ] && [ -n "$rollout_line" ] && [ "$resume_line" -gt "$rollout_line" ] ||
   fail "the seeder must resume only after the rollout checks"
 
+echo "      - checking Argo CD's self-heal cannot restart a stopped writer"
+# Self-heal puts a writer scaled to 0 back to its manifest scale within minutes:
+# both runs add a deny sync window on the project first and remove it when they
+# let the lock go, and a run that leaves the platform held keeps its window.
+SYNC_HELPER="src/scripts/gitops-sync.sh"
+[ -f "$SYNC_HELPER" ] || fail "missing $SYNC_HELPER"
+bash -n "$SYNC_HELPER" || fail "$SYNC_HELPER does not parse"
+for script in "$BACKUP" "$RESTORE"; do
+  grep -Fq '. src/scripts/gitops-sync.sh' "$script" ||
+    fail "$(basename "$script") must source the Argo CD sync pause"
+  grep -Fq 'gitops_sync_pause' "$script" ||
+    fail "$(basename "$script") must pause Argo CD's auto-sync before stopping a writer"
+  grep -Fq 'gitops_sync_resume' "$script" ||
+    fail "$(basename "$script") must remove its sync window when it releases the lock"
+  grep -Fq 'gitops_sync_held_note' "$script" ||
+    fail "$(basename "$script") must keep its sync window while the platform is held"
+done
+restore_pause_line="$(grep -n 'gitops_sync_pause' "$RESTORE" | head -1 | cut -d: -f1)"
+restore_suspend_line="$(grep -n '^suspend_seeder$' "$RESTORE" | head -1 | cut -d: -f1)"
+[ -n "$restore_pause_line" ] && [ -n "$restore_suspend_line" ] &&
+  [ "$restore_pause_line" -lt "$restore_suspend_line" ] ||
+  fail "the restore must pause Argo CD before it suspends the seeder or stops a writer"
+backup_pause_line="$(grep -n 'gitops_sync_pause' "$BACKUP" | head -1 | cut -d: -f1)"
+backup_fence_line="$(grep -n 'drive_fence_up --require-pod' "$BACKUP" | head -1 | cut -d: -f1)"
+[ -n "$backup_pause_line" ] && [ -n "$backup_fence_line" ] &&
+  [ "$backup_pause_line" -lt "$backup_fence_line" ] ||
+  fail "the backup must pause Argo CD before it fences the drive or stops a store"
+restore_resume_line="$(grep -n 'gitops_sync_resume' "$RESTORE" | tail -1 | cut -d: -f1)"
+restore_unlock_line="$(grep -n '^lease_lock_cleanup' "$RESTORE" | tail -1 | cut -d: -f1)"
+[ -n "$restore_resume_line" ] && [ -n "$restore_unlock_line" ] &&
+  [ "$restore_resume_line" -lt "$restore_unlock_line" ] ||
+  fail "the restore must resume Argo CD before it lets the platform lock go"
+backup_resume_line="$(grep -n 'gitops_sync_resume' "$BACKUP" | tail -1 | cut -d: -f1)"
+backup_unlock_line="$(grep -n '^lease_lock_cleanup' "$BACKUP" | tail -1 | cut -d: -f1)"
+[ -n "$backup_resume_line" ] && [ -n "$backup_unlock_line" ] &&
+  [ "$backup_resume_line" -lt "$backup_unlock_line" ] ||
+  fail "the backup must resume Argo CD before it lets the platform lock go"
+
 echo "      - checking a damaged backup is refused, not restored"
 grep -Fq 'the backup is incomplete' "$RESTORE" ||
   fail "a missing archive beside a deployed drive must fail"
@@ -528,6 +566,27 @@ echo "      - checking a real backup round trips"
 scratch="$(mktemp -d)"
 KUBECTL=(kubectl --kubeconfig ".kube/config")
 NS="${TALOS_CLOUD_NAMESPACE:-talos-cloud}"
+# Argo CD's self-heal would undo the stopped writers; the window a run adds
+# must be gone once the run let the lock go.
+assert_no_sync_window() { # <what>
+  local windows err
+  if windows="$("${KUBECTL[@]}" -n argocd get appproject default -o jsonpath='{.spec.syncWindows}' 2>&1)"; then
+    if grep -Fq 'platform-lock:' <<<"${windows}"; then
+      fail "$1 left Argo CD's auto-sync paused: ${windows}"
+    fi
+    return 0
+  fi
+  # Only a cluster without Argo CD is a reason to skip the check: any other
+  # read failure could hide a window left in place.
+  case "${windows}" in
+  *NotFound* | *"not found"* | *"doesn't have a resource type"* | *"no matches for kind"*)
+    return 0
+    ;;
+  *)
+    fail "could not read the AppProject to check for a leftover sync window: ${windows}"
+    ;;
+  esac
+}
 audit_aside=no
 audit_cleanup_pod="sites-audit-test-$$"
 restore_audit_trail() {
@@ -700,6 +759,7 @@ others="$(grep -h 'is held by' "$scratch/a.log" "$scratch/b.log" |
   grep -v -e "held by ${holder};" -e "held by released:${holder};" || true)"
 [ -n "$others" ] ||
   fail "the two copies must have serialised: neither waited for the other"
+assert_no_sync_window "a backup"
 # Both taken, one after the other, and the drive left exactly as it was found.
 maintenance_after="$(drive_occ)"
 [ "$maintenance_after" = "$maintenance_before" ] ||
@@ -752,6 +812,7 @@ entries="$(tar tzf "$scratch/noaudit/sites-audit.tar")"
   fail "the no-trail archive must hold only the empty audit/ directory, got: ${entries}"
 out="$(make restore BACKUP="$scratch/noaudit" 2>&1)" ||
   fail "the no-trail backup does not restore"
+assert_no_sync_window "the restore"
 "${KUBECTL[@]}" -n "$NS" rollout status deployment/sites --timeout=300s >/dev/null ||
   fail "the sites deployment did not come back after the restore"
 "${KUBECTL[@]}" -n "$NS" exec deployment/sites -- sh -ec \

@@ -32,6 +32,28 @@ The bucket and the images come from the environment: the bucket from
 `src/platform/tofu/env/s3`, the image is the seeder image (it already carries
 `kubectl`, `aws-cli`, `tar` and `jq`).
 
+## Pausing Argo CD
+
+A backup stops the S3 gateway, Inbuxa, Garage and the sites writer while their
+state is copied, and a restore stops every writer it replaces. Argo CD's
+self-heal would scale a stopped Deployment straight back to its manifest scale,
+so both scripts first add a **deny sync window** to the `default` AppProject
+(`platform-lock:<lease holder>`, `* * * * *` for `1h`, so it is continuously
+active while the rule stands — the controller checks sync windows before it
+auto-syncs) and remove it again when they release the `platform-lock` lease. A
+run that leaves the platform held (a fence still up, the lease lost) keeps its
+window, as it keeps its fences; the next backup or restore's pause drops stale
+`platform-lock:` windows, and an operator clears it by deleting the window from
+AppProject `argocd/default` once the fence is cleared. On a cluster with no
+Argo CD yet (a lost cluster restored before its first bootstrap) the pause is a
+no-op. In-cluster runs use the `backup` ServiceAccount;
+`src/apps/argocd/k8s/backup-sync-window.yaml` grants it `get` and `patch` on
+that one AppProject, and carries the `ValidatingAdmissionPolicy` (with its
+binding) that admits the patch only when every `spec` field but `syncWindows`
+is unchanged, every window without a `platform-lock:` description is preserved,
+and any `platform-lock:` window it leaves has the helper's one deny shape —
+Kubernetes RBAC cannot limit a patch to one field.
+
 ## Secrets
 
 The overlay carries one SOPS Secret, `backup-s3`:

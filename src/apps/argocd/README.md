@@ -35,6 +35,15 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
 - `k8s/ingress.yaml` — `argocd.<domain>` through Traefik. The route lands on
   the theme proxy; `k8s/security-headers.yaml` is the per-host Traefik
   middleware (the platform's HSTS/nosniff/referrer policy).
+- `k8s/backup-sync-window.yaml` — grants the `backup` ServiceAccount in
+  `talos-cloud` `get` and `patch` on the `default` AppProject: a backup or
+  restore adds a deny sync window there to pause auto-sync (self-heal
+  included) while it has writers stopped, and removes it when it lets the
+  platform lock go. A `ValidatingAdmissionPolicy` and its binding confine that
+  account's update to `spec.syncWindows`: RBAC cannot restrict a patch to one
+  field, so every other spec field must come back unchanged, other sync
+  windows are preserved, and any `platform-lock:` window it leaves has the
+  helper's one deny shape.
 - `k8s/network-policy.yaml` — the namespace is default-deny: Traefik reaches only
   the theme proxy, the theme proxy only the server, and the chart's own
   NetworkPolicies are disabled (`global.networkPolicy.create: false`) so every
