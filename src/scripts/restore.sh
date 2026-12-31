@@ -280,7 +280,9 @@ suspend_seeder() {
         fi
         if [ -n "${seeder_pods}" ]; then
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-                -l app.kubernetes.io/name=seeder --timeout=120s >/dev/null ||
+                -l app.kubernetes.io/name=seeder \
+                --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                --timeout=120s >/dev/null ||
                 fail "the running seeder did not stop; it would keep writing to the database"
         fi
         return 0
@@ -467,7 +469,9 @@ cleanup_restore_helpers() {
             fi
             if [ -n "${pods}" ]; then
                 "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-                    -l "app.kubernetes.io/name=${writer}" --timeout=180s >/dev/null 2>&1 || {
+                    -l "app.kubernetes.io/name=${writer}" \
+                    --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                    --timeout=180s >/dev/null 2>&1 || {
                     LEASE_HOLD=yes
                     HOLD_REASON="${HOLD_REASON:-writers may still be running}"
                 }
@@ -730,8 +734,12 @@ for writer in forgejo keycloak sites sites-sync sites-sessions sites-storage sit
     if [ "${writer}" = "garage" ] && [ "$garage_deployed" -eq 0 ]; then continue; fi
     if [ "${writer}" = "s3-gateway" ] && [ "$gateway_deployed" -eq 0 ]; then continue; fi
     if [ "${writer}" = "inbuxa" ] && [ "${inbuxa_deployed:-0}" -eq 0 ]; then continue; fi
+    # Completed Job pods share the app label,
+    # and are never deleted; wait on live pods.
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-        -l "app.kubernetes.io/name=${writer}" --timeout=120s >/dev/null ||
+        -l "app.kubernetes.io/name=${writer}" \
+        --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        --timeout=120s >/dev/null ||
         fail "${writer} did not stop; refusing to restore under a writer"
 done
 
@@ -813,7 +821,9 @@ if [ -s "$SOURCE/nextcloud-data.tar" ]; then
         if [ -n "$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" get pod \
             -l app.kubernetes.io/name=nextcloud -o name 2>/dev/null)" ]; then
             "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" wait --for=delete pod \
-                -l app.kubernetes.io/name=nextcloud --timeout=180s >/dev/null ||
+                -l app.kubernetes.io/name=nextcloud \
+                --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+                --timeout=180s >/dev/null ||
                 fail "the drive's pod did not stop before the extraction"
         fi
         "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" run "nextcloud-restore-${HELPER_SUFFIX}" --restart=Never \
