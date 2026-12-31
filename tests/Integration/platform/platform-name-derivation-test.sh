@@ -111,13 +111,14 @@ bad_ns="$(grep -rnE '^[[:space:]]*namespace:' src/apps/*/k8s/*.yaml src/apps/*/k
 echo "      - checking HelmChart literals match the declared name"
 # HelmChart CRs are applied as-is, so their hostnames cannot be envsubst
 # placeholders: this guard fails, naming the files, when the name changes and
-# they were not updated with it.
+# they were not updated with it. The Kubernetes DNS suffixes (cluster.local and
+# svc.cluster.local) are the cluster's own, not the platform's domain.
 for chart in src/apps/*/k8s/helmchart*.yaml; do
   [ -f "$chart" ] || continue
   while IFS= read -r host; do
     [ -n "$host" ] || continue
     case "$host" in
-      "${declared}.local" | *.${declared}.local | *.svc.cluster.local) ;;
+      "${declared}.local" | *.${declared}.local | *.svc.cluster.local | cluster.local | svc.cluster.local) ;;
       *) fail "${chart} still names ${host}; HelmCharts are applied as-is, update the literal for ${declared}.local" ;;
     esac
   done < <(grep -oE '[a-z0-9][a-z0-9.-]*\.local' "$chart" | sort -u)

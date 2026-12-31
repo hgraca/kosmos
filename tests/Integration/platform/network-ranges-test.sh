@@ -69,6 +69,7 @@ for pair in \
   "TALOS_CLOUD_API_CIDR:10.43.0.1/32" \
   "TALOS_CLOUD_NODE_CIDR:172.31.0.0/16" \
   "TALOS_CLOUD_EDGE_CIDR:198.18.0.0/15" \
+  "TALOS_CLOUD_TRAEFIK_NAMESPACE:kube-system" \
   "TALOS_CLOUD_ISSUER:https://auth.talos-cloud.local/realms/talos-cloud" \
   "PLATFORM_DOMAIN:talos-cloud.local" \
   "TALOS_CLOUD_NAMESPACE:talos-cloud"; do
@@ -106,10 +107,11 @@ for policy in src/apps/*/k8s/network-policy*.yaml; do
     TALOS_CLOUD_API_CIDR="10.43.0.1/32" \
     TALOS_CLOUD_NODE_CIDR="172.31.0.0/16" \
     TALOS_CLOUD_EDGE_CIDR="198.18.0.0/15" \
+    TALOS_CLOUD_TRAEFIK_NAMESPACE="kube-system" \
     TALOS_CLOUD_NAMESPACE="talos-cloud" \
     PLATFORM_NAME="talos-cloud" \
     PLATFORM_DOMAIN="talos-cloud.local" \
-    envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_API_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_NAMESPACE $PLATFORM_NAME $PLATFORM_DOMAIN' < "$policy"
+    envsubst '$TALOS_CLOUD_PROJECT_ROOT $TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_API_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_TRAEFIK_NAMESPACE $TALOS_CLOUD_NAMESPACE $PLATFORM_NAME $PLATFORM_DOMAIN' < "$policy"
   )"
   if grep -Fq 'cidr: ""' <<<"$rendered"; then
     fail "$policy expanded a range to nothing — the variable is not reaching envsubst"

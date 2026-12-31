@@ -38,8 +38,8 @@ doc="$(policy_doc argocd-allow-ingress-from-traefik)"
 [ -n "$doc" ] || fail "missing argocd-allow-ingress-from-traefik"
 grep -Fq 'component: theme-proxy' <<<"$doc" ||
   fail "Traefik must reach the theme proxy"
-grep -Fq 'kubernetes.io/metadata.name: kube-system' <<<"$doc" ||
-  fail "Traefik runs in kube-system locally"
+grep -Fq 'kubernetes.io/metadata.name: ${TALOS_CLOUD_TRAEFIK_NAMESPACE}' <<<"$doc" ||
+  fail "the Traefik ingress rule must name the overlay-resolved Traefik namespace"
 grep -Fq 'app.kubernetes.io/name: traefik' <<<"$doc" ||
   fail "only the Traefik pod may reach the theme proxy"
 grep -Fq 'port: 8080' <<<"$doc" || fail "the theme proxy listens on 8080"
@@ -286,9 +286,56 @@ for env in local demo staging prod; do
       fail "$env $section_key NO_PROXY must exclude the repo-server name"
   done
 done
-if grep -Fq 'HTTPS_PROXY' src/apps/argocd/k8s/helmchart.yaml; then
-  fail "the bootstrap chart values must not point at a proxy that does not exist yet"
-fi
+echo "      - checking the bootstrap chart values carry the same fence"
+BOOTSTRAP_CHART="src/apps/argocd/k8s/helmchart.yaml"
+filter_ip="$(awk '
+  /name: argocd-dns-filter/ { t = 1; next }
+  t && /path: "\/spec\/clusterIP"/ { f = 1; next }
+  f && /value: "/ { gsub(/[^0-9.]/, "", $0); print; exit }
+' gitops/local/manifests/argocd/argocd/kustomization.yaml)"
+[ -n "$filter_ip" ] || fail "the local overlay must patch the DNS filter Service clusterIP"
+grep -Fq "TALOS_CLOUD_DNS_FILTER_IP ?= ${filter_ip}" Makefile ||
+  fail "the Makefile filter address must match the overlay's"
+grep -Fq "TALOS_CLOUD_DNS_FILTER_IP:=${filter_ip}" src/apps/argocd/scripts/apply-bootstrap-fence.sh ||
+  fail "the bootstrap fence default must match the overlay's filter address"
+fence_block() { # <file> <section key>: the dnsConfig + proxy env block
+  awk -v key="$2" '
+    $0 ~ "^    " key ":" { f = 1; next }
+    f && /^    [A-Za-z][A-Za-z0-9]*:/ { exit }
+    f { print }
+  ' "$1" | awk '
+    /^      dnsPolicy:/ { k = 1 }
+    k { print }
+    /- name: no_proxy/ { n = 1; next }
+    n && /value: "/ { exit }
+  '
+}
+for section_key in repoServer applicationSet; do
+  block="$(fence_block "$BOOTSTRAP_CHART" "$section_key")"
+  [ -n "$block" ] || fail "the bootstrap chart values have no $section_key fence block"
+  grep -Fq 'dnsPolicy: None' <<<"$block" ||
+    fail "the bootstrap $section_key must drop ClusterFirst to query the DNS filter"
+  grep -Fq "$filter_ip" <<<"$block" ||
+    fail "the bootstrap $section_key must query the DNS filter at ${filter_ip}"
+  for env_name in HTTP_PROXY http_proxy HTTPS_PROXY https_proxy NO_PROXY no_proxy; do
+    grep -Fq "name: ${env_name}" <<<"$block" ||
+      fail "the bootstrap $section_key must set ${env_name}, or the fenced pod cannot fetch the repo"
+  done
+  [ "$(grep -Fc 'value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128' <<<"$block")" -eq 4 ] ||
+    fail "the bootstrap $section_key proxy URLs must all point at the egress proxy"
+  [ "$(grep -Fc '10.43.0.1' <<<"$block")" -eq 2 ] ||
+    fail "the bootstrap $section_key NO_PROXY must include the API Service address"
+  [ "$(grep -Fc 'argo-cd-repo-server' <<<"$block")" -eq 2 ] ||
+    fail "the bootstrap $section_key NO_PROXY must exclude the repo-server name"
+  for env in local demo staging prod; do
+    overlay_block="$(fence_block "gitops/$env/manifests/argocd/argocd/helmchart-values.yaml" "$section_key")"
+    [ "$overlay_block" = "$block" ] ||
+      fail "$env $section_key fence block drifted from the bootstrap chart values"
+  done
+done
+grep -Fq 'name: sops-age' "$BOOTSTRAP_CHART" &&
+  grep -Fq 'SOPS_AGE_KEY_FILE' "$BOOTSTRAP_CHART" ||
+  fail "the bootstrap repo-server must keep the SOPS age key mount, now inside the fence"
 
 echo "      - checking every overlay carries the policy and resolves its ranges"
 for env in local demo staging prod; do
@@ -297,9 +344,34 @@ for env in local demo staging prod; do
     fail "$env argocd overlay must deploy the namespace NetworkPolicy"
 done
 for placeholder in TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_API_CIDR TALOS_CLOUD_NODE_CIDR \
-  TALOS_CLOUD_EDGE_CIDR TALOS_CLOUD_CLUSTER_CIDR; do
+  TALOS_CLOUD_EDGE_CIDR TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_TRAEFIK_NAMESPACE; do
   grep -Fq "\${${placeholder}}" "$POLICY" ||
     fail "the base policy must carry the ${placeholder} placeholder"
+done
+# Both Traefik rules take their namespace from the overlay, never a literal.
+policy_patch() { # <kustomization> <policy name>: that policy's patch block only
+  awk -v name="$2" '
+    BEGIN { RS = "\n  - target:" }
+    $0 ~ ("name: " name "(\n|$)") { print }
+  ' "$1"
+}
+for env in local demo staging prod; do
+  kfile="gitops/$env/manifests/argocd/argocd/kustomization.yaml"
+  if [ "$env" = local ]; then
+    traefik_ns=kube-system
+    issuer_pointer='/spec/egress/0/to/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name'
+  else
+    traefik_ns=traefik
+    issuer_pointer='/spec/egress/0/to'
+  fi
+  ingress_patch="$(policy_patch "$kfile" argocd-allow-ingress-from-traefik)"
+  grep -Fq 'path: "/spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name"' <<<"$ingress_patch" &&
+    grep -Fq "value: ${traefik_ns}" <<<"$ingress_patch" ||
+    fail "$env overlay must resolve the Traefik ingress rule to ${traefik_ns}"
+  issuer_patch="$(policy_patch "$kfile" argocd-allow-issuer-egress)"
+  grep -Fq "path: \"${issuer_pointer}\"" <<<"$issuer_patch" &&
+    grep -Fq "${traefik_ns}" <<<"$issuer_patch" ||
+    fail "$env overlay must resolve the Traefik issuer egress rule to ${traefik_ns}"
 done
 for env in local demo; do
   kfile="gitops/$env/manifests/argocd/argocd/kustomization.yaml"
@@ -416,6 +488,178 @@ for env in local demo staging prod; do
     grep -Fq 'cluster.local' <<<"$section" ||
       fail "$env $section_key must keep the cluster search domain"
   done
+done
+
+echo "      - checking the bootstrap applies the fence with the cluster's own ranges"
+FENCE="src/apps/argocd/scripts/apply-bootstrap-fence.sh"
+[ -x "$FENCE" ] || fail "missing or not executable: $FENCE"
+for manifest in dns-filter.yaml egress-proxy.yaml network-policy.yaml; do
+  grep -Fq "$manifest" "$FENCE" ||
+    fail "the bootstrap fence must apply $manifest"
+done
+grep -Fq 'src/apps/argocd/k8s/' "$FENCE" ||
+  fail "the bootstrap fence must apply the base manifests"
+if out="$(TALOS_CLOUD_DNS_FILTER_IP=10.99.0.53 KUBECONFIG_PATH=/nonexistent "$FENCE" 2>&1)"; then
+  fail "the fence must refuse a filter address the bootstrap chart does not query"
+fi
+grep -Fq 'bootstrap chart nameserver' <<<"$out" ||
+  fail "the fence must name the mismatched bootstrap chart nameserver: ${out}"
+for placeholder in TALOS_CLOUD_CLUSTER_CIDR TALOS_CLOUD_SERVICE_CIDR TALOS_CLOUD_API_CIDR \
+  TALOS_CLOUD_NODE_CIDR TALOS_CLOUD_EDGE_CIDR TALOS_CLOUD_DNS_FILTER_IP \
+  TALOS_CLOUD_TRAEFIK_NAMESPACE; do
+  grep -Fq "$placeholder" "$FENCE" ||
+    fail "the bootstrap fence must render ${placeholder}"
+done
+grep -Fq 'envsubst' "$FENCE" ||
+  fail "the bootstrap fence must render the placeholders with envsubst"
+for bootstrap in src/scripts/local-bootstrap.sh src/scripts/env-up.sh; do
+  fence_line="$(grep -n -m1 'apply-bootstrap-fence.sh' "$bootstrap" | cut -d: -f1 || true)"
+  key_line="$(grep -n -m1 'create secret generic sops-age' "$bootstrap" | cut -d: -f1 || true)"
+  [ -n "$fence_line" ] || fail "$bootstrap must apply the argocd bootstrap fence"
+  [ -n "$key_line" ] || fail "$bootstrap must write the sops-age secret"
+  [ "$fence_line" -lt "$key_line" ] ||
+    fail "$bootstrap must apply the fence before handing Argo CD the SOPS key"
+done
+chart_line="$(grep -n -m1 'apply -f "$ROOT/src/apps/argocd/k8s/helmchart.yaml"' src/scripts/local-bootstrap.sh |
+  cut -d: -f1 || true)"
+fence_line="$(grep -n -m1 'apply-bootstrap-fence.sh' src/scripts/local-bootstrap.sh | cut -d: -f1 || true)"
+repo_line="$(grep -n -m1 'repo-talos-cloud' src/scripts/local-bootstrap.sh | cut -d: -f1 || true)"
+[ -n "$chart_line" ] && [ "$chart_line" -lt "$fence_line" ] && [ "$fence_line" -lt "$repo_line" ] ||
+  fail "local-bootstrap must install the chart values before the fence and the fence before the repo credential"
+tofu_main="src/platform/tofu/env/argocd/main.tf"
+grep -Fq 'resource "terraform_data" "argocd_fence"' "$tofu_main" ||
+  fail "the tofu root must apply the fence as its own resource"
+grep -Fq 'triggers_replace = timestamp()' "$tofu_main" ||
+  fail "the fence resource must rerun on every tofu apply"
+grep -Fq 'env_node_cidr' "$tofu_main" &&
+  grep -Fq 'TALOS_CLOUD_TRAEFIK_NAMESPACE=traefik' "$tofu_main" ||
+  fail "the tofu fence call must pass the remote node range and traefik namespace"
+[ "$(grep -Ec 'depends_on = .*terraform_data.argocd_fence' "$tofu_main")" -eq 3 ] ||
+  fail "the repo credential, root Application and ApplicationSet must depend on the fence"
+# The fence refuses chart values that carry no dnsConfig/proxy, so a pre-fence
+# cluster is not stranded by the default-deny policy.
+fakebin="$(mktemp -d)"
+kcfg="$(mktemp)"
+cat > "$fakebin/kubectl" <<'FAKE'
+#!/usr/bin/env bash
+case " $* " in
+  *" get helmchart.helm.cattle.io argo-cd "*) printf '%s' "${FAKE_CHART_VALUES:-}"; exit 0 ;;
+  *" get deployment argo-cd-repo-server "*|*" get deployment argo-cd-applicationset-controller "*)
+    if [ -n "${FAKE_DEPLOYMENT_TPL+x}" ]; then printf '%s' "$FAKE_DEPLOYMENT_TPL"; exit 0; fi
+    if [ -n "${FAKE_DEPLOYMENT_ERR:-}" ]; then printf '%s\n' "$FAKE_DEPLOYMENT_ERR" >&2; exit 1; fi
+    printf 'Error from server (NotFound): deployments.apps not found\n' >&2; exit 1 ;;
+  *" get pods "*)
+    if [ -n "${FAKE_PODS_ERR:-}" ]; then printf '%s\n' "$FAKE_PODS_ERR" >&2; exit 1; fi
+    printf '%s' "${FAKE_PODS_TPL:-}"; exit 0 ;;
+esac
+cat >/dev/null 2>&1 || true
+exit 0
+FAKE
+chmod +x "$fakebin/kubectl"
+fenced_section='dnsPolicy: None
+  dnsConfig:
+    nameservers:
+      - 10.43.254.53
+  env:
+    - name: HTTP_PROXY
+      value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+    - name: http_proxy
+      value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+    - name: HTTPS_PROXY
+      value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+    - name: https_proxy
+      value: http://argocd-egress-proxy.argocd.svc.cluster.local:3128
+    - name: NO_PROXY
+      value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
+    - name: no_proxy
+      value: ".svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server"
+'
+fenced_values="repoServer:
+  $fenced_section""applicationSet:
+  $fenced_section"
+proxy_url='http://argocd-egress-proxy.argocd.svc.cluster.local:3128'
+noproxy_csv='.svc,.svc.cluster.local,localhost,127.0.0.1,10.43.0.1,argo-cd-repo-server,argo-cd-server'
+fenced_tpl="None|10.43.254.53|SOPS_AGE_KEY_FILE=/sops-age/keys.txt HTTP_PROXY=$proxy_url http_proxy=$proxy_url HTTPS_PROXY=$proxy_url https_proxy=$proxy_url NO_PROXY=$noproxy_csv no_proxy=$noproxy_csv "
+PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" KUBECONFIG_PATH="$kcfg" "$FENCE" >/dev/null 2>&1 ||
+  fail "the fence must accept fenced chart values with no deployment rolled out yet"
+PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" FAKE_DEPLOYMENT_TPL="$fenced_tpl" \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" >/dev/null 2>&1 ||
+  fail "the fence must accept fenced deployment templates"
+PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" FAKE_DEPLOYMENT_TPL="$fenced_tpl" \
+  FAKE_PODS_TPL="$fenced_tpl;" KUBECONFIG_PATH="$kcfg" "$FENCE" >/dev/null 2>&1 ||
+  fail "the fence must accept fenced pods"
+if out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" \
+  FAKE_DEPLOYMENT_TPL='ClusterFirst||HTTP_PROXY=http://wrong:3128 ' FENCE_ROLLOUT_TIMEOUT=0 \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)"; then
+  fail "the fence must refuse a pod template rolled out without the fence"
+fi
+grep -Fq 'runs an unfenced pod template' <<<"$out" ||
+  fail "the fence must name the unfenced deployment template: ${out}"
+if out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" \
+  FAKE_DEPLOYMENT_TPL="$fenced_tpl" FAKE_PODS_TPL="ClusterFirst||HTTP_PROXY=$proxy_url ;" \
+  FENCE_ROLLOUT_TIMEOUT=0 KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)"; then
+  fail "the fence must refuse pods still running an unfenced template"
+fi
+grep -Fq 'pods on an unfenced template' <<<"$out" ||
+  fail "the fence must name the unfenced pods: ${out}"
+if out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" \
+  FAKE_DEPLOYMENT_ERR='Error from server (Forbidden): deployments is forbidden' \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)"; then
+  fail "the fence must fail closed when it cannot read the deployment"
+fi
+grep -Fq 'could not read deployment' <<<"$out" ||
+  fail "the fence must name the failed deployment read: ${out}"
+if out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES="$fenced_values" \
+  FAKE_DEPLOYMENT_TPL="$fenced_tpl" \
+  FAKE_PODS_ERR='Error from server (Forbidden): pods is forbidden' \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)"; then
+  fail "the fence must fail closed when it cannot list the pods"
+fi
+grep -Fq 'could not list the' <<<"$out" ||
+  fail "the fence must name the failed pod listing: ${out}"
+out="$(PATH="$fakebin:$PATH" \
+  FAKE_CHART_VALUES="${fenced_values/http:\/\/argocd-egress-proxy.argocd.svc.cluster.local:3128/http:\/\/wrong:3128}" \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)" || true
+grep -Fq 'Applying the fenced bootstrap chart values' <<<"$out" ||
+  fail "the fence must treat a malformed proxy value as unfenced: ${out}"
+out="$(PATH="$fakebin:$PATH" \
+  FAKE_CHART_VALUES="${fenced_values/- name: https_proxy/- name: HTTPS_PROXY}" \
+  KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)" || true
+grep -Fq 'Applying the fenced bootstrap chart values' <<<"$out" ||
+  fail "the fence must treat a duplicated proxy variable as unfenced: ${out}"
+out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES='repoServer:
+  dnsPolicy: None' KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)" || true
+grep -Fq 'Applying the fenced bootstrap chart values' <<<"$out" ||
+  fail "the fence must reapply the bootstrap chart values when partially unfenced: ${out}"
+out="$(PATH="$fakebin:$PATH" FAKE_CHART_VALUES='' KUBECONFIG_PATH="$kcfg" "$FENCE" 2>&1)" || true
+grep -Fq 'Applying the fenced bootstrap chart values' <<<"$out" ||
+  fail "the fence must apply the bootstrap chart values when the CR is absent: ${out}"
+rm -r "$fakebin"
+rm -f "$kcfg"
+remote_node="$(TALOS_CLOUD_ENV=demo bash -c '. src/scripts/env-common.sh && env_node_cidr')" || true
+[ "$remote_node" = "10.200.0.12/32" ] ||
+  fail "env_node_cidr must read the infra node address (got '${remote_node}')"
+awk '/^env_node_cidr\(\)/,/^}/' src/scripts/env-common.sh | grep -Fq 'env_valid_cidr' ||
+  fail "env_node_cidr must validate the address it derives"
+grep -Fq 'node-ip: 10.200.0.12' src/platform/tofu/env/infra/cloud-init.yaml.tftpl ||
+  fail "the cloud-init template must pin the node address env_node_cidr reads"
+grep -Fq 'env_node_cidr' src/scripts/env-up.sh &&
+  grep -Fq 'TALOS_CLOUD_NODE_CIDR="$node_cidr"' src/scripts/env-up.sh &&
+  grep -Fq 'TALOS_CLOUD_EDGE_CIDR="$node_cidr"' src/scripts/env-up.sh &&
+  grep -Fq 'TALOS_CLOUD_TRAEFIK_NAMESPACE=traefik' src/scripts/env-up.sh ||
+  fail "env-up must pass the remote node range and traefik namespace to the fence"
+rendered="$(TALOS_CLOUD_NODE_CIDR="$remote_node" TALOS_CLOUD_EDGE_CIDR="$remote_node" \
+  TALOS_CLOUD_TRAEFIK_NAMESPACE=traefik \
+  envsubst '$TALOS_CLOUD_CLUSTER_CIDR $TALOS_CLOUD_SERVICE_CIDR $TALOS_CLOUD_API_CIDR $TALOS_CLOUD_NODE_CIDR $TALOS_CLOUD_EDGE_CIDR $TALOS_CLOUD_DNS_FILTER_IP $TALOS_CLOUD_TRAEFIK_NAMESPACE' \
+  < "$POLICY")"
+grep -Fq "cidr: ${remote_node}" <<<"$rendered" &&
+  grep -Fq "kubernetes.io/metadata.name: traefik" <<<"$rendered" ||
+  fail "the remote fence render must admit the remote node and Traefik namespace"
+for env in demo staging prod; do
+  overlay="gitops/$env/manifests/argocd/argocd/kustomization.yaml"
+  grep -Fq "cidr: ${remote_node}" "$overlay" &&
+    grep -Fq 'value: traefik' "$overlay" ||
+    fail "$env overlay must patch the fence to the remote node and traefik namespace"
 done
 
 echo "    - the argocd namespace NetworkPolicy is valid"

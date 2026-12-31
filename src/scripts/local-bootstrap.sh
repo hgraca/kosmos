@@ -71,6 +71,16 @@ printf '==> Installing Argo CD from src/apps/argocd/k8s/helmchart.yaml\n'
 "${KUBECTL[@]}" create namespace argocd --dry-run=client -o yaml |
     "${KUBECTL[@]}" apply -f - >/dev/null
 
+# The fence goes in after the chart values carry its dnsConfig/proxy and
+# before any credential the repo-server reads.
+if ! "${KUBECTL[@]}" -n kube-system get helmchart.helm.cattle.io argo-cd >/dev/null 2>&1; then
+    "${KUBECTL[@]}" apply -f "$ROOT/src/apps/argocd/k8s/helmchart.yaml" >/dev/null
+fi
+
+printf '==> Applying the argocd egress fence\n'
+KUBECONFIG_PATH="$KUBECONFIG_PATH" \
+    "$ROOT/src/apps/argocd/scripts/apply-bootstrap-fence.sh"
+
 # The local Argo CD server trusts the mkcert CA for the OIDC issuer; the CA
 # ConfigMap the bootstrap already writes in the platform namespace must exist
 # in argocd too, or the overlay's volume mount leaves the server unschedulable.
@@ -90,10 +100,6 @@ mkcert_root="$(mkcert -CAROOT 2>/dev/null || true)"
 # The repository credential, labelled as Argo CD's repository secret.
 printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: repo-talos-cloud\n  namespace: argocd\n  labels:\n    argocd.argoproj.io/secret-type: repository\ntype: Opaque\nstringData:\n  type: git\n  url: %s\n  username: x-access-token\n  password: %s\n' \
     "$repo_url" "$ARGOCD_REPO_TOKEN" | "${KUBECTL[@]}" apply -f - >/dev/null
-
-if ! "${KUBECTL[@]}" -n kube-system get helmchart.helm.cattle.io argo-cd >/dev/null 2>&1; then
-    "${KUBECTL[@]}" apply -f "$ROOT/src/apps/argocd/k8s/helmchart.yaml" >/dev/null
-fi
 
 printf '==> Waiting for Argo CD to answer\n'
 for _ in $(seq 1 150); do

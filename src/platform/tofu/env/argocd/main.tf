@@ -3,6 +3,7 @@ locals {
   # The app module's bootstrap HelmChart CR, relative to this module. The
   # release it names (`argo-cd`) is the one the GitOps overlay later reconciles.
   argocd_chart_manifest = "${path.module}/../../../../../src/apps/argocd/k8s/helmchart.yaml"
+  repo_root             = "${path.module}/../../../../.."
 }
 
 provider "helm" {
@@ -63,6 +64,35 @@ resource "terraform_data" "argocd_bootstrap" {
   }
 }
 
+# The egress fence runs before the repository Secret and the root resources,
+# on every apply: a replaced chart must never hand a credential to a
+# repo-server running without the policy.
+resource "terraform_data" "argocd_fence" {
+  triggers_replace = timestamp()
+
+  depends_on = [terraform_data.argocd_bootstrap]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      fence_node="$(
+        TALOS_CLOUD_ENV="$TALOS_CLOUD_ENV" bash -c '. "$1/src/scripts/env-common.sh" && env_node_cidr' _ "$REPO_ROOT"
+      )" || { echo "ERROR: cannot read the node address from the cloud-init template" >&2; exit 1; }
+      TALOS_CLOUD_NODE_CIDR="$fence_node" \
+        TALOS_CLOUD_EDGE_CIDR="$fence_node" \
+        TALOS_CLOUD_TRAEFIK_NAMESPACE=traefik \
+        KUBECONFIG_PATH="$KUBECONFIG_PATH" \
+        "$REPO_ROOT/src/apps/argocd/scripts/apply-bootstrap-fence.sh"
+    EOT
+    environment = {
+      KUBECONFIG_PATH = var.kubeconfig_path
+      REPO_ROOT       = local.repo_root
+      TALOS_CLOUD_ENV = var.environment
+    }
+  }
+}
+
 # Traefik's ACME DNS-01 challenge reads its dedicated DNS token from this
 # secret; the provisioning token never reaches the cluster.
 resource "kubernetes_namespace" "traefik" {
@@ -98,7 +128,7 @@ resource "kubernetes_secret" "repo_talos_cloud" {
     password = var.repo_token
   }
 
-  depends_on = [terraform_data.argocd_bootstrap]
+  depends_on = [terraform_data.argocd_bootstrap, terraform_data.argocd_fence]
 }
 
 # The shared workload namespace baseline (Pod Security labels, quota, limits)
@@ -208,7 +238,7 @@ resource "kubectl_manifest" "manifests_appset" {
     }
   })
 
-  depends_on = [terraform_data.argocd_bootstrap, kubectl_manifest.namespace_policy]
+  depends_on = [terraform_data.argocd_bootstrap, terraform_data.argocd_fence, kubectl_manifest.namespace_policy]
 }
 
 # The app-of-apps root: everything below it is reconciled by Argo CD.
@@ -240,5 +270,5 @@ resource "kubectl_manifest" "root_app" {
     }
   })
 
-  depends_on = [terraform_data.argocd_bootstrap, kubernetes_secret.repo_talos_cloud, kubectl_manifest.namespace_policy]
+  depends_on = [terraform_data.argocd_bootstrap, terraform_data.argocd_fence, kubernetes_secret.repo_talos_cloud, kubectl_manifest.namespace_policy]
 }

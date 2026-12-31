@@ -18,6 +18,20 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
   overlay at `gitops/<env>/manifests/argocd/argocd/` replaces its
   `valuesContent` with the environment's values and from then on reconciles
   the same CR.
+- `scripts/apply-bootstrap-fence.sh` — both bootstraps run it before writing
+  the `sops-age` Secret: it renders the base manifests with the cluster's
+  address ranges (local defaults; `up-<env>` passes the infra node address
+  from `cloud-init.yaml.tftpl` and the `traefik` namespace) and applies the
+  DNS filter, egress proxy and NetworkPolicies, so the key-bearing
+  repo-server never starts under the chart's ingress-only bootstrap policy.
+  The bootstrap chart values carry the same `dnsConfig` and proxy environment
+  as the overlays; the overlay replaces them with the environment's values on
+  its first sync. On a cluster whose live HelmChart values predate the fence
+  it reapplies the bootstrap chart values and waits for the fenced pod
+  templates to roll out before applying the policies, so an upgrade cannot
+  strand an existing repo-server; the remote root runs it as its own OpenTofu
+  resource, on every apply, before the repository Secret and root Applications
+  are created.
 - `k8s/ingress.yaml` — `argocd.<domain>` through Traefik. The route lands on
   the theme proxy; `k8s/security-headers.yaml` is the per-host Traefik
   middleware (the platform's HSTS/nosniff/referrer policy).

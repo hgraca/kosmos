@@ -90,6 +90,15 @@ env_repo_url() {
   esac
 }
 
+# The node's pinned address from the infra template, as a /32 policy CIDR.
+env_node_cidr() {
+  local ip cidr
+  ip="$(awk '/^ *node-ip:/ { print $2; exit }' "$env_tofu_dir/infra/cloud-init.yaml.tftpl")"
+  cidr="${ip}/32"
+  env_valid_cidr "$cidr" || return 1
+  printf '%s' "$cidr"
+}
+
 # Refuse a token that is unset or still a template placeholder.
 env_require_token() { # <name> <value>
   local name="$1" value="${2:-}"
