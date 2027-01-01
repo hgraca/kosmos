@@ -52,7 +52,10 @@ Image: upstream `argo-cd` Helm chart `10.20.12` (`quay.io/argoproj/argocd`
 - `k8s/egress-proxy.yaml` — a Squid forward proxy that is the repo-server's and
   the applicationset-controller's only public egress: `CONNECT` on 443 to
   GitHub (`.github.com`, `.githubusercontent.com`) and the Helm chart host
-  (`traefik.github.io`) only, every other destination denied.
+  (`traefik.github.io`) only, every other destination denied. It writes no PID
+  file (`pid_filename none`): `/tmp` is shared across container restarts and a
+  crashed instance would otherwise block every restart. Its 256Mi limit leaves
+  room for the cold-start peak observed on a fresh prod node.
 - `k8s/dns-filter.yaml` — a CoreDNS stub resolver on a reserved Service IP
   (`10.43.254.53`) that the repo-server and applicationset-controller use as
   their nameserver: it forwards `cluster.local` to the cluster resolver and
