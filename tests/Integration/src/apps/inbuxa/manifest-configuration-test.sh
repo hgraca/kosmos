@@ -444,6 +444,11 @@ grep -Fq '169.254.0.0/16' "$POLICY" ||
 egress_block="$(awk '/name: inbuxa-allow-egress/,/^---/' "$POLICY")"
 grep -Fq 'ipBlock:' <<<"$egress_block" && grep -Fq 'except:' <<<"$egress_block" ||
   fail "inbuxa's public egress must exclude internal and link-local ranges"
+grep -Fq 'kubernetes.io/metadata.name: traefik' <<<"$egress_block" &&
+  grep -Fq 'app.kubernetes.io/name: traefik' <<<"$egress_block" &&
+  grep -Fq 'svccontroller.k3s.cattle.io/svcname: traefik' <<<"$egress_block" &&
+  grep -Fq 'port: 8443' <<<"$egress_block" ||
+  fail "inbuxa must reach the Keycloak issuer through Traefik and its k3s serviceLB pod"
 for env in staging prod; do
   grep -Fq '10.200.0.12/32' "gitops/$env/manifests/talos-cloud/inbuxa/network-policy-patch.yaml" ||
     fail "$env must patch the probe source to the pinned node address"

@@ -79,9 +79,10 @@ store is seeded once before the server starts, and probes use
 - `NetworkPolicy`: the PROXY-aware listener copies from the node address only
   (remote overlay); 8080 from the seeder and Traefik pods (plus the kubelet's
   probe address in the remote overlay); egress to PostgreSQL, DNS, port 25 for
-  delivery and 443 for S3/ACME/DNS; and the egress allowances the senders
-  (`keycloak`, `forgejo`, `nextcloud`, `sites`, `sites-importer`) and the
-  `seeder` need to reach this app.
+  delivery, 443 for S3/ACME/DNS, and 443/8443 to the Traefik and k3s
+  serviceLB pods for the Keycloak OIDC directory's discovery and JWKS; and the
+  egress allowances the senders (`keycloak`, `forgejo`, `nextcloud`, `sites`,
+  `sites-importer`) and the `seeder` need to reach this app.
 - `mail-proxy` — a hostNetwork HAProxy in `kube-system` on **25**, **465**,
   **993** and **995** forwarding to the headless `inbuxa-mail-headless` Service
   with a PROXY v2 header, so Inbuxa sees each client's real IP. HAProxy re-resolves the
