@@ -11,6 +11,12 @@ Applies to **staging first, then prod** — never the other way round:
 | `staging` | `stg.talos-cloud.eu` | `https://mail-admin.stg.talos-cloud.eu` | `https://mail.stg.talos-cloud.eu` |
 | `prod`    | `talos-cloud.eu`     | `https://mail-admin.talos-cloud.eu`     | `https://mail.talos-cloud.eu`     |
 
+> **Staging-unprovisioned waiver (2027-01-01).** Staging has no environment —
+> no OpenTofu state and no operator SOPS secrets — so the staging-first gate
+> cannot be met. The operator waived it and cut `prod` over directly, walking
+> [Verification](#verification) on `prod` itself. The staging-first order stays
+> the rule for any later environment.
+
 Related documentation: [`src/apps/inbuxa/README.md`](../../src/apps/inbuxa/README.md),
 [`src/apps/inbuxa-admin/README.md`](../../src/apps/inbuxa-admin/README.md),
 [`src/apps/seeder/README.md`](../../src/apps/seeder/README.md),
@@ -307,24 +313,31 @@ through Traefik.
 ## Cutover — staging first
 
 Perform the steps for `staging`, verify every item under [Verification](#verification),
-and only then repeat the same two steps for `prod`.
+and only then repeat the same two steps for `prod`. Where staging is
+unprovisioned and the waiver above applies, run the same two steps for `prod`
+directly and walk [Verification](#verification) on `prod`.
 
 ### Step 1 — point the mail domain at the Keycloak OIDC directory
 
-Set `INBUXA_DIRECTORY_SSO=1` in the environment's `seeder-env` Secret. Edit the
-SOPS file with the environment's age key (the key may be absent in a secret
-created before this change; add it under `stringData`; keep it a string):
+Set `INBUXA_DIRECTORY_SSO=1` in the environment's `seeder-env` Secret — `<env>`
+is the environment being cut over (`staging`, or `prod` under the waiver
+above), whose SOPS age-key variable is `TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE`
+or `TALOS_CLOUD_PROD_SOPS_AGE_KEY_FILE`. Edit the SOPS file with the
+environment's age key (the key may be absent in a secret created before this
+change; add it under `stringData`; keep it a string):
 
 ```sh
-export SOPS_AGE_KEY_FILE="$(sed -n 's/^TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE=//p' .env)"
-sops edit gitops/staging/manifests/talos-cloud/seeder/seeder-env.sops.yaml
+env=staging   # or: env=prod
+export SOPS_AGE_KEY_FILE="$(sed -n "s/^TALOS_CLOUD_$(printf '%s' "$env" | tr a-z A-Z)_SOPS_AGE_KEY_FILE=//p" .env)"
+sops edit "gitops/$env/manifests/talos-cloud/seeder/seeder-env.sops.yaml"
 ```
 
 Or set it non-interactively:
 
 ```sh
-export SOPS_AGE_KEY_FILE="$(sed -n 's/^TALOS_CLOUD_STAGING_SOPS_AGE_KEY_FILE=//p' .env)"
-sops set gitops/staging/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
+env=staging   # or: env=prod
+export SOPS_AGE_KEY_FILE="$(sed -n "s/^TALOS_CLOUD_$(printf '%s' "$env" | tr a-z A-Z)_SOPS_AGE_KEY_FILE=//p" .env)"
+sops set "gitops/$env/manifests/talos-cloud/seeder/seeder-env.sops.yaml" \
   '["stringData"]["INBUXA_DIRECTORY_SSO"]' '"1"'
 ```
 
@@ -332,7 +345,7 @@ In the decrypted view, `stringData.INBUXA_DIRECTORY_SSO` must read `"1"`.
 `INBUXA_URL` may be omitted (the seeder defaults to
 `http://inbuxa-admin-api:8080` and maps the legacy `http://inbuxa:8080` and
 `http://inbuxa-admin:8080` values to it). Commit and push this change **for
-staging only** to the revision Argo CD tracks. Argo CD syncs the `seeder`
+that environment only** to the revision Argo CD tracks. Argo CD syncs the `seeder`
 Application and the `seeder-env` Secret; the CronJob starts a pod each minute.
 Trigger a pass immediately if desired:
 
@@ -436,7 +449,8 @@ in-cluster `inbuxa` Service.
 
 ## Verification
 
-Perform all of these after Step 2 on **staging** before touching prod.
+Perform all of these after Step 2 in the environment being cut over, before
+touching the next one.
 
 ### Admin reaches the console through Keycloak SSO
 
@@ -485,7 +499,7 @@ The senders all use the `no-reply@<domain>` Inbuxa app password from
   Nextcloud mail notice); it arrives. Nextcloud reads
   `TALOS_CLOUD_SMTP_PASSWORD_FILE` from the mounted `sites-mail` Secret.
 - **Sites**: exercise a mail-sending path (for example a sign-up confirmation
-  in staging); the message arrives. Sites reads `sites-mail`.
+  on the environment's site); the message arrives. Sites reads `sites-mail`.
 
 Check the live credential matches across consumers:
 
@@ -560,7 +574,8 @@ errors in Inbuxa, and all Argo CD Applications must remain `Synced`/`Healthy`.
 
 ## Repeat for prod
 
-Once every check above passes on `staging` and any issues are resolved, repeat
+Once every check above passes on `staging` and any issues are resolved — or
+directly when the staging-unprovisioned waiver above applies — repeat
 [Cutover](#cutover--staging-first) with:
 
 - `KUBECONFIG=.kube/prod.config`;
@@ -571,8 +586,9 @@ Once every check above passes on `staging` and any issues are resolved, repeat
   `gitops/prod/manifests/talos-cloud/inbuxa-admin/inbuxa-admin-env-patch.yaml`;
 - all verification steps again on production.
 
-Prod is public mail: do not flip it until staging has been clean for a soak
-period and the staging rollback path has been understood.
+Prod is public mail: unless the staging-unprovisioned waiver above applies, do
+not flip it until staging has been clean for a soak period and the staging
+rollback path has been understood.
 
 ## Rollback
 
@@ -711,13 +727,24 @@ sops -d --output-type json gitops/<env>/manifests/talos-cloud/forgejo/forgejo-co
   awk '/^\[mailer\]/{m=1; next} /^\[/{m=0} m && /^PASSWD[[:space:]]*=/{print "[mailer] PASSWD present"}'
 ```
 
-| Secret / file                                                                                                    | Retired or stale value                                                                               | Why it is safe to remove / what code does                                                                                                                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `seeder-env` (`gitops/<env>/manifests/talos-cloud/seeder/seeder-env.sops.yaml`)                                  | `INBUXA_MAIL_DERIVATION_KEY` (and the same variable in `.env`)                                       | Retired derivation-key scheme; nothing in the seeder reads it. Member and sender credentials come from `x:AppPassword` and Nextcloud Mail's stored passwords. Remove the key with `sops unset ... '["stringData"]["INBUXA_MAIL_DERIVATION_KEY"]'` or in `sops edit`.                                                                                                                                                    |
-| `nextcloud-credentials`                                                                                          | `mail-derivation-key`; old static sender `smtp-password`                                             | Both are ignored: `mail-derivation-key` is retired, and in Inbuxa environments the mounted `sites-mail` file (`TALOS_CLOUD_SMTP_PASSWORD_FILE`) replaces the chart's `SMTP_PASSWORD` in `zz-talos-cloud-smtp.config.php`. Set `smtp-password: ""` (the value `scripts/set-secrets.sh` writes) and drop `mail-derivation-key` with `sops unset`/`sops edit`.                                                             |
-| `forgejo-config` (`gitops/<env>/manifests/talos-cloud/forgejo/forgejo-config.sops.yaml`)                         | A printed `PASSWD = ...` inside the `[mailer]` section of `app.ini` from the pre-app-password render | Forgejo's Deployment env `GITEA__mailer__PASSWD` from the seeder-owned `sites-mail` Secret overrides any `[mailer] PASSWD` in `app.ini`, so the printed value is inert. Re-render to drop it and update the config hash/roll the pod: `TALOS_CLOUD_ENV=<env> src/scripts/demo-forgejo-config.sh gitops/<env>/manifests/talos-cloud/forgejo`. **Leave `[database] PASSWD` alone** — that is Forgejo's database password. |
-| `sites-mail` overlay file (`gitops/<env>/manifests/talos-cloud/sites/sites-mail.sops.yaml`, if left from before) | Operator SOPS copy of the sender credential                                                          | `sites-mail` is now seeder-owned and removed from the sites Kustomization's ksops generator. Argo CD no longer renders that file; the live Secret is written by the seeder with no Argo tracking metadata. Delete any leftover operator `sites-mail.sops.yaml` so it cannot be mistaken for the source of truth.                                                                                                        |
-| `keycloak-realm` (`gitops/<env>/manifests/talos-cloud/keycloak/keycloak-realm.sops.yaml`)                        | Any pre-app-password rendered `smtpServer` sender password, if one was printed by an older render    | The seeder reconciles the live realm's `smtpServer` password through the Keycloak Admin API and the current realm render carries none. Re-render with `ARGOCD_OIDC_CLIENT_SECRET=... TALOS_CLOUD_ENV=<env> src/scripts/demo-keycloak-realm.sh gitops/<env>/manifests/talos-cloud/keycloak` to remove it.                                                                                                                |
+| Secret / file                                                                                                    | Retired or stale value                                                                               | Why it is safe to remove / what code does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `seeder-env` (`gitops/<env>/manifests/talos-cloud/seeder/seeder-env.sops.yaml`)                                  | `INBUXA_MAIL_DERIVATION_KEY` (and the same variable in `.env`)                                       | Retired derivation-key scheme; nothing in the seeder reads it. Member and sender credentials come from `x:AppPassword` and Nextcloud Mail's stored passwords. Remove the key with `sops unset ... '["stringData"]["INBUXA_MAIL_DERIVATION_KEY"]'` or in `sops edit`.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `nextcloud-credentials`                                                                                          | `mail-derivation-key`; old static sender `smtp-password`                                             | Both are ignored: `mail-derivation-key` is retired, and in Inbuxa environments the mounted `sites-mail` file (`TALOS_CLOUD_SMTP_PASSWORD_FILE`) replaces the chart's `SMTP_PASSWORD` in `zz-talos-cloud-smtp.config.php`. Set `smtp-password: ""` (the value `scripts/set-secrets.sh` writes) and drop `mail-derivation-key` with `sops unset`/`sops edit`.                                                                                                                                                                                                                                                                                                                   |
+| `forgejo-config` (`gitops/<env>/manifests/talos-cloud/forgejo/forgejo-config.sops.yaml`)                         | A printed `PASSWD = ...` inside the `[mailer]` section of `app.ini` from the pre-app-password render | Forgejo's Deployment env `GITEA__mailer__PASSWD` from the seeder-owned `sites-mail` Secret overrides any `[mailer] PASSWD` in `app.ini`, so the printed value is inert. Re-render to drop it: `TALOS_CLOUD_ENV=<env> src/scripts/demo-forgejo-config.sh gitops/<env>/manifests/talos-cloud/forgejo`. The script also rewrites `config-hash.yaml`, but the renderer copies the demo's hash into staging and prod (`gitops-env-render.sh --check` requires it), so in a remote environment revert `config-hash.yaml` to its committed value — the removed line was overridden, so no roll is needed. **Leave `[database] PASSWD` alone** — that is Forgejo's database password. |
+| `sites-mail` overlay file (`gitops/<env>/manifests/talos-cloud/sites/sites-mail.sops.yaml`, if left from before) | Operator SOPS copy of the sender credential                                                          | `sites-mail` is now seeder-owned and removed from the sites Kustomization's ksops generator. Argo CD no longer renders that file; the live Secret is written by the seeder with no Argo tracking metadata. Delete any leftover operator `sites-mail.sops.yaml` so it cannot be mistaken for the source of truth.                                                                                                                                                                                                                                                                                                                                                              |
+| `keycloak-realm` (`gitops/<env>/manifests/talos-cloud/keycloak/keycloak-realm.sops.yaml`)                        | Any pre-app-password rendered `smtpServer` sender password, if one was printed by an older render    | The seeder reconciles the live realm's `smtpServer` password through the Keycloak Admin API and the current realm render carries none. Re-render to remove it with the command below the table — the `argocd` client secret must keep equal the `argocd-oidc` Secret's `stringData.clientSecret`, and the re-render also refreshes the realm's clients and scopes to the template.                                                                                                                                                                                                                                                                                            |
+
+Remove the realm's printed sender password — read the Argo CD client secret
+inline so it stays off the command line; it is
+`gitops/<env>/manifests/argocd/argocd/argocd-oidc.sops.yaml`'s
+`stringData.clientSecret` (not the other OIDC files' `client-secret`):
+
+```sh
+env=staging   # or: env=prod
+ARGOCD_OIDC_CLIENT_SECRET="$(sops -d --output-type json "gitops/$env/manifests/argocd/argocd/argocd-oidc.sops.yaml" | jq -r .stringData.clientSecret)" \
+  TALOS_CLOUD_ENV="$env" src/scripts/demo-keycloak-realm.sh "gitops/$env/manifests/talos-cloud/keycloak"
+```
 
 Do not remove `INBUXA_SMTP_PASSWORD` from the `inbuxa-seed` Secret: it still
 seeds the `no-reply` account's initial password on a new store. It is not a

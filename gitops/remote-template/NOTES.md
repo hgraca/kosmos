@@ -110,11 +110,12 @@ environments run the ones in `gitops/remote-template`:
   seeds the no-reply account's initial password; the seeder then mints app
   passwords for members' Nextcloud Mail and every sender. The old
   `INBUXA_MAIL_DERIVATION_KEY` in `seeder-env` and `mail-derivation-key` in
-  `nextcloud-credentials` are retired and ignored — remove them from those
-  secrets when convenient (the runbook lists every retired value, including the
-  old static `smtp-password` and printed Forgejo `[mailer] PASSWD`); existing
-  mailboxes keep their primary password and converge to an app password on the
-  next seeder pass.
+  `nextcloud-credentials` are retired and ignored — the committed overlays no
+  longer carry them; an operator-created secret that still contains them keeps
+  working until removed. The runbook lists every retired value,
+  including the old static `smtp-password` and printed Forgejo `[mailer]
+PASSWD`, and existing mailboxes keep their primary password and converge to
+  an app password on the next seeder pass.
 
 - `manifests/talos-cloud/backup/` — the daily off-site backup CronJob: it runs
   the same `src/scripts/backup.sh` as `make backup` inside the cluster and

@@ -50,7 +50,8 @@ console SPA routes under the existing `try_files` fallback.
 **Flipping the cutover**: the operator runbook is
 [`docs/runbooks/inbuxa-sso-cutover.md`](../../../docs/runbooks/inbuxa-sso-cutover.md).
 The two operator settings are independent and must end in agreement, flipped in
-this order for staging first and then prod:
+this order for staging first and then prod (an unprovisioned staging is an
+operator waiver recorded in the runbook):
 
 1. Set `INBUXA_DIRECTORY_SSO=1` in the environment's `seeder-env` SOPS Secret
    (default `0`/off) and wait for a seeder pass, so the seeder points the mail
