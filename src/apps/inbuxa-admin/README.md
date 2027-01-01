@@ -54,7 +54,8 @@ this order for staging first and then prod:
 
 1. Set `INBUXA_DIRECTORY_SSO=1` in the environment's `seeder-env` SOPS Secret
    (default `0`/off) and wait for a seeder pass, so the seeder points the mail
-   domain's `Domain.directoryId` at the Keycloak OIDC directory (audience
+   domain's `Domain.directoryId` and the server-default
+   `x:Authentication.directoryId` at the Keycloak OIDC directory (audience
    `inbuxa`, pre-created Admin seeder account). Inbuxa then accepts the
    console's Keycloak bearer tokens and refuses password sign-in (DIR-29) — the
    console has no password page once the directory is OIDC.
@@ -68,16 +69,17 @@ this order for staging first and then prod:
 
 **Rollback**: set `INBUXA_DIRECTORY_SSO=0` and
 `INBUXA_ADMIN_AUTH_MODE=inbuxa` and let the seeder run once: it sets the
-domain's `directoryId` back to `null`, restoring the internal directory the
-seeder's password sign-in expects; an operator can also set `Domain.directoryId
-= null` directly. Accounts, mailboxes and app passwords are preserved.
+domain's `directoryId` and the server default back to `null`, restoring the
+internal directory the seeder's password sign-in expects; an operator can also
+set both to `null` directly. Accounts, mailboxes and app passwords are preserved.
 
 **Break-glass**: a domain whose OIDC directory is unreachable has no fallback
 (DIR-4; there is no keyless fallback), though app passwords keep mail working.
 Set `INBUXA_RECOVERY_MODE=1` with `INBUXA_RECOVERY_ADMIN=<user>:<password>`
 (or `INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
 pre-directory full-permission recovery administrator, clear the domain's
-`directoryId` to `null` or repair the directory, then remove the recovery env
+`directoryId` and the server-default `x:Authentication.directoryId` to `null`,
+or repair the directory, then remove the recovery env
 and roll the normal Deployment back. Recovery mode starts only its recovery
 listener (`INBUXA_RECOVERY_MODE_BIND` default `[::]`,
 `INBUXA_RECOVERY_MODE_PORT` default `8080`, and `INBUXA_RECOVERY_MODE_URL`) and

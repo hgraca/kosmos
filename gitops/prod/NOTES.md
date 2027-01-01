@@ -18,7 +18,8 @@ environments run the ones in `gitops/remote-template`:
   refuses password sign-in; app passwords keep mail working. If the Keycloak
   directory is unreachable there is no fallback (DIR-4): use Inbuxa break-glass
   `INBUXA_RECOVERY_MODE=1` + `INBUXA_RECOVERY_ADMIN` on the mail server to
-  clear `Domain.directoryId` to `null`. The Keycloak `oauth2-proxy` client
+  clear `Domain.directoryId` and `x:Authentication.directoryId` to `null`. The
+  Keycloak `oauth2-proxy` client
   needs the callback `https://mail-admin.<domain>/oauth2/callback`. The
   overlay renders the app's base manifests and carrier patches from
   `src/apps/inbuxa-admin/k8s` with the `mail-admin` route and `/oauth2` path
@@ -68,9 +69,10 @@ environments run the ones in `gitops/remote-template`:
   and `http://inbuxa-admin:8080` are mapped to it),
   `INBUXA_ADMIN_PASSWORD` and `INBUXA_DIRECTORY_SSO` (default `0`/off — at
   the cutover set `INBUXA_DIRECTORY_SSO=1`, wait for a seeder pass and verify
-  the domain's `directoryId` before setting the console's
+  both the domain's `directoryId` and the server-default
+  `x:Authentication.directoryId` before setting the console's
   `INBUXA_ADMIN_AUTH_MODE=keycloak`; `0` restores the internal directory by
-  setting `Domain.directoryId` to `null`; see
+  setting `Domain.directoryId` and `x:Authentication.directoryId` to `null`; see
   [`docs/runbooks/inbuxa-sso-cutover.md`](../../docs/runbooks/inbuxa-sso-cutover.md)),
   and its `postgresql-consumers` secret gains the three `INBUXA_POSTGRESQL_*`
   keys.

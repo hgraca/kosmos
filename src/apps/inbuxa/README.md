@@ -271,25 +271,31 @@ the platform's Keycloak realm:
   were checked against the pinned server image `27.1-rc.65` registry schema.
 - `seed.json` creates the directory and a passwordless
   `service-account-inbuxa-seeder@<domain>` account with the `Admin` role on a
-  new store, but leaves `Domain.directoryId` unset so the store starts on the
-  internal directory. The seeder reconciles the directory on every pass by
-  listing `x:Directory/get {"ids": null}` and matching the issuer (the object
-  has no queryable index beyond `memberTenantId`), ensures the seeder account
-  exists with `Admin` (never a password credential), and only then points the
-  domain's `directoryId` at it.
+  new store, but leaves `Domain.directoryId` and the server-default
+  `x:Authentication.directoryId` unset so the store starts on the internal
+  directory. The seeder reconciles the directory on every pass by listing
+  `x:Directory/get {"ids": null}` and matching the issuer (the object has no
+  queryable index beyond `memberTenantId`), ensures the seeder account exists
+  with `Admin` (never a password credential), and only then points the domain's
+  `directoryId` at it. It also points the server-default
+  `x:Authentication.directoryId` at the same directory: Inbuxa picks a token's
+  directory from its address claims with `email` first (DIR-2), and a member's
+  `email` is their secondary address on another domain, so the console's
+  Keycloak token reaches the OIDC directory only through this default.
 
 **The switch and rollback (operator-gated).** The directory is off by default.
 Flip the two operator settings in order: `INBUXA_DIRECTORY_SSO=1` in
-`seeder-env` (default `0`) so the seeder points `Domain.directoryId` at the OIDC
-directory, then `INBUXA_ADMIN_AUTH_MODE=keycloak` on the Inbuxa Admin console
+`seeder-env` (default `0`) so the seeder points `Domain.directoryId` and the
+server-default `x:Authentication.directoryId` at the OIDC directory, then
+`INBUXA_ADMIN_AUTH_MODE=keycloak` on the Inbuxa Admin console
 (`src/apps/inbuxa-admin/README.md`). With the domain's directory OIDC, Inbuxa
 refuses password sign-in (DIR-29) and the console has no password page, while
 app passwords/API keys and already-issued server tokens keep working (DIR-3,
 DIR-8). Roll back by setting `INBUXA_DIRECTORY_SSO=0` and the console back to
-`inbuxa`: the seeder sets `Domain.directoryId` to `null`, which restores the
-internal directory without a restart (DIR-17); existing server-issued tokens are
-not revoked. An operator can also set `Domain.directoryId` to `null` directly
-over the admin API.
+`inbuxa`: the seeder sets `Domain.directoryId` and the server default to `null`,
+which restores the internal directory without a restart (DIR-17); existing
+server-issued tokens are not revoked. An operator can also set both to `null`
+directly over the admin API.
 
 The full operator procedure — preconditions, staging-then-prod steps,
 verification, rollback, break-glass and the retired SOPS values cleanup — is
@@ -328,8 +334,9 @@ outage has no keyless fallback. Set `INBUXA_RECOVERY_MODE=1` and
 `INBUXA_RECOVERY_ADMIN=<user>:<password>` (or
 `INBUXA_RECOVERY_ADMIN_FILE`) on the Inbuxa Deployment to start the
 pre-directory recovery administrator, which holds every permission even when
-the OIDC directory is broken; use it to set the domain's `directoryId` back to
-`null` or repair the directory. The recovery listener uses
+the OIDC directory is broken; use it to set the domain's `directoryId` and the
+server-default `x:Authentication.directoryId` back to `null`, or repair the
+directory. The recovery listener uses
 `INBUXA_RECOVERY_MODE_BIND` (default `[::]`), `INBUXA_RECOVERY_MODE_PORT`
 (default `8080`) and `INBUXA_RECOVERY_MODE_URL` (upstream Inbuxa 27.1-rc server
 settings, repository `https://git.coffeylabs.org/inbuxa/inbuxa-server`; this

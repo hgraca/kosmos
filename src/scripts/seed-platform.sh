@@ -584,6 +584,52 @@ inbuxa_domain_directory_id() { # <domainId>; current directory id or empty
         | select(.id == $id) | (.directoryId // "")' <<<"${resp}" | head -n1
 }
 
+inbuxa_authentication_directory_id() { # current server-default directory id or empty
+    local resp
+    resp="$(inbuxa_jmap '[
+        ["x:Authentication/get", {"ids": ["singleton"], "properties": ["directoryId"]}, "ag"]
+    ]')" || return 1
+    inbuxa_response_ok x:Authentication/get <<<"${resp}" || return 1
+    jq -r '
+        [.[] | select(.[0] == "x:Authentication/get")][0][1].list[]?
+        | select(.id == "singleton") | (.directoryId // "")' <<<"${resp}" | head -n1
+}
+
+# Members' email is their secondary address (DIR-2):
+# the default resolves a token's unknown domain.
+inbuxa_reconcile_default_directory() { # <directoryId>
+    local directory_id="$1" desired current resp
+    if inbuxa_directory_sso_enabled; then
+        desired="${directory_id}"
+    else
+        desired=""
+    fi
+    current="$(inbuxa_authentication_directory_id)" || return 1
+    if [ "${current}" = "${desired}" ]; then
+        return 0
+    fi
+    if [ -n "${desired}" ]; then
+        resp="$(inbuxa_jmap "$(jq -nc --arg dir "${desired}" '[
+            ["x:Authentication/set", {update: {singleton: {directoryId: $dir}}}, "as"]
+        ]')")" || return 1
+    else
+        resp="$(inbuxa_jmap "$(jq -nc '[
+            ["x:Authentication/set", {update: {singleton: {directoryId: null}}}, "as"]
+        ]')")" || return 1
+    fi
+    if ! jq -e '
+        [.[] | select(.[0] == "x:Authentication/set")][0][1]
+        | ((.updated // {}) | has("singleton")) and ((.notUpdated // {}) | length) == 0' \
+        <<<"${resp}" >/dev/null 2>&1; then
+        return 1
+    fi
+    if [ -n "${desired}" ]; then
+        echo "    directory default switched to Keycloak OIDC" >&2
+    else
+        echo "    directory default restored to internal" >&2
+    fi
+}
+
 inbuxa_reconcile_domain_directory() { # <domainId> <directoryId>
     local domain_id="$1" directory_id="$2" desired current resp
     if inbuxa_directory_sso_enabled; then
@@ -592,29 +638,29 @@ inbuxa_reconcile_domain_directory() { # <domainId> <directoryId>
         desired=""
     fi
     current="$(inbuxa_domain_directory_id "${domain_id}")" || return 1
-    if [ "${current}" = "${desired}" ]; then
-        return 0
+    if [ "${current}" != "${desired}" ]; then
+        if [ -n "${desired}" ]; then
+            resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" --arg dir "${desired}" '[
+                ["x:Domain/set", {update: {($id): {directoryId: $dir}}}, "ds"]
+            ]')")" || return 1
+        else
+            resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" '[
+                ["x:Domain/set", {update: {($id): {directoryId: null}}}, "ds"]
+            ]')")" || return 1
+        fi
+        if ! jq -e --arg id "${domain_id}" '
+            [.[] | select(.[0] == "x:Domain/set")][0][1]
+            | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
+            <<<"${resp}" >/dev/null 2>&1; then
+            return 1
+        fi
+        if [ -n "${desired}" ]; then
+            echo "    directory switched to Keycloak OIDC" >&2
+        else
+            echo "    directory restored to internal" >&2
+        fi
     fi
-    if [ -n "${desired}" ]; then
-        resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" --arg dir "${desired}" '[
-            ["x:Domain/set", {update: {($id): {directoryId: $dir}}}, "ds"]
-        ]')")" || return 1
-    else
-        resp="$(inbuxa_jmap "$(jq -nc --arg id "${domain_id}" '[
-            ["x:Domain/set", {update: {($id): {directoryId: null}}}, "ds"]
-        ]')")" || return 1
-    fi
-    if ! jq -e --arg id "${domain_id}" '
-        [.[] | select(.[0] == "x:Domain/set")][0][1]
-        | ((.updated // {}) | has($id)) and ((.notUpdated // {}) | length) == 0' \
-        <<<"${resp}" >/dev/null 2>&1; then
-        return 1
-    fi
-    if [ -n "${desired}" ]; then
-        echo "    directory switched to Keycloak OIDC" >&2
-    else
-        echo "    directory restored to internal" >&2
-    fi
+    inbuxa_reconcile_default_directory "${directory_id}"
 }
 
 inbuxa_reconcile_domain() {

@@ -232,8 +232,9 @@ already-issued token stays valid in the pass that switches the directory
 type `Oidc`, audience `inbuxa`, claims `preferred_username`/`name`/`groups`
 with `usernameDomain=<domain>`), pre-creates the passwordless Admin
 `service-account-inbuxa-seeder@<domain>` account, and only points
-`Domain.directoryId` at the directory when `INBUXA_DIRECTORY_SSO=1` is set
-(default `0`/off; `0` restores `directoryId` to `null` as rollback). It creates
+`Domain.directoryId` and the server-default `x:Authentication.directoryId` at
+the directory when `INBUXA_DIRECTORY_SSO=1` is set (default `0`/off; `0` sets
+both back to `null` as rollback). It creates
 missing member accounts on the internal directory with a random primary
 password nobody holds, and without a password credential on an OIDC domain
 (Inbuxa refuses one on an external directory, DIR-13), and reconciles each
