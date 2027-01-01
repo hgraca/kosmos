@@ -330,7 +330,8 @@ inbuxa_token_accepted() { # <bearer token>; the server accepts it for a JMAP rea
             | if . == null then empty
               else ((.type // "error") + (if .description then ": " + .description else "" end))
               end
-        ' <<<"${resp}" 2>/dev/null | head -n1)"
+            | split("\n")[0]
+        ' <<<"${resp}" 2>/dev/null)"
         echo "JMAP token probe refused: ${detail:-no x:Domain/query response}" >&2
         return 1
     fi
@@ -386,8 +387,8 @@ inbuxa_domain_id() {
     ]')")" || return 1
     inbuxa_response_ok x:Domain/get <<<"${resp}" || return 1
     jq -r --arg domain "${TALOS_CLOUD_DOMAIN}" '
-        [.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
-        | select(.name == $domain) | .id' <<<"${resp}" | head -n1
+        [[.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
+        | select(.name == $domain) | .id][0] // empty' <<<"${resp}"
 }
 
 # Nothing here publishes spf: the mail domains' apex TXT rrsets belong to the
@@ -439,8 +440,8 @@ inbuxa_allowed_ip_id() { # <address>; existing AllowedIp id or empty
     ]')")" || return 1
     inbuxa_response_ok x:AllowedIp/get <<<"${resp}" || return 1
     jq -r --arg address "${address}" '
-        [.[] | select(.[0] == "x:AllowedIp/get")][0][1].list[]?
-        | select(.address == $address) | .id' <<<"${resp}" | head -n1
+        [[.[] | select(.[0] == "x:AllowedIp/get")][0][1].list[]?
+        | select(.address == $address) | .id][0] // empty' <<<"${resp}"
 }
 
 inbuxa_reconcile_allowed_ip() { # <address>
@@ -472,8 +473,8 @@ inbuxa_reconcile_pop3s_listener() {
     ]')" || return 1
     inbuxa_response_ok x:NetworkListener/get <<<"${resp}" || return 1
     id="$(jq -r '
-        [.[] | select(.[0] == "x:NetworkListener/get")][0][1].list[]?
-        | select(.name == "pop3s") | .id' <<<"${resp}" | head -n1)"
+        [[.[] | select(.[0] == "x:NetworkListener/get")][0][1].list[]?
+        | select(.name == "pop3s") | .id][0] // empty' <<<"${resp}")"
     if [ -n "${id}" ]; then
         return 0
     fi
@@ -529,9 +530,9 @@ inbuxa_directory_json() { # matching Oidc directory object or empty
     ]')" || return 1
     inbuxa_response_ok x:Directory/get <<<"${resp}" || return 1
     jq -c --arg issuer "${ISSUER}" '
-        [.[] | select(.[0] == "x:Directory/get")][0][1].list[]?
+        [[.[] | select(.[0] == "x:Directory/get")][0][1].list[]?
         | select((."@type" // "") == "Oidc" and (.issuerUrl // "") == $issuer)
-        | select(.id != null)' <<<"${resp}" | head -n1
+        | select(.id != null)][0] // empty' <<<"${resp}"
 }
 
 inbuxa_reconcile_directory() { # prints the directory id
@@ -580,8 +581,9 @@ inbuxa_domain_directory_id() { # <domainId>; current directory id or empty
     ]')")" || return 1
     inbuxa_response_ok x:Domain/get <<<"${resp}" || return 1
     jq -r --arg id "${domain_id}" '
-        [.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
-        | select(.id == $id) | (.directoryId // "")' <<<"${resp}" | head -n1
+        [[.[] | select(.[0] == "x:Domain/get")][0][1].list[]?
+        | select(.id == $id)][0]
+        | (.directoryId // "")' <<<"${resp}"
 }
 
 inbuxa_authentication_directory_id() { # current server-default directory id or empty
@@ -591,8 +593,9 @@ inbuxa_authentication_directory_id() { # current server-default directory id or 
     ]')" || return 1
     inbuxa_response_ok x:Authentication/get <<<"${resp}" || return 1
     jq -r '
-        [.[] | select(.[0] == "x:Authentication/get")][0][1].list[]?
-        | select(.id == "singleton") | (.directoryId // "")' <<<"${resp}" | head -n1
+        [[.[] | select(.[0] == "x:Authentication/get")][0][1].list[]?
+        | select(.id == "singleton")][0]
+        | (.directoryId // "")' <<<"${resp}"
 }
 
 # Members' email is their secondary address (DIR-2):
@@ -990,7 +993,7 @@ inbuxa_ensure_accounts() {
         fi
         if ! jq -e '[.[] | select(.[0] == "x:Account/set")][0][1] | ((.created // {}) | length) > 0' \
             <<<"${resp}" >/dev/null 2>&1; then
-            echo "WARN: Inbuxa did not create ${name}@${TALOS_CLOUD_DOMAIN}: $(jq -c '[.[] | select(.[0] == "x:Account/set")][0][1].notCreated // empty' <<<"${resp}" 2>/dev/null | head -c 300)" >&2
+            echo "WARN: Inbuxa did not create ${name}@${TALOS_CLOUD_DOMAIN}: $(jq -r '[.[] | select(.[0] == "x:Account/set")][0][1].notCreated // empty | tostring | .[0:300]' <<<"${resp}" 2>/dev/null)" >&2
             rm -f "${pwfile}"
             return 1
         fi
@@ -2905,7 +2908,7 @@ tester_delete_signups() { # <login>
     esc_login="$(printf '%s' "${login}" | sed "s/'/''/g")"
     if ! user_row="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i statefulset/postgresql -- \
         psql -U postgres -d "${KEYCLOAK_POSTGRESQL_DATABASE:-keycloak}" -v ON_ERROR_STOP=1 -tAc \
-        "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '${REALM}' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null | head -n1)"; then
+        "SELECT count(*)::text || '|' || coalesce(max(u.email), '') FROM user_entity u JOIN realm r ON r.id = u.realm_id WHERE r.name = '${REALM}' AND lower(u.username) = lower('${esc_login}')" 2>/dev/null)"; then
         echo "WARN: could not read the recovery email for ${login}" >&2
         return 1
     fi
@@ -4291,7 +4294,7 @@ if [ -n "${social_json}" ] && [ -n "${KADMIN_TOKEN:-}" ]; then
 fi
 
 # The forge OAuth application this used to need is no longer a door.
-old_app_id="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -r '.[]? | select(.name == "decap") | .id' | head -1)"
+old_app_id="$(api "${FORGEJO_URL}/api/v1/user/applications/oauth2" | jq -r '[.[]? | select(.name == "decap")][0].id // empty')"
 if [ -n "${old_app_id}" ]; then
     api -o /dev/null -X DELETE "${FORGEJO_URL}/api/v1/user/applications/oauth2/${old_app_id}"
     echo "    removed the unused forge OAuth application"
@@ -4453,7 +4456,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
 
         # The rest of the admins join the Owners team, so they can manage it too.
         owners_team="$(api "${FORGEJO_URL}/api/v1/orgs/${org}/teams" \
-            | jq -r '.[] | select(.name == "Owners") | .id' | head -1)"
+            | jq -r '[.[] | select(.name == "Owners")][0].id // empty')"
         while IFS= read -r member; do
             member_login="$(forge_login "${member}")"
             [ -n "${member_login}" ] && [ "${member_login}" != "${first_admin_login}" ] || continue

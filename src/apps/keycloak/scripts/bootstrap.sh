@@ -127,7 +127,7 @@ grant_executions="$("${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec deployment/
     "$K" get "authentication/flows/direct%20grant/executions" -r "$THEME"
 ')" || fail "could not read the direct grant flow"
 
-otp_flow="$(jq -c '.[] | select(.authenticationFlow == true and .requirement == "CONDITIONAL") | .requirement = "DISABLED"' <<<"$grant_executions" | head -n1)"
+otp_flow="$(jq -c '[.[] | select(.authenticationFlow == true and .requirement == "CONDITIONAL") | .requirement = "DISABLED"][0] // empty' <<<"$grant_executions")"
 if [ -n "$otp_flow" ]; then
     "${KUBECTL[@]}" -n "$TALOS_CLOUD_NAMESPACE" exec -i deployment/keycloak -- env THEME="$THEME" bash -c '
         export HOME=/tmp
