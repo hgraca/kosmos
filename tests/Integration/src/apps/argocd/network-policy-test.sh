@@ -243,7 +243,10 @@ grep -Fq 'http_access deny all' "$PROXY" ||
 if grep -Fq 'http_access allow all' "$PROXY"; then
   fail "the proxy must not allow every destination"
 fi
-grep -Fq 'cache_dir null /tmp' "$PROXY" ||
+if grep -Fq 'cache_dir null' "$PROXY"; then
+  fail "Squid 7 rejects the null cache type and ignores the line"
+fi
+grep -Fq 'cache deny all' "$PROXY" ||
   fail "the proxy must not need a writable cache directory"
 grep -Eq 'image: ubuntu/squid:7\.2-26\.04@sha256:[0-9a-f]{64}' "$PROXY" ||
   fail "the proxy image must be pinned by tag and digest"

@@ -14,8 +14,9 @@ data:
     visible_hostname argocd-egress-proxy
     cache_effective_user proxy
     cache_effective_group proxy
-    pid_filename /tmp/squid.pid
-    cache_dir null /tmp
+    # No PID file: a shared /tmp keeps a stale one
+    pid_filename none
+    cache_mem 16 MB
     access_log none
     cache_log /dev/null
     cache deny all
@@ -46,7 +47,7 @@ spec:
         app.kubernetes.io/name: argocd
         app.kubernetes.io/component: egress-proxy
       annotations:
-        talos-cloud-config-hash: "339a7b40ae9222ab"
+        talos-cloud-config-hash: "87e3b398b3aae7d9"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -66,6 +67,11 @@ spec:
             - name: http
               containerPort: 3128
               protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             tcpSocket:
               port: http
@@ -77,10 +83,11 @@ spec:
           resources:
             requests:
               cpu: 20m
-              memory: 32Mi
+              memory: 64Mi
             limits:
               cpu: 200m
-              memory: 128Mi
+              # prod cold start peaked above 128Mi; idle ~25Mi
+              memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
