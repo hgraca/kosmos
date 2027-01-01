@@ -156,15 +156,53 @@ env_files="$(git ls-files \
   'gitops/*/manifests/talos-cloud/seeder/seeder-env.sops.yaml' \
   'gitops/*/manifests/talos-cloud/nextcloud/helmchart-values.yaml')"
 [ -n "$env_files" ] || fail "no environment overlay files found for the retired-key guard"
-for f in .env.dist "$SEED" "$NEXTCLOUD_SEED" \
-  src/scripts/local-secrets.sh \
-  $env_files \
-  src/apps/seeder/scripts/set-secrets.sh src/apps/nextcloud/scripts/set-secrets.sh \
-  src/apps/nextcloud/k8s/helmchart.yaml; do
-  if grep -Eq 'INBUXA_MAIL_DERIVATION_KEY|mail-derivation-key|local-mail-derivation' "$f"; then
-    fail "$f still names the retired mailbox derivation key"
-  fi
+retired_key_re='INBUXA_MAIL_DERIVATION_KEY|mail-derivation-key|local-mail-derivation'
+retired_key_in() { # <file>; 0 retired key, 1 clean, 2 unreadable
+  grep -Eq "$retired_key_re" "$1"
+}
+retired_key_guard_env() { # <root>; the .env's status, 1 when absent
+  local file="$1/.env"
+  [ -f "$file" ] || return 1
+  retired_key_in "$file"
+}
+guard_files=(.env.dist "$SEED" "$NEXTCLOUD_SEED"
+  src/scripts/local-secrets.sh
+  src/apps/seeder/scripts/set-secrets.sh src/apps/nextcloud/scripts/set-secrets.sh
+  src/apps/nextcloud/k8s/helmchart.yaml)
+for f in "${guard_files[@]}" $env_files; do
+  rc=0
+  retired_key_in "$f" || rc=$?
+  case "$rc" in
+    0) fail "$f still names the retired mailbox derivation key" ;;
+    1) ;;
+    *) fail "could not scan $f for the retired mailbox derivation key" ;;
+  esac
 done
+# The checkout's gitignored .env (absent in CI).
+rc=0
+retired_key_guard_env . || rc=$?
+case "$rc" in
+  0) fail ".env still names the retired mailbox derivation key" ;;
+  1) ;;
+  *) fail "could not scan .env for the retired mailbox derivation key" ;;
+esac
+
+echo "      - checking the retired-key guard reads a stale .env"
+grep -Fq 'retired_key_guard_env .' "$0" ||
+  fail "the retired-key guard must scan the checkout's .env"
+guard_root="$(mktemp -d)"
+trap 'rm -f "$jmap_log"; rm -rf "$guard_root"' EXIT
+rc=0
+retired_key_guard_env "$guard_root" || rc=$?
+[ "$rc" -eq 1 ] || fail "an absent .env must read as clean (rc=$rc)"
+printf 'INBUXA_MAIL_DERIVATION_KEY=stale\n' > "$guard_root/.env"
+rc=0
+retired_key_guard_env "$guard_root" || rc=$?
+[ "$rc" -eq 0 ] || fail "a stale .env must name the retired key (rc=$rc)"
+printf 'PLATFORM_DOMAIN=example\n' > "$guard_root/.env"
+rc=0
+retired_key_guard_env "$guard_root" || rc=$?
+[ "$rc" -eq 1 ] || fail "a clean .env must read as clean (rc=$rc)"
 
 echo "      - checking Nextcloud Mail keeps working on the new app password"
 grep -Fq -- '--no-master-password' "$NEXTCLOUD_SEED" ||
