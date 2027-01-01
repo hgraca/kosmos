@@ -394,6 +394,23 @@ switch_line="$(grep -n 'inbuxa_reconcile_domain_directory "${domain_id}" "${dire
 [ "$(grep -Fc 'INBUXA_ACCESS_TOKEN=' <<<"$(extract_fn inbuxa_reconcile_domain)")" -eq 1 ] ||
   fail "the domain reconcile must authenticate once and keep that token across the switch (DIR-8)"
 
+echo "      - checking the pop3s listener reconcile sends valid JSON"
+load_helpers inbuxa_reconcile_pop3s_listener inbuxa_jmap inbuxa_response_ok
+INBUXA_ACCESS_TOKEN="token"
+inbuxa_jmap_request() { # <token> <calls>
+  jq -e . >/dev/null 2>&1 <<<"$2" ||
+    fail "the pop3s reconcile must send valid JSON method calls"
+  case "$2" in
+    *x:NetworkListener/query*)
+      printf '%s' '[["x:NetworkListener/query",{"accountId":"b","ids":[]},"lq"],["x:NetworkListener/get",{"accountId":"b","list":[],"notFound":[]},"lg"]]' ;;
+    *x:NetworkListener/set*)
+      printf '%s' '[["x:NetworkListener/set",{"accountId":"b","created":{"pop3s":{"id":"p1"}},"notCreated":{}},"lc"]]' ;;
+    *) return 1 ;;
+  esac
+}
+inbuxa_reconcile_pop3s_listener ||
+  fail "the pop3s listener reconcile must add a missing pop3s listener"
+
 echo "      - checking Keycloak admin group -> Inbuxa role mapping"
 LOADED="$(extract_fn inbuxa_admin_logins)"
 LOADED+=$'\n'"$(extract_fn inbuxa_reconcile_account_role)"
