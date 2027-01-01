@@ -277,10 +277,11 @@ kubectl -n talos-cloud logs deployment/oauth2-proxy-mail-admin --tail=50
 
 ### 7. The Keycloak issuer is publicly reachable and Inbuxa's policy admits it
 
-Inbuxa's `inbuxa-allow-egress` NetworkPolicy admits DNS and public HTTPS (443);
-the OIDC directory fetches `https://auth.<domain>/realms/talos-cloud`
-discovery/JWKS over that path. Confirm the issuer is publicly reachable with a
-valid certificate from the operator host:
+The OIDC directory fetches `https://auth.<domain>/realms/talos-cloud`
+discovery/JWKS; in-cluster the public hostname is DNATed by the k3s serviceLB
+pod to the Traefik pod, so `inbuxa-allow-egress` admits both on 443 and 8443,
+beside DNS and the public-443 rule for S3/ACME/DNS. Confirm the issuer is
+publicly reachable with a valid certificate from the operator host:
 
 ```sh
 curl -fsS "https://auth.<domain>/realms/talos-cloud/.well-known/openid-configuration" | jq -r .issuer
@@ -290,13 +291,15 @@ kubectl -n talos-cloud get networkpolicy inbuxa-allow-egress -o yaml
 The issuer must print `https://auth.<domain>/realms/talos-cloud` (staging:
 `https://auth.stg.talos-cloud.eu/realms/talos-cloud`; prod:
 `https://auth.talos-cloud.eu/realms/talos-cloud`), and the policy must allow
-DNS plus public 443. The operator-host check proves public reachability and the
-certificate only, not Inbuxa's pod egress; the in-cluster proof is Step 1, where
-Inbuxa must accept the `inbuxa-seeder` Keycloak bearer token (validating it
-requires fetching the issuer's discovery/JWKS). If that Step 1 JMAP query fails
-on token validation, check Inbuxa's egress policy, DNS and logs before
-proceeding. The console and its oauth2-proxy gate reach the same issuer through
-Traefik.
+DNS, public 443, and 443/8443 to the `traefik` namespace's Traefik pod and the
+`kube-system` serviceLB pod (`svccontroller.k3s.cattle.io/svcname: traefik`).
+The operator-host check proves public reachability and the certificate only,
+not Inbuxa's pod egress; the in-cluster proof is Step 1, where Inbuxa must
+accept the `inbuxa-seeder` Keycloak bearer token (validating it requires
+fetching the issuer's discovery/JWKS). If that Step 1 JMAP query fails on
+token validation, check Inbuxa's egress policy, DNS and logs before
+proceeding. The console and its oauth2-proxy gate reach the same issuer
+through Traefik.
 
 ## Cutover — staging first
 

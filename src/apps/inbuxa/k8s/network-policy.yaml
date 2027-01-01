@@ -116,6 +116,26 @@ spec:
           protocol: TCP
         - port: 443
           protocol: TCP
+    # OIDC discovery goes via the serviceLB pod to Traefik:
+    # allow both pods after the DNAT.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              svccontroller.k3s.cattle.io/svcname: traefik
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 8443
+          protocol: TCP
 ---
 # Keycloak submits password resets and notification mail as the no-reply sender.
 apiVersion: networking.k8s.io/v1
