@@ -59,6 +59,25 @@ rendered_auth_mode() { # <rendered patch file>
   return 1
 }
 
+# Forgejo's config hash is derived from the environment's own app.ini, which
+# is a SOPS secret the renderer cannot read: each environment's rendered value
+# is its source of truth, so the renderer carries the hash forward and --check
+# accepts any 16-char hex value there.
+config_hash_rel="manifests/talos-cloud/forgejo/config-hash.yaml"
+config_hash_read_re='^[[:space:]]*talos-cloud-config-hash:[[:space:]]*"([0-9a-f]{16})"[[:space:]]*$'
+config_hash_line_re='^([[:space:]]*talos-cloud-config-hash:[[:space:]]*")[0-9a-f]{16}(".*)$'
+
+rendered_config_hash() { # <rendered hash patch file>
+  local file="$1" line
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $config_hash_read_re ]]; then
+      printf '%s' "${BASH_REMATCH[1]}"
+      return 0
+    fi
+  done < "$file"
+  return 1
+}
+
 # The rendered file: the demo's domain becomes the environment's, and the
 # environment name replaces demo where the template spells it (the
 # TALOS_CLOUD_ENV value, the root Application, the ApplicationSet, the bucket
@@ -67,7 +86,7 @@ rendered_auth_mode() { # <rendered patch file>
 # regex writes `git\.demo\.talos-cloud\.eu`.
 render_file() { # <source file> <relative path>
   local src="$1" rel="$2" content esc_demo esc_env line inenv=0
-  local auth_mode="" inauth=0 env_upper cmd
+  local auth_mode="" inauth=0 auth_replaced=0 config_hash="" hash_replaced=0 env_upper cmd
   esc_demo="$(printf '%s' "$demo_domain" | sed 's/\./\\./g')"
   esc_env="$(printf '%s' "$env_domain" | sed 's/\./\\./g')"
   env_upper="$(printf '%s' "$env_name" | tr '[:lower:]' '[:upper:]')"
@@ -84,6 +103,13 @@ render_file() { # <source file> <relative path>
         return 1
         ;;
     esac
+  fi
+  if [ "$rel" = "$config_hash_rel" ] && [ -f "$target/$rel" ]; then
+    config_hash="$(rendered_config_hash "$target/$rel")" || {
+      printf 'ERROR: gitops/%s/%s does not carry a 16-char talos-cloud-config-hash\n' \
+        "$env_name" "$rel" >&2
+      return 1
+    }
   fi
   content="$(cat "$src")"
   content="${content//"$esc_demo"/$esc_env}"
@@ -127,11 +153,27 @@ render_file() { # <source file> <relative path>
       [[ "$line" =~ ^([[:space:]]*value:[[:space:]]*)(inbuxa|keycloak)([[:space:]]*)$ ]]; then
       printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$auth_mode" "${BASH_REMATCH[3]}"
       inauth=0
+      auth_replaced=1
       continue
     fi
     inauth=0
+    if [ -n "$config_hash" ] && [[ "$line" =~ $config_hash_line_re ]]; then
+      printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$config_hash" "${BASH_REMATCH[2]}"
+      hash_replaced=1
+      continue
+    fi
     printf '%s\n' "$line"
   done <<<"$content"
+  if [ -n "$auth_mode" ] && [ "$auth_replaced" = 0 ]; then
+    printf 'ERROR: gitops/%s/%s does not carry a replaceable INBUXA_ADMIN_AUTH_MODE\n' \
+      "$env_name" "$rel" >&2
+    return 1
+  fi
+  if [ -n "$config_hash" ] && [ "$hash_replaced" = 0 ]; then
+    printf 'ERROR: gitops/%s/%s does not carry a replaceable talos-cloud-config-hash\n' \
+      "$env_name" "$rel" >&2
+    return 1
+  fi
 }
 
 # The overlay directory an app's files live under: manifests/<namespace>/<app>/...

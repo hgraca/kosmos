@@ -27,6 +27,12 @@ remote-only overlays) and re-render; never edit the rendered trees by hand:
     src/scripts/gitops-env-render.sh staging
     src/scripts/gitops-env-render.sh prod
 
+Two per-environment values are carried forward instead of rendered from the
+templates: the Inbuxa Admin console's `INBUXA_ADMIN_AUTH_MODE` and Forgejo's
+`config-hash.yaml` (derived from the environment's own encrypted `app.ini`).
+Each rendered tree is the source of truth for its own value, and `--check`
+accepts it.
+
 `gitops-environments-test.sh` runs the renderer with `--check` so a tree that
 drifted from the templates fails the suite.
 

@@ -60,6 +60,58 @@ fi
 restore_cutover
 trap - EXIT
 
+echo "      - checking the forgejo config hash survives a render"
+hash_env=staging
+hash_file="gitops/$hash_env/manifests/talos-cloud/forgejo/config-hash.yaml"
+hash_secrets="gitops/$hash_env/SECRETS.md"
+hash_template="gitops/demo/manifests/talos-cloud/forgejo/config-hash.yaml"
+auth_patch="gitops/remote-template/manifests/talos-cloud/inbuxa-admin/inbuxa-admin-env-patch.yaml"
+hash_backup="$(mktemp -d)"
+cp "$hash_file" "$hash_backup/config-hash.yaml"
+cp "$hash_secrets" "$hash_backup/SECRETS.md"
+cp "$hash_template" "$hash_backup/demo-config-hash.yaml"
+cp "$auth_patch" "$hash_backup/inbuxa-admin-env-patch.yaml"
+cp "$cutover_patch" "$hash_backup/staging-auth-patch.yaml"
+restore_hash() {
+  cp "$hash_backup/config-hash.yaml" "$hash_file"
+  cp "$hash_backup/SECRETS.md" "$hash_secrets"
+  cp "$hash_backup/demo-config-hash.yaml" "$hash_template"
+  cp "$hash_backup/inbuxa-admin-env-patch.yaml" "$auth_patch"
+  rm -rf "$hash_backup"
+}
+trap restore_hash EXIT
+sed -i 's/talos-cloud-config-hash: "[0-9a-f]\{16\}"/talos-cloud-config-hash: "0123456789abcdef"/' "$hash_file"
+src/scripts/gitops-env-render.sh --check "$hash_env" >/dev/null ||
+  fail "the renderer must accept an environment whose forgejo config hash differs from the template"
+src/scripts/gitops-env-render.sh "$hash_env" >/dev/null ||
+  fail "re-rendering an environment with its own forgejo config hash must succeed"
+grep -Fq 'talos-cloud-config-hash: "0123456789abcdef"' "$hash_file" ||
+  fail "re-rendering must preserve the environment's forgejo config hash"
+sed -i 's/talos-cloud-config-hash: "[^"]*"/talos-cloud-config-hash: "not-a-hash"/' "$hash_file"
+if src/scripts/gitops-env-render.sh --check "$hash_env" >/dev/null 2>&1; then
+  fail "the renderer must refuse a malformed forgejo config hash"
+fi
+cp "$hash_backup/config-hash.yaml" "$hash_file"
+sed -i 's/talos-cloud-config-hash: "\([0-9a-f]\{16\}\)"/talos-cloud-config-hash: \1/' "$hash_template"
+if hash_out="$(src/scripts/gitops-env-render.sh "$hash_env" 2>&1)"; then
+  fail "the renderer must fail when the template line cannot carry the environment's hash"
+fi
+grep -Fq 'does not carry a replaceable talos-cloud-config-hash' <<<"$hash_out" ||
+  fail "the renderer must name the unmatched config-hash line (got: $hash_out)"
+cmp -s "$hash_backup/config-hash.yaml" "$hash_file" ||
+  fail "a refused render must leave the environment's config hash untouched"
+cp "$hash_backup/demo-config-hash.yaml" "$hash_template"
+sed -i 's/- name: INBUXA_ADMIN_AUTH_MODE$/- name: INBUXA_ADMIN_AUTH_MODE_OLD/' "$auth_patch"
+if auth_out="$(src/scripts/gitops-env-render.sh "$hash_env" 2>&1)"; then
+  fail "the renderer must fail when the template line cannot carry the auth mode"
+fi
+grep -Fq 'does not carry a replaceable INBUXA_ADMIN_AUTH_MODE' <<<"$auth_out" ||
+  fail "the renderer must name the unmatched auth-mode line (got: $auth_out)"
+cmp -s "$hash_backup/staging-auth-patch.yaml" "$cutover_patch" ||
+  fail "a refused render must leave the environment's auth mode untouched"
+restore_hash
+trap - EXIT
+
 echo "      - checking a missing environment SOPS rule stops the render"
 probe="$(mktemp -d)"
 trap 'rm -rf "$probe"' EXIT
@@ -241,5 +293,22 @@ grep -Fq 'make up-demo' gitops/demo/README.md &&
 if src/scripts/gitops-env-render.sh demo >/dev/null 2>&1; then
   fail "the renderer must refuse the demo (it is the template)"
 fi
+
+echo "      - checking each environment's forgejo config hash matches its app.ini"
+# staging carries the template's hash as a placeholder until its operator
+# creates forgejo-config.sops.yaml, which demo-forgejo-config.sh hashes.
+for env in demo staging prod; do
+  cfg="gitops/$env/manifests/talos-cloud/forgejo/forgejo-config.sops.yaml"
+  hash_file="gitops/$env/manifests/talos-cloud/forgejo/config-hash.yaml"
+  key_var="TALOS_CLOUD_$(printf '%s' "$env" | tr '[:lower:]' '[:upper:]')_SOPS_AGE_KEY_FILE"
+  key="${!key_var:-}"
+  [ -f "$cfg" ] || continue
+  [ -n "$key" ] && [ -r "$key" ] && command -v sops >/dev/null 2>&1 || continue
+  expected="$(SOPS_AGE_KEY_FILE="$key" sops -d --output-type json "$cfg" |
+    jq -j '.data["app.ini"]' | sha256sum | cut -c1-16)" ||
+    fail "could not decrypt gitops/$env's forgejo config with $key_var"
+  grep -Fq "talos-cloud-config-hash: \"$expected\"" "$hash_file" ||
+    fail "gitops/$env's forgejo config hash does not match its app.ini; re-run TALOS_CLOUD_ENV=$env src/scripts/demo-forgejo-config.sh gitops/$env/manifests/talos-cloud/forgejo"
+done
 
 echo "    gitops environments are valid"

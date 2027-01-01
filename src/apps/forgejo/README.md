@@ -145,6 +145,7 @@ In the GitOps environments `app.ini` is the encrypted
 `forgejo-config.sops.yaml` their overlay carries; after a template change,
 re-render it with `TALOS_CLOUD_ENV=<env> src/scripts/demo-forgejo-config.sh
 gitops/<env>/manifests/talos-cloud/forgejo`, which also updates the config hash.
+The renderer carries each environment's hash forward, so a re-render keeps it.
 
 ## Mail
 
