@@ -19,6 +19,6 @@ spec:
             - name: INBUXA_PUBLIC_URL
               value: https://mail.talos-cloud.eu
             - name: INBUXA_ADMIN_AUTH_MODE
-              value: inbuxa
+              value: keycloak
             - name: KEYCLOAK_ISSUER
               value: https://auth.talos-cloud.eu/realms/talos-cloud
