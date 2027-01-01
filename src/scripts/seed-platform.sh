@@ -468,7 +468,7 @@ inbuxa_reconcile_pop3s_listener() {
     local resp id
     resp="$(inbuxa_jmap '[
         ["x:NetworkListener/query", {}, "lq"],
-        ["x:NetworkListener/get", {"#ids": {resultOf: "lq", name: "x:NetworkListener/query", path: "/ids"}, properties: ["name"]}, "lg"]
+        ["x:NetworkListener/get", {"#ids": {"resultOf": "lq", "name": "x:NetworkListener/query", "path": "/ids"}, "properties": ["name"]}, "lg"]
     ]')" || return 1
     inbuxa_response_ok x:NetworkListener/get <<<"${resp}" || return 1
     id="$(jq -r '
@@ -478,12 +478,12 @@ inbuxa_reconcile_pop3s_listener() {
         return 0
     fi
     resp="$(inbuxa_jmap '[
-        ["x:NetworkListener/set", {create: {pop3s: {
-            name: "pop3s",
-            bind: {"[::]:995": true},
-            protocol: "pop3",
-            useTls: true,
-            tlsImplicit: true
+        ["x:NetworkListener/set", {"create": {"pop3s": {
+            "name": "pop3s",
+            "bind": {"[::]:995": true},
+            "protocol": "pop3",
+            "useTls": true,
+            "tlsImplicit": true
         }}}, "lc"]
     ]')" || return 1
     jq -e '

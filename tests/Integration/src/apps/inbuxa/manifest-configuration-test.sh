@@ -481,8 +481,8 @@ grep -Fq 'inbuxa_reconcile_http_forwarded;' <<<"$reconcile_domain_block" &&
   fail "the seeder reconcile pass must apply the HTTP header and pod-network allowlist"
 grep -Fq 'inbuxa_reconcile_pop3s_listener' src/scripts/seed-platform.sh &&
   grep -Fq 'x:NetworkListener/set' src/scripts/seed-platform.sh &&
-  grep -Fq 'name: "pop3s"' src/scripts/seed-platform.sh &&
-  grep -Fq 'bind: {"[::]:995": true}' src/scripts/seed-platform.sh ||
+  grep -Fq '"name": "pop3s"' src/scripts/seed-platform.sh &&
+  grep -Fq '"bind": {"[::]:995": true}' src/scripts/seed-platform.sh ||
   fail "the seeder must add the pop3s listener to a store seeded without one"
 grep -Fq 'inbuxa_reconcile_pop3s_listener;' <<<"$reconcile_domain_block" ||
   fail "the seeder reconcile pass must apply the pop3s listener"
