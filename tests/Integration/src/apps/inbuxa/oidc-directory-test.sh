@@ -404,15 +404,21 @@ KADMIN_TOKEN="admin-token"
 KADMIN="https://auth.demo.talos-cloud.eu/admin/realms/talos-cloud"
 kc() { return 0; }
 kc_all() {
+  [ "${KADMIN_TOKEN:-}" = "fresh-token" ] || return 1
   case "$1" in
     "${KADMIN}/groups") printf '%s' '[{"id":"g-admins","name":"talos-cloud-admins"},{"id":"g-users","name":"talos-cloud-users"}]' ;;
     "${KADMIN}/groups/g-admins/members") printf '%s' '[{"username":"talos-cloud-admin@demo.talos-cloud.eu"}]' ;;
     *) return 1 ;;
   esac
 }
+: > "$token_log"
+KADMIN_TOKEN="stale-token"
+kadmin_token() { printf '%s\n' "renewed" >> "$token_log"; printf '%s' "fresh-token"; }
 admins="$(inbuxa_admin_logins)" || fail "the admin group members must be readable"
 [ "$admins" = "talos-cloud-admin@demo.talos-cloud.eu" ] ||
   fail "the admin mapping must read the members of talos-cloud-admins (got: $admins)"
+grep -Fqx renewed "$token_log" ||
+  fail "the admin mapping must mint a fresh Keycloak admin token for the late pass"
 
 : > "$jmap_log"
 inbuxa_jmap() {

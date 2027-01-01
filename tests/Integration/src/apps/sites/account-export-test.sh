@@ -120,7 +120,7 @@ grep -Fq 'process_account_exports' "$SEED_PLATFORM" || fail "the seed must run t
 if ! grep -Fq 'kadmin_token() {' "$SEED_PLATFORM"; then
   fail "the seed must mint the admin token through one function"
 fi
-renew_line="$(grep -n 'KADMIN_TOKEN="$(kadmin_token)"' "$SEED_PLATFORM" | sed -n '2p' | cut -d: -f1 || true)"
+renew_line="$(grep -n 'KADMIN_TOKEN="$(kadmin_token)"' "$SEED_PLATFORM" | tail -n1 | cut -d: -f1 || true)"
 exports_line="$(grep -n '^process_account_exports$' "$SEED_PLATFORM" | tail -1 | cut -d: -f1 || true)"
 [ -n "${renew_line}" ] && [ -n "${exports_line}" ] && [ "${renew_line}" -lt "${exports_line}" ] ||
   fail "the seed must renew the admin token before the exports"

@@ -831,6 +831,12 @@ inbuxa_admin_logins() {
         echo "the Keycloak admin API helpers are unavailable" >&2
         return 1
     fi
+    # The admin token lives 60s; mint a fresh one for this read.
+    KADMIN_TOKEN="$(kadmin_token)"
+    if [ -z "${KADMIN_TOKEN:-}" ]; then
+        echo "the Keycloak admin token is unavailable" >&2
+        return 1
+    fi
     if ! gid="$(kc_all "${KADMIN}/groups" |
         jq -r --arg name "${group}" '.[] | select(.name == $name) | .id' 2>/dev/null |
         head -n1)"; then
