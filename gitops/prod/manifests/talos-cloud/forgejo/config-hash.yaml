@@ -7,4 +7,4 @@ spec:
   template:
     metadata:
       annotations:
-        talos-cloud-config-hash: "b07b96a57b848287"
+        talos-cloud-config-hash: "d5d244dd4db93562"
