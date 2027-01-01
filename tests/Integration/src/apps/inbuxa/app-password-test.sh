@@ -148,17 +148,19 @@ grep -Fq 'unprovisionSingleUser' "$SEED" ||
 if grep -Eq 'hash_hmac|INBUXA_MAIL_DERIVATION_KEY|inbuxa_mail_password|inbuxa_mail_derivation_key|inbuxa_password_patch' "$SEED"; then
   fail "the seeder must not carry the retired derivation-key password scheme"
 fi
+# The retired key's name stays in plaintext inside SOPS-encrypted files, so a
+# grep of the committed overlays reaches it; the environment files are derived
+# from the tree so a new environment cannot slip past a literal list.
+env_files="$(git ls-files \
+  'gitops/*/manifests/talos-cloud/nextcloud/nextcloud-credentials.sops.yaml' \
+  'gitops/*/manifests/talos-cloud/seeder/seeder-env.sops.yaml' \
+  'gitops/*/manifests/talos-cloud/nextcloud/helmchart-values.yaml')"
+[ -n "$env_files" ] || fail "no environment overlay files found for the retired-key guard"
 for f in .env.dist "$SEED" "$NEXTCLOUD_SEED" \
   src/scripts/local-secrets.sh \
-  gitops/local/manifests/talos-cloud/nextcloud/nextcloud-credentials.sops.yaml \
-  gitops/local/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
-  gitops/demo/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
-  gitops/prod/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
+  $env_files \
   src/apps/seeder/scripts/set-secrets.sh src/apps/nextcloud/scripts/set-secrets.sh \
-  src/apps/nextcloud/k8s/helmchart.yaml \
-  gitops/demo/manifests/talos-cloud/nextcloud/helmchart-values.yaml \
-  gitops/staging/manifests/talos-cloud/nextcloud/helmchart-values.yaml \
-  gitops/prod/manifests/talos-cloud/nextcloud/helmchart-values.yaml; do
+  src/apps/nextcloud/k8s/helmchart.yaml; do
   if grep -Eq 'INBUXA_MAIL_DERIVATION_KEY|mail-derivation-key|local-mail-derivation' "$f"; then
     fail "$f still names the retired mailbox derivation key"
   fi
