@@ -444,6 +444,37 @@ inbuxa_jmap_request() { # <token> <calls>
 inbuxa_reconcile_pop3s_listener ||
   fail "the pop3s listener reconcile must add a missing pop3s listener"
 
+echo "      - checking the Keycloak list reader refuses an error body"
+kc_all_src="$(awk '
+  /^    kc_all\(\) \{/ { f = 1 }
+  f { print }
+  f && /^    \}$/ { exit }
+' "$SEED")"
+[ -n "$kc_all_src" ] || fail "the seeder must define kc_all"
+eval "$kc_all_src"
+kc() { printf '%s' '{"error":"HTTP 401 Unauthorized"}'; }
+err="$(kc_all "/admin/realms/talos-cloud/groups" 2>&1 >/dev/null || true)"
+grep -Fq 'the Keycloak admin API refused' <<<"$err" ||
+  fail "kc_all must report the refusal (got: $err)"
+grep -Fq 'HTTP 401 Unauthorized' <<<"$err" ||
+  fail "kc_all must name the Keycloak error instead of failing in jq (got: $err)"
+if kc_all "/admin/realms/talos-cloud/groups" >/dev/null 2>&1; then
+  fail "kc_all must fail on a non-array answer"
+fi
+kc() { printf '%s' '{"errorMessage":"User not found"}'; }
+err="$(kc_all "/admin/realms/talos-cloud/users" 2>&1 >/dev/null || true)"
+grep -Fq 'User not found' <<<"$err" ||
+  fail "kc_all must read Keycloak's errorMessage too (got: $err)"
+kc() {
+  case "$1" in
+    *first=0*) jq -nc '[range(200) | {name: "g\(.)"}]' ;;
+    *) printf '%s' '[{"name":"last"}]' ;;
+  esac
+}
+all="$(kc_all "/admin/realms/talos-cloud/groups")" || fail "kc_all must read every page"
+[ "$(jq 'length' <<<"$all")" = 201 ] ||
+  fail "kc_all must merge both pages (got $(jq 'length' <<<"$all"))"
+
 echo "      - checking Keycloak admin group -> Inbuxa role mapping"
 LOADED="$(extract_fn inbuxa_admin_logins)"
 LOADED+=$'\n'"$(extract_fn inbuxa_reconcile_account_role)"
@@ -456,7 +487,7 @@ kc() { return 0; }
 kc_all() {
   [ "${KADMIN_TOKEN:-}" = "fresh-token" ] || return 1
   case "$1" in
-    "${KADMIN}/groups") printf '%s' '[{"id":"g-admins","name":"talos-cloud-admins"},{"id":"g-users","name":"talos-cloud-users"}]' ;;
+    "${KADMIN}/groups") printf '%s' '[{"id":"g-admins","name":"talos-cloud-admins"},{"id":"g-users","name":"talos-cloud-users"},{"id":"g-dup","name":"talos-cloud-admins"}]' ;;
     "${KADMIN}/groups/g-admins/members") printf '%s' '[{"username":"talos-cloud-admin@demo.talos-cloud.eu"}]' ;;
     *) return 1 ;;
   esac
@@ -464,11 +495,50 @@ kc_all() {
 : > "$token_log"
 KADMIN_TOKEN="stale-token"
 kadmin_token() { printf '%s\n' "renewed" >> "$token_log"; printf '%s' "fresh-token"; }
+kc_all() { return 1; }
+if out="$(inbuxa_admin_logins 2>&1)"; then
+  fail "a refused Keycloak group list must fail the admin mapping"
+fi
+grep -Fq 'listing Keycloak groups failed' <<<"$out" ||
+  fail "a refused Keycloak group list must be reported as such (got: $out)"
+kc_all() {
+  [ "${KADMIN_TOKEN:-}" = "fresh-token" ] || return 1
+  case "$1" in
+    "${KADMIN}/groups") printf '%s' '[{"id":"g-admins","name":"talos-cloud-admins"},{"id":"g-users","name":"talos-cloud-users"},{"id":"g-dup","name":"talos-cloud-admins"}]' ;;
+    "${KADMIN}/groups/g-admins/members") printf '%s' '[{"username":"talos-cloud-admin@demo.talos-cloud.eu"}]' ;;
+    *) return 1 ;;
+  esac
+}
 admins="$(inbuxa_admin_logins)" || fail "the admin group members must be readable"
 [ "$admins" = "talos-cloud-admin@demo.talos-cloud.eu" ] ||
   fail "the admin mapping must read the members of talos-cloud-admins (got: $admins)"
 grep -Fqx renewed "$token_log" ||
   fail "the admin mapping must mint a fresh Keycloak admin token for the late pass"
+
+# The 141 edge is size-dependent: a few thousand matching groups overflow the
+# pipe buffer, so a jq|head pipeline fails under pipefail while a small list
+# passes. Build a list past that size.
+kc_all() {
+  [ "${KADMIN_TOKEN:-}" = "fresh-token" ] || return 1
+  case "$1" in
+    "${KADMIN}/groups") jq -nc '[{"id":"g-admins","name":"talos-cloud-admins"}] + [range(4000) | {id: ("g-dup-" + ("x" * 100) + "-" + tostring), name: "talos-cloud-admins"}]' ;;
+    "${KADMIN}/groups/g-admins/members") printf '%s' '[{"username":"talos-cloud-admin@demo.talos-cloud.eu"}]' ;;
+    *) return 1 ;;
+  esac
+}
+: > "$token_log"
+KADMIN_TOKEN="fresh-token"
+admins="$(inbuxa_admin_logins)" || fail "a large group list must not trip the pipefail/head edge"
+[ "$admins" = "talos-cloud-admin@demo.talos-cloud.eu" ] ||
+  fail "the first matching group must win on a large list (got: $admins)"
+kc_all() {
+  [ "${KADMIN_TOKEN:-}" = "fresh-token" ] || return 1
+  case "$1" in
+    "${KADMIN}/groups") printf '%s' '[{"id":"g-admins","name":"talos-cloud-admins"},{"id":"g-users","name":"talos-cloud-users"},{"id":"g-dup","name":"talos-cloud-admins"}]' ;;
+    "${KADMIN}/groups/g-admins/members") printf '%s' '[{"username":"talos-cloud-admin@demo.talos-cloud.eu"}]' ;;
+    *) return 1 ;;
+  esac
+}
 
 : > "$jmap_log"
 inbuxa_jmap() {
@@ -579,6 +649,22 @@ NEW_ACCOUNT_EXISTS=no DOMAIN_DIRECTORY_ID="" KADMIN_TOKEN=""
 inbuxa_ensure_accounts || fail "an unreadable Keycloak admin token must not stop mailbox provisioning"
 jq -e '.[0][1].create.a | .roles."@type" == "User"' <<<"$(head -n1 "$jmap_log")" >/dev/null ||
   fail "a mailbox created while admin membership is unreadable must default to User"
+
+echo "      - checking the declared-organisation reader"
+LOADED="$(extract_fn declared_orgs)"
+eval "$LOADED"
+KADMIN_TOKEN="fresh-token"
+KADMIN="https://auth.demo.talos-cloud.eu/admin/realms/talos-cloud"
+kc_all() { return 1; }
+if declared_orgs >/dev/null 2>&1; then
+  fail "a refused group list must fail declared_orgs instead of reading as no organisations"
+fi
+kc_all() { printf '%s' '[{"name":"talos-cloud-admins"},{"name":"acme-admins"},{"name":"acme-users"}]'; }
+orgs="$(declared_orgs)" || fail "declared_orgs must read the organisation groups"
+[ "$orgs" = "acme" ] ||
+  fail "declared_orgs must map <name>-admins to <name> and skip the platform (got: $orgs)"
+[ "$(grep -Fc 'could not read the organisation groups from Keycloak' "$SEED")" -eq 2 ] ||
+  fail "a refused organisation list must stop both derived-write paths"
 
 echo "      - checking callers authenticate through the service-token dispatcher"
 for fn in inbuxa_reconcile_domain inbuxa_ensure_accounts inbuxa_delete_account inbuxa_reconcile_sender nextcloud_reconcile_member_mail_passwords; do
