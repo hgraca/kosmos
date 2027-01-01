@@ -17,6 +17,7 @@ stringData:
     INBUXA_URL: ENC[AES256_GCM,data:4AMWdj7NaYlXfxd5d2+c0/z6,iv:f2flCg7RUIlVdfGghEYI33fj+jx5LMx3mPb/lBh85hw=,tag:dhlY96Q7homJADchlJ2KqQ==,type:str]
     INBUXA_ADMIN_PASSWORD: ENC[AES256_GCM,data:k2bTiv5JoXHc2NDcVhnf5yijvOmL/bbP,iv:pSMpqLVZmiLktByDrEMVcr0ORMA7F81g7mgjBo+SDYg=,tag:C6qG1kq945kNmbFcCHC27A==,type:str]
     INBUXA_MAIL_DERIVATION_KEY: ENC[AES256_GCM,data:YJ00aP3AZESlI8KUhwWOyIYdt1xTV/X2,iv:XS/CZ3aLBK8P079R/b64Pdx98YdxaxBDDUjQP9drfh0=,tag:IQ75+xG8DcH0u9VpKtp63w==,type:str]
+    INBUXA_DIRECTORY_SSO: ENC[AES256_GCM,data:Ng==,iv:2PCtimrC9mUsjaTXsmX9TlGF2M70KEzekhULpieLYSM=,tag:aqG7IovHijbfDaQ6gi3Hvw==,type:str]
 sops:
     age:
         - enc: |
@@ -29,6 +30,6 @@ sops:
             -----END AGE ENCRYPTED FILE-----
           recipient: age163dj6e4ef0egr58l2n62lem6v5525jnnexkg292rqrgt5spxzgaqfp97yh
     encrypted_regex: ^(data|stringData)$
-    lastmodified: "2026-12-29T20:49:09Z"
-    mac: ENC[AES256_GCM,data:FC4q4SP/6uQhp709VpANNqEpoAsQ5BZ88/fNQHd5EQNKyW9b8+6BBpbsKox4P9Eom6G2ufG0jbLqYFBr8GAvOxLxvq2kdD8lhDxO9Q46J/IXmca5iv6CmX9b5t+aHeM2tbiclKmAnpmdY9aMIbfQnoDZG497M2DyM+NLYvUmopo=,iv:s0bBvBixkmjMWcokx2a6jgLHr4jW+tAae7015NPm7tk=,tag:BkYN3JcEQ3VBCePAwpVdPw==,type:str]
+    lastmodified: "2027-01-01T08:21:06Z"
+    mac: ENC[AES256_GCM,data:BbJOqPIwVwkMJuee1EVKiGXTp5x7JlGE+SWhJafv74Pp3AME+uIqKFTp1/1lu9vu/+mtc56cEY1hUkbOT/BYMpFuVCk/bORd9Ce36RZwDE4PoqPxZK1DUSSeRb8tkjqvNB5glYsbnb310vaX6xYL79ZZ7GCmSzjqRlDD8h3UG3c=,iv:t8aIHc9qdrtPd9jDoxH0Q57tz08aiX97EvksPJWVxtM=,tag:DohZp1QiyGyy8hzkxf+8kg==,type:str]
     version: 3.13.3
