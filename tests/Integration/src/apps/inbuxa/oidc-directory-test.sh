@@ -102,6 +102,8 @@ LOADED+=$'\n'"$(extract_fn inbuxa_directory_sso_enabled)"
 LOADED+=$'\n'"$(extract_fn inbuxa_directory_json)"
 LOADED+=$'\n'"$(extract_fn inbuxa_reconcile_directory)"
 LOADED+=$'\n'"$(extract_fn inbuxa_domain_directory_id)"
+LOADED+=$'\n'"$(extract_fn inbuxa_authentication_directory_id)"
+LOADED+=$'\n'"$(extract_fn inbuxa_reconcile_default_directory)"
 LOADED+=$'\n'"$(extract_fn inbuxa_reconcile_domain_directory)"
 LOADED+=$'\n'"$(extract_fn inbuxa_response_ok)"
 eval "$LOADED"
@@ -212,7 +214,7 @@ for value in 0 false no off; do
 done
 
 : > "$jmap_log"
-inbuxa_jmap() { # current domain state comes from CURRENT_DIR; sets are recorded
+inbuxa_jmap() { # current state comes from CURRENT_DIR/CURRENT_AUTH_DIR; sets recorded
   local calls="$1" method
   printf '%s\n' "$calls" >> "$jmap_log"
   method="$(jq -r '.[0][0]' <<<"$calls")"
@@ -226,36 +228,67 @@ inbuxa_jmap() { # current domain state comes from CURRENT_DIR; sets are recorded
     x:Domain/set)
       jq -nc '[["x:Domain/set", {updated: {"dom-1": null}}, "ds"]]'
       ;;
+    x:Authentication/get)
+      jq -e '.[0][1].ids == ["singleton"]' <<<"$calls" >/dev/null ||
+        fail "the server-default lookup must read the singleton id"
+      jq -nc --arg dir "${CURRENT_AUTH_DIR:-}" '[["x:Authentication/get", {list: [{
+        id: "singleton",
+        directoryId: (if $dir == "" then null else $dir end)
+      }]}, "ag"]]'
+      ;;
+    x:Authentication/set)
+      jq -e '.[0][1].update | (keys == ["singleton"]) and (.singleton | keys == ["directoryId"])' \
+        <<<"$calls" >/dev/null ||
+        fail "the server-default update must target the singleton's directoryId"
+      jq -nc '[["x:Authentication/set", {updated: {"singleton": null}}, "as"]]'
+      ;;
     *) return 1 ;;
   esac
 }
-CURRENT_DIR="" INBUXA_DIRECTORY_SSO="0"
+CURRENT_DIR="" CURRENT_AUTH_DIR="" INBUXA_DIRECTORY_SSO="0"
 inbuxa_reconcile_domain_directory "dom-1" "dir-1" ||
   fail "flag off on an internal domain must be a no-op"
-if grep -Fq '"x:Domain/set"' "$jmap_log"; then
-  fail "flag off must not write when the domain is already internal"
+if grep -Fq '"x:Domain/set"' "$jmap_log" || grep -Fq '"x:Authentication/set"' "$jmap_log"; then
+  fail "flag off must not write when the domain and default are already internal"
 fi
 
 : > "$jmap_log"
-CURRENT_DIR="dir-1" INBUXA_DIRECTORY_SSO="0"
+CURRENT_DIR="dir-1" CURRENT_AUTH_DIR="dir-1" INBUXA_DIRECTORY_SSO="0"
 inbuxa_reconcile_domain_directory "dom-1" "dir-1" ||
   fail "turning the flag off must roll back to the internal directory"
-grep -Fq '"directoryId":null' "$jmap_log" ||
+grep -Eq '"x:Domain/set".*"directoryId":null' "$jmap_log" ||
   fail "rollback must set the domain directoryId to null (internal)"
+auth_set="$(grep -F '"x:Authentication/set"' "$jmap_log" | tail -n1)"
+jq -e '.[0][1].update.singleton.directoryId == null' <<<"${auth_set:-null}" >/dev/null ||
+  fail "rollback must clear the server-default directory"
 
 : > "$jmap_log"
-CURRENT_DIR="" INBUXA_DIRECTORY_SSO="1"
+CURRENT_DIR="" CURRENT_AUTH_DIR="" INBUXA_DIRECTORY_SSO="1"
 inbuxa_reconcile_domain_directory "dom-1" "dir-1" ||
   fail "turning the flag on must point the domain at the OIDC directory"
-grep -Fq '"directoryId":"dir-1"' "$jmap_log" ||
+grep -Eq '"x:Domain/set".*"directoryId":"dir-1"' "$jmap_log" ||
   fail "flag on must set the domain directoryId to the directory id"
+auth_set="$(grep -F '"x:Authentication/set"' "$jmap_log" | tail -n1)"
+jq -e '.[0][1].update.singleton.directoryId == "dir-1"' <<<"${auth_set:-null}" >/dev/null ||
+  fail "flag on must point the server-default directory at the OIDC directory too"
 
 : > "$jmap_log"
-CURRENT_DIR="dir-1" INBUXA_DIRECTORY_SSO="1"
+CURRENT_DIR="dir-1" CURRENT_AUTH_DIR="dir-1" INBUXA_DIRECTORY_SSO="1"
 inbuxa_reconcile_domain_directory "dom-1" "dir-1" ||
   fail "an already-switched domain must reconcile idempotently"
-if grep -Fq '"x:Domain/set"' "$jmap_log"; then
+if grep -Fq '"x:Domain/set"' "$jmap_log" || grep -Fq '"x:Authentication/set"' "$jmap_log"; then
   fail "flag on must not rewrite a domain already pointing at the directory"
+fi
+
+: > "$jmap_log"
+CURRENT_DIR="dir-1" CURRENT_AUTH_DIR="" INBUXA_DIRECTORY_SSO="1"
+inbuxa_reconcile_domain_directory "dom-1" "dir-1" ||
+  fail "a missing server-default directory must be reconciled on its own"
+auth_set="$(grep -F '"x:Authentication/set"' "$jmap_log" | tail -n1)"
+jq -e '.[0][1].update.singleton.directoryId == "dir-1"' <<<"${auth_set:-null}" >/dev/null ||
+  fail "the default directory must be set even when the domain already matches"
+if grep -Fq '"x:Domain/set"' "$jmap_log"; then
+  fail "an already-switched domain must not be rewritten while reconciling the default"
 fi
 
 echo "      - checking the seeder service account is created before the switch"

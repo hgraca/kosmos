@@ -18,10 +18,13 @@ Related documentation: [`src/apps/inbuxa/README.md`](../../src/apps/inbuxa/READM
 
 ## What the cutover changes
 
-- Inbuxa's `Domain.directoryId` points at the reconciled Keycloak OIDC
-  directory. Inbuxa then accepts Keycloak bearer tokens for `mail.<domain>` and
-  refuses password sign-in (DIR-29). App passwords and API keys keep working
-  (DIR-3), and tokens issued before the switch stay valid (DIR-8).
+- Inbuxa's `Domain.directoryId` and the server-default
+  `x:Authentication.directoryId` point at the reconciled Keycloak OIDC
+  directory (the default is what resolves a console token whose `email` claim
+  is a member's secondary address on another domain, DIR-2). Inbuxa then
+  accepts Keycloak bearer tokens for `mail.<domain>` and refuses password sign
+  in (DIR-29). App passwords and API keys keep working (DIR-3), and tokens
+  issued before the switch stay valid (DIR-8).
 - The Inbuxa Admin console discovers Keycloak through its same-origin OIDC layer
   (`INBUXA_ADMIN_AUTH_MODE=keycloak`). The host stays behind the
   `oauth2-proxy-mail-admin` gate (`--allowed-group=talos-cloud-admins`).
@@ -348,7 +351,9 @@ kubectl -n talos-cloud logs -l app.kubernetes.io/name=seeder --tail=200 |
 
 The pass that flips the domain logs:
 `directory switched to Keycloak OIDC` (and no
-`WARN: Inbuxa could not reconcile the domain's sign-in directory`). The seeder
+`WARN: Inbuxa could not reconcile the domain's sign-in directory`); a pass that
+only points the server default at the directory logs
+`directory default switched to Keycloak OIDC`. The seeder
 authenticates with the token it had before the switch (DIR-8); on the next pass
 it uses the `inbuxa-seeder` Keycloak service token because the domain is now
 OIDC.
@@ -376,7 +381,7 @@ and query the admin API (the next seeder pass uses this same token):
 
   curl -fsS "https://mail.<domain>/jmap" \
     -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-    -d '{"using":["urn:ietf:params:jmap:core","urn:inbuxa:jmap:registry"],"methodCalls":[["x:Domain/query",{"filter":{"name":"<domain>"}},"dq"],["x:Domain/get",{"#ids":{"resultOf":"dq","name":"x:Domain/query","path":"/ids"},"properties":["name","directoryId"]},"dg"],["x:Directory/get",{"ids":null},"dirs"]]}' |
+    -d '{"using":["urn:ietf:params:jmap:core","urn:inbuxa:jmap:registry"],"methodCalls":[["x:Domain/query",{"filter":{"name":"<domain>"}},"dq"],["x:Domain/get",{"#ids":{"resultOf":"dq","name":"x:Domain/query","path":"/ids"},"properties":["name","directoryId"]},"dg"],["x:Directory/get",{"ids":null},"dirs"],["x:Authentication/get",{"ids":["singleton"],"properties":["directoryId"]},"ag"]]}' |
     jq .
 )
 ```
@@ -387,7 +392,10 @@ Expect:
   `issuerUrl` = `https://auth.<domain>/realms/talos-cloud`,
   `requireAudience: "inbuxa"`, `claimUsername: "preferred_username"`,
   `usernameDomain: "<domain>"`, `claimName: "name"`, `claimGroups: "groups"`;
-- `x:Domain/get.list[0].directoryId` equals that directory's `id`.
+- `x:Domain/get.list[0].directoryId` equals that directory's `id`;
+- `x:Authentication/get` for `singleton` has the same `directoryId` (the
+  default that resolves a console token whose `email` claim names no configured
+  domain).
 
 Also confirm the domain refuses password sign-in now (DIR-29): an attempt with
 `admin@<domain>` and `INBUXA_ADMIN_PASSWORD` returns an authentication error and
@@ -526,7 +534,7 @@ directory's `id`:
   curl -fsS "https://mail.<domain>/jmap" \
     -H "Authorization: Bearer $token" \
     -H 'Content-Type: application/json' \
-    -d '{"using":["urn:ietf:params:jmap:core","urn:inbuxa:jmap:registry"],"methodCalls":[["x:Domain/query",{"filter":{"name":"<domain>"}},"dq"],["x:Domain/get",{"#ids":{"resultOf":"dq","name":"x:Domain/query","path":"/ids"},"properties":["name","directoryId"]},"dg"],["x:Directory/get",{"ids":null},"dirs"]]}' |
+    -d '{"using":["urn:ietf:params:jmap:core","urn:inbuxa:jmap:registry"],"methodCalls":[["x:Domain/query",{"filter":{"name":"<domain>"}},"dq"],["x:Domain/get",{"#ids":{"resultOf":"dq","name":"x:Domain/query","path":"/ids"},"properties":["name","directoryId"]},"dg"],["x:Directory/get",{"ids":null},"dirs"],["x:Authentication/get",{"ids":["singleton"],"properties":["directoryId"]},"ag"]]}' |
     jq .
 )
 ```
@@ -578,10 +586,11 @@ sign-in without touching accounts or mail.
    patch.
 3. Commit and push both changes for the environment. Argo CD syncs both.
 4. Wait for a seeder pass. At the start of the pass the directory is still OIDC,
-   so it authenticates with the `inbuxa-seeder` service token (valid for the
-   pass, DIR-8), sets `Domain.directoryId` to `null`, and logs `directory
-restored to internal`. On the next pass it falls back to Inbuxa password PKCE
-   sign-in as `admin@<domain>`.
+   so it authenticates with the `inbuxa-seeder` service token (accepted until
+   the server default is cleared), sets `Domain.directoryId` and
+   `x:Authentication.directoryId`
+   to `null`, and logs `directory restored to internal`. On the next pass it
+   falls back to Inbuxa password PKCE sign-in as `admin@<domain>`.
 5. The console rolls back to `INBUXA_ADMIN_AUTH_MODE=inbuxa` and talks to
    `https://mail.<domain>` with the seeded Inbuxa `admin@<domain>` credential
    through Inbuxa OAuth again.
@@ -601,8 +610,9 @@ What is preserved:
 - Platform senders keep using the `sites-mail` app password.
 - Tokens issued while the directory was OIDC are not revoked (DIR-8).
 
-The seeder also lets an operator set `Domain.directoryId` to `null` directly
-over the Inbuxa admin API (`x:Domain/set` update) as an immediate alternative;
+The seeder also lets an operator set `Domain.directoryId` and
+`x:Authentication.directoryId` to `null` directly over the Inbuxa admin API
+(`x:Domain/set` and `x:Authentication/set` updates) as an immediate alternative;
 the seeder then converges on the internal directory on its next pass.
 
 ## Break-glass
@@ -663,8 +673,12 @@ server image (`27.1-rc.65`) in `src/apps/inbuxa/k8s/inbuxa.yaml`:
    pauses while this pod is up; keep the window short.
 4. Reach the recovery listener over Basic auth (for example through a
    `kubectl port-forward` or from a pod that can reach the `inbuxa` Service 8080) and repair the registry using the JMAP admin API:
-   - return the domain to the internal directory:
-     `x:Domain/set` `{"update": {"<domain-id>": {"directoryId": null}}}`;
+   - return the domain to the internal directory: clear both the domain's
+     `directoryId` (`x:Domain/set`
+     `{"update": {"<domain-id>": {"directoryId": null}}}`) and the server
+     default (`x:Authentication/set`
+     `{"update": {"singleton": {"directoryId": null}}}`) — clearing only the
+     domain would fall back to the OIDC default;
    - or fix the OIDC directory with `x:Directory/set` (issuer, audience,
      claims) if Keycloak is reachable again.
 5. Remove the recovery env variables (revert the emergency commit / re-enable
