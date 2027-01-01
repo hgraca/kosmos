@@ -868,7 +868,7 @@ inbuxa_create_app_password() { # <account id> <label>; prints "<credential id>\t
 # member becomes User. The Keycloak Admin API holds the authoritative list (the
 # usernames are the full addresses the accounts match on).
 inbuxa_admin_logins() {
-    local group="${PLATFORM_NAME:-talos-cloud}-admins" gid
+    local group="${PLATFORM_NAME:-talos-cloud}-admins" gid groups
     if [ -z "${KADMIN_TOKEN:-}" ]; then
         echo "the Keycloak admin token is unavailable" >&2
         return 1
@@ -883,12 +883,14 @@ inbuxa_admin_logins() {
         echo "the Keycloak admin token is unavailable" >&2
         return 1
     fi
-    if ! gid="$(kc_all "${KADMIN}/groups" |
-        jq -r --arg name "${group}" '.[] | select(.name == $name) | .id' 2>/dev/null |
-        head -n1)"; then
+    if ! groups="$(kc_all "${KADMIN}/groups")"; then
         echo "listing Keycloak groups failed" >&2
         return 1
     fi
+    gid="$(jq -r --arg name "${group}" '[.[] | select(.name == $name)][0].id // empty' <<<"${groups}" 2>/dev/null)" || {
+        echo "listing Keycloak groups failed" >&2
+        return 1
+    }
     if [ -z "${gid}" ]; then
         echo "Keycloak group ${group} was not found" >&2
         return 1
@@ -3536,9 +3538,10 @@ fi
 # platform's own organisation is left out — talos-cloud.local is served by the
 # deployment, not by a repository.
 declared_orgs() {
+    local groups
     [ -n "${KADMIN_TOKEN:-}" ] || return 0
-    kc_all "${KADMIN}/groups" \
-        | jq -r '.[].name' 2>/dev/null | grep -- '-admins$' \
+    groups="$(kc_all "${KADMIN}/groups")" || return 1
+    jq -r '.[].name' <<<"${groups}" 2>/dev/null | grep -- '-admins$' \
         | sed 's/-admins$//' | grep -vx "${PLATFORM_NAME:-talos-cloud}" || true
 }
 
@@ -3647,9 +3650,14 @@ if [ -n "${KADMIN_TOKEN}" ]; then
     # page keeps an organisation past the first one declared and seeded, not just
     # mapped.
     kc_all() {
-        local path="$1" first=0 page out='[]'
+        local path="$1" first=0 page out='[]' detail
         while :; do
             page="$(kc "${path}?briefRepresentation=true&first=${first}&max=200")" || return 1
+            if ! jq -e 'type == "array"' <<<"${page}" >/dev/null 2>&1; then
+                detail="$(jq -r 'if type == "object" then (.error_description // .error // .errorMessage // "an error object") else "a non-array body" end' <<<"${page}" 2>/dev/null || true)"
+                echo "the Keycloak admin API refused ${path} (${detail:-an unreadable response})" >&2
+                return 1
+            fi
             out="$(jq -c --argjson page "${page}" '. + $page' <<<"${out}")" || return 1
             if [ "$(jq 'length' <<<"${page}")" -lt 200 ]; then break; fi
             first=$((first + 200))
@@ -3898,13 +3906,20 @@ if ! qa_slugs="$("${KUBECTL[@]}" get namespaces -l "${TALOS_CLOUD_DOMAIN}/qa" \
     qa_ok=no
 fi
 
+# A refused org group list must stop the pass, not
+# rewrite the CMS client without org callbacks.
+org_client_names=""
+if [ -n "${KADMIN_TOKEN:-}" ]; then
+    org_client_names="$(declared_orgs)" ||
+        fail "could not read the organisation groups from Keycloak; the CMS client left unchanged"
+fi
 cms_callbacks="$({
     while IFS=$'\t' read -r user slug; do
         printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n" "${slug}"
     done <<<"${slugs}"
     while IFS= read -r org; do
         [ -n "${org}" ] && printf "https://%s.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n" "$(slugify_name "${org}")"
-    done < <(declared_orgs)
+    done <<<"${org_client_names}"
     printf "https://${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n"
     printf "https://www.${TALOS_CLOUD_DOMAIN}/admin/auth/callback\n"
     # The portal's own sign-in: one client for the platform, so the popup on the
@@ -3922,7 +3937,7 @@ logout_hosts="$({
     done <<<"${slugs}"
     while IFS= read -r org; do
         [ -n "${org}" ] && printf "https://%s.${TALOS_CLOUD_DOMAIN}/\n" "$(slugify_name "${org}")"
-    done < <(declared_orgs)
+    done <<<"${org_client_names}"
     printf '%s\n' "${qa_slugs}" | "${QA_HOSTS}" logout
 } | sort -u | paste -sd'#' - | sed 's/#/##/g')"
 
@@ -4403,7 +4418,8 @@ seed_site "${work}/org-${PLATFORM_ORG}" \
 echo "==> Organisation sites"
 org_slugs=""
 if [ -n "${KADMIN_TOKEN:-}" ]; then
-    org_names="$(declared_orgs)"
+    org_names="$(declared_orgs)" ||
+        fail "could not read the organisation groups from Keycloak; organisation sites left unchanged"
 
     while IFS= read -r org; do
         [ -n "${org}" ] || continue
@@ -4411,7 +4427,7 @@ if [ -n "${KADMIN_TOKEN:-}" ]; then
 
         # The admins of the organisation, by username.
         admin_group_id="$(kc_all "${KADMIN}/groups" \
-            | jq -r --arg n "${org}-admins" '.[] | select(.name == $n) | .id' | head -1)"
+            | jq -r --arg n "${org}-admins" '[.[] | select(.name == $n)][0].id // empty')"
         org_admins="$(kc_all "${KADMIN}/groups/${admin_group_id}/members" \
             | jq -r '.[].username' 2>/dev/null || true)"
         first_admin="$(head -n1 <<<"${org_admins}")"
