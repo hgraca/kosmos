@@ -152,6 +152,8 @@ for f in .env.dist "$SEED" "$NEXTCLOUD_SEED" \
   src/scripts/local-secrets.sh \
   gitops/local/manifests/talos-cloud/nextcloud/nextcloud-credentials.sops.yaml \
   gitops/local/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
+  gitops/demo/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
+  gitops/prod/manifests/talos-cloud/seeder/seeder-env.sops.yaml \
   src/apps/seeder/scripts/set-secrets.sh src/apps/nextcloud/scripts/set-secrets.sh \
   src/apps/nextcloud/k8s/helmchart.yaml \
   gitops/demo/manifests/talos-cloud/nextcloud/helmchart-values.yaml \
