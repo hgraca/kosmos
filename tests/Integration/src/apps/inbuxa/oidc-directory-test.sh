@@ -291,6 +291,101 @@ if grep -Fq '"x:Domain/set"' "$jmap_log"; then
   fail "an already-switched domain must not be rewritten while reconciling the default"
 fi
 
+echo "      - checking the Inbuxa lookups keep the first match on a large answer"
+pad="$(printf '%0120d' 0 | tr '0' 'x')"
+inbuxa_jmap() {
+  local calls="$1" method
+  method="$(jq -r '.[0][0]' <<<"$calls")"
+  case "$method" in
+    x:Domain/get)
+      jq -nc '[["x:Domain/get", {list: [range(4000) | {id: "dom-1", directoryId: ("dir-" + ("x" * 120) + "-" + tostring)}]}, "dg"]]'
+      ;;
+    x:Authentication/get)
+      jq -nc '[["x:Authentication/get", {list: [range(4000) | {id: "singleton", directoryId: ("dir-" + ("x" * 120) + "-" + tostring)}]}, "ag"]]'
+      ;;
+    x:Directory/get)
+      jq -nc --arg issuer "${ISSUER}" '[["x:Directory/get", {list: [range(4000) | {
+        "@type": "Oidc", id: ("dir-" + ("x" * 120) + "-" + tostring),
+        issuerUrl: $issuer, description: "Talos Cloud Keycloak"
+      }]}, "dg"]]'
+      ;;
+    *) return 1 ;;
+  esac
+}
+expected_dir="dir-${pad}-0"
+got="$(inbuxa_domain_directory_id "dom-1")" ||
+  fail "a large domain list must not fail the directory lookup"
+[ "$got" = "$expected_dir" ] ||
+  fail "the first matching domain's directory must win (got: $got)"
+got="$(inbuxa_authentication_directory_id)" ||
+  fail "a large authentication list must not fail the default-directory lookup"
+[ "$got" = "$expected_dir" ] ||
+  fail "the first matching server-default directory must win (got: $got)"
+got="$(inbuxa_directory_json)" ||
+  fail "a large directory list must not fail the OIDC directory lookup"
+[ "$(jq -r '.id' <<<"${got:-null}")" = "$expected_dir" ] ||
+  fail "the first matching OIDC directory must win (got: $got)"
+
+inbuxa_jmap() {
+  local calls="$1" method
+  method="$(jq -r '.[0][0]' <<<"$calls")"
+  case "$method" in
+    x:Domain/get | x:Authentication/get | x:Directory/get)
+      jq -nc --arg m "$method" '[[$m, {list: []}, "dg"]]'
+      ;;
+    *) return 1 ;;
+  esac
+}
+[ -z "$(inbuxa_domain_directory_id "dom-1")" ] ||
+  fail "an empty domain list must read as no directory"
+[ -z "$(inbuxa_authentication_directory_id)" ] ||
+  fail "an empty authentication list must read as no default directory"
+[ -z "$(inbuxa_directory_json)" ] ||
+  fail "an empty directory list must read as no OIDC directory"
+
+if grep -Eq '\|[[:space:]]*head([[:space:]]|$)' "$SEED"; then
+  fail "the seeder must not pipe into head under pipefail"
+fi
+
+echo "      - checking the Inbuxa lookups treat a missing or null id as absent"
+LOADED="$(extract_fn inbuxa_domain_id)"
+LOADED+=$'\n'"$(extract_fn inbuxa_allowed_ip_id)"
+LOADED+=$'\n'"$(extract_fn inbuxa_response_ok)"
+eval "$LOADED"
+TALOS_CLOUD_DOMAIN="demo.talos-cloud.eu"
+inbuxa_jmap() {
+  local calls="$1" method
+  method="$(jq -r '.[0][0]' <<<"$calls")"
+  case "$method" in
+    x:Domain/query)
+      jq -nc --argjson list "${DOMAIN_LIST:-[]}" '[
+        ["x:Domain/query", {filter: {name: "demo.talos-cloud.eu"}}, "dq"],
+        ["x:Domain/get", {list: $list}, "dg"]]'
+      ;;
+    x:AllowedIp/query)
+      jq -nc --argjson list "${IP_LIST:-[]}" '[
+        ["x:AllowedIp/query", {filter: {address: "10.42.0.0/16"}}, "aq"],
+        ["x:AllowedIp/get", {list: $list}, "ag"]]'
+      ;;
+    *) return 1 ;;
+  esac
+}
+DOMAIN_LIST='[{"name":"demo.talos-cloud.eu","id":"dom-1"}]'
+[ "$(inbuxa_domain_id)" = "dom-1" ] || fail "the domain lookup must return the matching domain's id"
+DOMAIN_LIST='[{"name":"demo.talos-cloud.eu","id":null},{"name":"other.talos-cloud.eu","id":"dom-2"}]'
+[ -z "$(inbuxa_domain_id)" ] || fail "a null domain id must read as absent, not \"null\""
+DOMAIN_LIST='[]'
+[ -z "$(inbuxa_domain_id)" ] || fail "an empty domain list must read as no domain"
+IP_LIST='[{"address":"10.42.0.0/16","id":"ip-1"}]'
+[ "$(inbuxa_allowed_ip_id "10.42.0.0/16")" = "ip-1" ] ||
+  fail "the allowed-ip lookup must return the matching id"
+IP_LIST='[{"address":"10.42.0.0/16","id":null}]'
+[ -z "$(inbuxa_allowed_ip_id "10.42.0.0/16")" ] ||
+  fail "a null allowed-ip id must read as absent, not \"null\""
+IP_LIST='[]'
+[ -z "$(inbuxa_allowed_ip_id "10.42.0.0/16")" ] ||
+  fail "an empty allowed-ip list must read as no id"
+
 echo "      - checking the seeder service account is created before the switch"
 LOADED="$(extract_fn inbuxa_ensure_seeder_account)"
 LOADED+=$'\n'"$(extract_fn inbuxa_account)"
@@ -430,19 +525,40 @@ switch_line="$(grep -n 'inbuxa_reconcile_domain_directory "${domain_id}" "${dire
 echo "      - checking the pop3s listener reconcile sends valid JSON"
 load_helpers inbuxa_reconcile_pop3s_listener inbuxa_jmap inbuxa_response_ok
 INBUXA_ACCESS_TOKEN="token"
+pop3s_set_log="$(mktemp)"
+trap 'rm -f "$jmap_log" "$account_log" "$token_log" "$pop3s_set_log"' EXIT
 inbuxa_jmap_request() { # <token> <calls>
   jq -e . >/dev/null 2>&1 <<<"$2" ||
     fail "the pop3s reconcile must send valid JSON method calls"
   case "$2" in
     *x:NetworkListener/query*)
-      printf '%s' '[["x:NetworkListener/query",{"accountId":"b","ids":[]},"lq"],["x:NetworkListener/get",{"accountId":"b","list":[],"notFound":[]},"lg"]]' ;;
+      jq -nc --argjson list "${POP3S_LISTENERS:-[]}" '[
+        ["x:NetworkListener/query",{"accountId":"b","ids":[]},"lq"],
+        ["x:NetworkListener/get",{"accountId":"b","list":$list,"notFound":[]},"lg"]]' ;;
     *x:NetworkListener/set*)
+      printf '%s\n' "$2" >> "$pop3s_set_log"
       printf '%s' '[["x:NetworkListener/set",{"accountId":"b","created":{"pop3s":{"id":"p1"}},"notCreated":{}},"lc"]]' ;;
     *) return 1 ;;
   esac
 }
+POP3S_LISTENERS='[]'
 inbuxa_reconcile_pop3s_listener ||
   fail "the pop3s listener reconcile must add a missing pop3s listener"
+grep -Fq '"x:NetworkListener/set"' "$pop3s_set_log" ||
+  fail "a missing pop3s listener must be created"
+POP3S_LISTENERS='[{"name":"pop3s","id":"p1"}]'
+: > "$pop3s_set_log"
+inbuxa_reconcile_pop3s_listener ||
+  fail "the pop3s listener reconcile must keep an existing pop3s listener"
+if [ -s "$pop3s_set_log" ]; then
+  fail "an existing pop3s listener must not be rewritten"
+fi
+POP3S_LISTENERS='[{"name":"pop3s","id":null}]'
+: > "$pop3s_set_log"
+inbuxa_reconcile_pop3s_listener ||
+  fail "the pop3s listener reconcile must handle a listener with no id"
+grep -Fq '"x:NetworkListener/set"' "$pop3s_set_log" ||
+  fail "a pop3s listener with no id must be treated as missing"
 
 echo "      - checking the Keycloak list reader refuses an error body"
 kc_all_src="$(awk '

@@ -458,5 +458,8 @@ fi
 if ! grep -Fq 'directAccessGrantsEnabled=false' src/apps/keycloak/scripts/bootstrap.sh; then
   fail "bootstrap.sh must revoke the direct grant from clients other than sites-sessions"
 fi
+if grep -Eq '\|[[:space:]]*head([[:space:]]|$)' src/apps/keycloak/scripts/bootstrap.sh; then
+  fail "bootstrap.sh must not pipe into head under pipefail"
+fi
 
 echo "    - keycloak realm template is valid"
